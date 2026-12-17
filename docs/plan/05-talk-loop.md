@@ -64,5 +64,9 @@ once. The island shows the state and the words. This is SPEC Phase 1, "talk".
 - [ ] `sosia-sim` harness: scenario WAV → events in speechy's format; scored by `score.py`
 - [ ] Run `core-v1`, and record the scores against Spark's in this plan
 - [ ] Manual check in the running app: a short chat, an interruption, Esc-Esc; times noted
+- [ ] From plan 02's review: `.done(.refused)` spoken plainly; `system/api_retry` gives "slow to answer" words; the
+  usage warning shown once per window, not spoken; after a killed process, the fresh one gets a
+  `shouldQuery: false` summary of the conversation; consider flushing the Speaker at `content_block_start`
+  (tool use) if the gap before `toolStarted` is heard
 - [ ] Run `sosia-code-review` against this plan; fix the findings or record why not
 - [ ] Commit and push (no recordings, secrets or personal data staged)

@@ -1,0 +1,124 @@
+import Foundation
+
+/// The frames Sosia writes to `claude -p --input-format stream-json`, and the sorting of what it reads back
+/// (docs/research/claude-code-brain.md §2). Pure, so it can be tested without a process.
+enum ControlChannel {
+  /// One line read from the CLI.
+  enum Incoming: Equatable {
+    /// The answer to a control request Sosia made.
+    case response(requestID: String, success: Bool, payload: JSONValue)
+    /// A control request the CLI makes of Sosia, such as `mcp_message`.
+    case request(requestID: String, request: JSONValue)
+    /// The CLI gave up on a request it made (for example a tool call after an interrupt).
+    case cancel(requestID: String)
+    /// Reply text, from a `text_delta`.
+    case words(String)
+    /// The plan's usage, from a `rate_limit_event`.
+    case usage(PlanUsage)
+    /// The error code on an `assistant` message, such as `authentication_failed` or `rate_limit`.
+    case assistantError(code: String)
+    /// The end of a turn.
+    case result(TurnResult)
+    /// Anything Sosia doesn't act on: `system`, other stream events, whole `assistant` messages.
+    case other
+  }
+
+  /// What a `result` line says about how the turn ended.
+  struct TurnResult: Equatable {
+    /// Cut short by an interrupt (`terminal_reason: aborted_streaming`).
+    var aborted = false
+    /// The model declined (`stop_reason: refusal`).
+    var refused = false
+    var isError = false
+    /// The API's HTTP status, when an API call failed.
+    var apiStatus: Int?
+  }
+
+  static func classify(_ line: String) -> Incoming? {
+    guard let json = JSONValue.parse(line), let type = json["type"]?.string else { return nil }
+    switch type {
+    case "control_response":
+      guard let response = json["response"], let id = response["request_id"]?.string else { return nil }
+      return .response(
+        requestID: id, success: response["subtype"]?.string == "success",
+        payload: response["response"] ?? response["error"] ?? .null)
+    case "control_request":
+      guard let id = json["request_id"]?.string, let request = json["request"] else { return nil }
+      return .request(requestID: id, request: request)
+    case "control_cancel_request":
+      guard let id = json["request_id"]?.string else { return nil }
+      return .cancel(requestID: id)
+    case "stream_event":
+      let event = json["event"]
+      guard event?["type"]?.string == "content_block_delta", let delta = event?["delta"],
+        delta["type"]?.string == "text_delta", let text = delta["text"]?.string
+      else { return .other }
+      return .words(text)
+    case "rate_limit_event":
+      return PlanUsage(event: json).map(Incoming.usage) ?? .other
+    case "assistant":
+      guard let code = json["error"]?.string ?? json["message"]?["error"]?.string else { return .other }
+      return .assistantError(code: code)
+    case "result":
+      return .result(
+        TurnResult(
+          aborted: json["terminal_reason"]?.string == "aborted_streaming",
+          refused: json["stop_reason"]?.string == "refusal", isError: json["is_error"]?.bool == true,
+          apiStatus: json["api_error_status"]?.number.map { Int($0) }))
+    default:
+      return .other
+    }
+  }
+
+  /// A control request from Sosia, such as `initialize` or `interrupt`.
+  static func request(id: String, subtype: String, fields: [String: JSONValue] = [:]) -> String {
+    var request = fields
+    request["subtype"] = .string(subtype)
+    return JSONValue.object(["type": "control_request", "request_id": .string(id), "request": .object(request)]).line
+  }
+
+  /// Sosia's answer to a control request the CLI made.
+  static func success(id: String, response: JSONValue) -> String {
+    JSONValue.object([
+      "type": "control_response",
+      "response": ["subtype": "success", "request_id": .string(id), "response": response],
+    ]).line
+  }
+
+  static func error(id: String, message: String) -> String {
+    JSONValue.object([
+      "type": "control_response",
+      "response": ["subtype": "error", "request_id": .string(id), "error": .string(message)],
+    ]).line
+  }
+
+  /// A user turn. A note goes first, in brackets, so the model can tell Sosia's words from the user's; images go
+  /// before the text.
+  static func userFrame(_ input: TurnInput) -> String {
+    let text = input.note.map { "[\($0)]\n\n\(input.text)" } ?? input.text
+    let content: JSONValue
+    if input.images.isEmpty {
+      content = .string(text)
+    } else {
+      let images: [JSONValue] = input.images.map { image in
+        [
+          "type": "image",
+          "source": [
+            "type": "base64", "media_type": .string(image.mimeType),
+            "data": .string(image.data.base64EncodedString()),
+          ],
+        ]
+      }
+      content = .array(images + [["type": "text", "text": .string(text)]])
+    }
+    return JSONValue.object([
+      "type": "user",
+      "uuid": .string(input.id.uuidString.lowercased()),
+      "session_id": "default",
+      "parent_tool_use_id": .null,
+      // No `/` or `@` expansion: what the user said is never read as a command or a file path (research §2.1).
+      "client_composed": true,
+      "message": ["role": "user", "content": content],
+    ]).line
+  }
+}

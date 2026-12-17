@@ -296,8 +296,9 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   `Speaker`.
 - **Only Sosia's tools.**
   - Claude Code's own tools are off: `--tools ""`, plus `--restricted` as a second fence.
-  - Sosia's tools come from `--mcp-config`, naming the Sosia binary run in MCP-server mode. That server
-    forwards each call to the running app over a Unix socket protected by a per-run secret.
+  - Sosia's tools come from `--mcp-config` as an in-process server (`"type":"sdk"`): the CLI sends each MCP
+    message to Sosia over its own control channel, so there is no second process or socket. Measured and
+    agreed in plan 02; the fallback is the Sosia binary as a stdio MCP server.
   - Also set: `--strict-mcp-config`, `--setting-sources ""`, `--allowedTools mcp__sosia__*`,
     `--permission-prompts none`, `--system-prompt-file`.
 - **The login stays in Claude Code.** Sosia never reads, stores or forwards it. Sosia does **not** use Lathe's
@@ -310,8 +311,9 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   - the sign-in, model-list and usage reads;
   - plan-limit messages in plain words, with the reset time.
 - **No `computer_toolset`** on this path. Screenshot, click, type, key and scroll are Sosia's own tools (7.4).
-- **Interrupt.** Barge-in and Esc-Esc send an `interrupt` control request. If that is too slow, kill the
-  process group and restart with `--resume`.
+- **Interrupt.** Barge-in and Esc-Esc cancel Sosia's own tool calls at once and send an `interrupt` control
+  request. If the CLI doesn't answer within 1 s, kill the process group; the next turn starts a fresh process
+  (there is no transcript to `--resume`, because of `--no-session-persistence`).
 - **Heard words.** Claude Code owns the history, so it can't be trimmed after an interrupt (6.3). Instead, the
   next user frame says where the user cut in.
 - **Unknowns**, measured in Phase 0: time to first token through the CLI; whether images from MCP tools reach

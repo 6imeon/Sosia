@@ -25,13 +25,15 @@ let package = Package(
     .target(name: "Safety", swiftSettings: strict),
     .target(name: "Eyes", swiftSettings: strict),
     .target(name: "Hands", dependencies: ["Safety"], swiftSettings: strict),
-    .target(name: "Brain", swiftSettings: strict),
+    .target(name: "Brain", resources: [.copy("Resources/system.md")], swiftSettings: strict),
     .target(name: "Overlay", swiftSettings: ui),
     .target(
       name: "SosiaApp",
       dependencies: ["AudioIO", "Listener", "Speaker", "Brain", "Eyes", "Hands", "Safety", "Overlay"],
       swiftSettings: ui),
     .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
+    // Development only, never bundled: a typed chat with the brain (plan 02).
+    .executableTarget(name: "sosia-chat", dependencies: ["Brain"], swiftSettings: strict),
 
     .testTarget(name: "AudioIOTests", dependencies: ["AudioIO"], swiftSettings: strict),
     .testTarget(name: "SpeechModelsTests", dependencies: ["SpeechModels"], swiftSettings: strict),

@@ -1,6 +1,134 @@
-// The Brain box from SPEC §5. Filled in by its plan (see docs/plan/00-roadmap.md).
+import Foundation
 
-/// The module's name, checked by its placeholder test.
-public enum BrainModule {
-  public static let name = "Brain"
+// The brain's shapes (docs/research/claude-code-brain.md §6.2, plan 02). Both paths, Claude Code on the Max plan
+// (A) and the Claude API (B), take a `ToolHost` and report the same `BrainEvent`s.
+
+/// One of Sosia's tools, as the model sees it.
+public struct ToolSpec: Sendable, Equatable {
+  public var name: String
+  public var description: String
+  /// A JSON Schema object.
+  public var inputSchema: JSONValue
+
+  public init(name: String, description: String, inputSchema: JSONValue = ["type": "object", "properties": [:]]) {
+    self.name = name
+    self.description = description
+    self.inputSchema = inputSchema
+  }
+}
+
+/// A call the model made to one of Sosia's tools.
+public struct ToolCall: Sendable, Equatable {
+  /// The model's tool-use id when known, otherwise the channel's request id.
+  public var id: String
+  public var name: String
+  public var arguments: JSONValue
+
+  public init(id: String, name: String, arguments: JSONValue) {
+    self.id = id
+    self.name = name
+    self.arguments = arguments
+  }
+}
+
+public enum ToolContent: Sendable, Equatable {
+  case text(String)
+  case image(Data, mimeType: String)
+}
+
+public struct ToolResult: Sendable, Equatable {
+  public var content: [ToolContent]
+  public var isError: Bool
+
+  public init(content: [ToolContent], isError: Bool = false) {
+    self.content = content
+    self.isError = isError
+  }
+
+  public static func text(_ text: String) -> ToolResult { ToolResult(content: [.text(text)]) }
+  public static func error(_ text: String) -> ToolResult { ToolResult(content: [.text(text)], isError: true) }
+}
+
+/// Sosia's tools. The brain never runs a tool itself: it asks the host, and the Safety gate lives inside the real
+/// host (plan 06).
+public protocol ToolHost: Sendable {
+  var tools: [ToolSpec] { get }
+  /// Runs one call. Must stop and return promptly when its task is cancelled: Stop cancels it at once, and so does
+  /// the model giving up on it. A step that can't be undone must check for cancellation before it acts.
+  func call(_ call: ToolCall) async -> ToolResult
+  /// A few words for the overlay's step label, such as "Opening Mail".
+  func summary(for call: ToolCall) -> String
+}
+
+extension ToolHost {
+  public func summary(for call: ToolCall) -> String { call.name }
+}
+
+public struct ImageAttachment: Sendable, Equatable {
+  public var data: Data
+  public var mimeType: String
+
+  public init(data: Data, mimeType: String) {
+    self.data = data
+    self.mimeType = mimeType
+  }
+}
+
+/// One user turn.
+public struct TurnInput: Sendable, Equatable {
+  public var id: UUID
+  /// What the user said.
+  public var text: String
+  /// A note from Sosia about this turn, such as where the user cut in (SPEC §6.3) or the voice note (SPEC §6.4).
+  public var note: String?
+  public var images: [ImageAttachment]
+
+  public init(id: UUID = UUID(), text: String, note: String? = nil, images: [ImageAttachment] = []) {
+    self.id = id
+    self.text = text
+    self.note = note
+    self.images = images
+  }
+}
+
+/// How a turn ended.
+public enum TurnEnd: Sendable, Equatable {
+  case completed
+  case interrupted
+  /// The model declined (`stop_reason: refusal`). Sosia says so aloud (research §6).
+  case refused
+  /// It failed; the words say why, ready to speak.
+  case failed(String)
+}
+
+public enum BrainEvent: Sendable, Equatable {
+  /// Reply text, in order. Straight to the Speaker.
+  case words(String)
+  /// A tool call began. The Speaker flushes its partial sentence (SPEC §9.5); the overlay shows the summary.
+  case toolStarted(ToolCall, summary: String)
+  case toolFinished(id: String, ok: Bool)
+  /// The plan's usage after this request.
+  case usage(PlanUsage)
+  /// Always the last event of a turn.
+  case done(TurnEnd)
+}
+
+public protocol Brain: AnyObject, Sendable {
+  /// Warms up: starts the CLI and connects the tools (A), or opens the connection (B). Safe to call again.
+  func prepare() async throws
+  /// Starts a turn. The stream always ends with `.done`; a turn still running is interrupted first, and only the
+  /// newest of several sends runs.
+  func send(_ input: TurnInput) -> AsyncStream<BrainEvent>
+  /// Barge-in or Esc-Esc: stops the running turn and any turn sent but not yet started. Returns once they have
+  /// stopped.
+  func interrupt() async
+  /// Stops everything for good. Later sends end at once as `.interrupted`.
+  func shutdown() async
+}
+
+/// A failure already in plain, speakable words.
+public struct BrainFailure: Error, Equatable, Sendable, CustomStringConvertible {
+  public var words: String
+  public init(_ words: String) { self.words = words }
+  public var description: String { words }
 }

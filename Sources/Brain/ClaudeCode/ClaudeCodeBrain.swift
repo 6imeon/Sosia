@@ -1,0 +1,427 @@
+import Foundation
+import Synchronization
+import os
+
+/// Path A: one long-lived, unmodified `claude -p` process on the owner's Max plan (SPEC §7.2,
+/// docs/research/claude-code-brain.md §6.3). Sosia's tools reach the model through the in-process `sdk` MCP
+/// channel; the brain answers those calls by asking the `ToolHost`.
+public actor ClaudeCodeBrain: Brain {
+  public struct Configuration: Sendable {
+    /// A full model id, never an alias (research §1). Checked when the process starts.
+    public var model: String
+    public var effort: ClaudeCli.Effort
+    public var maxTurns: Int
+    /// How long `initialize` may take before the start counts as failed.
+    public var startTimeout: Duration
+    /// How long an interrupt may take before the process group is killed.
+    public var interruptGrace: Duration
+
+    public init(
+      model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 25,
+      startTimeout: Duration = .seconds(20), interruptGrace: Duration = .seconds(1)
+    ) {
+      self.model = model
+      self.effort = effort
+      self.maxTurns = maxTurns
+      self.startTimeout = startTimeout
+      self.interruptGrace = interruptGrace
+    }
+  }
+
+  /// Starts the CLI with these arguments.
+  public typealias Launch = @Sendable (_ arguments: [String]) throws -> any ClaudeTransport
+
+  static let log = Logger(subsystem: "app.sosia", category: "brain")
+
+  private let configuration: Configuration
+  private let mcp: McpServer
+  private let host: any ToolHost
+  private let systemPromptFile: String
+  private let launch: Launch
+
+  // Sends. Numbered in `send` itself, before its task runs, because tasks may reach the actor in any order. Only
+  // the newest send runs; one the caller stopped listening to never starts.
+  private struct Sends {
+    var issued = 0
+    var abandoned: Set<Int> = []
+  }
+
+  private let sends = Mutex(Sends())
+  /// Sends numbered up to here were stopped by `interrupt()` or `shutdown()` before they could begin.
+  private var stoppedThrough = 0
+  private var closed = false
+
+  // The process.
+  private var transport: (any ClaudeTransport)?
+  /// Bumped whenever the process is replaced, so lines from an old reader are ignored.
+  private var generation = 0
+  private var ready = false
+  private var starting: Task<Void, any Error>?
+  private var nextRequestID = 0
+  private var pending: [String: CheckedContinuation<JSONValue, any Error>] = [:]
+
+  private struct ToolTask {
+    let call: ToolCall?
+    let task: Task<Void, Never>
+  }
+
+  /// MCP requests being answered, by the CLI's request id.
+  private var toolTasks: [String: ToolTask] = [:]
+  /// The models the plan offers, from the last `initialize`.
+  public private(set) var models: [PlanModel] = []
+
+  // The turn.
+  private struct Turn {
+    let sequence: Int
+    let continuation: AsyncStream<BrainEvent>.Continuation
+    var interrupting = false
+    var errorCode: String?
+  }
+
+  private var turn: Turn?
+  private var turnEndWaiters: [CheckedContinuation<Void, Never>] = []
+  private var lastUsage: PlanUsage?
+
+  public init(configuration: Configuration, host: any ToolHost, systemPromptFile: String, launch: @escaping Launch) {
+    self.configuration = configuration
+    self.host = host
+    self.mcp = McpServer(host: host)
+    self.systemPromptFile = systemPromptFile
+    self.launch = launch
+  }
+
+  /// The real brain: checks the CLI (installed, new enough, signed in), writes the system prompt, and launches the
+  /// CLI under the allowlist in the empty folder. Throws `BrainFailure` with words to say.
+  public static func live(
+    configuration: Configuration = Configuration(), host: any ToolHost, folder: BrainFolder = BrainFolder()
+  ) async throws -> ClaudeCodeBrain {
+    let cli = try await ClaudeCli.verifiedPath(folder: folder)
+    let promptFile = try folder.writeSystemPrompt(try BrainFolder.bundledSystemPrompt())
+    let parent = ProcessInfo.processInfo.environment
+    return ClaudeCodeBrain(configuration: configuration, host: host, systemPromptFile: promptFile) { arguments in
+      let spec = try ClaudeCli.launch(cli: cli, parent: parent, folder: folder)
+      return try ChildProcess(
+        executable: spec.executable, arguments: arguments, environment: spec.environment, directory: spec.directory)
+    }
+  }
+
+  deinit {
+    // No turn can be running (its stream holds the brain), so only the process is left to stop.
+    transport?.kill()
+  }
+
+  // MARK: - Brain
+
+  public func prepare() async throws {
+    guard !closed else { throw BrainFailure(PlanWords.notStarting) }
+    if ready, transport != nil { return }
+    if let starting { return try await starting.value }
+    let task = Task { try await self.start() }
+    starting = task
+    defer { starting = nil }
+    try await task.value
+  }
+
+  public nonisolated func send(_ input: TurnInput) -> AsyncStream<BrainEvent> {
+    let (stream, continuation) = AsyncStream<BrainEvent>.makeStream()
+    let sequence = sends.withLock { sends in
+      sends.issued += 1
+      return sends.issued
+    }
+    // Holds the brain strongly on purpose: whoever holds the stream keeps the brain alive until `.done`. The stream
+    // drops this closure when it ends, so the reference doesn't outlive the turn.
+    continuation.onTermination = { reason in
+      guard case .cancelled = reason else { return }
+      self.sends.withLock { _ = $0.abandoned.insert(sequence) }
+      Task { await self.stopIfRunning(sequence) }
+    }
+    Task { await self.begin(input, sequence: sequence, continuation: continuation) }
+    return stream
+  }
+
+  public func interrupt() async {
+    stoppedThrough = sends.withLock { $0.issued }
+    await stopCurrentTurn()
+  }
+
+  public func shutdown() async {
+    closed = true
+    stoppedThrough = sends.withLock { $0.issued }
+    endTurn(.interrupted)
+    transport?.closeInput()
+    transport?.kill()
+    dropProcess(reason: "shutdown")
+  }
+
+  // MARK: - Start
+
+  private func start() async throws {
+    guard ClaudeCli.isFullModelID(configuration.model) else {
+      Self.log.error("the model setting is not a full model id")
+      throw BrainFailure(PlanWords.notAModelID)
+    }
+    let arguments = ClaudeCli.arguments(
+      model: configuration.model, effort: configuration.effort, systemPromptFile: systemPromptFile,
+      maxTurns: configuration.maxTurns)
+    let child: any ClaudeTransport
+    do {
+      child = try launch(arguments)
+    } catch {
+      // Private: the error holds the CLI's path, which holds the user's name.
+      Self.log.error("launch failed: \(String(describing: error), privacy: .private)")
+      throw BrainFailure(PlanWords.notStarting)
+    }
+    generation += 1
+    let current = generation
+    transport = child
+    ready = false
+    Task { [weak self] in
+      for await line in child.lines { await self?.receive(line, generation: current) }
+      await self?.processEnded(generation: current)
+    }
+    let answer: JSONValue
+    do {
+      answer = try await request("initialize", timeout: configuration.startTimeout)
+    } catch {
+      Self.log.error("initialize failed")
+      child.kill()
+      if generation == current { dropProcess(reason: "initialize failed") }
+      throw BrainFailure(PlanWords.notStarting)
+    }
+    // The answer also holds an `account` object: it is never read.
+    models = PlanModel.fromHandshake(answer["models"]?.array ?? [])
+    ready = true
+    Self.log.info("ready")
+  }
+
+  private func newRequestID() -> String {
+    nextRequestID += 1
+    return "sosia-\(nextRequestID)"
+  }
+
+  /// Sends a control request and waits for its answer.
+  private func request(_ subtype: String, fields: [String: JSONValue] = [:], timeout: Duration) async throws
+    -> JSONValue
+  {
+    let id = newRequestID()
+    let timer = Task { [weak self] in
+      try? await Task.sleep(for: timeout)
+      await self?.failPending(id, BrainFailure(PlanWords.notStarting))
+    }
+    defer { timer.cancel() }
+    return try await withCheckedThrowingContinuation { continuation in
+      pending[id] = continuation
+      if !write(ControlChannel.request(id: id, subtype: subtype, fields: fields)) {
+        failPending(id, BrainFailure(PlanWords.crashed))
+      }
+    }
+  }
+
+  private func failPending(_ id: String, _ error: any Error) {
+    pending.removeValue(forKey: id)?.resume(throwing: error)
+  }
+
+  @discardableResult
+  private func write(_ line: String) -> Bool {
+    transport?.writeLine(line) ?? false
+  }
+
+  // MARK: - Turns
+
+  /// Whether send `sequence` should still run: not stopped, not abandoned, and the newest.
+  private func wanted(_ sequence: Int) -> Bool {
+    guard !closed, sequence > stoppedThrough else { return false }
+    return sends.withLock { $0.issued == sequence && !$0.abandoned.contains(sequence) }
+  }
+
+  private func begin(_ input: TurnInput, sequence: Int, continuation: AsyncStream<BrainEvent>.Continuation) async {
+    // Every await below can let a Stop, a newer send or a crash in, so the checks run again after each one.
+    var starts = 0
+    while true {
+      guard wanted(sequence) else { return close(continuation, .interrupted, sequence: sequence) }
+      if turn != nil {
+        await stopCurrentTurn()
+        continue
+      }
+      if ready, transport != nil { break }
+      starts += 1
+      do {
+        guard starts <= 2 else { throw BrainFailure(PlanWords.crashed) }
+        try await prepare()
+      } catch {
+        let words = (error as? BrainFailure)?.words ?? PlanWords.notStarting
+        return close(continuation, wanted(sequence) ? .failed(words) : .interrupted, sequence: sequence)
+      }
+    }
+    turn = Turn(sequence: sequence, continuation: continuation)
+    if !write(ControlChannel.userFrame(input)) { endTurn(.failed(PlanWords.crashed)) }
+  }
+
+  /// Ends a send that never became the turn.
+  private func close(_ continuation: AsyncStream<BrainEvent>.Continuation, _ end: TurnEnd, sequence: Int) {
+    continuation.yield(.done(end))
+    continuation.finish()
+    sends.withLock { _ = $0.abandoned.remove(sequence) }
+  }
+
+  private func stopIfRunning(_ sequence: Int) async {
+    if turn?.sequence == sequence { await stopCurrentTurn() }
+  }
+
+  /// Stops the running turn: its tool calls at once, then the model. Returns once the turn has ended.
+  private func stopCurrentTurn() async {
+    guard let current = turn else { return }
+    if !current.interrupting {
+      turn?.interrupting = true
+      Self.log.info("interrupt")
+      stopTools()
+      write(ControlChannel.request(id: newRequestID(), subtype: "interrupt", fields: ["cancel_queued": true]))
+      let sequence = current.sequence
+      let grace = configuration.interruptGrace
+      Task { [weak self] in
+        try? await Task.sleep(for: grace)
+        await self?.interruptTimedOut(sequence: sequence)
+      }
+    }
+    await withCheckedContinuation { turnEndWaiters.append($0) }
+  }
+
+  private func interruptTimedOut(sequence: Int) {
+    guard turn?.sequence == sequence else { return }
+    Self.log.error("interrupt not answered in time; killing the process group")
+    transport?.kill()
+    dropProcess(reason: "interrupt timed out")
+    endTurn(.interrupted)
+  }
+
+  /// Cancels every tool call in flight and tells the CLI each one stopped. Stop doesn't wait for the model to
+  /// give up on them (SPEC §11).
+  private func stopTools() {
+    let running = toolTasks
+    toolTasks = [:]
+    for (id, entry) in running {
+      entry.task.cancel()
+      write(ControlChannel.error(id: id, message: "Stopped by the user."))
+      if let call = entry.call { emit(.toolFinished(id: call.id, ok: false)) }
+    }
+  }
+
+  private func emit(_ event: BrainEvent) {
+    turn?.continuation.yield(event)
+  }
+
+  private func endTurn(_ end: TurnEnd) {
+    guard let current = turn else { return }
+    stopTools()
+    turn = nil
+    current.continuation.yield(.done(end))
+    current.continuation.finish()
+    sends.withLock { _ = $0.abandoned.remove(current.sequence) }
+    let waiters = turnEndWaiters
+    turnEndWaiters = []
+    for waiter in waiters { waiter.resume() }
+  }
+
+  // MARK: - Reading
+
+  private func receive(_ line: String, generation: Int) {
+    guard generation == self.generation, let incoming = ControlChannel.classify(line) else { return }
+    switch incoming {
+    case .response(let id, let success, let payload):
+      guard let waiter = pending.removeValue(forKey: id) else { return }
+      if success { waiter.resume(returning: payload) } else { waiter.resume(throwing: BrainFailure(PlanWords.crashed)) }
+    case .request(let id, let request):
+      handleRequest(id: id, request: request)
+    case .cancel(let id):
+      guard let entry = toolTasks.removeValue(forKey: id) else { return }
+      entry.task.cancel()
+      if let call = entry.call { emit(.toolFinished(id: call.id, ok: false)) }
+    case .words(let text):
+      emit(.words(text))
+    case .usage(let usage):
+      lastUsage = usage
+      emit(.usage(usage))
+    case .assistantError(let code):
+      turn?.errorCode = code
+    case .result(let result):
+      finishTurn(result)
+    case .other:
+      break
+    }
+  }
+
+  private func handleRequest(id: String, request: JSONValue) {
+    guard request["subtype"]?.string == "mcp_message", request["server_name"]?.string == ClaudeCli.serverName,
+      let message = request["message"]
+    else {
+      Self.log.info("unsupported control request \(request["subtype"]?.string ?? "?", privacy: .public)")
+      write(ControlChannel.error(id: id, message: "Not supported by Sosia."))
+      return
+    }
+    let mcpRequest = McpServer.Request(message: message, requestID: id)
+    if let call = mcpRequest.call {
+      // A tool acts only inside a running turn: never after Stop, and never between turns.
+      guard let current = turn, !current.interrupting else {
+        write(ControlChannel.error(id: id, message: "No turn is running."))
+        return
+      }
+      emit(.toolStarted(call, summary: host.summary(for: call)))
+    }
+    let mcp = self.mcp
+    let current = generation
+    // Detached, so a slow tool runs off this actor and can be cancelled.
+    let task = Task.detached { [weak self] in
+      let response = await mcp.handle(mcpRequest)
+      await self?.answer(id, response: response, generation: current)
+    }
+    toolTasks[id] = ToolTask(call: mcpRequest.call, task: task)
+  }
+
+  private func answer(_ id: String, response: McpServer.Response, generation: Int) {
+    // A request that was cancelled, or one from a process that has gone, gets no answer.
+    guard generation == self.generation, let entry = toolTasks.removeValue(forKey: id) else { return }
+    write(ControlChannel.success(id: id, response: ["mcp_response": response.message]))
+    if let call = entry.call { emit(.toolFinished(id: call.id, ok: response.ok)) }
+  }
+
+  private func finishTurn(_ result: ControlChannel.TurnResult) {
+    guard let current = turn else { return }
+    if result.aborted || current.interrupting {
+      endTurn(.interrupted)
+    } else if result.refused {
+      endTurn(.refused)
+    } else if result.isError {
+      let code = current.errorCode ?? (result.apiStatus == 429 ? "rate_limit" : nil)
+      Self.log.error("turn failed: \(code ?? "unknown", privacy: .public)")
+      endTurn(.failed(PlanWords.failure(code: code, usage: lastUsage)))
+    } else {
+      endTurn(.completed)
+    }
+  }
+
+  // MARK: - Process end
+
+  private func processEnded(generation: Int) {
+    guard generation == self.generation else { return }
+    Self.log.error("claude exited")
+    dropProcess(reason: "exited")
+    if let current = turn { endTurn(current.interrupting ? .interrupted : .failed(PlanWords.crashed)) }
+  }
+
+  /// Forgets the process: its lines are ignored from now on, its requests fail, and its tool calls are cancelled.
+  /// The next `prepare` or `send` starts a new one.
+  private func dropProcess(reason: String) {
+    generation += 1
+    transport = nil
+    ready = false
+    let waiting = pending
+    pending = [:]
+    for (_, waiter) in waiting { waiter.resume(throwing: BrainFailure(PlanWords.crashed)) }
+    for (_, entry) in toolTasks {
+      entry.task.cancel()
+      if let call = entry.call { emit(.toolFinished(id: call.id, ok: false)) }
+    }
+    toolTasks = [:]
+    Self.log.info("process dropped: \(reason, privacy: .public)")
+  }
+}
