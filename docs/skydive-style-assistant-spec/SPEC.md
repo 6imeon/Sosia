@@ -112,7 +112,7 @@ private and there is no licence, so it gives ideas, not code.
 | Shape | Menu-bar agent, no Dock icon, no window | "Not another app". |
 | Speech stack | Port Spark's listener and reply code to Swift, keep the models | It is the tuned, tested version. |
 | Speech-to-text | Parakeet TDT 0.6B v3 first; benchmark Apple's SpeechAnalyzer | Parity first, then see if the built-in one is good enough to drop 670 MB. |
-| Text-to-speech | Gradium Phonon, run as a local helper process | Already chosen and tuned; first audio in 13–38 ms. |
+| Text-to-speech | Gradium Phonon, run in process through Gradium's Swift package (Core ML) | Already chosen and tuned; no helper, no Docker; first audio in 16–21 ms on this Mac (plan 04). |
 | Reasoning | Claude, behind a `Brain` protocol. **Claude Code on the Max plan first**, Claude API second | Runs on the subscription today with no API key; the API adds batched computer actions. See section 7. |
 | Seeing | Accessibility tree first, screen frames second | Text is faster and cheaper than pixels. |
 | Acting | Accessibility actions first, synthetic mouse and keys second | Faster, exact, and doesn't take your pointer. |
@@ -135,8 +135,8 @@ macOS 26.6.2, Apple M3 Pro, 18 GB.
 | Start-up | Instant | Instant | Slow (Electron) |
 
 Rust would be as fast and as small, but most of this app is calls into Apple frameworks, and in Rust each of
-those is a fight. Use Rust only where it already exists: Phonon's server is a 26 MB Rust binary, run as a
-helper on localhost first, linked in directly later if it's worth it.
+those is a fight. Use Rust only where it already exists: Phonon's core is Rust, and Gradium ships it as a
+prebuilt framework with a Swift wrapper, so it links straight into the app (plan 04).
 
 Speed does not come from the language here. Capture, audio and model inference all run in system or native
 libraries either way. It comes from the design in section 9.
@@ -147,8 +147,8 @@ libraries either way. It comes from the design in section 9.
 |---|---|---|
 | The app itself | about 5–10 MB | Download |
 | ONNX Runtime | about 35 MB (estimate) | Download |
-| Phonon helper | 26 MB | Download |
-| Phonon voice model (`phonon-31m-en`, q8) | small; check actual | First run |
+| Phonon runtime (`PhononCore`, linked in) | check actual | Download |
+| Phonon voice model (`phonon-31m-en`, Core ML) | 94 MB, plus a compiled copy | First run |
 | Silero VAD v6.1 | 2 MB | Bundled |
 | Smart Turn v3.2 | 8.7 MB | Bundled |
 | Parakeet TDT 0.6B v3 (int8) | about 670 MB | First run |
@@ -171,7 +171,6 @@ So: an app of roughly 80 MB that fetches about 700 MB once. If Apple's recognise
                                                                         ▼                       │
                                              Overlay (island / notch / pointer / drawings)      │
                          └───────────────────────────────────────────────────────────────────────┘
-                              Phonon TTS helper on 127.0.0.1 (separate process)
 ```
 
 Swift packages, one per box, so each can be built and tested alone:
@@ -221,8 +220,9 @@ Port these exactly. They were found by measurement, and small changes move the s
   message so words before a tool call are spoken. After 1,500 characters say "The rest is on screen."
 - **Clean-up** (`Speakable.cs`, `NumberWords.cs`): turn markdown, numbers, units, dates and symbols into
   speakable British English.
-- **Voice**: Phonon `phonon-31m-en`, voice Maeve (en-GB), via the `ptts-openai-server` helper. Read PCM at
-  24 kHz in 0.1 s pieces. Chunks are spoken in order; the queue is tagged with a generation number so an
+- **Voice**: Phonon `phonon-31m-en`, voice Maeve (en-GB). Spark ran it through the `ptts-openai-server` helper and
+  read PCM at 24 kHz in 0.1 s pieces; Sosia runs it in process and takes each 80 ms chunk as it is made
+  (plan 04). Chunks are spoken in order; the queue is tagged with a generation number so an
   interrupt drops everything queued.
 - **Trim** (`SpeechTrim.cs`): cut silence below −50 dBFS; keep 50 ms lead-in on the first chunk and 150 ms
   tail.

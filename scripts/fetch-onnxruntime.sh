@@ -13,8 +13,10 @@ name="onnxruntime-osx-arm64-$version"
 url="https://github.com/microsoft/onnxruntime/releases/download/v$version/$name.tgz"
 out="$root/Vendor/onnxruntime.xcframework"
 stamp="$root/Vendor/onnxruntime.version"
+# Bumped when the wrapper's layout changes, so an older wrapper is rebuilt.
+layout="2"
 
-if [ -d "$out" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$version" ]; then
+if [ -d "$out" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$version layout $layout" ]; then
   echo "fetch-onnxruntime: $version already in Vendor/"
   exit 0
 fi
@@ -36,15 +38,18 @@ fi
 
 tar -xzf "$work/ort.tgz" -C "$work"
 release="$work/$name"
-mkdir -p "$work/lib" "$work/Headers"
+# The headers sit in Headers/onnxruntime/, not loose in Headers/: SwiftPM copies every binary target's headers
+# into one include folder, and another package's loose module.modulemap (PhononCore's) would collide with ours.
+# Clang still finds the module map in a folder named after the module.
+mkdir -p "$work/lib" "$work/Headers/onnxruntime"
 cp "$release/lib/libonnxruntime.$version.dylib" "$work/lib/libonnxruntime.dylib"
 install_name_tool -id @rpath/libonnxruntime.dylib "$work/lib/libonnxruntime.dylib" 2>/dev/null
 # install_name_tool breaks the linker's ad hoc signature; an arm64 library must be signed to load.
 codesign --force --sign - "$work/lib/libonnxruntime.dylib" 2>/dev/null
 # Every header: onnxruntime_c_api.h includes its neighbours.
 cp "$release"/include/onnxruntime_*.h "$release"/include/*.inc "$release/include/coreml_provider_factory.h" \
-  "$work/Headers/"
-cat >"$work/Headers/module.modulemap" <<'EOF'
+  "$work/Headers/onnxruntime/"
+cat >"$work/Headers/onnxruntime/module.modulemap" <<'EOF'
 module onnxruntime {
   header "onnxruntime_c_api.h"
   export *
@@ -58,5 +63,5 @@ xcodebuild -create-xcframework -library "$work/lib/libonnxruntime.dylib" -header
 # The licence and notices travel with the library (MIT).
 mkdir -p "$root/Vendor/onnxruntime-licences"
 cp "$release/LICENSE" "$release/ThirdPartyNotices.txt" "$root/Vendor/onnxruntime-licences/"
-echo "$version" >"$stamp"
+echo "$version layout $layout" >"$stamp"
 echo "fetch-onnxruntime: $version ready in Vendor/onnxruntime.xcframework"

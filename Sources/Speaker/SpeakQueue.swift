@@ -1,0 +1,164 @@
+// The speaking loop of Spark's backend/src/Spark.App/Voice/VoiceCall.cs, without the call around it
+// (docs/research/speaking-and-audio.md §1).
+
+import AudioIO
+
+/// Speaks a reply as it streams in: chunks it, makes each chunk speakable, has the voice say it, trims the silence
+/// and queues the audio, one chunk at a time and in order.
+///
+/// Each reply is a generation. `beginReply()` starts a new one and `interrupt()` ends the current one; chunks of an
+/// older generation are skipped, even ones queued late, and the chunk being made is cancelled.
+///
+/// Call `close()` when done: until then its worker keeps it, its voice and its playback alive.
+public actor SpeakQueue {
+  public enum Event: Sendable, Equatable {
+    /// The reply's first audio is queued to play.
+    case firstAudio(reply: Int)
+    /// All of the reply's audio is queued; it has finished once playback passes `mark`.
+    case replyQueued(reply: Int, mark: Int)
+    /// The voice failed on a chunk. That chunk is skipped; the rest of the reply goes on.
+    case voiceFailed(reply: Int)
+  }
+
+  private struct Chunk: Sendable {
+    let reply: Int
+    /// Nil marks the reply's end.
+    let text: String?
+  }
+
+  public nonisolated let events: AsyncStream<Event>
+  private let eventSink: AsyncStream<Event>.Continuation
+  private let chunks: AsyncStream<Chunk>
+  private let chunkSink: AsyncStream<Chunk>.Continuation
+  private let voice: any TextToSpeech
+  private let playback: Playback
+
+  /// The reply being spoken; 0 before the first.
+  public private(set) var reply = 0
+  private var chunker = ReplyChunker()
+  /// The reply whose first chunk has gone to the voice, so its later chunks keep their lead-in. As in Spark, this is
+  /// set before the chunk is made, whether or not it gives any audio.
+  private var spokenReply = 0
+  /// The reply whose `firstAudio` has been sent.
+  private var announcedReply = 0
+  private var speaking: Task<Bool, Never>?
+  private var worker: Task<Void, Never>?
+
+  public init(voice: any TextToSpeech, playback: Playback) {
+    self.voice = voice
+    self.playback = playback
+    (events, eventSink) = AsyncStream.makeStream(of: Event.self)
+    (chunks, chunkSink) = AsyncStream.makeStream(of: Chunk.self)
+  }
+
+  /// Starts a new reply, leaving any earlier one unsaid: what's left of it fades out. Returns its number, for `text`
+  /// and `endOfReply`.
+  @discardableResult
+  public func beginReply() -> Int {
+    endCurrentReply()
+    if playback.isPlaying { playback.interrupt() }
+    return reply
+  }
+
+  /// More of the reply's text, as it streams. Ignored if `reply` is not the current one.
+  public func text(_ text: String, reply: Int) {
+    guard reply == self.reply else { return }
+    enqueue(chunker.push(text))
+  }
+
+  /// One message of the reply is complete (more may follow, after a tool runs): says what's held back.
+  public func endOfMessage(reply: Int) {
+    guard reply == self.reply else { return }
+    enqueue(chunker.flush())
+  }
+
+  /// The reply is complete. `replyQueued` follows once all of it is queued to play.
+  public func endOfReply(reply: Int) {
+    guard reply == self.reply else { return }
+    enqueue(chunker.flush())
+    send(Chunk(reply: reply, text: nil))
+  }
+
+  /// Stops speaking at once: the chunk being made is cancelled, the rest of the reply is skipped and what's playing
+  /// fades out. Text for the interrupted reply is ignored from here on.
+  public func interrupt() {
+    endCurrentReply()
+    playback.interrupt()
+  }
+
+  /// Stops for good.
+  public func close() {
+    interrupt()
+    chunkSink.finish()
+    worker?.cancel()
+    eventSink.finish()
+  }
+
+  private func endCurrentReply() {
+    reply += 1
+    chunker = ReplyChunker()
+    // Cancelled before any `playback.interrupt()`, so `Playback.play` sees one or the other.
+    speaking?.cancel()
+  }
+
+  private func enqueue(_ texts: [String]) {
+    for text in texts { send(Chunk(reply: reply, text: text)) }
+  }
+
+  private func send(_ chunk: Chunk) {
+    if worker == nil { worker = Task { await self.run() } }
+    chunkSink.yield(chunk)
+  }
+
+  private func run() async {
+    for await chunk in chunks {
+      guard chunk.reply == reply else { continue }
+      guard let text = chunk.text else {
+        eventSink.yield(.replyQueued(reply: chunk.reply, mark: playback.queued))
+        continue
+      }
+      let spoken = Speakable.from(text)
+      if spoken.isBlank { continue }
+      let first = spokenReply != chunk.reply
+      spokenReply = chunk.reply
+      let announce = announcedReply != chunk.reply
+      let task = Task { [voice, playback, eventSink] in
+        var started = false
+        do {
+          try await Self.say(spoken, voice: voice, playback: playback, firstOfReply: first) {
+            started = true
+            if announce { eventSink.yield(.firstAudio(reply: chunk.reply)) }
+          }
+        } catch {
+          // A cancelled chunk was interrupted, not failed.
+          if !Task.isCancelled && !(error is CancellationError) {
+            eventSink.yield(.voiceFailed(reply: chunk.reply))
+          }
+        }
+        return started
+      }
+      speaking = task
+      if await task.value { announcedReply = chunk.reply }
+      speaking = nil
+    }
+  }
+
+  /// Has `voice` say `text` and queues the audio as it comes, trimmed. `firstQueued` runs once the first of it is
+  /// queued, if any is; audio cut off by an interrupt doesn't count.
+  private nonisolated static func say(
+    _ text: String, voice: any TextToSpeech, playback: Playback, firstOfReply: Bool,
+    firstQueued: () -> Void
+  ) async throws {
+    var trim = try SpeechTrim(sampleRate: Playback.sampleRate, firstOfTurn: firstOfReply)
+    var queued = false
+    func play(_ bytes: [UInt8]) async throws {
+      try Task.checkCancellation()
+      guard !bytes.isEmpty else { return }
+      guard await playback.play(PCM16.floats(bytes)) != nil else { throw CancellationError() }
+      if !queued { firstQueued() }
+      queued = true
+    }
+    for try await piece in voice.speak(text) { try await play(try trim.push(piece)) }
+    try await play(trim.end())
+  }
+}

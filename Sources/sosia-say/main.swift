@@ -1,0 +1,131 @@
+// sosia-say: speaks text through Sosia's speaking path, for development (plan 04). Not bundled in the app.
+//   swift run sosia-say [--voice apple|phonon] [--voice-processing] [--silent] [--cold] [--runs N] [text…]
+// With no text, reads standard input. Prints the time from text to first audio for each run.
+//   --silent            plays nothing; only times the voice
+//   --cold              doesn't ready the voice first, so the first run includes loading it
+//   --voice-processing  turns on the echo canceller and the microphone, and reports the 16 kHz frames it heard
+import AudioIO
+import Foundation
+import Speaker
+
+func option(_ name: String) -> String? {
+  let arguments = CommandLine.arguments
+  guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+  return arguments[index + 1]
+}
+
+func flag(_ name: String) -> Bool { CommandLine.arguments.contains(name) }
+
+func report(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+
+let valued: Set = ["--voice", "--runs"]
+var words: [String] = []
+var skip = false
+for argument in CommandLine.arguments.dropFirst() {
+  if skip {
+    skip = false
+  } else if valued.contains(argument) {
+    skip = true
+  } else if !argument.hasPrefix("--") {
+    words.append(argument)
+  }
+}
+var text = words.joined(separator: " ")
+if text.isEmpty {
+  text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+}
+guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+  report("sosia-say: nothing to say.")
+  exit(2)
+}
+
+guard let choice = VoiceChoice(rawValue: option("--voice") ?? VoiceChoice.apple.rawValue) else {
+  report("sosia-say: --voice is one of \(VoiceChoice.allCases.map(\.rawValue).joined(separator: ", ")).")
+  exit(2)
+}
+let runs = max(1, Int(option("--runs") ?? "1") ?? 1)
+let silent = flag("--silent")
+
+let voice = choice.make()
+let playback = Playback()
+var engine: AudioEngine?
+var drain: Task<Void, Never>?
+var listening: Task<Int, Never>?
+let opened = ContinuousClock.now
+if silent {
+  // Nothing plays: render the queue away as fast as it fills, so `play` never waits for room.
+  drain = Task.detached {
+    var buffer = [Float](repeating: 0, count: 2_400)
+    while !Task.isCancelled {
+      buffer.withUnsafeMutableBufferPointer { playback.render(into: $0) }
+      try? await Task.sleep(for: .milliseconds(1))
+    }
+  }
+} else {
+  let audio = AudioEngine(voiceProcessing: flag("--voice-processing"), playback: playback)
+  do {
+    try await audio.start()
+  } catch {
+    report("sosia-say: audio didn't start: \(error)")
+    exit(1)
+  }
+  engine = audio
+  if flag("--voice-processing") {
+    // Counts what the microphone side delivers, to check it gives 16 kHz frames with voice processing on.
+    listening = Task {
+      var samples = 0
+      for await frame in audio.frames { samples += frame.count }
+      return samples
+    }
+  }
+}
+
+report("Voice: \(voice.name)")
+if !flag("--cold") {
+  let loading = ContinuousClock.now
+  do {
+    try await voice.prepare()
+    report("Ready after \((ContinuousClock.now - loading).formatted(.units(allowed: [.milliseconds])))")
+  } catch {
+    report("sosia-say: the voice didn't load: \(error)")
+  }
+}
+let queue = SpeakQueue(voice: voice, playback: playback)
+
+/// Starts one run: the whole text as one reply.
+func begin() async -> (reply: Int, started: ContinuousClock.Instant) {
+  let started = ContinuousClock.now
+  let reply = await queue.beginReply()
+  await queue.text(text, reply: reply)
+  await queue.endOfReply(reply: reply)
+  return (reply, started)
+}
+
+var run = 1
+var current = await begin()
+speaking: for await event in queue.events {
+  switch event {
+  case .firstAudio(current.reply):
+    let elapsed = ContinuousClock.now - current.started
+    report("Run \(run): first audio after \(elapsed.formatted(.units(allowed: [.milliseconds])))")
+  case .voiceFailed(current.reply):
+    report("Run \(run): the voice failed on a chunk.")
+  case .replyQueued(current.reply, let mark):
+    if !silent { await playback.waitUntilPlayed(mark) }
+    if run == runs { break speaking }
+    run += 1
+    current = await begin()
+  default:
+    break
+  }
+}
+// Let the last of the audio leave the speakers.
+if !silent { try? await Task.sleep(for: .milliseconds(200)) }
+drain?.cancel()
+await queue.close()
+await engine?.stop()
+if let listening {
+  let heard = Double(await listening.value) / Double(listeningSampleRate)
+  let open = (ContinuousClock.now - opened) / .seconds(1)
+  report(String(format: "Microphone: %.1f s of 16 kHz audio in %.1f s", heard, open))
+}

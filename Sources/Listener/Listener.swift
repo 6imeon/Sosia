@@ -1,4 +1,5 @@
 // Ported from Spark: backend/src/Spark.Speech/Listening/Listener.cs, line by line. Same settings (SPEC §6.1).
+import AudioIO
 import Foundation
 import SpeechModels
 
@@ -18,7 +19,8 @@ import SpeechModels
 /// from there, so each pass stays short. Time is counted in samples heard, not on the clock, so the decisions follow the
 /// audio exactly however it arrives. Not for concurrent use: one owner feeds it.
 public final class Listener {
-  public static let sampleRate = 16_000
+  /// 16 kHz: AudioIO's frames, and what every model here takes.
+  public static let sampleRate = listeningSampleRate
   private static let window = 512
   private static let confidence: Float = 0.7
   private static let confidenceWhileAssistantSpeaks: Float = 0.85

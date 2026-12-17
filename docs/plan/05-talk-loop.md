@@ -68,5 +68,8 @@ once. The island shows the state and the words. This is SPEC Phase 1, "talk".
   usage warning shown once per window, not spoken; after a killed process, the fresh one gets a
   `shouldQuery: false` summary of the conversation; consider flushing the Speaker at `content_block_start`
   (tool use) if the gap before `toolStarted` is heard
+- [ ] From plan 04's review: `SpeakQueue` reports where each chunk's audio ends (a mark per chunk), so the
+  barge-in note can name the words actually played; read the voice from `SosiaSettings.voice` (`VoiceChoice`)
+  and `prepare()` it at launch; watch `AudioEngine.running` and say so when audio stops
 - [ ] Run `sosia-code-review` against this plan; fix the findings or record why not
 - [ ] Commit and push (no recordings, secrets or personal data staged)
