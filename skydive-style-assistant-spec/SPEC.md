@@ -1,6 +1,6 @@
 # Sosia — a Skydive-style voice assistant for the Mac — build spec
 
-Status: draft 1, 17 December 2026. Written to be handed to Claude in VS Code and built from.
+Status: draft 2, 17 December 2026. Written to be handed to Claude in VS Code and built from.
 Name: **Sosia** (S-O-S-I-A; Latin for a double, someone who stands in for you). Chosen 17 December 2026.
 It has not been through a trademark check. This document mostly calls it "the assistant".
 
@@ -20,7 +20,8 @@ are already doing: a small presence at the top of the screen, a second pointer, 
 - Sees the screen and acts in any Mac app.
 - Feels immediate. First spoken word within about a second of you finishing. First action soon after.
 - Small and quick: a native app of a few megabytes plus models fetched on first run.
-- The reasoning model is swappable: Claude first, OpenAI behind the same interface.
+- The way it reaches Claude is swappable: Claude Code on the Max plan first, the Claude API behind the same
+  interface.
 - Safe by construction: asks before sending, deleting, paying or submitting; stops instantly; your own input
   always wins.
 
@@ -112,7 +113,7 @@ private and there is no licence, so it gives ideas, not code.
 | Speech stack | Port Spark's listener and reply code to Swift, keep the models | It is the tuned, tested version. |
 | Speech-to-text | Parakeet TDT 0.6B v3 first; benchmark Apple's SpeechAnalyzer | Parity first, then see if the built-in one is good enough to drop 670 MB. |
 | Text-to-speech | Gradium Phonon, run as a local helper process | Already chosen and tuned; first audio in 13–38 ms. |
-| Reasoning | Behind a `Brain` protocol. **Claude first**, OpenAI Realtime second | Claude is stronger at computer control and tools; see section 7. |
+| Reasoning | Claude, behind a `Brain` protocol. **Claude Code on the Max plan first**, Claude API second | Runs on the subscription today with no API key; the API adds batched computer actions. See section 7. |
 | Seeing | Accessibility tree first, screen frames second | Text is faster and cheaper than pixels. |
 | Acting | Accessibility actions first, synthetic mouse and keys second | Faster, exact, and doesn't take your pointer. |
 | Look | **Look 1 (Edge)**; see section 10 | Chosen 17 December 2026: it looks best, and it is closest to Skydive. |
@@ -163,7 +164,7 @@ So: an app of roughly 80 MB that fetches about 700 MB once. If Apple's recognise
   microphone ─► AudioIO ─► Listener ─► turn text ─┐                                             │
   (echo-cancelled)  ▲      (VAD, Smart Turn, ASR) │                                             │
                     │                             ▼                                             │
-  speaker ◄─ AudioIO ◄─ Speaker ◄── words ──── Brain ◄──► Claude API  /  OpenAI Realtime        │
+  speaker ◄─ AudioIO ◄─ Speaker ◄── words ──── Brain ◄──► Claude Code  /  Claude API            │
               (playback) (chunk, clean, TTS)      ▲ │                                           │
                                                   │ └─ tool calls ─► Safety gate ─► Hands ──► your apps
   screen ─► Eyes (frames + accessibility tree) ───┘                     │        (AX, events)   │
@@ -181,7 +182,7 @@ Swift packages, one per box, so each can be built and tested alone:
 | `SpeechModels` | Silero VAD, Smart Turn, Parakeet (features, decoder) on ONNX Runtime | `Spark.Speech/Models`, `Spark.Speech/Audio` |
 | `Listener` | The turn-taking state machine; emits speech start, early words, turn end, interrupt | `Spark.Speech/Listening` |
 | `Speaker` | Reply chunker, text clean-up for speech, trim, TTS client, playback queue with interrupt | `Spark.App/Voice` |
-| `Brain` | Protocol plus `ClaudeBrain`, `OpenAIRealtimeBrain`; conversation state; tool loop | New |
+| `Brain` | Protocol plus `ClaudeCodeBrain` (Max plan), `ClaudeAPIBrain`; the tool server; tool loop | New, with launch code from Lathe |
 | `Eyes` | ScreenCaptureKit stream, latest-frame store, accessibility snapshots | New |
 | `Hands` | Accessibility actions, synthetic events, the ghost pointer's position | New |
 | `Safety` | Risk rules, confirm gate, stop, input priority, action log | New |
@@ -262,29 +263,71 @@ struct TurnInput { var text: String?; var audio: AudioChunk?; var frame: ScreenF
 enum BrainEvent { case words(String); case audio(AudioChunk); case toolCalls([ToolCall]); case done }
 ```
 
-### 7.1 Path A — Claude, cascaded (build this first)
+### 7.1 Two Claude brains (decided 17 December 2026)
 
 Claude has no audio or realtime API, so speech is handled locally on both sides: local recogniser → Claude →
-local voice. That is exactly the stack we already have tuned.
+local voice. That is exactly the stack we already have tuned. **Speech stays on the Mac.**
 
-- **Endpoint**: `POST /v1/messages`, streaming, raw HTTP (there is no official Swift SDK).
-- **Model**: start with `claude-opus-5-5`, effort `low`, and try fast mode (`speed: "fast"`). Benchmark
-  `claude-sonnet-5-5` and `claude-haiku-5-5` in Phase 0 and choose on measured time-to-first-token and task
-  success. Thinking cannot be turned off on Opus 5.5; effort is the control.
+Both brains are Claude. They differ only in how Sosia reaches it. Both sit behind the `Brain` protocol and use
+the same tools (7.4), so `Listener`, `Speaker`, `Eyes`, `Hands`, `Safety` and `Overlay` don't care which one
+is running.
+
+| | Path A: Claude Code on the Max plan | Path B: Claude API |
+|---|---|---|
+| Pays with | The owner's Max subscription limits | An API key; Max's monthly API credits cover it up to their limit |
+| Available now | Yes | No, until an API key is created (claim the credits in the Claude Console) |
+| Computer control | Sosia's own tools only | `computer_toolset`, with batched actions, plus Sosia's tools |
+| History and cache | Owned by Claude Code | Owned by Sosia |
+| Build | First | Second; compare on the section 9 targets |
+
+**Model** (both): start with `claude-opus-5-5`, effort `low`. Benchmark `claude-sonnet-5-5` and
+`claude-haiku-5-5` in Phase 0 and choose on measured time-to-first-token and task success. Thinking cannot be
+turned off on Opus 5.5; effort is the control. Fast mode (`speed: "fast"`) is an API setting; check whether
+Claude Code exposes it.
+
+### 7.2 Path A — Claude Code on the Max plan (build first)
+
+Runs on the owner's Max subscription with no API key. Research and reasoning are in
+`docs/research/claude-subscription-connection.md`.
+
+- **One process per conversation.** At wake, start one unmodified `claude -p` with
+  `--input-format stream-json --output-format stream-json --include-partial-messages`, and keep it running
+  for the whole conversation. Each recognised turn is written as one user frame. Text deltas go straight to the
+  `Speaker`.
+- **Only Sosia's tools.**
+  - Claude Code's own tools are off: `--tools ""`, plus `--restricted` as a second fence.
+  - Sosia's tools come from `--mcp-config`, naming the Sosia binary run in MCP-server mode. That server
+    forwards each call to the running app over a Unix socket protected by a per-run secret.
+  - Also set: `--strict-mcp-config`, `--setting-sources ""`, `--allowedTools mcp__sosia__*`,
+    `--permission-prompts none`, `--system-prompt-file`.
+- **The login stays in Claude Code.** Sosia never reads, stores or forwards it. Sosia does **not** use Lathe's
+  relay design (`ANTHROPIC_BASE_URL` pointed at a local server).
+- **Taken from Lathe** (`~/Downloads/lathe/shell/Sources/LatheCore/ClaudeCli.swift`):
+  - the environment allowlist (no `ANTHROPIC_API_KEY`, proxy or `CLAUDE_CODE_*` variables);
+  - an empty working directory;
+  - `posix_spawn` in its own process group, with one kill;
+  - the minimum-version check;
+  - the sign-in, model-list and usage reads;
+  - plan-limit messages in plain words, with the reset time.
+- **No `computer_toolset`** on this path. Screenshot, click, type, key and scroll are Sosia's own tools (7.4).
+- **Interrupt.** Barge-in and Esc-Esc send an `interrupt` control request. If that is too slow, kill the
+  process group and restart with `--resume`.
+- **Heard words.** Claude Code owns the history, so it can't be trimmed after an interrupt (6.3). Instead, the
+  next user frame says where the user cut in.
+- **Unknowns**, measured in Phase 0: time to first token through the CLI; whether images from MCP tools reach
+  the model; interrupt time; many tool steps without a prompt.
+
+### 7.3 Path B — Claude Messages API (build second)
+
+Needs an API key. The Max plan includes monthly API credits that cover the Messages API; claim them in the
+Claude Console.
+
+- **Endpoint**: `POST /v1/messages`, streaming, raw HTTP (there is no official Swift SDK). The key lives in
+  the Keychain.
 - **Computer control**: add `{"type": "computer_toolset_20260801"}` to `tools`. No beta header. It gives
   screenshot, zoom, clicks, drag, scroll, type, key and wait. Coordinates are in the pixel space of the
   screenshot you sent. **It can return several actions in one response, to be run in order.** That is the
-  single biggest speed-up available.
-- **Our own tools**, alongside it:
-
-  | Tool | Purpose |
-  |---|---|
-  | `ui_snapshot(scope)` | The focused window's accessibility tree as compact text, each element with a short id, role, label, value and frame |
-  | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
-  | `open(app or url)` | Launch or switch |
-  | `point(x, y, label?)`, `highlight(rect, label?)`, `clear_marks()` | Draw on the overlay to show the user something |
-  | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
-
+  single biggest speed-up available, and the main reason to build this path.
 - **History**: keep it append-only. On current models, removing old screenshots from history invalidates the
   thinking blocks that follow. Use prompt caching on the system prompt and tools; try the message threads beta
   (`message-threads-2026-08-12`) to send only new messages each turn.
@@ -295,28 +338,21 @@ local voice. That is exactly the stack we already have tuned.
 - Check the exact request shapes against the computer use page in Claude's docs before coding; this section
   records what was read on 17 December 2026.
 
-### 7.2 Path B — OpenAI Realtime, speech-to-speech (build second)
+### 7.4 Sosia's tools (both paths)
 
-`gpt-realtime-2.1` takes audio, text and images and returns audio and text, with function calling, over WebRTC
-or WebSocket. The model hears you directly and speaks directly, so our recogniser and voice are bypassed.
+| Tool | Purpose |
+|---|---|
+| `ui_snapshot(scope)` | The focused window's accessibility tree as compact text, each element with a short id, role, label, value and frame |
+| `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
+| `open(app or url)` | Launch or switch |
+| `point(x, y, label?)`, `highlight(rect, label?)`, `clear_marks()` | Draw on the overlay to show the user something |
+| `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
+| `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
-- For: lowest voice latency; natural interruption handled by the model.
-- Against: weaker at long, structured tool use (community reports); it speaks its own paraphrase, so we lose
-  control of exactly what is said (Spark rejected speech-to-speech for this reason); screen frames go in as
-  images, not video; a separate provider's safety and data terms.
-- Shape: same `Brain` protocol. `TurnInput.audio` streams mic audio; tool calls come back as function calls;
-  our `Hands`, `Eyes`, `Safety` and `Overlay` are unchanged.
-- OpenAI also lists a newer full-duplex "Live" endpoint. Not verified; check before relying on it.
+### 7.5 Not doing: speech-to-speech
 
-### 7.3 Path C — both (later, only if needed)
-
-A fast voice model holds the conversation and hands computer tasks to Claude as a tool. Two models means two
-bills and a seam where context is lost. Don't build it until A and B have been measured.
-
-### 7.4 Recommendation
-
-Build A. It reuses everything that's tuned, keeps audio on the machine, and puts the strongest computer-control
-model in the loop. Keep B behind the same protocol so it can be tried in an afternoon once A works.
+OpenAI Realtime (`gpt-realtime-2.1`) and any other speech-to-speech model would send your audio off the Mac.
+Speech stays on the Mac, so they are out, and so is the old idea of a voice model handing tasks to Claude.
 
 ## 8. Eyes and hands
 
@@ -428,8 +464,8 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **Permissions**: Microphone, Screen Recording, Accessibility. Onboarding asks for each when first needed and
   explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
-- **What leaves the machine.** Path A: your words as text, accessibility text and screen frames go to
-  Anthropic; audio never leaves. Path B: audio and frames go to OpenAI. Nothing is stored locally beyond the
+- **What leaves the machine.** Either path: your words as text, accessibility text and screen frames go to
+  Anthropic; audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing
@@ -454,11 +490,13 @@ This thing can click anything you can. Treat that as the main design problem, no
 2. Speech-to-text on this Mac: Parakeet on ONNX Runtime vs a Core ML build vs Apple's SpeechAnalyzer. Latency
    and word errors on speechy's clips.
 3. Brain latency: time to first token and to first tool call, with one screenshot and one snapshot attached,
-   for Opus 5.5 (low, fast mode), Sonnet 5.5, Haiku 5.5 and gpt-realtime-2.1.
+   for Opus 5.5 (low), Sonnet 5.5 and Haiku 5.5, through Claude Code on the Max plan (Path A). Also on Path A:
+   whether MCP images reach the model, interrupt time, and many tool steps without a prompt. Repeat through the
+   API (Path B, with fast mode) once a key exists.
 4. Accessibility coverage: how complete is the tree in the ten apps that matter most?
 5. Overlay: a panel that is click-through, above full-screen apps, and absent from capture.
 
-**Phase 1 — talk.** Shortcut, AudioIO, Listener, recogniser, ClaudeBrain (text only), Speaker, interrupt,
+**Phase 1 — talk.** Shortcut, AudioIO, Listener, recogniser, ClaudeCodeBrain (text only), Speaker, interrupt,
 minimal overlay. Done when speechy's suite scores at least as well as Spark does.
 
 **Phase 2 — see.** Screen stream, accessibility snapshots, `point` and `highlight`. Done when it can answer
@@ -468,10 +506,12 @@ minimal overlay. Done when speechy's suite scores at least as well as Spark does
 email-reply story from the mock-ups, stopping before Send.
 
 **Phase 4 — feel.** Early start, batching, speak-while-acting, progress lines, history trimmed to heard
-words. Done when the targets in section 9 are met.
+words. Add ClaudeAPIBrain and compare the two paths on the section 9 targets. Done when the targets are met on
+at least one path.
 
-**Phase 5 — finish.** Onboarding, settings, chosen look polished, signing and notarisation, updates, OpenAI
-brain.
+**Phase 5 — finish.** Settings, Edge polished, signing with a stable developer identity so macOS keeps the
+permissions. It is just for the owner for now, so onboarding stays minimal and notarisation and an update
+channel wait until it is handed to others.
 
 ## 14. Licences
 
@@ -490,10 +530,11 @@ brain.
 
 1. Settled 17 December 2026: Spark and speechy are the owner's own, so their code and orb are used directly.
 2. Settled 17 December 2026: Look 1, Edge.
-3. Claude only to start, or both brains from the beginning?
-4. Must speech stay on the machine? If yes, Path B is out.
-5. Which apps matter most? That sets the Phase 0 accessibility test and the end-to-end task list.
-6. Just for you, or to hand to others? That decides how much onboarding, signing and updating is needed.
+3. Settled 17 December 2026: both, Claude Code on the Max plan first, then the Claude API (section 7).
+4. Settled 17 December 2026: speech stays on the Mac, so speech-to-speech models are out (7.5).
+5. Which apps matter most? Not decided. Phase 0 research proposes a list for the owner to confirm; it sets the
+   accessibility test and the end-to-end task list.
+6. Settled 17 December 2026: just for the owner for now (see Phase 5).
 7. The name Sosia is settled for now. If this is ever sold publicly, get it trademark-checked first.
 
 ## 16. Where to look
@@ -509,6 +550,6 @@ brain.
 | Tuning history and numbers | `~/Downloads/speechy/docs/`, `config/profiles/` |
 | Test scenarios and scorer | `~/Downloads/speechy/scenarios/`, `sim/src/speechy_sim/` |
 | Claude computer use | Claude API docs, "Computer use tool" |
-| OpenAI Realtime | OpenAI API docs, "Realtime" |
+| Claude on the subscription | `docs/research/claude-subscription-connection.md`; `~/Downloads/lathe/shell/Sources/LatheCore/ClaudeCli.swift` |
 
 Do not read or copy secrets from either repo (`speechy/.env`, `Spark/backend/.poc/`).
