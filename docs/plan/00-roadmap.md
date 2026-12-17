@@ -19,7 +19,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 |---|---|---|---|---|
 | 01 | `01-foundation.md` | Package, app bundle, signing, menu bar, ⌃Space, Esc-Esc, permissions, plain overlay panels | — | Built; owner checks pending |
 | 02 | `02-brain.md` | Claude Code brain on the Max plan, Sosia's tool channel, a text chat harness | 01 | Done: reviewed, committed |
-| 03 | `03-listening.md` | ONNX Runtime, the three speech models, Spark's listener ported with its tests | 01 | Planned |
+| 03 | `03-listening.md` | ONNX Runtime, the three speech models, Spark's listener ported with its tests | 01 | Done: reviewed, committed |
 | 04 | `04-speaking-and-audio.md` | Echo-cancelled AudioIO, Spark's reply side ported, text-to-speech | 01 | Planned, waits on research |
 | 05 | `05-talk-loop.md` | Voice in, voice out: Listener → Brain → Speaker, interrupt, states on the overlay | 02, 03, 04 | Planned |
 | 06 | `06-eyes-hands-safety.md` | Accessibility snapshots, screen frames, actions, the confirm gate, stop, input priority, action log | 02, 05 | Planned |

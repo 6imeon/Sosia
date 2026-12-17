@@ -1,0 +1,48 @@
+// Ported from Spark: backend/src/Spark.Speech/Listening/ListenEvent.cs. Same events; Spark's JSON names dropped.
+
+/// What the listener heard and decided. `atMs` is when, in milliseconds of audio heard since listening began. Only
+/// `words` and `turnEnded` carry what the person said: never log them. `description` leaves the words out.
+public enum ListenEvent: Sendable, Equatable, CustomStringConvertible {
+  /// Speech began 0.2 s ago: Listening.
+  case speechStarted(atMs: Int64)
+  /// 0.2 s of silence: a pause.
+  case speechStopped(atMs: Int64)
+  /// The words since the last pause, for the screen; `ms` is Parakeet's time.
+  case words(atMs: Int64, text: String, ms: Double)
+  /// Smart Turn's answer at a pause: finished above 0.5. `ms` is its time.
+  case turnDecision(atMs: Int64, finished: Bool, probability: Float, ms: Double)
+  /// The turn is over: its words go to the brain as the person's turn.
+  case turnEnded(atMs: Int64, text: String, reason: TurnEndReason)
+  /// Speech over the assistant's voice lasted 0.4 s and had two words or more: stop speaking; the turn goes on.
+  case interrupted(atMs: Int64)
+  /// Speech over the assistant's voice that didn't interrupt (a backchannel, or echo): its words are dropped.
+  case speechIgnored(atMs: Int64)
+
+  public var atMs: Int64 {
+    switch self {
+    case .speechStarted(let at), .speechStopped(let at), .interrupted(let at), .speechIgnored(let at): at
+    case .words(let at, _, _), .turnDecision(let at, _, _, _), .turnEnded(let at, _, _): at
+    }
+  }
+
+  public var description: String {
+    switch self {
+    case .speechStarted(let at): "\(at) speech started"
+    case .speechStopped(let at): "\(at) speech stopped"
+    case .words(let at, _, let ms): "\(at) words (\(Int(ms)) ms)"
+    case .turnDecision(let at, let finished, let probability, _): "\(at) decision \(finished) \(probability)"
+    case .turnEnded(let at, _, let reason): "\(at) turn ended (\(reason))"
+    case .interrupted(let at): "\(at) interrupted"
+    case .speechIgnored(let at): "\(at) speech ignored"
+    }
+  }
+}
+
+public enum TurnEndReason: String, Sendable {
+  /// Smart Turn said finished.
+  case smartTurn
+  /// Smart Turn said unfinished, but the words end a sentence, and 0.3 s passed.
+  case finishedSentence
+  /// 3 s of silence, whatever Smart Turn said.
+  case silence
+}

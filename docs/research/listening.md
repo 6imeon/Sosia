@@ -443,6 +443,61 @@ Then load with `Bundle.module.url(forResource: "Fixtures", withExtension: nil)!.
 - **For the prototype**, the script can copy the files from Spark's `backend/.models/speech/`, since they already match these hashes. An in-app downloader with progress can wait until Phase 5.
 - **A models manifest** (Swift constant or JSON) lists path, size, SHA-256 and URL for each file, as in Spark's `models.lock`. Credit Parakeet (CC-BY-4.0) in the app's About or licences file.
 
+## 8. Benchmark: Parakeet against SpeechAnalyzer (plan 03, 2026-12-17)
+
+`SpeechBench` (`swift run -c release SpeechBench`) ran both recognisers on speechy's 27 clips, with 3 runs per clip, on an M3 Pro with macOS 26.6.2 and a release build.
+
+- **Parakeet** is Sosia's own port through ONNX Runtime 1.32.0, already loaded and warmed.
+- **SpeechAnalyzer** uses `SpeechTranscriber`, en-GB, the `.transcription` preset, with a new analyzer per pass, as in §4.2.
+- **Word errors** use a Swift port of speechy's `normalize` and a word-level edit distance, so the results score as jiwer would. No vocabulary was applied.
+
+| | Parakeet TDT 0.6B v3 int8 | SpeechAnalyzer |
+|---|---|---|
+| Word errors (213 words) | 11 (5.2%) | 6 (2.8%) |
+| Errors left after removing one empty fragment and one joined name | 3 (1.4%) | 6 (2.8%) |
+| Median time per pass | 59 ms (27 ms per second of audio) | 77 ms after the last sample |
+| Slowest pass | 94 ms (3.9 s clip) | 139 ms |
+| Including setup and feeding | (already loaded) | 107 ms median |
+
+The other two models, from the same release build:
+
+| Model | Median |
+|---|---|
+| Smart Turn, one 8 s window | 51 ms |
+| Silero, one 32 ms window | 0.08 ms |
+
+Debug builds are about 25 times slower in the Swift feature code. For example, Smart Turn took 1.4 s in `swift test`. Time only release builds.
+
+### Where the errors came from
+
+- **Parakeet:**
+  - It returned nothing for one 2 s fragment that starts mid-phrase (6 of its 11 errors). The listener never sends a fragment on its own: Parakeet hears the whole turn at each pause, so this matters less than the count suggests.
+  - It wrote one company name as a single word (2 errors). The listener's `Vocabulary` restores that.
+  - It heard "Wales" as "whales" (as SpeechAnalyzer did) and wrote "mm-hm" as "Mm.".
+- **SpeechAnalyzer:**
+  - It heard "whales" and "Bass" for "Wales" and "Bath".
+  - It heard "some ideas" as "Make some ideas".
+  - It heard the backchannel "mm-hm" as **"And move."**. Those are two words, which pass the 2-word interrupt gate: over the assistant's voice, it would be a false barge-in.
+
+### Punctuation at the end of fragments (the rule that matters, §4.3)
+
+| Fragment | Parakeet | SpeechAnalyzer | `SentenceEnd` reads it as |
+|---|---|---|---|
+| three pause clips that stop mid-phrase | no mark | `...` | unfinished, for both |
+| "…you could um" | no mark | ", um." | unfinished, for both ("um" is a trail-off word) |
+| Spark's "a reply to" fragment (§4.2) | no mark | `?` | **finished** for SpeechAnalyzer: a false cut-off |
+
+On speechy's clips, SpeechAnalyzer's ellipsis keeps the rule safe. On Spark's fragment it still writes `?`.
+
+### Decision, restated
+
+**Parakeet now.** It is faster per pass and already ported with exact parity. Its punctuation suits the finished-sentence rule, and it keeps backchannels short. SpeechAnalyzer is slightly more accurate on clean speech and saves a 670 MB download, but it would need two behaviour changes:
+
+- a sentence rule that doesn't trust `?` after a trail-off word;
+- a backchannel check that doesn't count "And move.".
+
+Revisit SpeechAnalyzer only if the core-v1 suite (§6, plan 05) says so.
+
 ## Recommendations for the plan
 
 ### Dependency

@@ -19,7 +19,8 @@ let package = Package(
   targets: [
     // The boxes from SPEC §5, one library each.
     .target(name: "AudioIO", swiftSettings: strict),
-    .target(name: "SpeechModels", swiftSettings: strict),
+    .target(
+      name: "SpeechModels", dependencies: ["onnxruntime"], resources: [.copy("Models")], swiftSettings: strict),
     .target(name: "Listener", dependencies: ["AudioIO", "SpeechModels"], swiftSettings: strict),
     .target(name: "Speaker", dependencies: ["AudioIO"], swiftSettings: strict),
     .target(name: "Safety", swiftSettings: strict),
@@ -34,10 +35,19 @@ let package = Package(
     .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
     // Development only, never bundled: a typed chat with the brain (plan 02).
     .executableTarget(name: "sosia-chat", dependencies: ["Brain"], swiftSettings: strict),
+    // Development only, never bundled: Parakeet against SpeechAnalyzer (plan 03).
+    .executableTarget(name: "SpeechBench", dependencies: ["SpeechModels"], swiftSettings: strict),
+    // ONNX Runtime 1.32.0, wrapped by scripts/fetch-onnxruntime.sh (plan 03). Not committed.
+    .binaryTarget(name: "onnxruntime", path: "Vendor/onnxruntime.xcframework"),
+    // Test only: Spark's speech fixtures, from Tests/Fixtures/local/ (scripts/fetch-fixtures.sh).
+    .target(
+      name: "SpeechTestSupport", dependencies: ["SpeechModels"], path: "Tests/SpeechTestSupport", swiftSettings: strict),
 
     .testTarget(name: "AudioIOTests", dependencies: ["AudioIO"], swiftSettings: strict),
-    .testTarget(name: "SpeechModelsTests", dependencies: ["SpeechModels"], swiftSettings: strict),
-    .testTarget(name: "ListenerTests", dependencies: ["Listener"], swiftSettings: strict),
+    .testTarget(
+      name: "SpeechModelsTests", dependencies: ["SpeechModels", "SpeechTestSupport"], swiftSettings: strict),
+    .testTarget(
+      name: "ListenerTests", dependencies: ["Listener", "SpeechModels", "SpeechTestSupport"], swiftSettings: strict),
     .testTarget(name: "SpeakerTests", dependencies: ["Speaker"], swiftSettings: strict),
     .testTarget(name: "SafetyTests", dependencies: ["Safety"], swiftSettings: strict),
     .testTarget(name: "EyesTests", dependencies: ["Eyes"], swiftSettings: strict),

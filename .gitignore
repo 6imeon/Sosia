@@ -29,3 +29,7 @@ xcuserdata/
 .env*
 __pycache__/
 *.pyc
+# Fetched by scripts (plan 03), never committed
+/Vendor/
+/Tests/Fixtures/local/
+*.part

@@ -208,8 +208,8 @@ Port these exactly. They were found by measurement, and small changes move the s
 | Hard end | 3 s of silence ends the turn whatever the model says |
 | Recogniser | Parakeet TDT 0.6B v3, int8 ONNX, 4 threads; 68–100 ms per turn on Apple silicon |
 | Audio kept before speech start | 1.0 s |
-| Early recognition | Fire 0.05 s after speech stops, about 150 ms before the stop is confirmed |
-| Keep words after | 10 s; longest turn 30 s |
+| Early recognition | Fire on the second window of the pause (at least 0.05 s in: 64 ms), 128 ms before the stop is confirmed |
+| Keep words after | 10 s; longest single recognition pass 30 s (a turn has no length limit) |
 | Padding | No trailing zeros. Restore vocabulary after decoding |
 | Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm") |
 | Warm-up | Run each model once at start, at input lengths from 0.5 to 8 s |

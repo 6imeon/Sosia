@@ -33,6 +33,20 @@ for fw in "$bin"/PackageFrameworks/*.framework "$bin"/*.framework; do
   cp -R "$fw" "$app/Contents/Frameworks/"
 done
 shopt -u nullglob
+# SwiftPM links ONNX Runtime as @rpath/libonnxruntime.dylib with only @loader_path to look in; the app keeps it in
+# Contents/Frameworks. Before signing: changing the binary afterwards would break its signature.
+# @loader_path goes: with library validation off, a dylib dropped next to the binary must not load first.
+install_name_tool -add_rpath @executable_path/../Frameworks "$app/Contents/MacOS/Sosia"
+if otool -l "$app/Contents/MacOS/Sosia" | grep -q "path @loader_path "; then
+  install_name_tool -delete_rpath @loader_path "$app/Contents/MacOS/Sosia"
+fi
+
+# Licences and credits for what the app carries (plan 03).
+mkdir -p "$app/Contents/Resources/Licences"
+cp Resources/app/ThirdPartyNotices.md "$app/Contents/Resources/Licences/"
+if [ -d Vendor/onnxruntime-licences ]; then
+  cp Vendor/onnxruntime-licences/* "$app/Contents/Resources/Licences/"
+fi
 
 build_number="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 if [ -n "$(git status --porcelain 2>/dev/null || true)" ]; then build_number="$build_number-dirty"; fi

@@ -1,6 +1,332 @@
-// The Listener box from SPEC §5. Filled in by its plan (see docs/plan/00-roadmap.md).
+// Ported from Spark: backend/src/Spark.Speech/Listening/Listener.cs, line by line. Same settings (SPEC §6.1).
+import Foundation
+import SpeechModels
 
-/// The module's name, checked by its placeholder test.
-public enum ListenerModule {
-  public static let name = "Listener"
+/// One stream of listening, with the values speechy's `fast` profile measured on Pipecat 1.12.0:
+///
+/// - Silero on every 32 ms window; speech is confidence 0.7 (0.85 while the assistant speaks) and loudness 0.6, for
+///   0.2 s to start and 0.2 s of silence to stop;
+/// - at each pause, Parakeet's words for the turn so far, from 1 s before its speech started, taken on the second
+///   window of the pause (64 ms in, 128 ms before the stop) and used at the stop unless speech resumed;
+/// - Smart Turn at each stop, on the turn from 0.7 s before its speech started, at most its last 8 s;
+/// - if it says unfinished, the turn ends 0.3 s after the stop when the words end a sentence, else after 3 s of silence;
+/// - speech that starts while the assistant speaks interrupts only once it has lasted 0.4 s and has two words;
+///   otherwise it's dropped.
+///
+/// Parakeet hears the whole turn rather than each stretch of speech alone: the words before a pause mid-sentence are a
+/// fragment, which it gets wrong without what follows. A turn past 10 s keeps its words at the next pause and goes on
+/// from there, so each pass stays short. Time is counted in samples heard, not on the clock, so the decisions follow the
+/// audio exactly however it arrives. Not for concurrent use: one owner feeds it.
+public final class Listener {
+  public static let sampleRate = 16_000
+  private static let window = 512
+  private static let confidence: Float = 0.7
+  private static let confidenceWhileAssistantSpeaks: Float = 0.85
+  private static let minVolume = 0.6
+  private static let volumeSmoothing = 0.2
+  // Pipecat rounds 0.2 s to whole windows: round(0.2 / 0.032) = 6.
+  private static let startWindows = 6
+  private static let stopWindows = 6
+  private static let sileroResetEvery: Int64 = 5 * 16_000
+  private static let turnPreRoll: Int64 = 16_000 * 7 / 10
+  private static let turnWindow: Int64 = 8 * 16_000
+  private static let finishedAbove: Float = 0.5
+  // Pipecat's 1 s: over the assistant's voice the raised threshold can start Listening a second after the first word.
+  private static let wordsPreRoll: Int64 = 16_000
+  private static let earlyWordsAfter: Int64 = 16_000 * 5 / 100
+  private static let keepWordsAfter: Int64 = 10 * 16_000
+  private static let maxWords: Int64 = 30 * 16_000
+  private static let finishedSentenceWait: Int64 = 16_000 * 3 / 10
+  private static let hardEnd: Int64 = 3 * 16_000
+  // 0.4 s of speech in all, of which the 0.2 s before Listening began already count.
+  private static let interruptAfter: Int64 = 16_000 * 2 / 10
+  private static let interruptMinWords = 2
+
+  private enum Vad { case quiet, starting, speaking, stopping }
+
+  /// A turn from its first speech to its end; `gated` while it began over the assistant's voice and hasn't yet
+  /// interrupted.
+  private final class Turn {
+    let start: Int64
+    var gated: Bool
+    /// The words of the turn's earlier stretches, kept once it passed 10 s.
+    var kept: [String] = []
+    /// The words of the stretch since then, at its last pause.
+    var latest = ""
+    /// When speech last stopped, while the turn waits for more; nil while speaking.
+    var stoppedAt: Int64?
+    var wait: Int64 = 0
+
+    init(start: Int64, gated: Bool) {
+      self.start = start
+      self.gated = gated
+    }
+
+    var text: String { (kept + [latest]).filter { !$0.isEmpty }.joined(separator: " ") }
+  }
+
+  private let models: any ListeningModels
+  private let detector: any VoiceDetector
+  private let vocabulary: Vocabulary
+  private let emit: (ListenEvent) -> Void
+  private var audio = AudioHistory()
+  private var window = [Float](repeating: 0, count: Listener.window)
+  private var windowFill = 0
+
+  private var vad = Vad.quiet
+  private var startCount = 0
+  private var stopCount = 0
+  private var volume = 0.0
+  private var sileroSince: Int64 = 0
+
+  private var assistantSpeaking = false
+  private var muted = false
+
+  private var turn: Turn?
+  // Where the audio for the turn's next words begins; nil between turns, and after words were kept until speech resumes.
+  private var wordsFrom: Int64?
+  // No words are taken from before here: the end of the last turn, or of words already kept.
+  private var wordsDone: Int64 = 0
+  private var pauseAt: Int64?
+  private var early: (text: String, ms: Double)?
+  private var longEnoughAt: Int64?
+  private var longEnough = false
+
+  public init(models: any ListeningModels, vocabulary: Vocabulary, emit: @escaping (ListenEvent) -> Void) throws {
+    self.models = models
+    detector = try models.newVoiceDetector()
+    self.vocabulary = vocabulary
+    self.emit = emit
+  }
+
+  /// Samples heard, not counting any while muted.
+  public var heard: Int64 { audio.end }
+
+  public private(set) var turns = 0
+  public private(set) var interruptions = 0
+
+  /// PCM16 at 16 kHz, in frames of any length.
+  public func hear(_ pcm: UnsafeBufferPointer<Int16>) throws {
+    try hear(count: pcm.count) { Float(pcm[$0]) / 32768 }
+  }
+
+  /// Float samples at 16 kHz in −1…1, in frames of any length.
+  public func hear(_ samples: UnsafeBufferPointer<Float>) throws {
+    try hear(count: samples.count) { samples[$0] }
+  }
+
+  /// A model that fails drops the turn in progress (`speechIgnored`), and listening goes on: the rest of the frame is
+  /// still heard, so time stays exact. The first failure is thrown once the frame is done. (Spark let the exception end
+  /// the call; Sosia keeps listening.)
+  private func hear(count: Int, sample: (Int) -> Float) throws {
+    if muted { return }
+    var failure: (any Error)?
+    var next = 0
+    while next < count {
+      let take = min(count - next, Self.window - windowFill)
+      for i in 0..<take { window[windowFill + i] = sample(next + i) }
+      windowFill += take
+      next += take
+      if windowFill < Self.window { break }
+      windowFill = 0
+      window.withUnsafeBufferPointer { audio.append($0) }
+      do {
+        try step()
+      } catch {
+        failure = failure ?? error
+        dropTurn(audio.end)
+      }
+    }
+    if let failure { throw failure }
+  }
+
+  /// After a failed model call: the turn so far is dropped, so nothing waits on a turn that can't end and its audio is
+  /// let go.
+  private func dropTurn(_ now: Int64) {
+    if turn != nil || wordsFrom != nil { emit(.speechIgnored(atMs: Self.msOfAudio(now))) }
+    forget(now)
+    (early, pauseAt, longEnoughAt) = (nil, nil, nil)
+    audio.forgetBefore(max(0, now - Self.turnPreRoll))
+  }
+
+  /// Whether the assistant's voice is playing to the person: speech then has to interrupt it.
+  public func assistantSpeaking(_ speaking: Bool) {
+    assistantSpeaking = speaking
+    if speaking { longEnough = false }
+  }
+
+  /// Muting the microphone drops what's been heard of the turn, and nothing is heard until it's unmuted.
+  public func mute(_ muted: Bool) {
+    self.muted = muted
+    if !muted { return }
+    turn = nil
+    wordsFrom = nil
+    wordsDone = audio.end
+    pauseAt = nil
+    early = nil
+    longEnoughAt = nil
+    windowFill = 0
+    (vad, startCount, stopCount) = (.quiet, 0, 0)
+    detector.reset()
+  }
+
+  private func step() throws {
+    let now = audio.end
+    let confidence = try window.withUnsafeBufferPointer { try detector.confidence($0) }
+    if now - sileroSince >= Self.sileroResetEvery {
+      detector.reset()
+      sileroSince = now
+    }
+    let block = Int64(Loudness.block)
+    let level = now - audio.start >= block ? audio.withRange(from: now - block, to: now) { Loudness.level($0) } : 0
+    volume += Self.volumeSmoothing * (level - volume)
+    let speech =
+      confidence >= (assistantSpeaking ? Self.confidenceWhileAssistantSpeaks : Self.confidence)
+      && volume >= Self.minVolume
+
+    let was = vad
+    switch (vad, speech) {
+    case (.quiet, true): vad = .starting
+    case (.starting, false): vad = .quiet
+    case (.speaking, false): vad = .stopping
+    case (.stopping, true): vad = .speaking
+    default: break
+    }
+    startCount = vad == .starting ? startCount + 1 : 0
+    stopCount = vad == .stopping ? stopCount + 1 : 0
+    if vad == .starting && startCount >= Self.startWindows { vad = .speaking }
+    if vad == .stopping && stopCount >= Self.stopWindows { vad = .quiet }
+
+    switch (was, vad) {
+    case (.starting, .speaking), (.quiet, .speaking):
+      speechStarted(now)
+    case (.speaking, .stopping):
+      pauseAt = now - Int64(Self.window)
+    case (.stopping, .speaking):
+      pauseAt = nil
+      early = nil
+    case (.stopping, .quiet), (.speaking, .quiet):
+      try speechStopped(now)
+    default:
+      break
+    }
+
+    if vad == .stopping, early == nil, let from = wordsFrom, let pauseAt, now - pauseAt >= Self.earlyWordsAfter {
+      early = try wordsOf(from: from, to: now)
+    }
+    if vad == .speaking, let at = longEnoughAt, now >= at {
+      longEnough = true
+      longEnoughAt = nil
+    }
+    if vad == .speaking, let start = wordsFrom, now - start >= Self.maxWords,
+      try heardWords(now, wordsOf(from: start, to: now))
+    {
+      keepWords(now)
+    }
+    if let turn, let stopped = turn.stoppedAt, vad == .quiet || vad == .starting, now - stopped >= turn.wait {
+      endTurn(now, reason: turn.wait == Self.hardEnd ? .silence : .finishedSentence)
+    }
+
+    // Keep the turn's words audio and its last 8 s for Smart Turn, and enough before speech for the pre-rolls.
+    var keep = min(wordsFrom ?? now, now - Self.turnPreRoll)
+    if let turn { keep = min(keep, max(turn.start, now - Self.turnWindow)) }
+    audio.forgetBefore(max(0, keep))
+  }
+
+  private func speechStarted(_ now: Int64) {
+    emit(.speechStarted(atMs: Self.msOfAudio(now)))
+    let turn: Turn
+    if let current = self.turn {
+      turn = current
+    } else {
+      turn = Turn(start: max(now - Self.turnPreRoll, audio.start), gated: assistantSpeaking)
+      self.turn = turn
+      longEnough = false
+    }
+    if wordsFrom == nil { wordsFrom = max(max(now - Self.wordsPreRoll, wordsDone), audio.start) }
+    turn.stoppedAt = nil
+    if turn.gated { longEnoughAt = now + Self.interruptAfter }
+  }
+
+  private func speechStopped(_ now: Int64) throws {
+    emit(.speechStopped(atMs: Self.msOfAudio(now)))
+    let early = self.early
+    (self.early, pauseAt, longEnoughAt) = (nil, nil, nil)
+    // Speech that went on after it was ignored belongs to no turn.
+    guard let from = wordsFrom, try heardWords(now, early ?? wordsOf(from: from, to: now)), let turn else { return }
+
+    let started = ContinuousClock.now
+    let finished = try audio.withRange(from: max(turn.start, now - Self.turnWindow), to: now) {
+      try models.turnFinished($0)
+    }
+    emit(
+      .turnDecision(
+        atMs: Self.msOfAudio(now), finished: finished > Self.finishedAbove, probability: finished,
+        ms: Self.milliseconds(since: started)))
+    if finished > Self.finishedAbove {
+      endTurn(now, reason: .smartTurn)
+      return
+    }
+    turn.stoppedAt = now
+    turn.wait = SentenceEnd.readsFinished(turn.text) ? Self.finishedSentenceWait : Self.hardEnd
+    if now - from >= Self.keepWordsAfter { keepWords(now) }
+  }
+
+  /// The turn's words at a pause (or 30 s into unbroken speech). Speech that began over the assistant's voice first has
+  /// to interrupt it; if it doesn't, the turn is dropped. False when there's no turn.
+  private func heardWords(_ now: Int64, _ words: (text: String, ms: Double)) -> Bool {
+    guard let turn else { return false }
+    if turn.gated {
+      if !longEnough || Self.countWords(words.text) < Self.interruptMinWords {
+        emit(.speechIgnored(atMs: Self.msOfAudio(now)))
+        forget(now)
+        return false
+      }
+      turn.gated = false
+      interruptions += 1
+      emit(.interrupted(atMs: Self.msOfAudio(now)))
+    }
+    turn.latest = words.text
+    if !turn.text.isEmpty { emit(.words(atMs: Self.msOfAudio(now), text: turn.text, ms: words.ms)) }
+    return true
+  }
+
+  /// Keeps the words so far; the next words begin with the next speech, or here if it's still going.
+  private func keepWords(_ now: Int64) {
+    guard let turn else { return }
+    turn.kept.append(turn.latest)
+    turn.latest = ""
+    wordsDone = now
+    wordsFrom = vad == .speaking ? now : nil
+  }
+
+  private func endTurn(_ now: Int64, reason: TurnEndReason) {
+    let text = turn?.text ?? ""
+    forget(now)
+    if text.isEmpty { return }
+    turns += 1
+    emit(.turnEnded(atMs: Self.msOfAudio(now), text: text, reason: reason))
+  }
+
+  private func forget(_ now: Int64) {
+    turn = nil
+    wordsFrom = nil
+    wordsDone = now
+  }
+
+  private func wordsOf(from: Int64, to: Int64) throws -> (text: String, ms: Double) {
+    let started = ContinuousClock.now
+    let heard = try audio.withRange(from: from, to: to) { try models.transcribe($0) }
+    let text = vocabulary.restore(heard.trimmingCharacters(in: .whitespacesAndNewlines))
+    return (text, Self.milliseconds(since: started))
+  }
+
+  private static func countWords(_ text: String) -> Int { text.split(whereSeparator: \.isWhitespace).count }
+
+  /// The time `sample` is at, in milliseconds of audio heard.
+  private static func msOfAudio(_ sample: Int64) -> Int64 { sample * 1000 / Int64(sampleRate) }
+
+  private static func milliseconds(since start: ContinuousClock.Instant) -> Double {
+    (ContinuousClock.now - start).milliseconds
+  }
 }

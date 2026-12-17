@@ -1,0 +1,45 @@
+{
+  "about": "Sosia's speech model files (docs/plan/03-listening.md, docs/research/listening.md §7). Each is pinned to a commit and a SHA-256. scripts/fetch-models.sh fetches them and refuses any file whose hash differs; ModelStore checks them again. 'bundle' files ship inside the app; 'support' files live in ~/Library/Application Support/Sosia/Models/.",
+  "files": [
+    {
+      "path": "silero_vad.onnx",
+      "place": "bundle",
+      "bytes": 2327524,
+      "sha256": "597d30b3ec076608d059477bb14cfeffdf951bf5cae370d38f65d33bbfe82004",
+      "licence": "MIT",
+      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/3f0c9ead5490e20f6a2ce7e9d16a53af9e0e5818/src/silero_vad/data/silero_vad.onnx"
+    },
+    {
+      "path": "smart-turn-v3.2-cpu.onnx",
+      "place": "bundle",
+      "bytes": 8679182,
+      "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f",
+      "licence": "BSD-2-Clause",
+      "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx"
+    },
+    {
+      "path": "parakeet-tdt-0.6b-v3-int8/encoder-model.int8.onnx",
+      "place": "support",
+      "bytes": 652183999,
+      "sha256": "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09",
+      "licence": "CC-BY-4.0",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/encoder-model.int8.onnx"
+    },
+    {
+      "path": "parakeet-tdt-0.6b-v3-int8/decoder_joint-model.int8.onnx",
+      "place": "support",
+      "bytes": 18202004,
+      "sha256": "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70",
+      "licence": "CC-BY-4.0",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/decoder_joint-model.int8.onnx"
+    },
+    {
+      "path": "parakeet-tdt-0.6b-v3-int8/vocab.txt",
+      "place": "support",
+      "bytes": 93939,
+      "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+      "licence": "CC-BY-4.0",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/vocab.txt"
+    }
+  ]
+}

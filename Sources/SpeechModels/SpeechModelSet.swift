@@ -1,0 +1,52 @@
+// Ported from Spark: backend/src/Spark.Speech/Models/SpeechModels.cs. Same threads and warm-up.
+import Foundation
+import os
+
+/// The three models, loaded once. Threads as speechy measured them: Parakeet four, the rest one each. Not shared between
+/// threads: the listening loop owns it.
+public final class SpeechModelSet: ListeningModels {
+  private let silero: SileroVad
+  private let smartTurn: SmartTurn
+  private let parakeet: Parakeet
+  private static let log = Logger(subsystem: "app.sosia", category: "speech")
+
+  private init(store: ModelStore, parakeetThreads: Int) throws {
+    silero = try SileroVad(model: store.silero)
+    smartTurn = try SmartTurn(model: store.smartTurn)
+    parakeet = try Parakeet(folder: store.parakeet, threads: parakeetThreads)
+  }
+
+  /// Checks the files (sizes always, hashes once: `ModelStore.verifyOnce`), loads the models and runs each once, Parakeet on every length a turn has: the first run
+  /// pages the weights in and each new input length is slow once (speechy measured 0.6–1.7 s, then 0.1–0.2 s), so no
+  /// turn pays for it. Takes a few seconds: call it off the main thread.
+  public static func load(store: ModelStore, parakeetThreads: Int = 4) throws -> SpeechModelSet {
+    let started = ContinuousClock.now
+    try store.verifyOnce()
+    let models = try SpeechModelSet(store: store, parakeetThreads: parakeetThreads)
+    let loaded = ContinuousClock.now
+    // Fixed noise at ±0.01, the same every launch (Spark used .NET's Random(0); any fixed noise will do).
+    var seed: UInt64 = 0
+    let noise = (0..<(16_000 * 8)).map { _ in
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return (Float(seed >> 40) / Float(1 << 24) - 0.5) * 0.02
+    }
+    try noise.withUnsafeBufferPointer { noise in
+      for seconds in [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8] {
+        _ = try models.transcribe(UnsafeBufferPointer(rebasing: noise[..<Int(16_000 * seconds)]))
+      }
+      _ = try models.turnFinished(noise)
+      _ = try models.newVoiceDetector().confidence(UnsafeBufferPointer(rebasing: noise[..<SileroVad.window]))
+    }
+    let warm = ContinuousClock.now
+    log.info(
+      "Speech models loaded in \(Int((loaded - started).milliseconds), privacy: .public) ms, warmed in \(Int((warm - loaded).milliseconds), privacy: .public) ms"
+    )
+    return models
+  }
+
+  public func newVoiceDetector() throws -> any VoiceDetector { try silero.newDetector() }
+
+  public func turnFinished(_ audio: UnsafeBufferPointer<Float>) throws -> Float { try smartTurn.finished(audio) }
+
+  public func transcribe(_ audio: UnsafeBufferPointer<Float>) throws -> String { try parakeet.transcribe(audio) }
+}

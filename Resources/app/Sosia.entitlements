@@ -5,7 +5,10 @@
 	<!-- The hardened runtime blocks the microphone without this. -->
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
-	<!-- Plan 03 adds com.apple.security.cs.disable-library-validation with ONNX Runtime's dylib, not before:
-	     it lets any dylib load into a process that holds Sosia's permissions. -->
+	<!-- ONNX Runtime's dylib (plan 03) is signed with the same local identity, which has no Team ID, so library
+	     validation would refuse it. This lets any dylib load into a process that holds Sosia's permissions:
+	     drop it once Sosia is signed with a Developer ID. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 </dict>
 </plist>
