@@ -1,0 +1,139 @@
+import AudioIO
+import Brain
+import Listener
+import Speaker
+import SpeechModels
+import os
+
+/// The talk loop's parts, made and warmed at launch (SPEC §9 point 7), and what wake and sleep do with them. Wake
+/// only turns the microphone on: Claude, the voice and the speech models are already running.
+final class Talk {
+  let conversation: Conversation
+  private let microphone: Microphone
+  private let voice: any TextToSpeech
+  private let brain: LaunchingBrain
+  private let inputs: AsyncStream<ListenerInput>.Continuation
+  private let inputStream: AsyncStream<ListenerInput>
+  private var listening: ListeningLoop?
+  private var listenerFailed = false
+  /// Whether the user wants Sosia awake; wakes and sleeps run in order, each after the one before.
+  private var wanted = false
+  private var last: Task<Void, Never>?
+  private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
+
+  init(settings: SosiaSettings) {
+    let playback = Playback()
+    voice = (VoiceChoice(rawValue: settings.voice) ?? .phonon).make()
+    var configuration = ClaudeCodeBrain.Configuration()
+    configuration.model = settings.model
+    configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
+    brain = LaunchingBrain { [configuration] in
+      try await ClaudeCodeBrain.live(configuration: configuration, host: NoTools())
+    }
+    let speaker = SpeakQueue(voice: voice, playback: playback)
+    conversation = Conversation(brain: brain, speaker: speaker, playback: playback)
+    (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
+    microphone = Microphone(playback: playback, inputs: inputs)
+  }
+
+  /// Starts Claude, readies the voice and loads the speech models, each in the background.
+  func warm() {
+    inputs.yield(.mute(true))
+    let (voice, brain) = (voice, brain)
+    Task.detached {
+      do { try await voice.prepare() } catch {
+        Self.log.error("The voice didn't get ready: \(String(describing: error), privacy: .private)")
+      }
+    }
+    Task.detached {
+      // A failure here is said on the first turn, in the brain's own words.
+      do { try await brain.prepare() } catch {
+        Self.log.error("Claude didn't start at launch: \(String(describing: error), privacy: .private)")
+      }
+    }
+    Task { await loadListener() }
+  }
+
+  private func loadListener() async {
+    do {
+      let loop = try await Task.detached(priority: .userInitiated) {
+        let models = try SpeechModelSet.load(store: try ModelStore.standard())
+        return try ListeningLoop(models: models)
+      }.value
+      listening = loop
+      let (inputStream, conversation) = (inputStream, conversation)
+      Task.detached { await loop.run(inputStream) }
+      Task.detached { await conversation.run(listening: loop.events) }
+    } catch {
+      listenerFailed = true
+      Self.log.error("The speech models didn't load: \(String(describing: error), privacy: .private)")
+    }
+  }
+
+  func wake() {
+    wanted = true
+    run { [self] in
+      // A sleep may have come while this waited its turn.
+      guard wanted else { return }
+      await conversation.wake()
+      if listenerFailed {
+        // Nothing would hear the microphone: leave it off.
+        await conversation.notice(Self.modelsMissing)
+        return
+      }
+      if listening == nil { await conversation.notice(Self.gettingReady) }
+      guard await microphoneAllowed(), wanted else { return }
+      do {
+        let conversation = conversation
+        try await microphone.start { running in await conversation.audio(running: running) }
+      } catch {
+        Self.log.error("Audio didn't start: \(String(describing: error), privacy: .private)")
+        await conversation.notice(TalkWords.audioStopped)
+      }
+    }
+  }
+
+  /// Stops speech and the brain at once, without waiting for a wake still under way (it may be asking for the
+  /// microphone), then turns the microphone off. A conversation that had turns gets a fresh, warm Claude for the next
+  /// wake.
+  func sleep() {
+    wanted = false
+    let (conversation, brain) = (conversation, brain)
+    Task {
+      if await conversation.sleep() { Task.detached { await brain.startOver() } }
+    }
+    run { [self] in await microphone.stop() }
+  }
+
+  /// Asks for the microphone on the first wake, with the reason shown first.
+  private func microphoneAllowed() async -> Bool {
+    switch Permissions.check(.microphone) {
+    case .granted:
+      return true
+    case .notDetermined:
+      await conversation.notice(PermissionKind.microphone.reason)
+      if await Permissions.request(.microphone) == .granted { return true }
+    case .denied, .notGranted:
+      break
+    }
+    await conversation.notice(TalkWords.microphoneRefused)
+    return false
+  }
+
+  private func run(_ work: @escaping @MainActor () async -> Void) {
+    let previous = last
+    last = Task {
+      await previous?.value
+      await work()
+    }
+  }
+
+  static let modelsMissing = "Sosia's speech models aren't installed. Run scripts/fetch-models.sh, then try again."
+  static let gettingReady = "Getting ready to listen…"
+}
+
+/// Plan 05 talks only: Sosia's tools come with Eyes and Hands in plan 06.
+nonisolated struct NoTools: ToolHost {
+  var tools: [ToolSpec] { [] }
+  func call(_ call: ToolCall) async -> ToolResult { .error("Sosia has no tools yet.") }
+}

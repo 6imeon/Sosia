@@ -11,8 +11,9 @@ public final class Overlay {
   public private(set) var isAwake = false
   public var phase: OverlayPhase { model.phase }
 
-  /// The island's size in plan 01.
+  /// The island's size in plan 01, and with a caption under it (plan 05).
   static let islandSize = CGSize(width: 280, height: 40)
+  static let captionedSize = CGSize(width: 360, height: 84)
   static let fadeIn = 0.18
   static let fadeOut = 0.24
   static let log = Logger(subsystem: "app.sosia", category: "overlay")
@@ -64,6 +65,7 @@ public final class Overlay {
     generation += 1
     let current = generation
     setPhase(.idle)
+    setCaption(nil)
     for panel in allPanels {
       fade(panel, to: 0, duration: Self.fadeOut) { [weak panel, weak self] in
         guard let self, self.generation == current else { return }
@@ -76,6 +78,17 @@ public final class Overlay {
   public func setPhase(_ phase: OverlayPhase, step: String? = nil) {
     model.phase = phase
     model.step = step
+  }
+
+  /// Shows a line or two of words under the state: what the user is saying, then Sosia's reply, or a notice. Nil
+  /// hides it.
+  public func setCaption(_ text: String?) {
+    let caption = text.flatMap { $0.isEmpty ? nil : $0 }
+    guard caption != model.caption else { return }
+    let resize = (caption == nil) != (model.caption == nil)
+    model.caption = caption
+    guard resize, let screen = islandScreen else { return }
+    placeIsland(on: screen)
   }
 
   // MARK: - Panels
@@ -96,11 +109,14 @@ public final class Overlay {
     }
   }
 
+  /// The screen the island is on, if it is still connected.
+  private var islandScreen: NSScreen? { NSScreen.screens.first { $0.frame == islandScreenFrame } }
+
   private func placeIsland(on screen: NSScreen) {
     islandScreenFrame = screen.frame
     let frame = IslandPlacement.frame(
       screenFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top,
-      menuBarThickness: NSStatusBar.system.thickness, size: Self.islandSize)
+      menuBarThickness: NSStatusBar.system.thickness, size: model.caption == nil ? Self.islandSize : Self.captionedSize)
     if let island {
       island.setFrame(frame, display: true)
       return

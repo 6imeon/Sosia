@@ -1,0 +1,450 @@
+import AudioIO
+import Brain
+import Listener
+import Overlay
+import Speaker
+import os
+
+/// The talk loop (docs/plan/05-talk-loop.md): what the listener hears becomes a turn for the brain, the brain's
+/// words go to the speaker, and talking over Sosia stops it at once. It drives the overlay through `updates` and
+/// holds no audio itself: the listener's events come in through `run`, and the microphone is the app's.
+///
+/// It lives as long as the app. `wake` and `sleep` start and end a spoken session; the brain keeps the
+/// conversation across them.
+actor Conversation {
+  struct Timing: Sendable {
+    /// Quiet while working before a progress line, and the most of them a turn (Spark's voice design).
+    var progressAfter: Duration = .seconds(12)
+    var progressLimit = 3
+    /// Retries with nothing said before the slow words (docs/research/claude-code-brain.md §5.2).
+    var slowAfter: Duration = .seconds(4)
+    /// Nothing said by either side after the last reply: the session ends.
+    var idleAfter: Duration = .seconds(30)
+  }
+
+  enum Update: Sendable, Equatable {
+    case phase(OverlayPhase, step: String?)
+    /// The caption: the user's words while they talk, then Sosia's. Nil clears it. Holds what was said: never log
+    /// it.
+    case caption(String?)
+    /// Shown, not spoken: a plan warning, or audio that stopped.
+    case notice(String)
+    /// The session has been idle for `idleAfter`: the app should sleep.
+    case idle
+  }
+
+  nonisolated let updates: AsyncStream<Update>
+  private let sink: AsyncStream<Update>.Continuation
+  private let brain: any Brain
+  private let speaker: SpeakQueue
+  private let playback: Playback
+  private let timing: Timing
+  private static let log = Logger(subsystem: "app.sosia", category: "conversation")
+
+  private var awake = false
+  /// The user is talking: from speech starting until the turn ends, or the speech is ignored.
+  private var userSpeaking = false
+  private var userWords = ""
+
+  /// Bumped by every turn and every stop, so work begun for an older one can tell.
+  private var turns = 0
+  /// The speaker's reply for the current turn; its brain events and speaker events carry it.
+  private var reply = 0
+  /// A reply is under way: the brain is working on it or its audio hasn't all played.
+  private var replyActive = false
+  private var brainDone = true
+  /// The reply's audio has started, and no tool has run since.
+  private var talking = false
+  /// The reply's audio has started or a tool has run: from then on, only an interruption or a new turn stops it.
+  private var begun = false
+  /// What the reply would have said while it's held: the user spoke again before hearing any of it. A turn with
+  /// words drops it; speech that comes to nothing lets it go on.
+  private var held: [Voiced]?
+  private var step: String?
+  private var chunks = HeardReply()
+  private var replyWords = ""
+  private var saidAnything = false
+  private var progressSaid = 0
+  private var quietSince = ContinuousClock.now
+  private var retrying = false
+  private var slowSaid = false
+
+  private enum Voiced {
+    case text(String)
+    case endOfMessage
+    case endOfReply
+  }
+
+  /// Where the user cut in on the last reply, for the next turn.
+  private var cutOffNote: String?
+  private var transcript = Transcript()
+  private var warnedWindows: Set<String> = []
+  /// The brain's interrupt, which a new turn waits for, so it can't stop the turn after it.
+  private var brainStop: Task<Void, Never>?
+  private var turnTask: Task<Void, Never>?
+  private var progressTask: Task<Void, Never>?
+  private var idleTask: Task<Void, Never>?
+  private var shown: Update?
+
+  init(brain: any Brain, speaker: SpeakQueue, playback: Playback, timing: Timing = Timing()) {
+    self.brain = brain
+    self.speaker = speaker
+    self.playback = playback
+    self.timing = timing
+    (updates, sink) = AsyncStream.makeStream(of: Update.self)
+  }
+
+  /// Takes the listener's events and the speaker's until both end. Run it once.
+  func run(listening events: AsyncStream<ListenEvent>) async {
+    let speaking = speaker.events
+    await withTaskGroup(of: Void.self) { group in
+      group.addTask { for await event in speaking { await self.spoke(event) } }
+      group.addTask { for await event in events { await self.listened(event) } }
+    }
+  }
+
+  /// Starts a spoken session: the microphone is the caller's to turn on.
+  func wake() {
+    guard !awake else { return }
+    awake = true
+    userSpeaking = false
+    userWords = ""
+    sink.yield(.caption(nil))
+    publish()
+    startIdle()
+  }
+
+  /// Ends the session: Stop, Esc-Esc, the shortcut or idle. Speech stops at once and the brain is interrupted,
+  /// without asking the model (SPEC §11). Returns whether anything was said to the brain, so the caller knows the
+  /// conversation needs a fresh one.
+  @discardableResult
+  func sleep() async -> Bool {
+    guard awake else { return false }
+    awake = false
+    userSpeaking = false
+    idleTask?.cancel()
+    await cutReply()
+    // A turn still waiting for the brain to stop belongs to this session, not the next.
+    turns += 1
+    // The next wake is a new conversation (SPEC §7.2).
+    let talked = transcript.recap != nil
+    cutOffNote = nil
+    transcript = Transcript()
+    sink.yield(.caption(nil))
+    publish()
+    return talked
+  }
+
+  /// Shows `text` on the island while awake, without saying it.
+  func notice(_ text: String) {
+    guard awake else { return }
+    sink.yield(.notice(text))
+  }
+
+  /// The microphone or speakers stopped, or came back.
+  func audio(running: Bool) {
+    guard awake, !running else { return }
+    sink.yield(.notice(TalkWords.audioStopped))
+  }
+
+  // MARK: - Listening
+
+  private func listened(_ event: ListenEvent) async {
+    guard awake else { return }
+    switch event {
+    case .speechStarted:
+      userSpeaking = true
+      idleTask?.cancel()
+      // The user went on speaking before hearing anything: the reply may answer half a turn, so it waits. If this
+      // speech makes a turn, the turn supersedes it; if it comes to nothing (a cough), the reply goes on.
+      if replyActive && !begun && held == nil { held = [] }
+      publish()
+    case .words(_, let text, _):
+      userWords = userWords.isEmpty ? text : userWords + " " + text
+      if !replyActive || !talking { sink.yield(.caption(userWords)) }
+    case .turnEnded(_, let text, _):
+      userSpeaking = false
+      userWords = ""
+      let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if said.isEmpty {
+        publish()
+        if !replyActive { startIdle() }
+        await release()
+        return
+      }
+      await startTurn(said)
+    case .interrupted:
+      // Stop speaking now; the user's turn goes on and ends as usual.
+      await cutReply()
+      userSpeaking = true
+      sink.yield(.caption(userWords.isEmpty ? nil : userWords))
+      publish()
+    case .speechIgnored:
+      userSpeaking = false
+      userWords = ""
+      publish()
+      if !replyActive { startIdle() }
+      await release()
+    case .speechStopped, .turnDecision:
+      break
+    }
+  }
+
+  // MARK: - Turns
+
+  private func startTurn(_ text: String) async {
+    // A turn while a reply is under way supersedes it, as talking over it would.
+    await cutReply()
+    turns += 1
+    let mine = turns
+    await brainStop?.value
+    guard mine == turns, awake else { return }
+    let note = [TalkWords.voiceNote, cutOffNote].compactMap { $0 }.joined(separator: "\n")
+    cutOffNote = nil
+    let recap = transcript.recap
+    transcript.user(text)
+    let reply = await speaker.beginReply()
+    guard mine == turns, awake else { return }
+    self.reply = reply
+    replyActive = true
+    brainDone = false
+    talking = false
+    begun = false
+    step = nil
+    chunks = HeardReply()
+    replyWords = ""
+    saidAnything = false
+    progressSaid = 0
+    quietSince = .now
+    retrying = false
+    slowSaid = false
+    idleTask?.cancel()
+    sink.yield(.caption(text))
+    publish()
+    let events = brain.send(TurnInput(text: text, note: note, recap: recap))
+    turnTask = Task { for await event in events { await self.brainSaid(event, reply: reply) } }
+    startProgress(reply: reply)
+  }
+
+  private func brainSaid(_ event: BrainEvent, reply: Int) async {
+    guard reply == self.reply, replyActive else { return }
+    switch event {
+    case .words(let text):
+      saidAnything = true
+      replyWords += text
+      quietSince = .now
+      if held == nil { sink.yield(.caption(replyWords)) }
+      await voice(.text(text), reply: reply)
+    case .toolStarted(_, let summary):
+      // Words before a tool are said now, while it runs (SPEC §9.5).
+      await voice(.endOfMessage, reply: reply)
+      step = summary
+      talking = false
+      begun = true
+      publish()
+    case .toolFinished:
+      break
+    case .usage(let usage):
+      guard usage.status == .warning else { return }
+      let window = "\(usage.window ?? "")@\(usage.resetsAt?.timeIntervalSince1970 ?? 0)"
+      if warnedWindows.insert(window).inserted { sink.yield(.notice(TalkWords.usageWarning(usage))) }
+    case .retrying:
+      guard !retrying else { return }
+      retrying = true
+      let wait = timing.slowAfter
+      Task {
+        try? await Task.sleep(for: wait)
+        await self.slowCheck(reply: reply)
+      }
+    case .done(let end):
+      brainDone = true
+      progressTask?.cancel()
+      switch end {
+      case .completed, .interrupted: break
+      case .refused: await say(TalkWords.refused, reply: reply)
+      case .failed(let words): await say(words, reply: reply)
+      }
+      await voice(.endOfReply, reply: reply)
+    }
+  }
+
+  /// Sosia's own words in the reply, said and shown as if the brain had said them.
+  private func say(_ words: String, reply: Int) async {
+    replyWords += replyWords.isEmpty ? words : " " + words
+    if held == nil { sink.yield(.caption(replyWords)) }
+    await voice(.text(words + " "), reply: reply)
+    await voice(.endOfMessage, reply: reply)
+  }
+
+  /// Passes the reply's words to the speaker, or keeps them while the reply is held.
+  private func voice(_ item: Voiced, reply: Int) async {
+    if held != nil {
+      held?.append(item)
+    } else {
+      await deliver(item, reply: reply)
+    }
+  }
+
+  private func deliver(_ item: Voiced, reply: Int) async {
+    switch item {
+    case .text(let text): await speaker.text(text, reply: reply)
+    case .endOfMessage: await speaker.endOfMessage(reply: reply)
+    case .endOfReply: await speaker.endOfReply(reply: reply)
+    }
+  }
+
+  /// Lets a held reply go on, in order: whatever arrives meanwhile queues behind what was kept.
+  private func release() async {
+    let reply = reply
+    while let items = held, replyActive, reply == self.reply {
+      if items.isEmpty {
+        held = nil
+        sink.yield(.caption(replyWords.isEmpty ? nil : replyWords))
+        return
+      }
+      held = []
+      for item in items { await deliver(item, reply: reply) }
+    }
+  }
+
+  private func slowCheck(reply: Int) async {
+    guard reply == self.reply, replyActive, !brainDone, !saidAnything, !slowSaid else { return }
+    slowSaid = true
+    await say(TalkWords.slow, reply: reply)
+  }
+
+  /// Stops the reply under way, if any: the speaker fades out, the brain is interrupted and the next turn is told
+  /// where the user cut in.
+  private func cutReply() async {
+    guard replyActive else { return }
+    let played = playback.played
+    let heardWords = chunks.heard(played: played)
+    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: chunks.unheard(played: played))
+    transcript.sosia(heardWords)
+    let brainWasDone = brainDone
+    endReply()
+    turns += 1
+    await speaker.interrupt()
+    if !brainWasDone {
+      let previous = brainStop
+      brainStop = Task { [brain] in
+        await previous?.value
+        await brain.interrupt()
+      }
+    }
+  }
+
+  private func endReply() {
+    replyActive = false
+    talking = false
+    held = nil
+    step = nil
+    progressTask?.cancel()
+    turnTask?.cancel()
+    turnTask = nil
+  }
+
+  // MARK: - Speaking
+
+  private func spoke(_ event: SpeakQueue.Event) async {
+    switch event {
+    case .firstAudio(let reply):
+      guard reply == self.reply, replyActive else { return }
+      talking = true
+      begun = true
+      quietSince = .now
+      publish()
+    case .chunkQueued(let reply, let text, let mark):
+      guard reply == self.reply, replyActive else { return }
+      chunks.queued(text, mark: mark)
+      talking = true
+      quietSince = .now
+      publish()
+    case .replyQueued(let reply, let mark):
+      guard reply == self.reply, replyActive else { return }
+      chunks.finished(mark: mark)
+      let playback = playback
+      Task {
+        await playback.waitUntilPlayed(mark)
+        self.played(reply: reply)
+      }
+    case .voiceFailed:
+      Self.log.error("The voice failed on a chunk; it was skipped.")
+    }
+  }
+
+  /// The reply has been heard to the end.
+  private func played(reply: Int) {
+    guard reply == self.reply, replyActive, brainDone else { return }
+    transcript.sosia(chunks.all)
+    endReply()
+    publish()
+    startIdle()
+  }
+
+  // MARK: - Timers
+
+  private func startProgress(reply: Int) {
+    progressTask?.cancel()
+    progressTask = Task {
+      while let wait = await self.progressTick(reply: reply) {
+        try? await Task.sleep(for: wait)
+        if Task.isCancelled { return }
+      }
+    }
+  }
+
+  /// Says a progress line if the turn has been quiet for `progressAfter`. Returns how long to wait before looking
+  /// again, or nil once the turn is over or has had its lines.
+  private func progressTick(reply: Int) async -> Duration? {
+    guard reply == self.reply, replyActive, !brainDone, progressSaid < timing.progressLimit else { return nil }
+    let now = ContinuousClock.now
+    if playback.isPlaying || userSpeaking {
+      quietSince = now
+      return .milliseconds(500)
+    }
+    let due = quietSince + timing.progressAfter
+    if now < due { return due - now }
+    progressSaid += 1
+    quietSince = now
+    let line = TalkWords.progress(step: step)
+    await voice(.text(line + " "), reply: reply)
+    await voice(.endOfMessage, reply: reply)
+    return timing.progressAfter
+  }
+
+  private func startIdle() {
+    idleTask?.cancel()
+    let wait = timing.idleAfter
+    idleTask = Task {
+      try? await Task.sleep(for: wait)
+      if Task.isCancelled { return }
+      self.idleDue()
+    }
+  }
+
+  private func idleDue() {
+    guard awake, !replyActive, !userSpeaking else { return }
+    sink.yield(.idle)
+  }
+
+  // MARK: - State
+
+  private func publish() {
+    let update: Update
+    if !awake {
+      update = .phase(.idle, step: nil)
+    } else if replyActive && talking {
+      update = .phase(.speaking, step: nil)
+    } else if userSpeaking {
+      update = .phase(.hearing, step: nil)
+    } else if replyActive {
+      update = .phase(.working, step: step)
+    } else {
+      update = .phase(.listening, step: nil)
+    }
+    guard update != shown else { return }
+    shown = update
+    sink.yield(update)
+  }
+}

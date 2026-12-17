@@ -305,7 +305,12 @@ public final class Listener {
   private func endTurn(_ now: Int64, reason: TurnEndReason) {
     let text = turn?.text ?? ""
     forget(now)
-    if text.isEmpty { return }
+    // Not in Spark, which said nothing here: the owner needs to know the speech came to nothing (a cough, a door),
+    // or it waits for a turn that never comes.
+    if text.isEmpty {
+      emit(.speechIgnored(atMs: Self.msOfAudio(now)))
+      return
+    }
     turns += 1
     emit(.turnEnded(atMs: Self.msOfAudio(now), text: text, reason: reason))
   }

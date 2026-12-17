@@ -56,6 +56,10 @@ public actor ClaudeCodeBrain: Brain {
   /// Bumped whenever the process is replaced, so lines from an old reader are ignored.
   private var generation = 0
   private var ready = false
+  /// Turns written to the running process, and whether an earlier process had any: then the conversation so far
+  /// was lost with it, and the next turn carries its recap.
+  private var processTurns = 0
+  private var lostConversation = false
   private var starting: Task<Void, any Error>?
   private var nextRequestID = 0
   private var pending: [String: CheckedContinuation<JSONValue, any Error>] = [:]
@@ -254,6 +258,11 @@ public actor ClaudeCodeBrain: Brain {
       }
     }
     turn = Turn(sequence: sequence, continuation: continuation)
+    var input = input
+    if processTurns == 0, lostConversation, let recap = input.recap {
+      input.note = [Self.recapNote(recap), input.note].compactMap { $0 }.joined(separator: "\n")
+    }
+    processTurns += 1
     if !write(ControlChannel.userFrame(input)) { endTurn(.failed(PlanWords.crashed)) }
   }
 
@@ -341,6 +350,8 @@ public actor ClaudeCodeBrain: Brain {
     case .usage(let usage):
       lastUsage = usage
       emit(.usage(usage))
+    case .retrying(let attempt):
+      emit(.retrying(attempt: attempt))
     case .assistantError(let code):
       turn?.errorCode = code
     case .result(let result):
@@ -408,10 +419,17 @@ public actor ClaudeCodeBrain: Brain {
     if let current = turn { endTurn(current.interrupting ? .interrupted : .failed(PlanWords.crashed)) }
   }
 
+  /// The note that gives a fresh process the conversation it missed.
+  static func recapNote(_ recap: String) -> String {
+    "Claude was restarted, so you don't have the conversation so far. It went like this:\n\(recap)"
+  }
+
   /// Forgets the process: its lines are ignored from now on, its requests fail, and its tool calls are cancelled.
   /// The next `prepare` or `send` starts a new one.
   private func dropProcess(reason: String) {
     generation += 1
+    if processTurns > 0 { lostConversation = true }
+    processTurns = 0
     transport = nil
     ready = false
     let waiting = pending

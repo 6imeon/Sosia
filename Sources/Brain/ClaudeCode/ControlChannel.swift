@@ -15,11 +15,13 @@ enum ControlChannel {
     case words(String)
     /// The plan's usage, from a `rate_limit_event`.
     case usage(PlanUsage)
+    /// A `system/api_retry`: the API failed for a moment and the CLI is trying again.
+    case retrying(attempt: Int)
     /// The error code on an `assistant` message, such as `authentication_failed` or `rate_limit`.
     case assistantError(code: String)
     /// The end of a turn.
     case result(TurnResult)
-    /// Anything Sosia doesn't act on: `system`, other stream events, whole `assistant` messages.
+    /// Anything Sosia doesn't act on: other `system` messages, other stream events, whole `assistant` messages.
     case other
   }
 
@@ -54,6 +56,9 @@ enum ControlChannel {
         delta["type"]?.string == "text_delta", let text = delta["text"]?.string
       else { return .other }
       return .words(text)
+    case "system":
+      guard json["subtype"]?.string == "api_retry" else { return .other }
+      return .retrying(attempt: json["attempt"]?.number.map { Int($0) } ?? 1)
     case "rate_limit_event":
       return PlanUsage(event: json).map(Incoming.usage) ?? .other
     case "assistant":

@@ -33,3 +33,6 @@ __pycache__/
 /Vendor/
 /Tests/Fixtures/local/
 *.part
+# The scorer's environment and sosia-sim's runs (plan 05)
+.venv/
+/tools/sim/runs/

@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
   private lazy var stopKeys = StopKeys { [weak self] in self?.session.sleep() }
+  private lazy var talk = Talk(settings: settingsStore.settings)
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -26,6 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     session.onChange = { [weak self] state in self?.sessionChanged(state) }
     registerWakeShortcut()
     updateWakeTitle()
+    talk.warm()
+    let updates = talk.conversation.updates
+    Task { [weak self] in
+      for await update in updates { self?.show(update) }
+    }
     let statusWindow = statusItem?.button?.window?.windowNumber ?? -1
     Log.app.info("ready; status item window \(statusWindow, privacy: .public)")
     if wakeOnLaunch { session.wake() }
@@ -79,6 +85,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     wakeItem?.title = workingShortcut.map { "\(verb) (\($0.display))" } ?? verb
   }
 
+  /// What the conversation shows. A notice stays until the next caption replaces it.
+  private func show(_ update: Conversation.Update) {
+    guard session.state == .awake else { return }
+    switch update {
+    case .phase(let phase, let step): overlay.setPhase(phase, step: step)
+    case .caption(let text): overlay.setCaption(text)
+    case .notice(let text): overlay.setCaption(text)
+    case .idle: session.sleep()
+    }
+  }
+
   private func sessionChanged(_ state: SessionState) {
     switch state {
     case .awake:
@@ -88,7 +105,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return
       }
       stopKeys.arm()
+      talk.wake()
     case .asleep:
+      // Speech and the brain stop first, at once and without the model (SPEC §11).
+      talk.sleep()
       stopKeys.disarm()
       overlay.sleep()
     }

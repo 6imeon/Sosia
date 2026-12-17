@@ -15,7 +15,8 @@ public enum ListenEvent: Sendable, Equatable, CustomStringConvertible {
   case turnEnded(atMs: Int64, text: String, reason: TurnEndReason)
   /// Speech over the assistant's voice lasted 0.4 s and had two words or more: stop speaking; the turn goes on.
   case interrupted(atMs: Int64)
-  /// Speech over the assistant's voice that didn't interrupt (a backchannel, or echo): its words are dropped.
+  /// Speech that made no turn: over the assistant's voice without interrupting (a backchannel, or echo), or with no
+  /// words at all (a cough). Its words, if any, are dropped.
   case speechIgnored(atMs: Int64)
 
   public var atMs: Int64 {

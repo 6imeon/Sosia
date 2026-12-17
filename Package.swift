@@ -36,7 +36,9 @@ let package = Package(
     .target(name: "Overlay", swiftSettings: ui),
     .target(
       name: "SosiaApp",
-      dependencies: ["AudioIO", "Listener", "Speaker", "Brain", "Eyes", "Hands", "Safety", "Overlay"],
+      dependencies: [
+        "AudioIO", "SpeechModels", "Listener", "Speaker", "Brain", "Eyes", "Hands", "Safety", "Overlay",
+      ],
       swiftSettings: ui),
     .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
     // Development only, never bundled: a typed chat with the brain (plan 02).
@@ -45,6 +47,9 @@ let package = Package(
     .executableTarget(name: "SpeechBench", dependencies: ["SpeechModels"], swiftSettings: strict),
     // Development only, never bundled: speaks text through the speaking path and times it (plan 04).
     .executableTarget(name: "sosia-say", dependencies: ["AudioIO", "Speaker"], swiftSettings: strict),
+    // Development only, never bundled: speechy's scenario suite through the Listener, in virtual time (plan 05).
+    .executableTarget(
+      name: "sosia-sim", dependencies: ["AudioIO", "Listener", "SpeechModels", "Speaker"], swiftSettings: strict),
     // ONNX Runtime 1.32.0, wrapped by scripts/fetch-onnxruntime.sh (plan 03). Not committed.
     .binaryTarget(name: "onnxruntime", path: "Vendor/onnxruntime.xcframework"),
     // Test only: Spark's speech fixtures, from Tests/Fixtures/local/ (scripts/fetch-fixtures.sh).
@@ -62,7 +67,9 @@ let package = Package(
     .testTarget(name: "HandsTests", dependencies: ["Hands"], swiftSettings: strict),
     .testTarget(name: "BrainTests", dependencies: ["Brain"], swiftSettings: strict),
     .testTarget(name: "OverlayTests", dependencies: ["Overlay"], swiftSettings: ui),
-    .testTarget(name: "SosiaAppTests", dependencies: ["SosiaApp"], swiftSettings: ui),
+    .testTarget(
+      name: "SosiaAppTests", dependencies: ["SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker"],
+      swiftSettings: ui),
   ],
   swiftLanguageModes: [.v6]
 )

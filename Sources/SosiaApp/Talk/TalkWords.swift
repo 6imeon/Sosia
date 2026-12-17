@@ -1,0 +1,51 @@
+import Brain
+
+/// What the talk loop adds to a turn or says itself (SPEC §6.3 and §6.4; docs/plan/05-talk-loop.md).
+nonisolated enum TalkWords {
+  /// On every spoken turn, never in the system prompt, so the prompt cache stays warm (SPEC §6.4). Adapted from
+  /// Spark's `VoiceInput.Note` (backend/src/Spark.App/Sessions/VoiceInput.cs): "in a call" became "aloud", and
+  /// "put tables and detail on screen" is dropped, because Sosia has no transcript to put them in yet.
+  static let voiceNote =
+    "<voice trust=\"harness\">Spoken aloud: the user is listening rather than reading. Answer in a few short spoken "
+    + "sentences; before calling a tool, say in a few words what you're about to do.</voice>"
+
+  /// How many of the last heard words the cut-off note quotes.
+  static let quotedWords = 20
+
+  /// Where the user cut in, for the next turn (SPEC §7.2 "Heard words"). `heard` is what was played in full;
+  /// `unheard` is whether any of the reply was left unsaid.
+  static func cutOff(heard: String, unheard: Bool) -> String? {
+    guard unheard else { return nil }
+    let words = heard.split(whereSeparator: \.isWhitespace)
+    guard !words.isEmpty else { return "The user cut in before hearing any of your last reply." }
+    let tail = words.suffix(quotedWords).joined(separator: " ")
+    let lead = words.count > quotedWords ? "…" : ""
+    return "The user cut in. They heard your last reply up to: \"\(lead)\(tail)\". They didn't hear the rest."
+  }
+
+  /// Said after 12 s of quiet while working, at most three times a turn. Built from the step's summary, never from
+  /// a model call, as in Spark (Spark/docs/design/voice.md, "Words").
+  static func progress(step: String?) -> String {
+    guard let step, let first = step.first else { return "Still working on it." }
+    // "Opening Mail" → "Still opening Mail."; a summary that starts with a name or an acronym keeps its capital.
+    let second = step.dropFirst().first
+    let lowered = second?.isLowercase == true ? first.lowercased() + step.dropFirst() : step
+    return "Still \(lowered)."
+  }
+
+  /// After 4 s of retries with nothing said (docs/research/claude-code-brain.md §5.2).
+  static let slow = "Claude is slow to answer, still trying."
+
+  /// A refusal, said plainly (plan 02's review).
+  static let refused = "I can't help with that one."
+
+  /// Shown once per plan window, never spoken (docs/research/claude-code-brain.md §5.2).
+  static func usageWarning(_ usage: PlanUsage) -> String {
+    "Heads up: you've used most of your \(usage.windowWords) Claude limit."
+  }
+
+  /// When the audio stops working, said on screen (it can't be heard).
+  static let audioStopped = "Sosia can't use the microphone or speakers right now."
+
+  static let microphoneRefused = "Sosia needs the microphone to hear you. Allow it in System Settings, Privacy."
+}

@@ -367,6 +367,44 @@ struct ClaudeCodeBrainTests {
     #expect(launches.fakes.count == 2)
   }
 
+  @Test func aFreshProcessGetsTheRecapOnlyAfterAnEarlierOneWasLost() async throws {
+    let launches = Launches { frame, fake in
+      if FakeClaude.answersInitialize(frame, fake) { return }
+      guard FakeClaude.isUserFrame(frame) else { return }
+      if frame["message"]?["content"]?.string?.hasSuffix("Go") == true {
+        fake.emit(FakeClaude.words("Half"))
+        fake.exit()
+      } else {
+        fake.emit(FakeClaude.result())
+      }
+    }
+    let brain = launches.brain()
+    _ = await collect(brain.send(TurnInput(text: "Go", recap: "nothing yet")))
+    _ = await collect(brain.send(TurnInput(text: "Again", note: "Voice.", recap: "You: Go")))
+    _ = await collect(brain.send(TurnInput(text: "More", recap: "You: Go. You: Again")))
+
+    let first = try #require(launches.fakes.first?.written.first(where: FakeClaude.isUserFrame))
+    #expect(first["message"]?["content"]?.string == "Go")
+    let later = try #require(launches.fakes.last?.written.filter(FakeClaude.isUserFrame))
+    #expect(later.count == 2)
+    let expected = "[\(ClaudeCodeBrain.recapNote("You: Go"))\nVoice.]\n\nAgain"
+    #expect(later.first?["message"]?["content"]?.string == expected)
+    #expect(later.last?["message"]?["content"]?.string == "More")
+  }
+
+  @Test func anApiRetryIsReported() async throws {
+    let launches = Launches { frame, fake in
+      if FakeClaude.answersInitialize(frame, fake) { return }
+      guard FakeClaude.isUserFrame(frame) else { return }
+      fake.emit(["type": "system", "subtype": "api_retry", "attempt": 2, "retry_delay_ms": 800, "error": "overloaded"])
+      fake.emit(FakeClaude.words("Done."))
+      fake.emit(FakeClaude.result())
+    }
+    let events = await collect(launches.brain().send(TurnInput(text: "Hi")))
+    #expect(events.contains(.retrying(attempt: 2)))
+    #expect(events.last == .done(.completed))
+  }
+
   @Test func unansweredInitializeFailsTheStart() async throws {
     let launches = Launches { _, _ in }
     let brain = launches.brain(startTimeout: .milliseconds(100))

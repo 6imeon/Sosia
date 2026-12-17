@@ -65,6 +65,8 @@ for try await line in FileHandle.standardInput.bytes.lines {
       if !ok { say("  [step failed]") }
     case .usage(let usage):
       if usage.status != .allowed { say("\n  [plan: \(usage.status.rawValue), \(usage.windowWords)]") }
+    case .retrying(let attempt):
+      say("\n  [retrying, attempt \(attempt)]")
     case .done(let end):
       let first = firstWords.map { " first words \($0.formatted(.units(allowed: [.milliseconds])))" } ?? ""
       say("\n  [\(end)\(first), total \((clock.now - start).formatted(.units(allowed: [.milliseconds])))]")

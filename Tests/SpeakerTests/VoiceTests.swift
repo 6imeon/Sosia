@@ -207,6 +207,30 @@ final class SwitchableVoice: TextToSpeech {
     #expect(mark > 0)
   }
 
+  @Test func eachChunkReportsWhereItsAudioEnds() async {
+    let voice = ScriptedVoice()
+    let playback = Playback()
+    let queue = SpeakQueue(voice: voice, playback: playback)
+    let reply = await queue.beginReply()
+    await queue.text("Right, here is the plan for today. First we open the file. Then we check it.", reply: reply)
+    await queue.endOfReply(reply: reply)
+    let seen = await events(queue, until: reply)
+
+    let chunks = seen.compactMap { event -> (String, Int)? in
+      if case .chunkQueued(reply, let text, let mark) = event { return (text, mark) }
+      return nil
+    }
+    #expect(chunks.count == voice.said.withLock { $0.count })
+    #expect(chunks.map(\.1) == chunks.map(\.1).sorted())
+    #expect(chunks.first.map { $0.1 > 0 } == true)
+    #expect(chunks.first?.0.hasPrefix("Right, here is the plan") == true)
+    guard case .replyQueued(_, let mark) = seen.last else {
+      Issue.record("no replyQueued")
+      return
+    }
+    #expect(chunks.last?.1 == mark)
+  }
+
   @Test func aReplyOfSeveralMessagesHasOneFirstAudio() async {
     let voice = ScriptedVoice()
     let queue = SpeakQueue(voice: voice, playback: Playback())

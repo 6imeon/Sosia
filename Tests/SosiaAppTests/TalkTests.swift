@@ -1,0 +1,421 @@
+import AudioIO
+import Brain
+import Foundation
+import Listener
+import Overlay
+import Speaker
+import Synchronization
+import Testing
+
+@testable import SosiaApp
+
+// MARK: - Fakes
+
+/// A brain whose replies a test scripts. Each send ends the one before as interrupted, as the real one does.
+nonisolated final class FakeBrain: Brain {
+  typealias Script = @Sendable (TurnInput, AsyncStream<BrainEvent>.Continuation) -> Void
+  private struct State {
+    var inputs: [TurnInput] = []
+    var interrupts = 0
+    var current: AsyncStream<BrainEvent>.Continuation?
+  }
+  private let state = Mutex(State())
+  private let script: Script
+
+  init(script: @escaping Script) { self.script = script }
+
+  var inputs: [TurnInput] { state.withLock { $0.inputs } }
+  var interrupts: Int { state.withLock { $0.interrupts } }
+
+  func prepare() async throws {}
+
+  func send(_ input: TurnInput) -> AsyncStream<BrainEvent> {
+    let (stream, continuation) = AsyncStream.makeStream(of: BrainEvent.self)
+    let previous = state.withLock { state in
+      state.inputs.append(input)
+      defer { state.current = continuation }
+      return state.current
+    }
+    previous?.yield(.done(.interrupted))
+    previous?.finish()
+    script(input, continuation)
+    return stream
+  }
+
+  func interrupt() async {
+    let current = state.withLock { state in
+      state.interrupts += 1
+      defer { state.current = nil }
+      return state.current
+    }
+    current?.yield(.done(.interrupted))
+    current?.finish()
+  }
+
+  func shutdown() async { await interrupt() }
+
+  /// Replies with `words`, then completes.
+  static func replying(_ words: String...) -> Script {
+    { _, continuation in
+      for word in words { continuation.yield(.words(word)) }
+      continuation.yield(.done(.completed))
+      continuation.finish()
+    }
+  }
+}
+
+/// A voice that says each chunk as a tone, 0.1 s a word, and records what it was asked to say.
+nonisolated final class ToneVoice: TextToSpeech {
+  let name = "Tone"
+  let said = Mutex<[String]>([])
+
+  func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error> {
+    said.withLock { $0.append(text) }
+    let words = text.split(separator: " ").count
+    let samples = (0..<(Playback.sampleRate / 10 * max(1, words))).map { index in
+      Float(sin(Double(index) * 2 * .pi * 440 / Double(Playback.sampleRate)) * 0.5)
+    }
+    return AsyncThrowingStream { continuation in
+      continuation.yield(PCM16.bytes(samples))
+      continuation.finish()
+    }
+  }
+
+  var all: [String] { said.withLock { $0 } }
+  /// Everything said, as one text: the chunker may split a sentence at a comma.
+  var text: String { all.joined(separator: " ") }
+}
+
+/// The speakers, faster than real time: renders 32 ms of playback every millisecond.
+func speakers(_ playback: Playback) -> Task<Void, Never> {
+  Task.detached {
+    var block = [Float](repeating: 0, count: Playback.sampleRate * 32 / 1000)
+    while !Task.isCancelled {
+      block.withUnsafeMutableBufferPointer { playback.render(into: $0) }
+      try? await Task.sleep(for: .milliseconds(1))
+    }
+  }
+}
+
+/// A conversation wired to fakes, with its updates collected.
+@MainActor
+final class Rig {
+  let brain: FakeBrain
+  let voice = ToneVoice()
+  let playback = Playback()
+  let speaker: SpeakQueue
+  let conversation: Conversation
+  let listen: AsyncStream<ListenEvent>.Continuation
+  private(set) var updates: [Conversation.Update] = []
+  private var tasks: [Task<Void, Never>] = []
+
+  init(timing: Conversation.Timing = Conversation.Timing(), script: @escaping FakeBrain.Script) {
+    brain = FakeBrain(script: script)
+    speaker = SpeakQueue(voice: voice, playback: playback)
+    conversation = Conversation(brain: brain, speaker: speaker, playback: playback, timing: timing)
+    let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
+    self.listen = listen
+    let conversation = conversation
+    tasks.append(Task { await conversation.run(listening: events) })
+    tasks.append(speakers(playback))
+    tasks.append(
+      Task { [weak self] in
+        for await update in conversation.updates { self?.updates.append(update) }
+      })
+  }
+
+  func close() async {
+    listen.finish()
+    await speaker.close()
+    tasks.forEach { $0.cancel() }
+  }
+
+  var phases: [OverlayPhase] {
+    updates.compactMap { if case .phase(let phase, _) = $0 { phase } else { nil } }
+  }
+
+  var captions: [String] { updates.compactMap { if case .caption(let text?) = $0 { text } else { nil } } }
+
+  /// Waits until `condition` holds, or fails after 5 s.
+  func until(_ what: Comment, _ condition: () -> Bool) async {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() {
+      guard ContinuousClock.now < deadline else {
+        Issue.record("timed out waiting for \(what)")
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(2))
+    }
+  }
+
+  func say(_ text: String) {
+    listen.yield(.speechStarted(atMs: 0))
+    listen.yield(.words(atMs: 0, text: text, ms: 1))
+    listen.yield(.turnEnded(atMs: 0, text: text, reason: .smartTurn))
+  }
+}
+
+// MARK: - Tests
+
+@Suite(.timeLimit(.minutes(1)))
+struct ConversationTests {
+  @Test func aTurnGoesFromHearingToSpeakingAndBack() async {
+    let rig = Rig(script: FakeBrain.replying("It's ", "noon."))
+    await rig.conversation.wake()
+    rig.say("What time is it")
+    await rig.until("the reply to play out") { rig.phases.last == .listening && rig.phases.contains(.speaking) }
+
+    #expect(rig.phases == [.listening, .hearing, .working, .speaking, .listening])
+    #expect(rig.captions.first == "What time is it")
+    #expect(rig.captions.last == "It's noon.")
+    let input = rig.brain.inputs.first
+    #expect(input?.text == "What time is it")
+    #expect(input?.note == TalkWords.voiceNote)
+    #expect(input?.recap == nil)
+    #expect(rig.voice.all == ["It's noon."])
+    await rig.close()
+  }
+
+  @Test func talkingOverItStopsItAndTheNextTurnSaysWhatWasHeard() async {
+    let long =
+      "First, here is a sentence you will hear. Second, here is another one that goes on for a while longer. "
+      + "Third, this one is never heard at all because you cut in."
+    let rig = Rig { input, continuation in
+      if input.text == "Tell me something" {
+        continuation.yield(.words(long))  // Never completes: still going when cut off.
+      } else {
+        continuation.yield(.done(.completed))
+        continuation.finish()
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("Tell me something")
+    // Wait until the first chunk has played in full.
+    await rig.until("the first chunk to play") { rig.voice.all.count >= 2 && rig.playback.played > 2_400 * 9 }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.interrupted(atMs: 0))
+    await rig.until("the interrupt") { rig.brain.interrupts == 1 }
+    #expect(rig.phases.last == .hearing)
+    #expect(!rig.playback.isPlaying)
+
+    rig.listen.yield(.turnEnded(atMs: 0, text: "Stop there", reason: .smartTurn))
+    await rig.until("the second turn") { rig.brain.inputs.count == 2 }
+    let note = rig.brain.inputs[1].note ?? ""
+    #expect(note.hasPrefix(TalkWords.voiceNote))
+    #expect(note.contains("The user cut in. They heard your last reply up to: \"First, here is a sentence"))
+    #expect(!note.contains("Third"))
+    #expect(rig.brain.inputs[1].recap?.hasPrefix("User: Tell me something\nYou: First, here is") == true)
+    await rig.close()
+  }
+
+  @Test func aCutInBeforeAnyAudioSaysSo() async {
+    let rig = Rig { input, continuation in
+      if input.text != "Slow one" {
+        continuation.yield(.done(.completed))
+        continuation.finish()
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("Slow one")
+    await rig.until("working") { rig.phases.last == .working }
+    rig.say("Never mind")
+    await rig.until("the second turn") { rig.brain.inputs.count == 2 }
+    #expect(rig.brain.inputs[1].note?.contains("cut in before hearing any of your last reply") == true)
+    await rig.close()
+  }
+
+  /// A brain that answers "Scafell Pike." to the mountain question 100 ms after it's asked, and at once to others.
+  static let lateAnswer: FakeBrain.Script = { input, continuation in
+    let late = input.text == "What's the tallest mountain in England?"
+    Task {
+      if late { try? await Task.sleep(for: .milliseconds(100)) }
+      continuation.yield(.words(late ? "Scafell Pike. " : "It's hard work. "))
+      continuation.yield(.done(.completed))
+      continuation.finish()
+    }
+  }
+
+  @Test func speakingAgainBeforeHearingAnythingHoldsTheReplyAndATurnDropsIt() async {
+    let rig = Rig(script: Self.lateAnswer)
+    await rig.conversation.wake()
+    rig.say("What's the tallest mountain in England?")
+    await rig.until("working") { rig.phases.last == .working }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(rig.voice.all.isEmpty)
+    #expect(rig.phases.last == .hearing)
+
+    rig.listen.yield(.turnEnded(atMs: 0, text: "And is it hard to climb?", reason: .smartTurn))
+    await rig.until("the second reply") { rig.voice.text.contains("hard work") }
+    #expect(!rig.voice.text.contains("Scafell"))
+    #expect(rig.brain.inputs.count == 2)
+    await rig.close()
+  }
+
+  @Test func aSoundWithNoWordsLetsAHeldReplyGoOn() async {
+    let rig = Rig(script: Self.lateAnswer)
+    await rig.conversation.wake()
+    rig.say("What's the tallest mountain in England?")
+    await rig.until("working") { rig.phases.last == .working }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(rig.voice.all.isEmpty)
+
+    rig.listen.yield(.speechIgnored(atMs: 0))
+    await rig.until("the reply") { rig.voice.text.contains("Scafell Pike") }
+    await rig.until("listening again") { rig.phases.last == .listening }
+    #expect(rig.brain.interrupts == 0)
+    await rig.close()
+  }
+
+  @Test func speakingAgainOnceAToolRanLeavesTheWorkGoing() async {
+    let rig = Rig { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "open", arguments: [:]), summary: "Opening Mail"))
+    }
+    await rig.conversation.wake()
+    rig.say("Open my mail")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Opening Mail")) }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.speechIgnored(atMs: 0))
+    await rig.until("back to work") { rig.phases.last == .working }
+    #expect(rig.brain.interrupts == 0)
+    await rig.close()
+  }
+
+  @Test func quietWorkGetsAtMostThreeProgressLines() async {
+    var timing = Conversation.Timing()
+    timing.progressAfter = .milliseconds(40)
+    let rig = Rig(timing: timing) { _, continuation in
+      let call = ToolCall(id: "1", name: "open", arguments: [:])
+      continuation.yield(.toolStarted(call, summary: "Opening Mail"))
+    }
+    await rig.conversation.wake()
+    rig.say("Open my mail")
+    await rig.until("three lines") { rig.voice.all.count == 3 }
+    try? await Task.sleep(for: .milliseconds(200))
+    #expect(rig.voice.all == Array(repeating: "Still opening Mail.", count: 3))
+    #expect(rig.updates.contains(.phase(.working, step: "Opening Mail")))
+    await rig.close()
+  }
+
+  @Test func failuresAndRefusalsAreSpoken() async {
+    let rig = Rig { input, continuation in
+      continuation.yield(.done(input.text == "One" ? .failed(PlanWords.signedOut) : .refused))
+      continuation.finish()
+    }
+    await rig.conversation.wake()
+    rig.say("One")
+    await rig.until("the failure words") { rig.voice.text == PlanWords.signedOut }
+    rig.say("Two")
+    await rig.until("the refusal") { rig.voice.text == PlanWords.signedOut + " " + TalkWords.refused }
+    #expect(rig.captions.contains(PlanWords.signedOut))
+    await rig.close()
+  }
+
+  @Test func slowRetriesAreSaidOnceAndAUsageWarningShownOncePerWindow() async {
+    var timing = Conversation.Timing()
+    timing.slowAfter = .milliseconds(20)
+    let warning = PlanUsage(status: .warning, window: "five_hour", resetsAt: Date(timeIntervalSince1970: 1_000))
+    let rig = Rig(timing: timing) { input, continuation in
+      continuation.yield(.usage(warning))
+      if input.text == "First" {
+        continuation.yield(.retrying(attempt: 1))
+        continuation.yield(.retrying(attempt: 2))
+      } else {
+        continuation.yield(.done(.completed))
+        continuation.finish()
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("First")
+    await rig.until("the slow words") { rig.voice.text == TalkWords.slow }
+    rig.say("Second")
+    await rig.until("the second turn") { rig.brain.inputs.count == 2 }
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rig.voice.text == TalkWords.slow)
+    #expect(rig.updates.filter { $0 == .notice(TalkWords.usageWarning(warning)) }.count == 1)
+    await rig.close()
+  }
+
+  @Test func sleepStopsSpeechAndTheBrainAtOnce() async {
+    let rig = Rig { _, continuation in
+      continuation.yield(.words("A long answer that keeps going and going. It has a second sentence that "))
+    }
+    await rig.conversation.wake()
+    rig.say("Talk to me")
+    await rig.until("speaking") { rig.phases.last == .speaking }
+    await rig.conversation.sleep()
+    await rig.until("idle") { rig.phases.last == .idle }
+    #expect(!rig.playback.isPlaying)
+    await rig.until("the interrupt") { rig.brain.interrupts == 1 }
+
+    // Nothing heard while asleep reaches the brain.
+    rig.say("Hello?")
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rig.brain.inputs.count == 1)
+    await rig.close()
+  }
+
+  @Test func anIdleSessionAsksToSleep() async {
+    var timing = Conversation.Timing()
+    timing.idleAfter = .milliseconds(30)
+    let rig = Rig(timing: timing, script: FakeBrain.replying("Hi."))
+    await rig.conversation.wake()
+    rig.say("Hello")
+    await rig.until("idle") { rig.updates.contains(.idle) }
+    #expect(rig.phases.last == .listening)
+    await rig.close()
+  }
+
+  @Test func speechThatIsIgnoredGoesBackToListening() async {
+    let rig = Rig(script: FakeBrain.replying("Hi."))
+    await rig.conversation.wake()
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.speechIgnored(atMs: 0))
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.turnEnded(atMs: 0, text: "  ", reason: .silence))
+    await rig.until("two hearing spells") { rig.phases.count == 5 }
+    #expect(rig.phases == [.listening, .hearing, .listening, .hearing, .listening])
+    #expect(rig.brain.inputs.isEmpty)
+    await rig.close()
+  }
+}
+
+@Suite struct TalkWordsTests {
+  @Test func progressKeepsNamesAndAcronyms() {
+    #expect(TalkWords.progress(step: "Opening Mail") == "Still opening Mail.")
+    #expect(TalkWords.progress(step: "PDF export") == "Still PDF export.")
+    #expect(TalkWords.progress(step: nil) == "Still working on it.")
+  }
+
+  @Test func theCutOffNoteQuotesTheLastWordsHeard() {
+    let heard = (1...30).map { "w\($0)" }.joined(separator: " ")
+    let note = TalkWords.cutOff(heard: heard, unheard: true)
+    #expect(
+      note
+        == "The user cut in. They heard your last reply up to: \"…w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30\". They didn't hear the rest."
+    )
+    #expect(TalkWords.cutOff(heard: heard, unheard: false) == nil)
+  }
+
+  @Test func theTranscriptDropsOldLinesFirst() {
+    var transcript = Transcript()
+    transcript.user(String(repeating: "a", count: 3_000))
+    transcript.sosia("short")
+    transcript.user(String(repeating: "b", count: 2_000))
+    #expect(transcript.recap?.hasPrefix("You: short") == true)
+    transcript.sosia("")
+    #expect(transcript.recap?.hasSuffix("b") == true)
+  }
+
+  @Test func aReplyIsHeardChunkByChunk() {
+    var reply = HeardReply()
+    reply.queued("One.", mark: 100)
+    reply.queued("Two.", mark: 200)
+    #expect(reply.heard(played: 150) == "One.")
+    #expect(reply.unheard(played: 250))
+    reply.finished(mark: 200)
+    #expect(!reply.unheard(played: 200))
+    #expect(reply.heard(played: 200) == "One. Two.")
+  }
+}

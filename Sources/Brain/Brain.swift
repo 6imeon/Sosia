@@ -82,12 +82,18 @@ public struct TurnInput: Sendable, Equatable {
   /// A note from Sosia about this turn, such as where the user cut in (SPEC §6.3) or the voice note (SPEC §6.4).
   public var note: String?
   public var images: [ImageAttachment]
+  /// What was said so far, for a brain that has lost the conversation (its process was killed and started again).
+  /// A brain that still has it ignores this.
+  public var recap: String?
 
-  public init(id: UUID = UUID(), text: String, note: String? = nil, images: [ImageAttachment] = []) {
+  public init(
+    id: UUID = UUID(), text: String, note: String? = nil, images: [ImageAttachment] = [], recap: String? = nil
+  ) {
     self.id = id
     self.text = text
     self.note = note
     self.images = images
+    self.recap = recap
   }
 }
 
@@ -109,6 +115,8 @@ public enum BrainEvent: Sendable, Equatable {
   case toolFinished(id: String, ok: Bool)
   /// The plan's usage after this request.
   case usage(PlanUsage)
+  /// The model's API failed for a moment and is being tried again (`attempt` from 1).
+  case retrying(attempt: Int)
   /// Always the last event of a turn.
   case done(TurnEnd)
 }

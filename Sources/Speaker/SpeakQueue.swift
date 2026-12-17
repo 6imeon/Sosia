@@ -16,6 +16,9 @@ public actor SpeakQueue {
     case firstAudio(reply: Int)
     /// All of the reply's audio is queued; it has finished once playback passes `mark`.
     case replyQueued(reply: Int, mark: Int)
+    /// All of one chunk's audio is queued, and it has been heard once playback passes `mark`. `text` is the chunk
+    /// as the brain wrote it: it carries what the brain said, so it is never logged.
+    case chunkQueued(reply: Int, text: String, mark: Int)
     /// The voice failed on a chunk. That chunk is skipped; the rest of the reply goes on.
     case voiceFailed(reply: Int)
   }
@@ -138,7 +141,11 @@ public actor SpeakQueue {
         return started
       }
       speaking = task
-      if await task.value { announcedReply = chunk.reply }
+      if await task.value {
+        announcedReply = chunk.reply
+        // The worker is the only writer, so everything queued so far is this chunk's or earlier.
+        if chunk.reply == reply { eventSink.yield(.chunkQueued(reply: chunk.reply, text: text, mark: playback.queued)) }
+      }
       speaking = nil
     }
   }

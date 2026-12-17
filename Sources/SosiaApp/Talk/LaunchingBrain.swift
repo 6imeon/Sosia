@@ -1,0 +1,97 @@
+import Brain
+import Synchronization
+
+/// The brain, made when first needed: if Claude Code is missing or signed out at launch, the next turn tries again
+/// instead of the app needing a restart. Until it exists, a turn says why it can't.
+nonisolated final class LaunchingBrain: Brain {
+  typealias Make = @Sendable () async throws -> any Brain
+
+  private struct State {
+    /// The attempt under way or done.
+    var attempt: Task<any Brain, any Error>?
+    /// The brain, once made.
+    var ready: (any Brain)?
+    /// Bumped by every interrupt and fresh start: a turn sent before one is dropped, even if its brain was still
+    /// being made then (SPEC §11: Stop reaches every turn).
+    var stops = 0
+  }
+
+  private let make: Make
+  private let state = Mutex(State())
+
+  init(make: @escaping Make) { self.make = make }
+
+  private func brain() async throws -> any Brain {
+    let attempt = state.withLock { state in
+      if let attempt = state.attempt { return attempt }
+      let attempt = Task { try await make() }
+      state.attempt = attempt
+      return attempt
+    }
+    do {
+      let brain = try await attempt.value
+      state.withLock { if $0.attempt == attempt { $0.ready = brain } }
+      return brain
+    } catch {
+      // Try again next time: the user may install Claude Code or sign in meanwhile.
+      state.withLock { if $0.attempt == attempt { $0.attempt = nil } }
+      throw error
+    }
+  }
+
+  func prepare() async throws { try await brain().prepare() }
+
+  func send(_ input: TurnInput) -> AsyncStream<BrainEvent> {
+    let (ready, stops) = state.withLock { ($0.ready, $0.stops) }
+    if let ready { return ready.send(input) }
+    let (stream, continuation) = AsyncStream.makeStream(of: BrainEvent.self)
+    let task = Task {
+      do {
+        let brain = try await brain()
+        // Sent under the lock, so an interrupt either sees this turn running or stops it from being sent.
+        let events = state.withLock { $0.stops == stops ? brain.send(input) : nil }
+        guard let events else {
+          continuation.yield(.done(.interrupted))
+          continuation.finish()
+          return
+        }
+        for await event in events { continuation.yield(event) }
+      } catch {
+        continuation.yield(.done(.failed((error as? BrainFailure)?.words ?? PlanWords.notStarting)))
+      }
+      continuation.finish()
+    }
+    continuation.onTermination = { _ in task.cancel() }
+    return stream
+  }
+
+  func interrupt() async {
+    let ready = state.withLock { state in
+      state.stops += 1
+      return state.ready
+    }
+    await ready?.interrupt()
+  }
+
+  /// Ends the conversation: the brain is shut down and a new one made, so the next wake starts fresh but warm
+  /// (SPEC §7.2, §9 point 7).
+  func startOver() async {
+    let (attempt, ready) = state.withLock { state in
+      state.stops += 1
+      defer { (state.attempt, state.ready) = (nil, nil) }
+      return (state.attempt, state.ready)
+    }
+    var old = ready
+    if old == nil, let attempt { old = try? await attempt.value }
+    await old?.shutdown()
+    try? await prepare()
+  }
+
+  func shutdown() async {
+    let ready = state.withLock { state in
+      state.stops += 1
+      return state.ready
+    }
+    await ready?.shutdown()
+  }
+}

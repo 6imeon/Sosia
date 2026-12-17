@@ -6,15 +6,37 @@ import SwiftUI
 final class IslandModel {
   var phase: OverlayPhase = .idle
   var step: String?
+  /// Words under the state; nil hides them.
+  var caption: String?
   var onStop: () -> Void = {}
 }
 
-/// Plan 01's plain island: a pill with a state dot, the state word (or the current step) and a Stop button.
+/// Plan 01's plain island: a pill with a state dot, the state word (or the current step) and a Stop button, and
+/// from plan 05 a caption under them.
 /// Plan 07 replaces it with the Edge look.
 struct IslandView: View {
   let model: IslandModel
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      row
+      if let caption = model.caption {
+        // The latest words matter most, so a long caption keeps its end.
+        Text(caption)
+          .font(.system(size: 12))
+          .foregroundStyle(.white.opacity(0.85))
+          .lineLimit(2)
+          .truncationMode(.head)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, model.caption == nil ? 0 : 10)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.black.opacity(0.82)))
+  }
+
+  private var row: some View {
     HStack(spacing: 10) {
       Circle()
         .fill(color(for: model.phase))
@@ -37,9 +59,6 @@ struct IslandView: View {
       .buttonStyle(.plain)
       .accessibilityLabel("Stop Sosia")
     }
-    .padding(.horizontal, 14)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Capsule().fill(Color.black.opacity(0.82)))
   }
 
   private func color(for phase: OverlayPhase) -> Color {
