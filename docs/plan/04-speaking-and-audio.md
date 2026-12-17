@@ -107,12 +107,16 @@ side gets clean 16 kHz audio and a level meter.
 - [x] Time from text to first audio, recorded for each voice in the research, §6: Apple 232–438 ms cold, 7–12 ms
   warm; Phonon 16–21 ms once readied (0.6 s to ready; 4.4 s the first time)
 - [ ] Owner check: `swift run sosia-say --voice-processing --voice phonon "Hello there."` — it speaks, and the
-  last line reports about as many seconds of 16 kHz microphone audio as the run took (needs the microphone)
+  last line reports about as many seconds of 16 kHz microphone audio as the run took (needs the microphone).
+  The owner's first run failed with -10875: voice processing was turned on before the graph was built, which
+  fails when the microphone and speakers run at different rates. `AudioEngine.configure()` now builds the graph
+  first (research §3). Rerun on 2026-12-17: Phonon reported 5.1 s of microphone audio in 6.0 s, Apple's voice
+  4.0 s in 4.8 s. Still open until the owner has heard it
 - [ ] Owner check: plug headphones in and out during `sosia-say --runs 20`; speech carries on
 
 ### Close
 - [x] Run `sosia-code-review` against this plan; fix the findings or record why not
-- [ ] Commit and push (no secrets, models or recordings staged)
+- [x] Commit and push (no secrets, models or recordings staged)
 
 ## Code review — 2026-12-17, against 6797540
 

@@ -78,6 +78,24 @@ From the macOS 26 SDK headers (`AVAudioIONode.h`, `AVAudioEngine.h`):
 | Mute | `voiceProcessingInputMuted` | Not needed: the Listener's own `mute` is enough |
 | Route changes | `AVAudioEngineConfigurationChange` notification | The engine stops itself; we rebuild the tap and converter for the new format, then restart |
 
+**Order matters.** Voice processing must be turned on **after** the graph is built. Turned on first, then
+a source node connected to the main mixer, the engine fails to start with -10875 (`kAUInitialize` on the
+output node) whenever the microphone and speakers run at different rates. A MacBook Pro does: 48 kHz in,
+44.1 kHz out. Found by the owner's first microphone check, then by probes in fresh processes (2026-12-17):
+
+| Set-up | Result (3 runs each) |
+|---|---|
+| Voice processing on, then source node → main mixer | Fails, -10875 |
+| The same, plus mixer → output in the output's own format | Fails, -10875 |
+| Source node → main mixer, then voice processing on | Starts |
+| Voice processing on, input tap only, no source node | Starts |
+| Graph first, then voice processing and ducking; stop and start again | Starts both times |
+| The same, with voice processing turned off and on before the restart | Starts both times |
+
+With voice processing on, the I/O runs at 48 kHz both ways and the input bus reports 9 channels; channel 0
+is the processed voice. Restarts after a route change keep the graph and leave voice processing on, which
+the probes show is fine.
+
 **Input.** A tap on the input node delivers buffers on an AVFoundation thread, not the I/O thread. With voice
 processing on, the input format can have more than one channel on some Macs; channel 0 is the processed
 voice. The tap only copies channel 0 into a lock-free ring and updates an atomic level. A separate thread

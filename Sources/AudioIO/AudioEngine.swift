@@ -90,12 +90,11 @@ public actor AudioEngine: AudioIO {
     capture = nil
   }
 
+  /// Builds the graph, then turns voice processing on. The order matters: with voice processing turned on first, the
+  /// output fails to initialise (-10875) whenever the microphone and speakers run at different rates, as a MacBook
+  /// Pro's do (48 kHz in, 44.1 kHz out). Turned on last, it starts, and restarts, every time:
+  /// docs/research/speaking-and-audio.md §3.
   private func configure() throws {
-    if voiceProcessing {
-      let input = engine.inputNode
-      if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
-      input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
-    }
     if source == nil {
       guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(Playback.sampleRate), channels: 1) else {
         throw AudioFailure.badFormat
@@ -107,6 +106,8 @@ public actor AudioEngine: AudioIO {
     }
     if voiceProcessing {
       let input = engine.inputNode
+      if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
+      input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
       let format = input.outputFormat(forBus: 0)
       guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioFailure.noMicrophone }
       let capture = try Capture(rate: format.sampleRate, level: levels.input, continuation: continuation)
