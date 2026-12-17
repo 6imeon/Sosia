@@ -27,3 +27,5 @@ xcuserdata/
 *.key
 *.mobileprovision
 .env*
+__pycache__/
+*.pyc
