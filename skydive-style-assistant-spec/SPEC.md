@@ -115,7 +115,7 @@ private and there is no licence, so it gives ideas, not code.
 | Reasoning | Behind a `Brain` protocol. **Claude first**, OpenAI Realtime second | Claude is stronger at computer control and tools; see section 7. |
 | Seeing | Accessibility tree first, screen frames second | Text is faster and cheaper than pixels. |
 | Acting | Accessibility actions first, synthetic mouse and keys second | Faster, exact, and doesn't take your pointer. |
-| Look | Start with Look 1 (Edge) or Look 2 (Notch); see section 10 | Closest to Skydive and to "subtle". |
+| Look | **Look 1 (Edge)**; see section 10 | Chosen 17 December 2026: it looks best, and it is closest to Skydive. |
 
 ### 4.1 Why Swift, and not Rust or a web shell
 
@@ -388,9 +388,10 @@ act, confirm, sent. Each has Play, jump-to-moment and Night buttons.
 | 3 Horizon | `mockups/3-horizon.html` | Spark's orb rises from the bottom edge like a sun; the step is written round its rim | You want it unmistakably Spark |
 | 4 Cursor | `mockups/4-cursor.html` | No panel. A ring at the pointer that becomes the assistant's own pointer, with a small tag | You want almost nothing on screen |
 
-Recommendation: build Look 1 or Look 2 first. They share the same parts (a top-centre surface, the ghost
-pointer, the confirm row), so switching between them later is styling, not structure. Look 4's pointer and tag
-are worth having in every look.
+**Decision (17 December 2026): build Look 1, Edge.** The edge light, the island under the notch with Spark's
+orb, the ghost pointer and the confirm row are the target. Look 2 shares the same parts (a top-centre surface,
+the ghost pointer, the confirm row), so it stays possible later as styling, not structure. Look 4's pointer and
+tag are worth borrowing into Edge.
 
 Shared rules, whichever look:
 
@@ -488,7 +489,7 @@ brain.
 ## 15. Open questions
 
 1. Settled 17 December 2026: Spark and speechy are the owner's own, so their code and orb are used directly.
-2. Which look first?
+2. Settled 17 December 2026: Look 1, Edge.
 3. Claude only to start, or both brains from the beginning?
 4. Must speech stay on the machine? If yes, Path B is out.
 5. Which apps matter most? That sets the Phase 0 accessibility test and the end-to-end task list.
