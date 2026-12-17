@@ -6,7 +6,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   /// Full model id; never an alias (docs/research/claude-code-brain.md §1).
   var model: String = "claude-opus-5-5"
   var effort: String = "low"
-  var voice: String = "apple"
+  var voice: String = "phonon"  // Spark's voice, Maeve (SPEC §6.2); Apple's covers it until the model is fetched
 
   init() {}
 

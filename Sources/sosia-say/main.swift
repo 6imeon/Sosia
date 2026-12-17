@@ -1,5 +1,5 @@
 // sosia-say: speaks text through Sosia's speaking path, for development (plan 04). Not bundled in the app.
-//   swift run sosia-say [--voice apple|phonon] [--voice-processing] [--silent] [--cold] [--runs N] [text…]
+//   swift run sosia-say [--voice phonon|apple] [--voice-processing] [--silent] [--cold] [--runs N] [text…]
 // With no text, reads standard input. Prints the time from text to first audio for each run.
 //   --silent            plays nothing; only times the voice
 //   --cold              doesn't ready the voice first, so the first run includes loading it
@@ -39,7 +39,7 @@ guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
   exit(2)
 }
 
-guard let choice = VoiceChoice(rawValue: option("--voice") ?? VoiceChoice.apple.rawValue) else {
+guard let choice = VoiceChoice(rawValue: option("--voice") ?? VoiceChoice.phonon.rawValue) else {
   report("sosia-say: --voice is one of \(VoiceChoice.allCases.map(\.rawValue).joined(separator: ", ")).")
   exit(2)
 }
