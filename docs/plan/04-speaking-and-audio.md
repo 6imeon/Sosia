@@ -112,7 +112,9 @@ side gets clean 16 kHz audio and a level meter.
   fails when the microphone and speakers run at different rates. `AudioEngine.configure()` now builds the graph
   first (research §3). Rerun on 2026-12-17: Phonon reported 5.1 s of microphone audio in 6.0 s, Apple's voice
   4.0 s in 4.8 s. Still open until the owner has heard it
-- [ ] Owner check: plug headphones in and out during `sosia-say --runs 20`; speech carries on
+- [ ] Owner check: plug headphones in and out during
+  `swift run sosia-say --runs 20 "The quick brown fox jumps over the lazy dog, then runs back again."`; speech
+  carries on. (Text with no words, such as "…", now reports "nothing was spoken" instead of exiting silently.)
 
 ### Close
 - [x] Run `sosia-code-review` against this plan; fix the findings or record why not

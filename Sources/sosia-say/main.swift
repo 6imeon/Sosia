@@ -102,10 +102,12 @@ func begin() async -> (reply: Int, started: ContinuousClock.Instant) {
 }
 
 var run = 1
+var heard = 0
 var current = await begin()
 speaking: for await event in queue.events {
   switch event {
   case .firstAudio(current.reply):
+    heard += 1
     let elapsed = ContinuousClock.now - current.started
     report("Run \(run): first audio after \(elapsed.formatted(.units(allowed: [.milliseconds])))")
   case .voiceFailed(current.reply):
@@ -118,6 +120,10 @@ speaking: for await event in queue.events {
   default:
     break
   }
+}
+if heard == 0 {
+  // Every chunk was dropped before speech: symbols, an ellipsis or markup with no words in it (see `Speakable`).
+  report("sosia-say: nothing was spoken: the text has no words to say.")
 }
 // Let the last of the audio leave the speakers.
 if !silent { try? await Task.sleep(for: .milliseconds(200)) }
