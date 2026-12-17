@@ -5,3 +5,25 @@
 DerivedData/
 xcuserdata/
 *.xcuserstate
+# Build output
+/build/
+/dist/
+*.app
+.swiftpm/
+# Models are fetched or copied by script, never committed
+*.onnx
+*.onnx.data
+*.gguf
+*.safetensors
+/Models/
+# Logs and local data
+*.log
+*.wav
+!Tests/**/Fixtures/**/*.wav
+# Secrets and signing
+*.p12
+*.cer
+*.pem
+*.key
+*.mobileprovision
+.env*
