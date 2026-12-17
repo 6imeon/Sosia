@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look 4 · Cursor</title>
+<!--
+  Look 4 · Cursor. No panel anywhere: the assistant is its pointer. Awake, a small ring appears at your own
+  pointer and moves with your voice. When it acts, the ring travels with a second pointer, and a small tag beside
+  it says what it's doing and, for a moment, what was said. The question before sending is asked right at the
+  Send button. The only fixed sign is the menu bar icon.
+-->
+<link rel="stylesheet" href="shared/mock.css">
+<style>
+  /* your own pointer, where you left it */
+  .upoint { position: absolute; left: 1040px; top: 520px; z-index: 58; pointer-events: none; }
+  .upoint svg { width: 22px; height: 22px; display: block; margin: -3px 0 0 -4px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35)); }
+  .ring { position: absolute; left: 0; top: 0; z-index: 57; pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease-out); will-change: transform; }
+  body.on .ring { opacity: 1; }
+  .ring .r { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--o-body); background: color-mix(in srgb, var(--o-glow) 22%, transparent);
+    box-shadow: 0 0 calc(10px + 26px * var(--lv, 0)) color-mix(in srgb, var(--o-glow) 80%, transparent); transform: scale(calc(1 + 0.55 * var(--lv, 0))); }
+  body[data-s='working'] .ring .r { border-color: transparent; background: conic-gradient(from var(--ra, 0deg), var(--o-body), transparent 70%); -webkit-mask: radial-gradient(circle, transparent 13.5px, #000 14.5px); mask: radial-gradient(circle, transparent 13.5px, #000 14.5px); box-shadow: none; }
+  body[data-s='waiting'] .ring .r { animation: wait 1800ms ease-in-out infinite; }
+  @keyframes wait { 50% { transform: scale(1.25); opacity: 0.55; } }
+  .tag { position: absolute; left: 22px; top: 18px; padding: 7px 11px; border-radius: 13px; width: max-content; max-width: 320px; color: var(--ink); }
+  .t-st { margin: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .t-st:empty { display: none; }
+  .t-cap { margin: 0; font-size: 13px; line-height: 1.35; max-height: 0; opacity: 0; overflow: hidden; transition: max-height 380ms var(--ease-drawer), opacity 240ms, margin 380ms; }
+  body[data-cap='you'] .t-cap, body[data-cap='ai'] .t-cap { max-height: 60px; opacity: 1; margin-top: 2px; }
+  .t-ask { display: flex; gap: 6px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height 380ms var(--ease-drawer), opacity 240ms, margin 380ms; }
+  body.confirm .t-ask { max-height: 30px; opacity: 1; margin: 7px 0 1px; }
+  body.confirm #replyBox { box-shadow: inset 0 0 0 0.5px var(--win-line), 0 0 0 2px var(--o-body); }
+</style>
+</head>
+<body>
+<div id="look">
+  <div class="upoint" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3.5 2.2 16.6 9.4l-5.9 1.5-2.4 5.7z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+  <div class="ring" id="ring"><span class="r"></span>
+    <div class="tag glass"><p class="t-st" data-b="state"></p><p class="t-cap" data-b="cap"></p>
+      <div class="t-ask"><span class="k pri"><kbd>↩</kbd>Send</span><span class="k"><kbd>esc</kbd>Cancel</span></div></div></div>
+</div>
+<script src="shared/mock.js"></script>
+<script>
+  let ring, ra = 0;
+  window.Look = {
+    frame(n) {
+      // beside your pointer until it acts, then on its own pointer's tip
+      const x = n.cur.show ? n.cur.x : 1040 + 26, y = n.cur.show ? n.cur.y : 520 + 30;
+      ring.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+      ra = (ra + (300 * n.dt) / 1000) % 360;
+      ring.style.setProperty('--ra', ra.toFixed(0) + 'deg');
+    },
+  };
+  Mock.mount({
+    name: 'Look 4 · Cursor',
+    blurb: 'No panel at all: the assistant is its pointer. A small ring wakes beside your own pointer and moves with your voice; when it acts, the ring travels with a second pointer and a tag says what it’s doing. It asks before sending right at the Send button. The menu bar icon is the only fixed sign.',
+    ready() { ring = Mock.$('#ring'); },
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,513 @@
+# Sosia — a Skydive-style voice assistant for the Mac — build spec
+
+Status: draft 1, 17 December 2026. Written to be handed to Claude in VS Code and built from.
+Name: **Sosia** (S-O-S-I-A; Latin for a double, someone who stands in for you). Chosen 17 December 2026.
+It has not been through a trademark check. This document mostly calls it "the assistant".
+
+## 1. What we are building
+
+A Mac assistant you talk to that sees your screen and operates your apps while you watch, in the manner of
+OpenAI's Skydive. You press a shortcut, speak, and it starts working: it answers out loud, points at things on
+screen, clicks and types for you, and stops to ask before anything that can't be undone.
+
+It must not feel like another app. There is no window and no Dock icon. It is a thin layer over whatever you
+are already doing: a small presence at the top of the screen, a second pointer, and a voice.
+
+### Goals
+
+- Voice in, voice out, with turn-taking good enough that you stop thinking about it. Reuse the tuning already
+  done in speechy and Spark.
+- Sees the screen and acts in any Mac app.
+- Feels immediate. First spoken word within about a second of you finishing. First action soon after.
+- Small and quick: a native app of a few megabytes plus models fetched on first run.
+- The reasoning model is swappable: Claude first, OpenAI behind the same interface.
+- Safe by construction: asks before sending, deleting, paying or submitting; stops instantly; your own input
+  always wins.
+
+### Not goals (for version 1)
+
+- Matching Skydive's speed. Skydive runs a model trained to read live video and audio directly, with no public
+  API. With stock APIs we will be slower per step. Section 9 says how close we can get and how.
+- Windows, Linux, iOS.
+- Running the reasoning model locally.
+- Long unattended jobs. This is a thing you work alongside.
+- Wake word. A shortcut starts it.
+
+## 2. What Skydive does (the bar)
+
+From OpenAI's announcement, system card and help pages (launched 14 December 2026):
+
+| Area | Skydive |
+|---|---|
+| Model | GPT-6.1 Terra. Reads a live video feed of the desktop and microphone audio as audio tokens. No speech-to-text step, no screenshot loop. |
+| Feel | Starts acting while you are still talking. Draws on screen to point things out. About 300 clicks a minute in its fastest mode. |
+| Surface | A panel that opens top-centre and can be dragged. Default shortcut ⌃Space. |
+| Control | Stop button, or Esc twice within a second. Pauses for review before send and delete. |
+| Safety | Two monitors run alongside every action: a fast probe and a slower reasoning check. |
+| Permissions | Screen Recording, Accessibility, optionally Microphone. macOS 26 or later. |
+| API | None. |
+
+What matters for us is the list of behaviours, not the model: instant start, talk-over, pointing, a visible
+second pointer, a hard stop, and a pause before irreversible steps. All of those can be built.
+
+## 3. What we already have
+
+### 3.1 speechy (`~/Downloads/speechy`)
+
+A Python playground built on Pipecat. Its job is to find good voice settings and prove them with a scored test
+suite. **The tuning comes from here.**
+
+- Pipeline: WebRTC in → Silero VAD → speech-to-text per turn → Smart Turn v3.2 → LLM → first-clause and
+  sentence chunker → Phonon TTS.
+- The `fast` profile is the tuned one.
+- A simulator and scorer (`sim/src/speechy_sim/`) with a 48-scenario suite: clean speech, mid-sentence pauses,
+  fillers, backchannels, barge-in, echo, noise and jargon.
+- Measured on that suite: voice-to-voice excluding the LLM is about 380–550 ms at the median. The LLM is about
+  60% of total voice-to-voice time (about 1.6 s all in).
+- Time to first token it measured: Gemini 3.5 Flash-Lite 536 ms, Claude Haiku 5.5 542 ms (p95 1,244 ms),
+  GPT-5.6 Luna 744 ms.
+- Known gaps: barge-in takes about 1.4 s at the median against a 400 ms target; every echo scenario fails
+  because there is no echo cancellation; starting the LLM early is not built.
+
+### 3.2 Spark (`~/Downloads/Spark`)
+
+A correction to the starting assumption: Spark is not separately tuned. Its voice worker is a **clean C# port
+of speechy's fast profile, with fixes on top**. That makes it the better thing to port from, because the logic
+is in one small, readable state machine with tests, and it has no framework underneath it.
+
+- `backend/src/Spark.Speech/Listening/Listener.cs`: the whole listening state machine in about 300 lines,
+  counted in audio samples, so it is deterministic and testable.
+- Fixes Spark added over speechy: the whole turn is recognised again at each pause; 1.0 s of audio before
+  speech start is kept for the recogniser; a loudness gate; a fix for full stops in restored vocabulary; a rule
+  that joins a quiet follow-on to the previous turn.
+- Hand-written audio features and decoder (`Audio/NemoFeatures.cs`, `Models/Parakeet.cs`), so no Python or
+  NeMo is needed at run time.
+- Reply side (`backend/src/Spark.App/Voice/`): `ReplyChunker.cs`, `Speakable.cs`, `SpeechTrim.cs`,
+  `NumberWords.cs`.
+- Design rules in `docs/design/voice.md`, and visual concepts in `docs/design/voice-concepts/`. One of them,
+  "C Edge" (`1c-edge.html`), is already close to Skydive's look.
+- The orb is a WebGL shader in `frontend/src/pages/voice/orb.ts`.
+
+**Licence.** Spark is the owner's own project, so its code, including the orb shader, can be ported and
+reused directly. See section 14.
+
+### 3.3 JOSIE (github.com/Goekdeniz-Guelmez/JOSIE)
+
+A native Mac voice assistant in SwiftUI with MLX. The repository holds only its website; the app's source is
+private and there is no licence, so it gives ideas, not code.
+
+- It confirms the shape works natively on a Mac: echo cancel → Silero VAD → Smart Turn v3 → speech-to-text →
+  LLM → TTS, all in one Swift app.
+- It lets you pick the LLM, including Claude's Messages API and OpenAI-compatible endpoints.
+- It offers Parakeet and Apple's on-device recogniser as speech-to-text options, and Kokoro and Phonon for
+  speech.
+- It does not see the screen or control anything. That half is ours to build.
+
+## 4. Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Language | **Swift 6**, one native app | Every hard part is an Apple framework. See 4.1. |
+| Shape | Menu-bar agent, no Dock icon, no window | "Not another app". |
+| Speech stack | Port Spark's listener and reply code to Swift, keep the models | It is the tuned, tested version. |
+| Speech-to-text | Parakeet TDT 0.6B v3 first; benchmark Apple's SpeechAnalyzer | Parity first, then see if the built-in one is good enough to drop 670 MB. |
+| Text-to-speech | Gradium Phonon, run as a local helper process | Already chosen and tuned; first audio in 13–38 ms. |
+| Reasoning | Behind a `Brain` protocol. **Claude first**, OpenAI Realtime second | Claude is stronger at computer control and tools; see section 7. |
+| Seeing | Accessibility tree first, screen frames second | Text is faster and cheaper than pixels. |
+| Acting | Accessibility actions first, synthetic mouse and keys second | Faster, exact, and doesn't take your pointer. |
+| Look | Start with Look 1 (Edge) or Look 2 (Notch); see section 10 | Closest to Skydive and to "subtle". |
+
+### 4.1 Why Swift, and not Rust or a web shell
+
+The request was "quick and not a big file". Checked on this machine: Swift 6.4, Xcode 27.0, rustc 1.96.0,
+macOS 26.6.2, Apple M3 Pro, 18 GB.
+
+| Need | Swift | Rust | Electron or Tauri |
+|---|---|---|---|
+| Screen capture (ScreenCaptureKit) | Native | Bindings, thin and lagging | Needs a native helper anyway |
+| Echo cancellation with the true playback signal (AVAudioEngine voice processing) | Native, one flag | Bindings or your own canceller | Browser canceller only |
+| Accessibility tree and actions | Native | Bindings to a C API, painful | Native helper |
+| Click-through overlay above everything, hidden from capture | NSPanel, a few lines | Possible, much more code | Awkward, heavy |
+| Global shortcut, event tap, menu bar item | Native | Crates, uneven | Plugins |
+| Orb shader | Metal or SwiftUI shader | wgpu | WebGL (could reuse Spark's as is) |
+| App size | A few MB | A few MB | 100 MB+ (Electron), 10 MB+ and a helper (Tauri) |
+| Start-up | Instant | Instant | Slow (Electron) |
+
+Rust would be as fast and as small, but most of this app is calls into Apple frameworks, and in Rust each of
+those is a fight. Use Rust only where it already exists: Phonon's server is a 26 MB Rust binary, run as a
+helper on localhost first, linked in directly later if it's worth it.
+
+Speed does not come from the language here. Capture, audio and model inference all run in system or native
+libraries either way. It comes from the design in section 9.
+
+### 4.2 Size
+
+| Piece | Size | When |
+|---|---|---|
+| The app itself | about 5–10 MB | Download |
+| ONNX Runtime | about 35 MB (estimate) | Download |
+| Phonon helper | 26 MB | Download |
+| Phonon voice model (`phonon-31m-en`, q8) | small; check actual | First run |
+| Silero VAD v6.1 | 2 MB | Bundled |
+| Smart Turn v3.2 | 8.7 MB | Bundled |
+| Parakeet TDT 0.6B v3 (int8) | about 670 MB | First run |
+
+So: an app of roughly 80 MB that fetches about 700 MB once. If Apple's recogniser passes the benchmark, the
+700 MB goes away and ONNX Runtime is only needed for the two small models. Memory with Parakeet loaded is about
+1.5 GB.
+
+## 5. Architecture
+
+```
+                         ┌───────────────── the assistant (one Swift process) ─────────────────┐
+  microphone ─► AudioIO ─► Listener ─► turn text ─┐                                             │
+  (echo-cancelled)  ▲      (VAD, Smart Turn, ASR) │                                             │
+                    │                             ▼                                             │
+  speaker ◄─ AudioIO ◄─ Speaker ◄── words ──── Brain ◄──► Claude API  /  OpenAI Realtime        │
+              (playback) (chunk, clean, TTS)      ▲ │                                           │
+                                                  │ └─ tool calls ─► Safety gate ─► Hands ──► your apps
+  screen ─► Eyes (frames + accessibility tree) ───┘                     │        (AX, events)   │
+                                                                        ▼                       │
+                                             Overlay (island / notch / pointer / drawings)      │
+                         └───────────────────────────────────────────────────────────────────────┘
+                              Phonon TTS helper on 127.0.0.1 (separate process)
+```
+
+Swift packages, one per box, so each can be built and tested alone:
+
+| Package | Does | Ported from |
+|---|---|---|
+| `AudioIO` | Mic capture at 16 kHz mono with voice processing on; playback at 24 kHz; level meters | New |
+| `SpeechModels` | Silero VAD, Smart Turn, Parakeet (features, decoder) on ONNX Runtime | `Spark.Speech/Models`, `Spark.Speech/Audio` |
+| `Listener` | The turn-taking state machine; emits speech start, early words, turn end, interrupt | `Spark.Speech/Listening` |
+| `Speaker` | Reply chunker, text clean-up for speech, trim, TTS client, playback queue with interrupt | `Spark.App/Voice` |
+| `Brain` | Protocol plus `ClaudeBrain`, `OpenAIRealtimeBrain`; conversation state; tool loop | New |
+| `Eyes` | ScreenCaptureKit stream, latest-frame store, accessibility snapshots | New |
+| `Hands` | Accessibility actions, synthetic events, the ghost pointer's position | New |
+| `Safety` | Risk rules, confirm gate, stop, input priority, action log | New |
+| `Overlay` | The panel, the looks, the orb, drawings | Spark's orb and concepts |
+| `App` | Menu bar item, shortcut, permissions, settings, keys in the Keychain | New |
+
+## 6. The voice loop
+
+Port these exactly. They were found by measurement, and small changes move the scores.
+
+### 6.1 Listening (`Listener.cs` → Swift)
+
+| Setting | Value |
+|---|---|
+| Voice detector | Silero VAD **v6.1** (not v6.2), 512-sample windows (32 ms) at 16 kHz |
+| Speech threshold | 0.7; **0.85 while the assistant is speaking**. Change the threshold only; do not reset the detector |
+| Loudness gate | Minimum volume 0.6, measured BS.1770 K-weighted over 400 ms, smoothing 0.2 |
+| Start / stop | 6 windows each (about 0.2 s) |
+| Detector reset | Every 5 s |
+| Turn end | Smart Turn v3.2 on the last 8 s with 0.7 s lead-in; above 0.5 means finished |
+| Wait after a finished sentence | 0.3 s. A sentence is finished if it ends in `?` or `!`, or in `.` unless the last word is a trail-off word. An ellipsis never counts |
+| Trail-off words | a, an, the, and, but, or, so, because, if, to, of, for, with, about, from, in, on, at, by, as, than, like, um, uh, er, erm, hmm, my, your, our, their, his, her, its, this, that, these, those |
+| Hard end | 3 s of silence ends the turn whatever the model says |
+| Recogniser | Parakeet TDT 0.6B v3, int8 ONNX, 4 threads; 68–100 ms per turn on Apple silicon |
+| Audio kept before speech start | 1.0 s |
+| Early recognition | Fire 0.05 s after speech stops, about 150 ms before the stop is confirmed |
+| Keep words after | 10 s; longest turn 30 s |
+| Padding | No trailing zeros. Restore vocabulary after decoding |
+| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm") |
+| Warm-up | Run each model once at start, at input lengths from 0.5 to 8 s |
+
+### 6.2 Speaking (`Spark.App/Voice` → Swift)
+
+- **Chunking** (`ReplyChunker.cs`): speak the first clause as soon as it has 4 words and reaches `, ; : — –`
+  followed by a space. After that, whole sentences up to 300 characters. Flush at the end of each assistant
+  message so words before a tool call are spoken. After 1,500 characters say "The rest is on screen."
+- **Clean-up** (`Speakable.cs`, `NumberWords.cs`): turn markdown, numbers, units, dates and symbols into
+  speakable British English.
+- **Voice**: Phonon `phonon-31m-en`, voice Maeve (en-GB), via the `ptts-openai-server` helper. Read PCM at
+  24 kHz in 0.1 s pieces. Chunks are spoken in order; the queue is tagged with a generation number so an
+  interrupt drops everything queued.
+- **Trim** (`SpeechTrim.cs`): cut silence below −50 dBFS; keep 50 ms lead-in on the first chunk and 150 ms
+  tail.
+- **Interrupt**: fade out over 150 ms.
+
+### 6.3 What a native app lets us fix
+
+These are the gaps speechy measured. Being one process with direct audio access closes most of them.
+
+| Gap | Fix |
+|---|---|
+| Echo scenarios all fail | `AVAudioEngine` voice processing on the input node. It cancels against the real playback signal. Then try dropping the 0.85 threshold back toward 0.7 while speaking. |
+| Barge-in 1.4 s | With echo gone, allow interrupt on the first recognised word while speaking. Run recognition on partial audio during assistant speech. |
+| LLM not started early | Start the request when Smart Turn first says "probably finished"; cancel it if you carry on. See 9. |
+| Assistant "remembers" saying things it was cut off from | On interrupt, trim its last message in history to the words actually played. |
+| Silence during long work | After 12 s without speech, say a short progress line. |
+
+### 6.4 Rules carried over from Spark's voice design
+
+- Approvals are never given by voice. A recogniser error must not send an email. Use a key press (Return) or a
+  click.
+- Only one voice speaks. If a sub-task reports, the main voice reads its result.
+- The note that tells the model it is in a voice conversation goes on the user message, not in the system
+  prompt, so the prompt cache stays warm.
+
+## 7. The brain
+
+One protocol, so the model is a setting:
+
+```swift
+protocol Brain {
+    /// Start or continue a turn. Events stream back as they happen.
+    func send(_ input: TurnInput) -> AsyncThrowingStream<BrainEvent, Error>
+    /// Stop generating now (barge-in or Esc Esc).
+    func cancel()
+}
+struct TurnInput { var text: String?; var audio: AudioChunk?; var frame: ScreenFrame?; var ui: UISnapshot?; var toolResults: [ToolResult] }
+enum BrainEvent { case words(String); case audio(AudioChunk); case toolCalls([ToolCall]); case done }
+```
+
+### 7.1 Path A — Claude, cascaded (build this first)
+
+Claude has no audio or realtime API, so speech is handled locally on both sides: local recogniser → Claude →
+local voice. That is exactly the stack we already have tuned.
+
+- **Endpoint**: `POST /v1/messages`, streaming, raw HTTP (there is no official Swift SDK).
+- **Model**: start with `claude-opus-5-5`, effort `low`, and try fast mode (`speed: "fast"`). Benchmark
+  `claude-sonnet-5-5` and `claude-haiku-5-5` in Phase 0 and choose on measured time-to-first-token and task
+  success. Thinking cannot be turned off on Opus 5.5; effort is the control.
+- **Computer control**: add `{"type": "computer_toolset_20260801"}` to `tools`. No beta header. It gives
+  screenshot, zoom, clicks, drag, scroll, type, key and wait. Coordinates are in the pixel space of the
+  screenshot you sent. **It can return several actions in one response, to be run in order.** That is the
+  single biggest speed-up available.
+- **Our own tools**, alongside it:
+
+  | Tool | Purpose |
+  |---|---|
+  | `ui_snapshot(scope)` | The focused window's accessibility tree as compact text, each element with a short id, role, label, value and frame |
+  | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
+  | `open(app or url)` | Launch or switch |
+  | `point(x, y, label?)`, `highlight(rect, label?)`, `clear_marks()` | Draw on the overlay to show the user something |
+  | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
+
+- **History**: keep it append-only. On current models, removing old screenshots from history invalidates the
+  thinking blocks that follow. Use prompt caching on the system prompt and tools; try the message threads beta
+  (`message-threads-2026-08-12`) to send only new messages each turn.
+- **Screenshots**: up to 2,576 px on the long edge. About 1,000–1,800 tokens each. Send a downscaled frame by
+  default and let the model `zoom` when it needs detail.
+- **Refusals**: check `stop_reason` before reading content; handle `refusal` by saying so out loud.
+- **Do not force `tool_choice`**: it returns a 400 on current models.
+- Check the exact request shapes against the computer use page in Claude's docs before coding; this section
+  records what was read on 17 December 2026.
+
+### 7.2 Path B — OpenAI Realtime, speech-to-speech (build second)
+
+`gpt-realtime-2.1` takes audio, text and images and returns audio and text, with function calling, over WebRTC
+or WebSocket. The model hears you directly and speaks directly, so our recogniser and voice are bypassed.
+
+- For: lowest voice latency; natural interruption handled by the model.
+- Against: weaker at long, structured tool use (community reports); it speaks its own paraphrase, so we lose
+  control of exactly what is said (Spark rejected speech-to-speech for this reason); screen frames go in as
+  images, not video; a separate provider's safety and data terms.
+- Shape: same `Brain` protocol. `TurnInput.audio` streams mic audio; tool calls come back as function calls;
+  our `Hands`, `Eyes`, `Safety` and `Overlay` are unchanged.
+- OpenAI also lists a newer full-duplex "Live" endpoint. Not verified; check before relying on it.
+
+### 7.3 Path C — both (later, only if needed)
+
+A fast voice model holds the conversation and hands computer tasks to Claude as a tool. Two models means two
+bills and a seam where context is lost. Don't build it until A and B have been measured.
+
+### 7.4 Recommendation
+
+Build A. It reuses everything that's tuned, keeps audio on the machine, and puts the strongest computer-control
+model in the loop. Keep B behind the same protocol so it can be tried in an afternoon once A works.
+
+## 8. Eyes and hands
+
+### 8.1 Seeing
+
+1. **Accessibility tree first.** For the focused window, walk the tree and emit one line per useful element:
+   `id role "label" =value [x,y,w,h]`. Skip hidden, off-screen and empty containers. Cap depth and count. A
+   typical window is a few hundred tokens, against 1,000+ for a screenshot, and the ids make actions exact.
+2. **Screen frames second.** Run a ScreenCaptureKit stream continuously at a low rate (2–5 fps is plenty) and
+   keep the latest frame in memory. Nothing is written to disk.
+3. **Attach, don't ask.** Every tool result carries a fresh snapshot and, when the tree is thin (canvas apps,
+   games, some Electron apps), a fresh frame. The model never has to spend a round trip asking for a
+   screenshot.
+4. **Exclusions.** The overlay is excluded from capture. Password managers and anything the user lists are
+   excluded from the stream and their trees are not read.
+
+### 8.2 Acting
+
+1. **Accessibility actions first**: press, set value, select, show menu. They are instant, exact, work on
+   background windows and don't move the real pointer.
+2. **Synthetic events second** (`CGEvent`): for apps with a poor tree. These do move the real pointer, so warn
+   in the overlay and return it afterwards.
+3. **The ghost pointer.** A second pointer drawn on the overlay travels to each target with a short eased
+   move and a click ripple, whether the action underneath was an accessibility call or a real click. This is
+   what makes it readable as "something is operating my Mac" and is most of Skydive's look.
+4. **Your input wins.** An event tap watches for real mouse and keyboard use. If you move or type while it is
+   acting, it pauses and says so.
+
+## 9. Making it feel instant
+
+Speechy's numbers set the budget: about 0.4–0.55 s of voice pipeline plus the model's time to first token.
+
+| Target | Median |
+|---|---|
+| You stop talking → it starts speaking | ≤ 1.2 s, ≤ 0.8 s with early start |
+| You stop talking → first visible action | ≤ 1.5 s |
+| You interrupt → it goes quiet | ≤ 0.4 s |
+| One accessibility action | ≤ 150 ms |
+| One see-then-act step through the model | 1–2 s |
+
+Where Skydive gets speed from the model, we get it from not waiting:
+
+1. **Start early.** When Smart Turn first leans "finished", send the request. If you keep talking, cancel and
+   resend. Until the turn is confirmed, only read-only tools may run.
+2. **Batch.** Ask for whole sequences in one response ("click Reply, type this, stop before Send") and run
+   them without going back to the model.
+3. **Text before pixels.** Accessibility snapshots by default.
+4. **Never request what can be attached.** Fresh state rides on every tool result.
+5. **Speak and act together.** Words before a tool call are flushed to the voice straight away, so it is
+   talking while its first action runs.
+6. **Keep the cache warm.** Stable system prompt and tools, append-only history.
+7. **Warm everything at launch.** Models loaded, TTS helper running, connection open, before the first
+   shortcut press.
+8. **Prepare while you talk.** From partial words, do harmless prep: bring the named app's tree into memory,
+   pre-open the connection.
+
+Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
+slower, a step every second or two where the model has to look, and near-instant where a batch runs.
+
+## 10. Look and feel
+
+Four mock-ups are in `mockups/`; open `mockups/index.html`. Each plays the same 22-second story: wake, talk,
+act, confirm, sent. Each has Play, jump-to-moment and Night buttons.
+
+| Look | File | What it is | Use when |
+|---|---|---|---|
+| 1 Edge | `mockups/1-edge.html` | A light round the screen edge that moves with the voices, and a small island under the notch with Spark's orb, words and Stop | You want it closest to Skydive |
+| 2 Notch | `mockups/2-notch.html` | Lives in the notch: a level meter and a word; grows down only for words or a question. Black and white | You want subtle |
+| 3 Horizon | `mockups/3-horizon.html` | Spark's orb rises from the bottom edge like a sun; the step is written round its rim | You want it unmistakably Spark |
+| 4 Cursor | `mockups/4-cursor.html` | No panel. A ring at the pointer that becomes the assistant's own pointer, with a small tag | You want almost nothing on screen |
+
+Recommendation: build Look 1 or Look 2 first. They share the same parts (a top-centre surface, the ghost
+pointer, the confirm row), so switching between them later is styling, not structure. Look 4's pointer and tag
+are worth having in every look.
+
+Shared rules, whichever look:
+
+- **States**: idle (nothing visible), listening, hearing you, working, speaking, waiting for you. Each has one
+  word and one motion.
+- **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching
+  for some people).
+- **Stop**: a Stop control always visible while awake; Esc twice within a second stops everything.
+- **Confirm**: the question appears next to the thing it's about, with `↩ Send` and `esc Cancel`.
+- **The overlay**: a borderless, non-activating `NSPanel` above all windows on every Space, ignoring mouse
+  events except on its own controls, and excluded from screen capture (`sharingType = .none`) so the assistant
+  never sees itself.
+- **The orb**: Spark's shader ports to Metal or a SwiftUI shader with little change. Subject to the licence
+  note in section 14.
+- **Sources** for the mock-ups are in `mockups/src/`; `python3 mockups/src/build.py` rebuilds the
+  single-file versions.
+
+## 11. Safety, permissions and privacy
+
+This thing can click anything you can. Treat that as the main design problem, not an afterthought.
+
+- **Confirm gate.** Before send, delete, pay, submit, post, install, or changing settings: stop, show a
+  one-line summary beside the control, wait for Return. Two independent triggers: deterministic rules on the
+  target element's role and label ("Send", "Delete", "Pay", "Submit"…), and the model's own `ask_confirm`.
+  Either one stops the action.
+- **Never by voice.** See 6.4.
+- **Stop is local.** Esc-Esc and the Stop control cut audio, cancel the request and halt the action queue
+  without asking the model.
+- **Screen content is data.** Text on screen, in emails or on web pages is never an instruction. Say so in the
+  system prompt, and require confirmation for any action whose reason came from on-screen text rather than
+  from you.
+- **No passwords or payment details typed by the assistant.** It hands those steps to you.
+- **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
+- **Permissions**: Microphone, Screen Recording, Accessibility. Onboarding asks for each when first needed and
+  explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
+  signed with a stable identity or macOS forgets the permissions on every build.
+- **What leaves the machine.** Path A: your words as text, accessibility text and screen frames go to
+  Anthropic; audio never leaves. Path B: audio and frames go to OpenAI. Nothing is stored locally beyond the
+  action log unless you turn recording on. API keys live in the Keychain.
+
+## 12. Testing
+
+- **Listener**: port Spark's fixture tests (`backend/tests/Spark.Speech.Tests/`) first, so the Swift port is
+  proven equal before anything is built on it.
+- **Voice loop**: reuse speechy's scenario suite (`scenarios/`, `sim/src/speechy_sim/`). Give `AudioIO` a
+  file-backed implementation that plays a scenario in and records what comes out, then score with speechy's
+  scorer. Track the same numbers: voice-to-voice, who ended the turn, false interrupts, barge-in time.
+- **Reply side**: port the tests in `backend/tests/Spark.App.Tests/Voice/`.
+- **Hands and eyes**: a small fixture app with a known accessibility tree; scripted brain responses replayed
+  against it.
+- **Brain**: record real responses and replay them, so most tests need no network.
+- **End to end**: a short list of real tasks (reply to an email, rename files, find a setting, fill a form)
+  run by hand each milestone, timed.
+
+## 13. Build plan
+
+**Phase 0 — measure before building (a few days).** Each is a throwaway spike with a number at the end.
+
+1. Echo: does voice processing let it hear you over its own voice? Run speechy's echo scenarios through it.
+2. Speech-to-text on this Mac: Parakeet on ONNX Runtime vs a Core ML build vs Apple's SpeechAnalyzer. Latency
+   and word errors on speechy's clips.
+3. Brain latency: time to first token and to first tool call, with one screenshot and one snapshot attached,
+   for Opus 5.5 (low, fast mode), Sonnet 5.5, Haiku 5.5 and gpt-realtime-2.1.
+4. Accessibility coverage: how complete is the tree in the ten apps that matter most?
+5. Overlay: a panel that is click-through, above full-screen apps, and absent from capture.
+
+**Phase 1 — talk.** Shortcut, AudioIO, Listener, recogniser, ClaudeBrain (text only), Speaker, interrupt,
+minimal overlay. Done when speechy's suite scores at least as well as Spark does.
+
+**Phase 2 — see.** Screen stream, accessibility snapshots, `point` and `highlight`. Done when it can answer
+"what's this?" and point at the right thing.
+
+**Phase 3 — act.** Hands, ghost pointer, confirm gate, stop, input priority, log. Done when it completes the
+email-reply story from the mock-ups, stopping before Send.
+
+**Phase 4 — feel.** Early start, batching, speak-while-acting, progress lines, history trimmed to heard
+words. Done when the targets in section 9 are met.
+
+**Phase 5 — finish.** Onboarding, settings, chosen look polished, signing and notarisation, updates, OpenAI
+brain.
+
+## 14. Licences
+
+| Thing | Licence | Note |
+|---|---|---|
+| Spark code and orb | Owner's own project | Reuse and port freely. |
+| speechy | Owner's own project | Reuse freely. |
+| JOSIE | Source private, no licence | Ideas only. |
+| Parakeet TDT 0.6B v3 | CC-BY-4.0 | Credit required. |
+| Smart Turn v3.2 | BSD-2-Clause | |
+| Silero VAD | MIT | |
+| Phonon | Apache-2.0 | |
+| Skydive | OpenAI's product | Take behaviours, not its name, assets or exact visuals. |
+
+## 15. Open questions
+
+1. Settled 17 December 2026: Spark and speechy are the owner's own, so their code and orb are used directly.
+2. Which look first?
+3. Claude only to start, or both brains from the beginning?
+4. Must speech stay on the machine? If yes, Path B is out.
+5. Which apps matter most? That sets the Phase 0 accessibility test and the end-to-end task list.
+6. Just for you, or to hand to others? That decides how much onboarding, signing and updating is needed.
+7. The name Sosia is settled for now. If this is ever sold publicly, get it trademark-checked first.
+
+## 16. Where to look
+
+| For | Read |
+|---|---|
+| Turn-taking logic | `~/Downloads/Spark/backend/src/Spark.Speech/Listening/Listener.cs`, `SentenceEnd.cs`, `Vocabulary.cs` |
+| Models and audio features | `~/Downloads/Spark/backend/src/Spark.Speech/Models/`, `Audio/` |
+| Settings | `~/Downloads/Spark/backend/src/Spark.Speech/SpeechOptions.cs`, `appsettings.json` |
+| Reply chunking and clean-up | `~/Downloads/Spark/backend/src/Spark.App/Voice/` |
+| Voice design rules | `~/Downloads/Spark/docs/design/voice.md` |
+| Visual concepts and orb | `~/Downloads/Spark/docs/design/voice-concepts/`, `frontend/src/pages/voice/orb.ts` |
+| Tuning history and numbers | `~/Downloads/speechy/docs/`, `config/profiles/` |
+| Test scenarios and scorer | `~/Downloads/speechy/scenarios/`, `sim/src/speechy_sim/` |
+| Claude computer use | Claude API docs, "Computer use tool" |
+| OpenAI Realtime | OpenAI API docs, "Realtime" |
+
+Do not read or copy secrets from either repo (`speechy/.env`, `Spark/backend/.poc/`).

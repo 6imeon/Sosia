@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look 4 · Cursor</title>
+<!--
+  Look 4 · Cursor. No panel anywhere: the assistant is its pointer. Awake, a small ring appears at your own
+  pointer and moves with your voice. When it acts, the ring travels with a second pointer, and a small tag beside
+  it says what it's doing and, for a moment, what was said. The question before sending is asked right at the
+  Send button. The only fixed sign is the menu bar icon.
+-->
+<style>
+/*
+  Look mockups · the shared desktop.
+  A fake 1440 × 900 macOS desktop (menu bar, notch, a Mail window, a Notes window, the Dock) that every look
+  draws its overlay on. Nothing here is the assistant: each look's own file holds that.
+  The orb palette (--o-deep, --o-body, --o-light, --o-glow) is Spark's: ink by day, pearl at night.
+*/
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+html {
+  --o-deep: #173470; --o-body: #4f86da; --o-light: #f2f7ff; --o-glow: #9cc2ff;
+  --ink: #14171f; --ink-2: #4a5263; --ink-3: #7b8496;
+  --glass: rgba(255, 255, 255, 0.66); --glass-line: rgba(255, 255, 255, 0.7); --glass-shadow: 0 10px 40px rgba(20, 30, 60, 0.22);
+  --win: #ffffff; --win-2: #f3f4f7; --win-line: rgba(0, 0, 0, 0.09); --sel: #2f6fe0;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+html[data-sky='dark'] {
+  --o-deep: #4e6292; --o-body: #9daed4; --o-light: #e6ecf8; --o-glow: #93a8d6;
+  --ink: #f1f3f8; --ink-2: #b9c0cf; --ink-3: #8b93a5;
+  --glass: rgba(34, 37, 46, 0.62); --glass-line: rgba(255, 255, 255, 0.12); --glass-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  --win: #1e2027; --win-2: #272a33; --win-line: rgba(255, 255, 255, 0.09); --sel: #3d7af0;
+}
+body {
+  background: #0b0c0f; color: #e8eaf0; overflow: hidden;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+.page { height: 100%; display: flex; flex-direction: column; align-items: center; }
+.frame { position: relative; flex: none; margin-top: 14px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 30px 80px rgba(0, 0, 0, 0.6); }
+.stage { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-origin: 0 0; overflow: hidden; color: var(--ink); }
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7); box-shadow: var(--glass-shadow), inset 0 0 0 0.5px var(--glass-line); }
+
+/* the wallpaper */
+.wall { position: absolute; inset: 0; background:
+  radial-gradient(900px 620px at 16% 88%, #ffb38a 0, transparent 62%),
+  radial-gradient(1000px 700px at 88% 12%, #8fb4ff 0, transparent 60%),
+  radial-gradient(800px 600px at 60% 100%, #c9a2ff 0, transparent 60%),
+  linear-gradient(160deg, #dfe9ff, #f6e9f3 55%, #ffe6d6); }
+html[data-sky='dark'] .wall { background:
+  radial-gradient(900px 620px at 16% 88%, #5a2b4a 0, transparent 62%),
+  radial-gradient(1000px 700px at 88% 12%, #1e3a78 0, transparent 60%),
+  radial-gradient(800px 600px at 60% 100%, #3a2a6b 0, transparent 60%),
+  linear-gradient(160deg, #0d1226, #171327 55%, #1d1420); }
+
+/* the menu bar and the notch */
+.menubar { position: absolute; left: 0; right: 0; top: 0; height: 32px; display: flex; align-items: center; padding: 0 16px; gap: 18px; font-size: 13px; color: var(--ink); background: color-mix(in srgb, var(--win) 30%, transparent); -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8); z-index: 5; }
+.menubar b { font-weight: 650; }
+.menubar .sp { flex: 1; }
+.menubar svg { width: 15px; height: 15px; display: block; }
+.menubar .mb-i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; }
+#mbIcon { transition: color 300ms, background 300ms; }
+body.on #mbIcon { color: var(--o-body); background: color-mix(in srgb, var(--o-glow) 30%, transparent); }
+.notch { position: absolute; left: 50%; top: 0; width: 204px; height: 32px; margin-left: -102px; background: #000; border-radius: 0 0 12px 12px; z-index: 30; }
+
+/* windows */
+.win { position: absolute; border-radius: 12px; background: var(--win); box-shadow: 0 0 0 0.5px var(--win-line), 0 24px 70px rgba(15, 20, 40, 0.28); overflow: hidden; display: flex; flex-direction: column; }
+.win .tb { height: 46px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--win-2); border-bottom: 0.5px solid var(--win-line); }
+.lights { display: flex; gap: 8px; margin-right: 6px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.tb .ttl { font-weight: 600; font-size: 13px; }
+.tb .sp { flex: 1; }
+.tbb { height: 28px; padding: 0 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.tbb svg { width: 14px; height: 14px; }
+.search { width: 230px; height: 28px; border-radius: 7px; padding: 0 9px; display: flex; align-items: center; gap: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-3); font-size: 12.5px; transition: box-shadow 200ms; }
+.search svg { width: 13px; height: 13px; flex: none; }
+#searchText { color: var(--ink); white-space: nowrap; }
+#searchText:empty::before { content: 'Search'; color: var(--ink-3); }
+.typing::after { content: ''; display: inline-block; width: 1.5px; height: 1.05em; margin-left: 1px; vertical-align: -0.16em; background: var(--sel); }
+body.searching .search { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sel) 35%, transparent); }
+
+.mail { left: 110px; top: 132px; width: 1010px; height: 528px; z-index: 3; }
+.mail .body { flex: 1; display: grid; grid-template-columns: 168px 300px 1fr; min-height: 0; }
+.side { background: var(--win-2); border-right: 0.5px solid var(--win-line); padding: 12px 8px; font-size: 12.5px; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; }
+.side h4 { margin: 4px 8px 4px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.side span { padding: 5px 8px; border-radius: 6px; display: flex; justify-content: space-between; }
+.side .cur { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-weight: 550; }
+.list { border-right: 0.5px solid var(--win-line); overflow: hidden; }
+.row { padding: 10px 14px; border-bottom: 0.5px solid var(--win-line); display: grid; gap: 1px; }
+.row b { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
+.row b i { font-style: normal; font-weight: 400; font-size: 11.5px; color: var(--ink-3); }
+.row span { font-size: 12.5px; color: var(--ink); }
+.row em { font-style: normal; font-size: 12px; color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+body.searched .row.nm { display: none; }
+body.opened #rowNw { background: var(--sel); }
+body.opened #rowNw b, body.opened #rowNw span, body.opened #rowNw em, body.opened #rowNw b i { color: #fff; }
+.read { padding: 22px 26px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.read h2 { margin: 0 0 4px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+.read .meta { margin: 0 0 16px; font-size: 12.5px; color: var(--ink-3); }
+.read p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.55; color: var(--ink); }
+.read .att { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 9px; background: var(--win-2); font-size: 12.5px; width: max-content; }
+.read .att svg { width: 16px; height: 16px; color: #d2452f; }
+.read.b { display: none; } body.opened .read.a { display: none; } body.opened .read.b { display: flex; }
+.reply { margin-top: auto; border-radius: 12px; background: var(--win-2); box-shadow: inset 0 0 0 0.5px var(--win-line); padding: 12px 14px; display: none; position: relative; }
+body.replying .reply { display: block; animation: rise 360ms var(--ease-out); }
+.reply .to { font-size: 12px; color: var(--ink-3); margin-bottom: 6px; }
+#replyBody { min-height: 62px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.reply .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.btn { height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; font-weight: 550; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); display: inline-flex; align-items: center; }
+.btn.pri { background: var(--sel); color: #fff; }
+.receipt { margin-top: auto; display: none; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); padding: 10px 12px; border-radius: 10px; background: var(--win-2); }
+.receipt svg { width: 15px; height: 15px; color: #1f9d55; }
+body.sent .receipt { display: flex; animation: rise 360ms var(--ease-out); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+.notes { left: 930px; top: 186px; width: 420px; height: 430px; z-index: 2; }
+.notes .pad { padding: 20px 22px; background: var(--win); flex: 1; }
+.notes h3 { margin: 0 0 10px; font-size: 17px; }
+.notes li { font-size: 13.5px; line-height: 1.7; color: var(--ink-2); }
+
+/* the Dock */
+.dock { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); height: 62px; padding: 7px 9px; border-radius: 20px; display: flex; gap: 9px; z-index: 6; transition: transform 600ms var(--ease-drawer); }
+.dock i { width: 48px; height: 48px; border-radius: 12px; display: block; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.18); }
+
+/* the assistant's pointer, the click, and the keys the person presses */
+#park { position: absolute; left: 1040px; top: 520px; width: 1px; height: 1px; }
+.acur { position: absolute; left: 0; top: 0; z-index: 60; pointer-events: none; opacity: 0; transition: opacity 260ms var(--ease-out); will-change: transform; }
+.acur.show { opacity: 1; }
+.acur svg { width: 24px; height: 24px; display: block; margin: -3px 0 0 -4px; filter: drop-shadow(0 2px 5px rgba(10, 30, 80, 0.4)); }
+.acur .arw { fill: var(--o-body); stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
+.rip { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; z-index: 59; pointer-events: none; opacity: 0; border: 2px solid var(--o-body); background: color-mix(in srgb, var(--o-glow) 35%, transparent); }
+.keys { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 70; padding: 8px 14px; border-radius: 12px; font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 10px; opacity: 0; transition: opacity 200ms; pointer-events: none; }
+.keys.show { opacity: 1; }
+.keys kbd { font: 600 14px/1 -apple-system, system-ui, sans-serif; padding: 6px 10px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+
+/* small words and keys the looks share */
+.k { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, currentColor 13%, transparent); white-space: nowrap; }
+.k kbd { font: inherit; opacity: 0.6; font-weight: 500; }
+.k.pri { background: var(--o-body); color: #fff; }
+.who { font-weight: 650; margin-right: 6px; opacity: 0.62; }
+.w.prov { opacity: 0.5; }
+
+/* the review bar, under the screen */
+.bar { flex: 1; width: 100%; max-width: 1180px; padding: 12px 18px 14px; display: flex; align-items: center; gap: 18px; min-height: 0; }
+.bar .txt { flex: 1; min-width: 0; }
+.bar h1 { margin: 0 0 2px; font-size: 15px; font-weight: 650; color: #fff; }
+.bar p { margin: 0; font-size: 12.5px; line-height: 1.45; color: #a3a9b8; max-width: 760px; }
+.bar .ctl { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.bar .ctl button, .bar .ctl a { height: 30px; padding: 0 11px; border-radius: 8px; background: #1c1e25; color: #d6dae4; font-size: 12.5px; text-decoration: none; display: inline-flex; align-items: center; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1); }
+.bar .ctl button:hover, .bar .ctl a:hover { background: #262933; }
+.bar .ctl button:focus-visible, .bar .ctl a:focus-visible { outline: 2px solid #7fb0ff; outline-offset: 2px; }
+.bar .ctl .on { background: #2f6fe0; color: #fff; }
+body.bare .bar { display: none; } body.bare .frame { margin-top: 0; border-radius: 0; }
+
+/* a page opened at a moment (?at=) shows that moment at once, with nothing still easing in */
+body.boot *, body.boot *::before, body.boot *::after { transition: none !important; animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 1ms !important; } }
+</style>
+<style>
+  /* your own pointer, where you left it */
+  .upoint { position: absolute; left: 1040px; top: 520px; z-index: 58; pointer-events: none; }
+  .upoint svg { width: 22px; height: 22px; display: block; margin: -3px 0 0 -4px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35)); }
+  .ring { position: absolute; left: 0; top: 0; z-index: 57; pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease-out); will-change: transform; }
+  body.on .ring { opacity: 1; }
+  .ring .r { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--o-body); background: color-mix(in srgb, var(--o-glow) 22%, transparent);
+    box-shadow: 0 0 calc(10px + 26px * var(--lv, 0)) color-mix(in srgb, var(--o-glow) 80%, transparent); transform: scale(calc(1 + 0.55 * var(--lv, 0))); }
+  body[data-s='working'] .ring .r { border-color: transparent; background: conic-gradient(from var(--ra, 0deg), var(--o-body), transparent 70%); -webkit-mask: radial-gradient(circle, transparent 13.5px, #000 14.5px); mask: radial-gradient(circle, transparent 13.5px, #000 14.5px); box-shadow: none; }
+  body[data-s='waiting'] .ring .r { animation: wait 1800ms ease-in-out infinite; }
+  @keyframes wait { 50% { transform: scale(1.25); opacity: 0.55; } }
+  .tag { position: absolute; left: 22px; top: 18px; padding: 7px 11px; border-radius: 13px; width: max-content; max-width: 320px; color: var(--ink); }
+  .t-st { margin: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .t-st:empty { display: none; }
+  .t-cap { margin: 0; font-size: 13px; line-height: 1.35; max-height: 0; opacity: 0; overflow: hidden; transition: max-height 380ms var(--ease-drawer), opacity 240ms, margin 380ms; }
+  body[data-cap='you'] .t-cap, body[data-cap='ai'] .t-cap { max-height: 60px; opacity: 1; margin-top: 2px; }
+  .t-ask { display: flex; gap: 6px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height 380ms var(--ease-drawer), opacity 240ms, margin 380ms; }
+  body.confirm .t-ask { max-height: 30px; opacity: 1; margin: 7px 0 1px; }
+  body.confirm #replyBox { box-shadow: inset 0 0 0 0.5px var(--win-line), 0 0 0 2px var(--o-body); }
+</style>
+</head>
+<body>
+<div id="look">
+  <div class="upoint" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3.5 2.2 16.6 9.4l-5.9 1.5-2.4 5.7z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+  <div class="ring" id="ring"><span class="r"></span>
+    <div class="tag glass"><p class="t-st" data-b="state"></p><p class="t-cap" data-b="cap"></p>
+      <div class="t-ask"><span class="k pri"><kbd>↩</kbd>Send</span><span class="k"><kbd>esc</kbd>Cancel</span></div></div></div>
+</div>
+<script>
+/*
+  Look mockups · the shared engine.
+
+  One short story plays on a fake desktop, the same in every look, so the looks can be compared like for like:
+  the person presses the shortcut, asks for something, the assistant starts acting while they're still talking,
+  works through three steps, stops before the one step that can't be undone (sending), and carries on at Return.
+
+  Everything on screen is a pure function of the story's time t, so ?at=ms shows any moment exactly.
+  Each look's page supplies its own overlay markup (#look) and, if it needs per-frame work, window.Look.frame(now).
+
+  Mock.orb() is Spark's orb (frontend/src/pages/voice/orb.ts): the same fragment shader and the same per-state
+  targets, cut down to what a mockup needs. Spark is the owner's own project; see SPEC.md § Licences.
+
+  Review hooks: ?at=ms · ?pause=1 · ?sky=dark · ?bare=1 (no review bar, for the index page)
+*/
+(() => {
+  'use strict';
+  const q = new URLSearchParams(location.search);
+  const $ = (s, r = document) => r.querySelector(s);
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const ease = (p) => { p = clamp(p); return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+  /* ---------- the story ---------- */
+  const D = 22500;
+  const STATES = [[0, 'idle'], [1200, 'listening'], [2000, 'hearing'], [5400, 'working'], [12300, 'speaking'], [14900, 'waiting'], [16700, 'working'], [17500, 'speaking'], [19000, 'listening'], [21200, 'idle']];
+  const YOU = [[2000, 3300, 'Find the Q3 invoice from Northwind and tell them it’s approved']];
+  const SAY = [[12300, 2400, 'The reply’s drafted. Press Return to send it.'], [17500, 1300, 'Sent. Anything else?']];
+  const STEPS = [[3300, 'Searching Mail'], [6000, 'Opening the invoice'], [8000, 'Drafting a reply'], [12300, 'Reply drafted'], [16700, 'Sending'], [17500, 'Sent']];
+  const CUR = [[0, '#park'], [3300, '#search', 0.28], [6000, '#rowNw', 0.55], [8000, '#btnReply'], [8900, '#replyBody', 0.3, 0.4], [12700, '#send'], [18300, '#park']];
+  const CLICKS = [3950, 6650, 8650, 16750];
+  const REPLY = 'Hi Dana, the Q3 invoice (INV-2291, £4,820.00) is approved. Payment goes out on Friday. Thanks, Sim';
+  const TYPE = [[4050, 1100, '#searchText', 'Northwind Q3 invoice'], [9100, 3000, '#replyText', REPLY]];
+  const FLAGS = { on: [1000, 21400], acting: [3300, 18900], searching: [3950, 5300], searched: [5150, 1e9], opened: [6700, 1e9], replying: [8700, 17000], confirm: [14900, 16700], sent: [17000, 1e9] };
+  const KEYS = [[650, 700, '⌃ Space', 'you press'], [16200, 650, '↩ Return', 'you press']];
+  const CHAPTERS = [['Wake', 600], ['Talk', 2100], ['Act', 6100], ['Confirm', 15000], ['Sent', 17600]];
+  const LABEL = { idle: '', listening: 'Listening', hearing: 'Listening', speaking: 'Speaking', waiting: 'Waiting for you' };
+
+  const last = (list, t) => { let r = list[0]; for (const x of list) if (x[0] <= t) r = x; return r; };
+
+  /* ---------- the desktop ---------- */
+  const I = {
+    glyph: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/></svg>',
+    wifi: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 6.4a9 9 0 0 1 12 0M4.2 8.8a5.6 5.6 0 0 1 7.6 0"/><circle cx="8" cy="11.6" r="1" fill="currentColor" stroke="none"/></svg>',
+    batt: '<svg viewBox="0 0 22 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1" y="4" width="17" height="8" rx="2.4"/><rect x="2.8" y="5.8" width="11" height="4.4" rx="1" fill="currentColor" stroke="none"/><path d="M20 7v2" stroke-linecap="round"/></svg>',
+    search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 14 14"/></svg>',
+    reply: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5 2.5 7.5l4 4M3 7.5h6a4.5 4.5 0 0 1 4.5 4.5"/></svg>',
+    box: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 4h12v3H2zM3 7v6h10V7M6.5 9.5h3"/></svg>',
+    pdf: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 1.8h5.2L12.4 5v9.2H4z"/><path d="M9 1.8V5h3.2"/></svg>',
+    check: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.4 3 3 6-6.6"/></svg>',
+  };
+  const row = (id, cls, from, time, subj, text) => `<div class="row ${cls}"${id ? ` id="${id}"` : ''}><b>${from}<i>${time}</i></b><span>${subj}</span><em>${text}</em></div>`;
+  const dockColours = ['#5aa9ff,#2b6fe8', '#7be08d,#27a84a', '#ffd35c,#f29d1f', '#ff8f7a,#e4472f', '#c9a1ff,#7c4de6', '#7fe3e0,#1fa3b0', '#f4f5f7,#c9ccd4', '#ffa8d5,#e0468f', '#9aa3b5,#4b5468'];
+  const desktop = () => `
+    <div class="wall"></div>
+    <div class="menubar"><b>Mail</b><span>File</span><span>Edit</span><span>View</span><span>Mailbox</span><span>Message</span><span>Window</span><span>Help</span>
+      <span class="sp"></span><span class="mb-i" id="mbIcon">${I.glyph}</span><span class="mb-i">${I.wifi}</span><span class="mb-i" style="width:26px">${I.batt}</span><span>Thu 17 Dec&ensp;09:41</span></div>
+    <div class="notch"></div>
+    <section class="win notes"><div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="ttl">Notes</span></div>
+      <div class="pad"><h3>Offsite planning</h3><ul><li>Venue shortlist by Friday</li><li>Budget sign-off from finance</li><li>Agenda draft with Priya</li><li>Travel for the Leeds team</li><li>Dietary requirements form</li></ul></div></section>
+    <section class="win mail"><div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="ttl">Inbox</span><span class="sp"></span>
+        <span class="tbb" id="btnReply">${I.reply}Reply</span><span class="tbb">${I.box}Archive</span>
+        <span class="search" id="search">${I.search}<span id="searchText"></span></span></div>
+      <div class="body">
+        <nav class="side"><h4>Favourites</h4><span class="cur">Inbox<i>12</i></span><span>Flagged</span><span>Drafts</span><span>Sent</span><h4 style="margin-top:12px">Mailboxes</h4><span>Clients</span><span>Finance</span><span>Archive</span></nav>
+        <div class="list">
+          ${row('', 'nm', 'Priya Shah', '09:32', 'Weekly sync notes', 'Thanks all. Three actions from today: the offsite venue, the Q4 plan and the hiring update.')}
+          ${row('', 'nm', 'Tom Becker', '09:20', 'Re: Venue for the offsite', 'The Leeds one has the bigger room, but the York one is cheaper by about a fifth.')}
+          ${row('rowNw', '', 'Dana Okafor', '09:12', 'Q3 invoice INV-2291', 'Hi Sim, attached is our Q3 invoice for the brand refresh work. Could you confirm it’s approved?')}
+          ${row('', 'nm', 'Figma', '08:55', '3 new comments', 'Aisha left comments on Homepage v4. Open in Figma to reply.')}
+          ${row('', '', 'Northwind Billing', 'Mon', 'Statement for September', 'Your September statement is ready. No action is needed if your Q3 invoice is in hand.')}
+        </div>
+        <article class="read a"><h2>Weekly sync notes</h2><p class="meta">Priya Shah · to the team · 09:32</p>
+          <p>Thanks all. Three actions from today:</p><p>1. Tom to shortlist two venues for the offsite by Friday.<br>2. Sim to confirm the Q3 supplier invoices this week.<br>3. Aisha to circulate the hiring update.</p><p>Shout if I’ve missed anything.</p></article>
+        <article class="read b"><h2>Q3 invoice INV-2291</h2><p class="meta">Dana Okafor, Northwind Studio · to you · 09:12</p>
+          <p>Hi Sim,</p><p>Attached is our Q3 invoice for the brand refresh work: £4,820.00, due in 30 days. Could you confirm it’s approved so we can close the quarter?</p><p>Thanks,<br>Dana</p>
+          <span class="att">${I.pdf}INV-2291.pdf · 84 KB</span>
+          <div class="reply" id="replyBox"><div class="to">To: Dana Okafor · Re: Q3 invoice INV-2291</div><div id="replyBody"><span id="replyText"></span></div>
+            <div class="acts"><span class="btn">Discard</span><span class="btn pri" id="send">Send</span></div></div>
+          <div class="receipt">${I.check}Sent to Dana Okafor · just now</div></article>
+      </div></section>
+    <div class="dock glass">${dockColours.map((c) => `<i style="background:linear-gradient(160deg,${c})"></i>`).join('')}</div>
+    <div id="park"></div>`;
+
+  /* ---------- Spark's orb ---------- */
+  const VS = '#version 300 es\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }';
+  const FS = [
+    '#version 300 es', 'precision highp float;',
+    'uniform vec2 uRes;', 'uniform float uTime, uR, uLevel, uWarp, uBright, uBand, uBandT, uDim, uGlowA, uNight;', 'uniform vec3 uDeep, uBody, uLight, uGlow;', 'out vec4 o;',
+    'float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }',
+    'float n3(vec3 x) {', '  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);',
+    '  float a = mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y);',
+    '  float b = mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y);', '  return mix(a, b, f.z);', '}',
+    'float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * n3(p); p = p * 2.02 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s / 0.9375; }',
+    'mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }',
+    'mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }',
+    'void main() {', '  float half_ = 0.5 * min(uRes.x, uRes.y);', '  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / half_;', '  vec2 q = p / uR; float r = length(q);', '  float e = max(r - 1.0, 0.0);',
+    '  float halo = (exp(-e * (6.0 + 4.0 * uNight)) * (0.62 - 0.28 * uNight) + exp(-e * (2.2 + 1.2 * uNight - uLevel)) * (0.42 + 0.45 * uLevel) * (1.0 - 0.4 * uNight)) * uGlowA;',
+    '  halo *= 1.0 - smoothstep(0.62 / uR, 0.98 / uR, r);', '  vec4 H = vec4(uGlow * halo, halo);', '  if (r > 1.0) { o = H; return; }',
+    '  float z = sqrt(max(0.0, 1.0 - r * r));', '  vec3 n = vec3(q, z);', '  vec3 sp = rotX(0.35) * rotY(uTime * 0.16) * n;', '  float t = uTime;',
+    '  vec3 w = vec3(fbm(sp * 1.6 + vec3(0.0, 0.0, t * 0.10)), fbm(sp * 1.6 + vec3(5.2, 1.3, -t * 0.08)), fbm(sp * 1.6 + vec3(2.1, 7.7, t * 0.07)));',
+    '  float f = fbm(sp * 2.2 + (w - 0.5) * uWarp * 2.6 + vec3(0.0, t * 0.05, 0.0));', '  float g = fbm(sp * 4.2 + (w - 0.5) * 1.5 - vec3(t * 0.07));',
+    '  vec3 L = normalize(vec3(-0.45, 0.6, 0.66));', '  float dif = clamp(dot(n, L), 0.0, 1.0);', '  vec3 col = mix(uDeep, uBody, smoothstep(0.22, 0.78, f));',
+    '  col = mix(col, uLight, smoothstep(0.52, 0.98, f * 0.72 + g * 0.42) * 0.9);', '  col *= 0.8 + 0.32 * dif;', '  col += uLight * pow(dif, 22.0) * (0.28 - 0.16 * uNight);',
+    '  vec3 ax = normalize(vec3(sin(uBandT), 0.42, cos(uBandT)));', '  float band = exp(-pow(dot(n, ax), 2.0) * 70.0) * uBand;', '  col = mix(col, uLight, clamp(band, 0.0, 1.0) * 0.85);',
+    '  float fr = pow(1.0 - z, 2.3);', '  col = mix(col, mix(uGlow, vec3(1.0), 0.45 - 0.3 * uNight), fr * (0.55 - 0.3 * uNight));', '  col *= uBright * (1.0 - 0.12 * uNight);',
+    '  col = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), uDim);', '  float a = 1.0 - smoothstep(1.0 - 1.5 / (uR * half_), 1.0, r);', '  o = vec4(clamp(col, 0.0, 1.0), 1.0) * a + H * (1.0 - a);',
+    '  float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;', '  o.rgb = clamp(o.rgb + dn / 255.0, 0.0, o.a);', '}',
+  ].join('\n');
+  const UNI = ['uRes', 'uTime', 'uR', 'uLevel', 'uWarp', 'uBright', 'uBand', 'uBandT', 'uDim', 'uGlowA', 'uNight', 'uDeep', 'uBody', 'uLight', 'uGlow'];
+  function targets(state, lv, now) {
+    const T = { speed: 0.35, warp: 1, bright: 1, band: 0, bandV: 1.6, dim: 0, glow: 0.85, scale: 1 };
+    switch (state) {
+      case 'idle': return { ...T, speed: 0.18, glow: 0.55, dim: 0.1 };
+      case 'listening': return { ...T, scale: 1 + 0.018 * Math.sin(now / 1100) };
+      case 'hearing': return { ...T, speed: 0.45 + 0.7 * lv, warp: 1 + 1.5 * lv, glow: 0.9 + 0.5 * lv, scale: 1 + 0.035 * lv };
+      case 'thinking': return { ...T, band: 0.95, bandV: 4.4, speed: 0.8, warp: 1.25, glow: 1 };
+      case 'speaking': return { ...T, speed: 0.55 + 0.4 * lv, warp: 1.1 + 0.8 * lv, bright: 1 + 0.16 * lv, glow: 0.95 + 0.6 * lv, scale: 1 + 0.075 * lv };
+      case 'working': return { ...T, speed: 1.25, warp: 1.35, band: 0.18, bandV: 1.2, glow: 0.85 };
+      case 'waiting': return { ...T, speed: 0.16, dim: 0.22, glow: 0.6, scale: 0.97 + 0.012 * Math.sin(now / 900) };
+      default: return T;
+    }
+  }
+  const approach = (c, t, r, dt) => c + (t - c) * (1 - Math.exp((-r * dt) / 1000));
+  const orbs = [];
+  function orb(host, o) {
+    const size = o.size, halo = o.halo || 1.9, S = size * halo;
+    const el = document.createElement('div');
+    el.className = 'orb';
+    el.style.cssText = `position:relative;width:${size}px;height:${size}px;flex:none`;
+    const cv = document.createElement('canvas');
+    const d = Math.min(2, (devicePixelRatio || 1) * 1.25, Math.sqrt((o.maxPx || 700000) / (S * S)));
+    cv.width = cv.height = Math.max(2, Math.round(S * d));
+    cv.style.cssText = `position:absolute;left:50%;top:50%;width:${S}px;height:${S}px;margin:${-S / 2}px 0 0 ${-S / 2}px;pointer-events:none;will-change:transform`;
+    el.append(cv);
+    host.append(el);
+    const me = { el, cv, gl: null, u: {}, halo, time: Math.random() * 40, bandT: Math.random() * 6, col: new Float32Array(12), night: 0,
+      p: { speed: 0.3, warp: 1, bright: 1, band: 0, dim: 0, glow: 0.7, scale: 1, level: 0, night: 0 } };
+    try {
+      const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'low-power' });
+      const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+      const pr = gl.createProgram();
+      gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('link');
+      gl.useProgram(pr); gl.bindVertexArray(gl.createVertexArray());
+      for (const n of UNI) me.u[n] = gl.getUniformLocation(pr, n);
+      me.gl = gl;
+    } catch (e) {
+      // No WebGL2: the CSS sphere stands in, as in Spark.
+      cv.remove();
+      el.style.borderRadius = '50%';
+      el.style.background = 'radial-gradient(circle at 34% 28%, var(--o-light) 0, var(--o-body) 46%, var(--o-deep) 100%)';
+      el.style.boxShadow = '0 0 40px 6px color-mix(in srgb, var(--o-glow) 60%, transparent)';
+    }
+    orbs.push(me);
+    palette();
+    return me;
+  }
+  function palette() {
+    const cs = getComputedStyle(document.documentElement), dark = document.documentElement.dataset.sky === 'dark';
+    for (const me of orbs) {
+      ['--o-deep', '--o-body', '--o-light', '--o-glow'].forEach((n, i) => {
+        const v = Number.parseInt(cs.getPropertyValue(n).trim().slice(1), 16);
+        me.col[i * 3] = ((v >> 16) & 255) / 255; me.col[i * 3 + 1] = ((v >> 8) & 255) / 255; me.col[i * 3 + 2] = (v & 255) / 255;
+      });
+      me.night = dark ? 1 : 0;
+    }
+  }
+  function drawOrb(me, state, lv, dt, now) {
+    const T = targets(state, lv, now), p = me.p;
+    p.speed = approach(p.speed, T.speed, 3, dt); p.warp = approach(p.warp, T.warp, 6, dt); p.bright = approach(p.bright, T.bright, 8, dt);
+    p.band = approach(p.band, T.band, 4, dt); p.dim = approach(p.dim, T.dim, 3, dt); p.glow = approach(p.glow, T.glow, 6, dt);
+    p.scale = approach(p.scale, T.scale, 10, dt); p.level = approach(p.level, lv, 12, dt); p.night = approach(p.night, me.night, 2, dt);
+    me.time += (dt / 1000) * p.speed;
+    me.bandT = (me.bandT + (dt / 1000) * T.bandV) % (2 * Math.PI);
+    me.cv.style.transform = `scale(${p.scale.toFixed(4)})`;
+    const gl = me.gl, u = me.u, c = me.col;
+    if (!gl) return;
+    gl.viewport(0, 0, me.cv.width, me.cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(u.uRes, me.cv.width, me.cv.height); gl.uniform1f(u.uTime, me.time); gl.uniform1f(u.uR, 1 / me.halo); gl.uniform1f(u.uLevel, p.level);
+    gl.uniform1f(u.uWarp, p.warp); gl.uniform1f(u.uBright, p.bright); gl.uniform1f(u.uBand, p.band); gl.uniform1f(u.uBandT, me.bandT);
+    gl.uniform1f(u.uDim, p.dim); gl.uniform1f(u.uGlowA, p.glow); gl.uniform1f(u.uNight, p.night);
+    gl.uniform3f(u.uDeep, c[0], c[1], c[2]); gl.uniform3f(u.uBody, c[3], c[4], c[5]); gl.uniform3f(u.uLight, c[6], c[7], c[8]); gl.uniform3f(u.uGlow, c[9], c[10], c[11]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* ---------- the engine ---------- */
+  let stage, frameEl, acur, rip, keys, binds = [], k = 1;
+  let t = Number(q.get('at')) || 0, playing = q.get('pause') !== '1', lastNow = 0, lv = 0;
+  const seen = new Map(), wrote = new Map();
+  const now = { t: 0, state: 'idle', label: '', lv: 0, step: '', cap: null, flags: {}, cur: { x: 0, y: 0, show: false }, dt: 16 };
+
+  function put(key, fn, value) { if (wrote.get(key) !== value) { wrote.set(key, value); fn(value); } }
+  function at(sel, ax = 0.5, ay = 0.5) {
+    const el = $(sel);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width || r.height) { const s = stage.getBoundingClientRect(); seen.set(sel, { x: (r.left - s.left + r.width * ax) / k, y: (r.top - s.top + r.height * ay) / k }); }
+    }
+    return seen.get(sel) || { x: 1040, y: 520 };
+  }
+  function words(who, text, p) {
+    const ws = text.split(' '), n = Math.max(1, Math.ceil(ws.length * clamp(p)));
+    const html = (who === 'you' ? '<span class="who">You</span>' : '') + ws.slice(0, n).map((w, i) => `<span class="w${who === 'you' && p < 1 && i >= n - 2 ? ' prov' : ''}">${esc(w)} </span>`).join('');
+    return { who, html, text: ws.slice(0, n).join(' ') };
+  }
+  function caption() {
+    for (const [t0, d, text] of YOU) if (t >= t0 && t < t0 + d + 800) return words('you', text, (t - t0) / d);
+    for (const [t0, d, text] of SAY) if (t >= t0 && t < t0 + d + 1100) return words('ai', text, (t - t0) / d);
+    return null;
+  }
+  function level(state) {
+    if (state !== 'hearing' && state !== 'speaking') return 0;
+    const a = Math.abs(Math.sin(t / 97) * Math.sin(t / 231)), b = 0.5 + 0.5 * Math.sin(t / 53);
+    return clamp(0.16 + 0.64 * a + 0.2 * a * b);
+  }
+
+  function render(dt, wall) {
+    const body = document.body;
+    const state = last(STATES, t)[1];
+    for (const [name, [a, b]] of Object.entries(FLAGS)) { const on = t >= a && t < b; now.flags[name] = on; put('f:' + name, (v) => body.classList.toggle(name, v), on); }
+    for (const [t0, d, sel, text] of TYPE) {
+      const p = clamp((t - t0) / d), n = Math.round(text.length * p);
+      put('ty:' + sel, (v) => { $(sel).textContent = text.slice(0, v); }, n);
+      put('tc:' + sel, (v) => $(sel).classList.toggle('typing', v), p > 0 && p < 1);
+    }
+    const st = last(STEPS, t), step = t >= STEPS[0][0] && now.flags.acting ? st[1] : '';
+    const cap = caption();
+    lv = approach(lv, level(state), 14, dt);
+    const label = state === 'working' ? step || 'Working' : LABEL[state];
+    put('s', (v) => { body.dataset.s = v; }, state);
+    put('cap', (v) => { body.dataset.cap = v; }, cap ? cap.who : '');
+    stage.style.setProperty('--lv', lv.toFixed(3));
+    const sec = Math.max(0, Math.floor((t - FLAGS.on[0]) / 1000));
+    const vals = { state: label, step, cap: cap ? cap.html : '', time: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` };
+    for (const b of binds) put(b.key, (v) => { if (b.name === 'cap') b.el.innerHTML = v; else b.el.textContent = v; }, vals[b.name] ?? '');
+
+    // the assistant's pointer
+    let i = 0;
+    for (let j = 0; j < CUR.length; j++) if (CUR[j][0] <= t) i = j;
+    const to = at(CUR[i][1], CUR[i][2], CUR[i][3]), from = i ? at(CUR[i - 1][1], CUR[i - 1][2], CUR[i - 1][3]) : to;
+    const p = ease((t - CUR[i][0]) / 720), dist = Math.hypot(to.x - from.x, to.y - from.y);
+    const x = from.x + (to.x - from.x) * p, y = from.y + (to.y - from.y) * p - Math.sin(Math.PI * p) * Math.min(46, dist * 0.09);
+    let press = 1, rp = -1;
+    for (const tc of CLICKS) if (t >= tc && t < tc + 520) { rp = (t - tc) / 520; if (t < tc + 140) press = 0.84; }
+    acur.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${press})`;
+    put('cshow', (v) => acur.classList.toggle('show', v), now.flags.acting);
+    rip.style.opacity = rp < 0 ? '0' : (1 - rp).toFixed(2);
+    if (rp >= 0) rip.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${(0.35 + 0.9 * rp).toFixed(2)})`;
+    const key = KEYS.find(([t0, d]) => t >= t0 && t < t0 + d);
+    put('key', (v) => { keys.classList.toggle('show', !!v); if (v) keys.innerHTML = `<span>${key[3]}</span><kbd>${key[2]}</kbd>`; }, key ? key[2] : '');
+
+    Object.assign(now, { t, state, label, lv, step, cap, dt });
+    now.cur.x = x; now.cur.y = y; now.cur.show = now.flags.acting;
+    if (window.Look && window.Look.frame) window.Look.frame(now);
+    for (const me of orbs) drawOrb(me, state, lv, dt, wall);
+  }
+
+  function fit() {
+    const bare = document.body.classList.contains('bare');
+    const W = innerWidth - (bare ? 0 : 28), H = innerHeight - (bare ? 0 : 96);
+    k = Math.max(0.2, Math.min(W / 1440, H / 900));
+    frameEl.style.width = `${1440 * k}px`; frameEl.style.height = `${900 * k}px`;
+    stage.style.transform = `scale(${k})`;
+  }
+  let boot = 4;
+  function tick(wall) {
+    const dt = Math.min(80, wall - (lastNow || wall)); lastNow = wall;
+    if (playing) t = (t + dt) % D;
+    render(dt, wall);
+    // the first frames land with no easing, so a page opened at a moment shows it settled
+    if (boot > 0 && --boot === 0) document.body.classList.remove('boot');
+    requestAnimationFrame(tick);
+  }
+  function seek(ms) { t = ((ms % D) + D) % D; }
+
+  function mount(o) {
+    const body = document.body;
+    if (q.get('sky') === 'dark') document.documentElement.dataset.sky = 'dark';
+    else if (!document.documentElement.dataset.sky) document.documentElement.dataset.sky = 'light';
+    if (q.get('bare') === '1') body.classList.add('bare');
+    const look = $('#look');
+    const page = document.createElement('main');
+    page.className = 'page';
+    page.innerHTML = `<div class="frame" id="frame"><div class="stage" id="stage">${desktop()}</div></div>
+      <footer class="bar"><div class="txt"><h1>${esc(o.name)}</h1><p>${esc(o.blurb)}</p></div><div class="ctl">
+        <button id="cPlay" aria-pressed="${playing}">${playing ? 'Pause' : 'Play'}</button>${CHAPTERS.map(([n, ms]) => `<button data-at="${ms}">${n}</button>`).join('')}
+        <button id="cSky">${document.documentElement.dataset.sky === 'dark' ? 'Day' : 'Night'}</button><a href="index.html">All looks</a></div></footer>`;
+    body.prepend(page);
+    stage = $('#stage'); frameEl = $('#frame');
+    if (look) stage.append(look);
+    stage.insertAdjacentHTML('beforeend', '<div class="rip"></div><div class="acur"><svg viewBox="0 0 20 20"><path class="arw" d="M3.5 2.2 16.6 9.4l-5.9 1.5-2.4 5.7z"/></svg></div><div class="keys glass"></div>');
+    acur = $('.acur'); rip = $('.rip'); keys = $('.keys');
+    binds = [...document.querySelectorAll('[data-b]')].map((el, i) => ({ el, name: el.dataset.b, key: 'b' + i }));
+    $('#cPlay').addEventListener('click', toggle);
+    $('#cSky').addEventListener('click', () => { const h = document.documentElement; h.dataset.sky = h.dataset.sky === 'dark' ? 'light' : 'dark'; palette(); $('#cSky').textContent = h.dataset.sky === 'dark' ? 'Day' : 'Night'; });
+    for (const b of document.querySelectorAll('[data-at]')) b.addEventListener('click', () => seek(Number(b.dataset.at)));
+    addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target === body) { e.preventDefault(); toggle(); } });
+    addEventListener('resize', fit);
+    fit();
+    if (o.ready) o.ready();
+    palette();
+    body.classList.add('boot');
+    requestAnimationFrame(tick);
+  }
+  function toggle() { playing = !playing; const b = $('#cPlay'); b.textContent = playing ? 'Pause' : 'Play'; b.setAttribute('aria-pressed', String(playing)); }
+
+  window.Mock = { mount, orb, seek, now, $, get scale() { return k; } };
+})();
+</script>
+<script>
+  let ring, ra = 0;
+  window.Look = {
+    frame(n) {
+      // beside your pointer until it acts, then on its own pointer's tip
+      const x = n.cur.show ? n.cur.x : 1040 + 26, y = n.cur.show ? n.cur.y : 520 + 30;
+      ring.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+      ra = (ra + (300 * n.dt) / 1000) % 360;
+      ring.style.setProperty('--ra', ra.toFixed(0) + 'deg');
+    },
+  };
+  Mock.mount({
+    name: 'Look 4 · Cursor',
+    blurb: 'No panel at all: the assistant is its pointer. A small ring wakes beside your own pointer and moves with your voice; when it acts, the ring travels with a second pointer and a tag says what it’s doing. It asks before sending right at the Send button. The menu bar icon is the only fixed sign.',
+    ready() { ring = Mock.$('#ring'); },
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look 2 · Notch</title>
+<!--
+  Look 2 · Notch. The quietest one with a fixed place: the assistant lives in the MacBook's notch. Idle, there is
+  nothing to see. Awake, the notch grows a little wider with a five-bar level and the state; it grows downwards
+  only while there are words or a question. No orb, no colour but one hairline of the accent under it.
+  On a display with no notch, the same pill hangs from the middle of the menu bar.
+-->
+<link rel="stylesheet" href="shared/mock.css">
+<style>
+  .nx { position: absolute; left: 50%; top: 0; z-index: 50; width: 204px; min-height: 32px; transform: translateX(-50%); background: #000; color: #f4f5f7; border-radius: 0 0 12px 12px; overflow: hidden;
+    transition: width 520ms var(--ease-drawer), border-radius 520ms var(--ease-drawer), box-shadow 300ms; }
+  body.on .nx { width: 356px; border-radius: 0 0 20px 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 1px 0 0 color-mix(in srgb, var(--o-glow) calc(35% + 60% * var(--lv, 0)), transparent), 0 6px calc(8px + 22px * var(--lv, 0)) -4px color-mix(in srgb, var(--o-body) 70%, transparent); }
+  body[data-cap='you'] .nx, body[data-cap='ai'] .nx, body.confirm .nx { width: 460px; border-radius: 0 0 24px 24px; }
+  .n-row { height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; opacity: 0; transition: opacity 260ms 120ms; }
+  body.on .n-row { opacity: 1; }
+  .bars { display: flex; align-items: center; gap: 2.5px; height: 16px; }
+  .bars i { width: 3px; height: 16px; border-radius: 2px; background: #fff; transform: scaleY(0.18); transition: background 300ms; }
+  body[data-s='working'] .bars i, body[data-s='waiting'] .bars i { background: var(--o-glow); }
+  .n-st { font-size: 12.5px; font-weight: 600; white-space: nowrap; display: flex; gap: 8px; align-items: baseline; }
+  .n-st .tm { font-weight: 500; opacity: 0.5; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .n-cap { margin: 0; padding: 0 16px; font-size: 14px; line-height: 1.4; max-height: 0; opacity: 0; overflow: hidden; transition: max-height 420ms var(--ease-drawer), opacity 260ms, padding 420ms var(--ease-drawer); }
+  body[data-cap='you'] .n-cap, body[data-cap='ai'] .n-cap { max-height: 48px; opacity: 1; padding: 2px 16px 12px; }
+  .n-ask { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; max-height: 0; opacity: 0; overflow: hidden; padding: 0 12px 0 16px; transition: max-height 420ms var(--ease-drawer), opacity 260ms, padding 420ms var(--ease-drawer); }
+  .n-ask span:first-child { flex: 1; }
+  body.confirm .n-ask { max-height: 46px; opacity: 1; padding: 2px 12px 12px 16px; }
+  .n-ask .k.pri { background: #fff; color: #000; }
+  /* this look's pointer is black and white, like the notch */
+  .acur .arw { fill: #111; }
+  .rip { border-color: #111; background: rgba(255, 255, 255, 0.4); }
+  html[data-sky='dark'] .acur .arw { fill: #fff; stroke: #111; }
+  html[data-sky='dark'] .rip { border-color: #fff; }
+  body.confirm #replyBox { box-shadow: inset 0 0 0 0.5px var(--win-line), 0 0 0 2px var(--ink); }
+</style>
+</head>
+<body>
+<div id="look">
+  <div class="nx" role="region" aria-label="Assistant">
+    <div class="n-row"><span class="bars" id="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="n-st"><span data-b="state"></span><span class="tm" data-b="time"></span></span></div>
+    <p class="n-cap" data-b="cap"></p>
+    <div class="n-ask"><span>Send this reply to Dana?</span><span class="k pri"><kbd>↩</kbd>Send</span><span class="k"><kbd>esc</kbd>Cancel</span></div>
+  </div>
+</div>
+<script src="shared/mock.js"></script>
+<script>
+  let bars = [];
+  const shape = [0.55, 0.85, 1, 0.8, 0.5];
+  window.Look = {
+    frame(n) {
+      bars.forEach((b, i) => {
+        let h = 0.18;
+        if (n.state === 'hearing' || n.state === 'speaking') h = 0.2 + 0.8 * n.lv * shape[i] * (0.7 + 0.3 * Math.sin(n.t / 70 + i * 1.7));
+        else if (n.state === 'working') h = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(n.t / 160 - i * 0.9));
+        else if (n.state === 'listening') h = 0.2 + 0.06 * Math.sin(n.t / 500 + i);
+        b.style.transform = `scaleY(${h.toFixed(3)})`;
+      });
+    },
+  };
+  Mock.mount({
+    name: 'Look 2 · Notch',
+    blurb: 'The assistant lives in the notch. Idle, nothing shows. Awake, the notch widens with a five-bar level and the state, and grows down only while there are words or a question. Black and white, one hairline of colour. With no notch, the same pill hangs from the menu bar.',
+    ready() { bars = [...document.querySelectorAll('#bars i')]; },
+  });
+</script>
+</body>
+</html>

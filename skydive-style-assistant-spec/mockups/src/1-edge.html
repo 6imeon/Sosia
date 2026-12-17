@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look 1 · Edge</title>
+<!--
+  Look 1 · Edge. Spark's own "C Edge" voice concept (docs/design/voice-concepts/1c-edge.html), moved from a web
+  page to the whole desktop: a light round the edge of the screen that turns and brightens with the voices, and a
+  small glass island under the notch with Spark's orb, the state, what's being said and Stop.
+  The light leaves the edge and gathers round whatever is waiting for the person (the reply, before it's sent).
+-->
+<link rel="stylesheet" href="shared/mock.css">
+<style>
+  /* the edge: a light round the screen, turning, brighter with the voices */
+  .edge { position: absolute; inset: 0; z-index: 40; pointer-events: none; opacity: 0; transition: opacity 700ms var(--ease-out); border-radius: 12px; }
+  body.on .edge { opacity: 1; }
+  body.confirm .edge { opacity: 0.22; }
+  .edge::before, .edge::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: calc(3px + 3px * var(--lv, 0));
+    background: conic-gradient(from var(--ea, 0deg), transparent 0deg, color-mix(in srgb, var(--o-glow) 95%, transparent) 50deg, color-mix(in srgb, var(--o-body) 85%, transparent) 110deg, transparent 170deg, transparent 200deg, color-mix(in srgb, var(--o-glow) 80%, transparent) 260deg, transparent 330deg);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  .edge::after { filter: blur(calc(10px + 16px * var(--lv, 0))); padding: calc(6px + 10px * var(--lv, 0)); opacity: calc(0.55 + 0.45 * var(--lv, 0)); }
+
+  /* the island, under the notch */
+  .isl { position: absolute; top: 42px; left: 50%; z-index: 50; width: 268px; transform: translateX(-50%) translateY(-14px) scale(0.7); opacity: 0; border-radius: 24px; padding: 4px 6px 4px 5px;
+    transition: width 520ms var(--ease-drawer), transform 520ms var(--ease-drawer), opacity 300ms var(--ease-out), border-radius 520ms var(--ease-drawer); }
+  body.on .isl { opacity: 1; transform: translateX(-50%); }
+  body[data-cap='you'] .isl, body[data-cap='ai'] .isl, body.confirm .isl { width: 500px; border-radius: 26px; }
+  .i-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 40px; }
+  .i-orb { width: 36px; height: 36px; display: grid; place-items: center; }
+  .i-mid { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+  .i-st { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); display: flex; gap: 8px; align-items: baseline; white-space: nowrap; overflow: hidden; }
+  .i-st .tm { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .i-cap { margin: 0; font-size: 13.5px; line-height: 1.35; color: var(--ink); max-height: 0; opacity: 0; overflow: hidden; transition: max-height 420ms var(--ease-drawer), opacity 260ms; }
+  body[data-cap='you'] .i-cap, body[data-cap='ai'] .i-cap { max-height: 40px; opacity: 1; }
+  body[data-cap='you'] .i-st, body[data-cap='ai'] .i-st { font-size: 11.5px; color: var(--ink-2); }
+  .i-btns { display: flex; gap: 4px; align-items: center; }
+  .i-b { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .i-b svg { width: 16px; height: 16px; }
+  .i-b.end { width: auto; padding: 0 11px; border-radius: 16px; display: inline-flex; gap: 7px; font-size: 12.5px; font-weight: 600; background: var(--ink); color: var(--win); }
+  .i-b.end kbd { font: inherit; font-weight: 500; opacity: 0.55; font-size: 11px; }
+  .i-ask { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; color: var(--ink); max-height: 0; opacity: 0; overflow: hidden; padding: 0 6px 0 9px; transition: max-height 420ms var(--ease-drawer), opacity 260ms, padding 420ms var(--ease-drawer); }
+  .i-ask span:first-child { flex: 1; }
+  body.confirm .i-ask { max-height: 44px; opacity: 1; padding: 8px 6px 6px 9px; }
+
+  /* the light gathers round what's waiting */
+  body.confirm #replyBox::before { content: ''; position: absolute; inset: -3px; border-radius: 14px; padding: 2px; pointer-events: none;
+    background: conic-gradient(from var(--ea, 0deg), transparent 0deg, var(--o-glow) 60deg, var(--o-body) 120deg, transparent 180deg, var(--o-glow) 260deg, transparent 330deg);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  body.confirm #replyBox { box-shadow: inset 0 0 0 0.5px var(--win-line), 0 0 34px 2px color-mix(in srgb, var(--o-glow) 55%, transparent); }
+</style>
+</head>
+<body>
+<div id="look">
+  <div class="edge" aria-hidden="true"></div>
+  <div class="isl glass" role="region" aria-label="Assistant">
+    <div class="i-row">
+      <span class="i-orb" id="iOrb"></span>
+      <div class="i-mid"><p class="i-st"><span data-b="state"></span><span class="tm" data-b="time"></span></p><p class="i-cap" data-b="cap"></p></div>
+      <div class="i-btns">
+        <button class="i-b" aria-label="Mute"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2"/></svg></button>
+        <button class="i-b end">Stop<kbd>esc esc</kbd></button>
+      </div>
+    </div>
+    <div class="i-ask"><span>Send this reply to Dana?</span><span class="k pri"><kbd>↩</kbd>Send</span><span class="k"><kbd>esc</kbd>Cancel</span></div>
+  </div>
+</div>
+<script src="shared/mock.js"></script>
+<script>
+  let ang = 0;
+  window.Look = {
+    frame(n) {
+      const speed = n.state === 'working' ? 150 : n.state === 'waiting' ? 30 : 40 + 170 * n.lv;
+      ang = (ang + (speed * n.dt) / 1000) % 360;
+      document.documentElement.style.setProperty('--ea', ang.toFixed(1) + 'deg');
+    },
+  };
+  Mock.mount({
+    name: 'Look 1 · Edge',
+    blurb: 'Spark’s “C Edge” concept on the whole desktop. A light round the screen edge moves with the voices; a small island under the notch holds Spark’s orb, the words and Stop. Before anything is sent, the light leaves the edge and gathers round the thing waiting for you.',
+    ready() { Mock.orb(Mock.$('#iOrb'), { size: 32, halo: 1.6, maxPx: 60000 }); },
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Four looks</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0c0f; color: #e8eaf0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1240px; margin: 0 auto; padding: 36px 24px 60px; }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { margin: 0 0 28px; color: #a3a9b8; max-width: 68ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 22px; }
+  a.card { display: block; color: inherit; text-decoration: none; border-radius: 16px; background: #15171c; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1); overflow: hidden; transition: transform 160ms, box-shadow 160ms; }
+  a.card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 18px 50px rgba(0, 0, 0, 0.5); }
+  a.card:focus-visible { outline: 2px solid #7fb0ff; outline-offset: 3px; }
+  .shot { position: relative; aspect-ratio: 1440 / 900; background: #1c1f26; overflow: hidden; }
+  .shot iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .txt { padding: 14px 18px 18px; }
+  h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; display: flex; gap: 10px; align-items: baseline; }
+  h2 span { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #232733; color: #b8c0d2; }
+  p { margin: 0; color: #a3a9b8; font-size: 13.5px; }
+  .foot { margin-top: 28px; color: #7b8496; font-size: 12.5px; max-width: 80ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Four looks for the assistant</h1>
+  <p class="lede">The same 22-second story plays in each: you press ⌃ Space, ask for an invoice to be found and answered, it starts acting while you’re still talking, and it stops before sending. Open one to play, pause, jump to a moment or switch to night.</p>
+  <div class="grid">
+    <a class="card" href="1-edge.html"><div class="shot"><iframe src="1-edge.html?bare=1&at=2600" title="Look 1 preview" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="txt"><h2>1 · Edge <span>closest to Skydive</span></h2><p>A light round the screen edge that moves with the voices, and a small island under the notch with Spark’s orb. Spark’s own “C Edge” concept.</p></div></a>
+    <a class="card" href="2-notch.html"><div class="shot"><iframe src="2-notch.html?bare=1&at=2600" title="Look 2 preview" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="txt"><h2>2 · Notch <span>subtle</span></h2><p>The assistant lives in the notch: a level and a word when awake, growing down only for words or a question. No orb, almost no colour.</p></div></a>
+    <a class="card" href="3-horizon.html"><div class="shot"><iframe src="3-horizon.html?bare=1&at=2600" title="Look 3 preview" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="txt"><h2>3 · Horizon <span>most Spark</span></h2><p>Spark’s orb rises from the bottom edge like a sun, with the running step written round its rim. The boldest, and the most recognisably Spark.</p></div></a>
+    <a class="card" href="4-cursor.html"><div class="shot"><iframe src="4-cursor.html?bare=1&at=2600" title="Look 4 preview" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="txt"><h2>4 · Cursor <span>most subtle</span></h2><p>No panel at all: a ring at your pointer that becomes the assistant’s own pointer when it acts, with a small tag for what it’s doing.</p></div></a>
+  </div>
+  <p class="foot">The orb in looks 1 and 3 is Spark’s shader and palette, unchanged. The desktop, Mail and the story are stand-ins. Sources are in <code>src/</code>; <code>python3 src/build.py</code> rebuilds these files.</p>
+</main>
+</body>
+</html>

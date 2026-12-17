@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look 3 · Horizon</title>
+<!--
+  Look 3 · Horizon. The most Spark of the four: Spark's Talk screen (docs/design/voice.md § Talk: Horizon) laid
+  over the desktop. The orb rises from the bottom edge like a sun and lights the screen with its glow; the Dock
+  steps aside. The running step is written round the orb's rim, the state sits on a pill on its centre line, and
+  the words and anything that needs the person rise in one column above it. Idle, it sets and nothing shows.
+-->
+<link rel="stylesheet" href="shared/mock.css">
+<style>
+  body.on .dock { transform: translateX(-50%) translateY(140%); }
+  .dawn { position: absolute; left: 0; right: 0; bottom: 0; height: 520px; z-index: 39; pointer-events: none; opacity: 0; transition: opacity 900ms var(--ease-out);
+    background: radial-gradient(700px 360px at 50% 100%, color-mix(in srgb, var(--o-glow) calc(46% + 30% * var(--lv, 0)), transparent) 0, transparent 70%); }
+  body.on .dawn { opacity: 1; }
+  .sun { position: absolute; left: 50%; top: 806px; width: 380px; height: 380px; margin-left: -190px; z-index: 40; pointer-events: none; transform: translateY(240px); transition: transform 900ms var(--ease-drawer); }
+  body.on .sun { transform: none; }
+  .rim { position: absolute; inset: 0; z-index: 41; pointer-events: none; opacity: 0; transition: opacity 400ms; overflow: visible; }
+  body.on .rim { opacity: 1; }
+  .rim text { font: 600 14px -apple-system, system-ui, sans-serif; fill: var(--ink); paint-order: stroke; stroke: color-mix(in srgb, var(--win) 75%, transparent); stroke-width: 5px; stroke-linejoin: round; letter-spacing: 0.01em; }
+  .ground { position: absolute; left: 50%; bottom: 20px; z-index: 45; transform: translateX(-50%) translateY(90px); display: flex; align-items: center; gap: 10px; opacity: 0; transition: transform 700ms var(--ease-drawer) 150ms, opacity 400ms 150ms; }
+  body.on .ground { transform: translateX(-50%); opacity: 1; }
+  .pill { height: 38px; padding: 0 16px; border-radius: 19px; display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 38px; white-space: nowrap; }
+  .pill .tm { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .g-b { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: var(--ink); }
+  .g-b svg { width: 18px; height: 18px; }
+  .stack { position: absolute; left: 50%; bottom: 158px; z-index: 46; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: 600px; pointer-events: none; }
+  .cap { margin: 0; padding: 10px 16px; border-radius: 18px; font-size: 15px; line-height: 1.4; color: var(--ink); max-width: 560px; opacity: 0; transform: translateY(8px); transition: opacity 260ms, transform 360ms var(--ease-drawer); }
+  body[data-cap='you'] .cap, body[data-cap='ai'] .cap { opacity: 1; transform: none; }
+  .ask { padding: 9px 9px 9px 16px; border-radius: 18px; display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 550; color: var(--ink); opacity: 0; transform: translateY(8px); transition: opacity 260ms, transform 360ms var(--ease-drawer); }
+  .ask span:first-child { margin-right: 10px; }
+  body.confirm .ask { opacity: 1; transform: none; }
+  body.confirm #replyBox { box-shadow: inset 0 0 0 0.5px var(--win-line), 0 0 0 2px var(--o-body), 0 0 30px 2px color-mix(in srgb, var(--o-glow) 55%, transparent); }
+</style>
+</head>
+<body>
+<div id="look">
+  <div class="dawn" aria-hidden="true"></div>
+  <div class="sun" id="sun" aria-hidden="true"></div>
+  <svg class="rim" viewBox="0 0 1440 900" aria-hidden="true"><defs><path id="arc" d="M504,996 A216,216 0 0 1 936,996"/></defs>
+    <text><textPath href="#arc" startOffset="50%" text-anchor="middle"><tspan id="mark"></tspan><tspan data-b="step"></tspan></textPath></text></svg>
+  <div class="stack"><p class="cap glass" data-b="cap"></p>
+    <div class="ask glass"><span>Send this reply to Dana?</span><span class="k pri"><kbd>↩</kbd>Send</span><span class="k"><kbd>esc</kbd>Cancel</span></div></div>
+  <div class="ground">
+    <button class="g-b glass" aria-label="Mute"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2"/></svg></button>
+    <div class="pill glass"><span data-b="state"></span><span class="tm" data-b="time"></span></div>
+    <button class="g-b glass" aria-label="Stop"><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="2" fill="currentColor"/></svg></button>
+  </div>
+</div>
+<script src="shared/mock.js"></script>
+<script>
+  const Turning = ['◐ ', '◓ ', '◑ ', '◒ '];
+  let mark, shown = '';
+  window.Look = {
+    frame(n) {
+      const m = !n.step ? '' : /drafted|Sent/.test(n.step) ? '✓ ' : Turning[Math.floor(n.t / 160) % 4];
+      if (m !== shown) { shown = m; mark.textContent = m; }
+    },
+  };
+  Mock.mount({
+    name: 'Look 3 · Horizon',
+    blurb: 'Spark’s Talk screen over the desktop, and the boldest of the four. The orb rises from the bottom edge like a sun and the Dock steps aside. The running step is written round its rim, the state sits on its centre line, and words and questions rise in one column above it.',
+    ready() { mark = Mock.$('#mark'); Mock.orb(Mock.$('#sun'), { size: 380, halo: 1.5, maxPx: 900000 }); },
+  });
+</script>
+</body>
+</html>
