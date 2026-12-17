@@ -1,7 +1,7 @@
 # Plan 05: the talk loop — voice in, voice out
 
 **Date:** 2026-12-17
-**Status:** built and reviewed; the manual check in the running app is left.
+**Status:** done. Built, reviewed and checked by hand in the running app.
 **Based on:** SPEC §6, §9, §10 (states) and §13 Phase 1; `docs/research/claude-code-measurements.md` §3 (one
 process per conversation, interrupt by control request, heard words as a note);
 `docs/research/listening.md` and `docs/research/talk-loop-harness.md` (the scenario harness); and plans 01–04.
@@ -145,6 +145,21 @@ only, never bundled.
 
 speechy pins older patch releases of the indirect packages; these are newer and still past the 7-day rule.
 
+### Manual check, 2026-12-17
+
+The owner ran eight checks in the running app. All passed; no times were noted.
+
+| Check | Result |
+|---|---|
+| Short question, headphones | Pass |
+| Follow-up uses the earlier answer | Pass |
+| Interrupt mid-answer, new question | Pass |
+| Pause mid-question is not cut off | Pass |
+| Cough while working; the answer still comes | Pass |
+| Esc twice stops at once | Pass |
+| Speakers; no reply to its own voice | Pass |
+| 30 s idle sends it to sleep | Pass |
+
 ## Checklist
 
 - [x] `Conversation` actor wiring AudioIO → Listener → Brain → Speaker → AudioIO
@@ -158,7 +173,7 @@ speechy pins older patch releases of the indirect packages; these are newer and 
 - [x] Brain error words (signed out, limit reached, CLI missing) spoken and shown
 - [x] `sosia-sim` harness: scenario WAV → events in speechy's format; scored by `score.py`
 - [x] Run `core-v1`, and record the scores against Spark's in this plan
-- [ ] Manual check in the running app: a short chat, an interruption, Esc-Esc; times noted
+- [x] Manual check in the running app: a short chat, an interruption, Esc-Esc (see "Manual check" below)
 - [x] From plan 02's review: `.done(.refused)` spoken plainly; `system/api_retry` gives "slow to answer" words; the
   usage warning shown once per window, not spoken; after a killed process, the fresh one gets a
   `shouldQuery: false` summary of the conversation; consider flushing the Speaker at `content_block_start`
