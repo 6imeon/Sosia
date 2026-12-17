@@ -1,7 +1,7 @@
 # Sosia
 
 A native macOS voice assistant that sees the screen and operates apps while you watch. The product spec is
-`skydive-style-assistant-spec/SPEC.md`; read it before changing behaviour.
+`docs/skydive-style-assistant-spec/SPEC.md`; read it before changing behaviour.
 
 ## How we work
 

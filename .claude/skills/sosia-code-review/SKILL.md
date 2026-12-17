@@ -41,7 +41,7 @@ In this order:
 1. The plan the user names, or the plan in `docs/plan/` that matches the branch or the work. If several could
    match, ask which.
 2. The research it draws on in `docs/research/` (pass the paths; the sub-agent reads them if it needs to).
-3. `SPEC.md` (currently `skydive-style-assistant-spec/SPEC.md`) for the product-level requirements, especially
+3. `SPEC.md` (currently `docs/skydive-style-assistant-spec/SPEC.md`) for the product-level requirements, especially
    section 6 (voice settings to port exactly), section 9 (latency targets) and section 11 (safety).
 
 If there is no plan, ask the user where the spec is. If there isn't one, the Spec sub-agent is skipped and
