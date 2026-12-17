@@ -1,7 +1,7 @@
 # Plan 05: the talk loop — voice in, voice out
 
 **Date:** 2026-12-17
-**Status:** built; the manual check and the review are left.
+**Status:** built and reviewed; the manual check in the running app is left.
 **Based on:** SPEC §6, §9, §10 (states) and §13 Phase 1; `docs/research/claude-code-measurements.md` §3 (one
 process per conversation, interrupt by control request, heard words as a note);
 `docs/research/listening.md` and `docs/research/talk-loop-harness.md` (the scenario harness); and plans 01–04.
@@ -167,7 +167,7 @@ speechy pins older patch releases of the indirect packages; these are newer and 
   barge-in note can name the words actually played; read the voice from `SosiaSettings.voice` (`VoiceChoice`)
   and `prepare()` it at launch; watch `AudioEngine.running` and say so when audio stops
 - [x] Run `sosia-code-review` against this plan; fix the findings or record why not
-- [ ] Commit and push (no recordings, secrets or personal data staged)
+- [x] Commit and push (no recordings, secrets or personal data staged)
 
 ## Code review — 2026-12-17, against 6772a11
 
