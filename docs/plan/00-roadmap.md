@@ -1,0 +1,53 @@
+# Plan 00: roadmap to a working prototype
+
+**Date:** 2026-12-17
+**Goal:** a working prototype of Sosia. Press ⌃Space and talk. It answers out loud through Claude on the Max
+plan, sees the screen, points at things, and operates apps, stopping for Return before anything irreversible.
+**Based on:** `docs/skydive-style-assistant-spec/SPEC.md` (draft 2) and the research in `docs/research/`.
+
+## How each plan runs
+
+1. Build the plan's checklist, ticking items in the plan file as they land.
+2. Run `sosia-code-review` against the plan, fix the findings, and record the ones not fixed.
+3. Commit and push, checking that no secrets, `.env` files, models or personal data are staged (the
+   pre-commit hook checks too). Then start the next plan.
+4. If the work shows a new plan is needed, research it into `docs/research/`, add the plan here, and carry on.
+
+## Plans, in order
+
+| # | Plan | Gives | Depends on | Status |
+|---|---|---|---|---|
+| 01 | `01-foundation.md` | Package, app bundle, signing, menu bar, ⌃Space, Esc-Esc, permissions, plain overlay panels | — | Planned |
+| 02 | `02-brain.md` | Claude Code brain on the Max plan, Sosia's tool channel, a text chat harness | 01 | Planned |
+| 03 | `03-listening.md` | ONNX Runtime, the three speech models, Spark's listener ported with its tests | 01 | Planned |
+| 04 | `04-speaking-and-audio.md` | Echo-cancelled AudioIO, Spark's reply side ported, text-to-speech | 01 | Planned, waits on research |
+| 05 | `05-talk-loop.md` | Voice in, voice out: Listener → Brain → Speaker, interrupt, states on the overlay | 02, 03, 04 | Planned |
+| 06 | `06-eyes-hands-safety.md` | Accessibility snapshots, screen frames, actions, the confirm gate, stop, input priority, action log | 02, 05 | Planned |
+| 07 | `07-edge-look.md` | The Edge look: orb, edge light, island, ghost pointer, confirm row | 01, 06 | Planned |
+| 08 | `08-feel.md` | Early start, progress lines, speak-while-acting, the Phase 0 benchmarks | 05, 06 | Planned |
+
+The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
+and feel right.
+
+**Later, not yet planned:**
+- The Claude API brain (Path B), once an API key exists.
+- Launch at login.
+- Onboarding polish.
+- Developer ID signing, if Sosia is ever handed to others.
+
+## Decisions taken while planning (2026-12-17)
+
+- **One Swift package** with `Sources/<Module>` targets and no Xcode project. A script assembles and signs
+  `Sosia.app` (`docs/research/app-shell.md`).
+- **Signing.** Use the identity named "Sosia Development" when it exists, and ad-hoc signing until then.
+  The owner has been asked to create the certificate.
+- **The tool channel.** Claude Code's in-process `sdk` MCP server comes first (`claude-code-brain.md` §3.4 (b)).
+  Plan 02's live gate decides: if `tools/call` fails on that route, use the stdio shim and Unix socket
+  (option (a)).
+- **Fixtures that name things from Spark's domain** stay out of the repo. `scripts/fetch-fixtures.sh` copies
+  them from the local Spark folder into a git-ignored path, and the tests that need them skip when they are
+  absent. Ported vocabulary tests use neutral words with the same rule coverage.
+- **Text-to-speech.** Plan 04 starts with Apple's on-device voice behind a `TextToSpeech` protocol, so the talk
+  loop works early. Phonon follows once the speaking research says how to run it on the Mac.
+- **Recogniser.** Parakeet first, for parity with Spark. Apple's SpeechAnalyzer is benchmarked in plan 03 but
+  is not a drop-in (`listening.md` §4).
