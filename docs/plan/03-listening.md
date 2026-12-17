@@ -89,6 +89,8 @@ tools/sim/                score.py, suite.py copied from speechy (for plan 05's 
 - [ ] `scripts/fetch-models.sh`: copy from Spark when present, otherwise download; verify every hash
 - [ ] `scripts/fetch-fixtures.sh`: copy Spark's fixtures into `Tests/Fixtures/local/` (git-ignored)
 - [ ] `build-app.sh` copies the dylib into `Contents/Frameworks` and signs it first
+- [ ] Add `com.apple.security.cs.disable-library-validation` to `Sosia.entitlements` (moved here from plan 01 by its review)
+- [ ] Add an `@executable_path/../Frameworks` rpath to the app binary (`install_name_tool -add_rpath`) before signing
 
 ### SpeechModels
 - [ ] `ORT` wrapper (environment, session options with 4 threads, tensors, run, errors), with a test that loads all three models

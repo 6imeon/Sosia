@@ -1,0 +1,3 @@
+import SosiaApp
+
+SosiaApp.main()

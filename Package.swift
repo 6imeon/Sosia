@@ -1,0 +1,48 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+/// Every target: Swift 6 language mode, complete strict concurrency, warnings are errors.
+let strict: [SwiftSetting] = [
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+  .enableUpcomingFeature("InferIsolatedConformances"),
+  .treatAllWarnings(as: .error),
+]
+/// UI targets: main actor by default.
+let ui = strict + [.defaultIsolation(MainActor.self)]
+
+let package = Package(
+  name: "Sosia",
+  platforms: [.macOS(.v26)],
+  products: [
+    .executable(name: "Sosia", targets: ["Sosia"])
+  ],
+  targets: [
+    // The boxes from SPEC §5, one library each.
+    .target(name: "AudioIO", swiftSettings: strict),
+    .target(name: "SpeechModels", swiftSettings: strict),
+    .target(name: "Listener", dependencies: ["AudioIO", "SpeechModels"], swiftSettings: strict),
+    .target(name: "Speaker", dependencies: ["AudioIO"], swiftSettings: strict),
+    .target(name: "Safety", swiftSettings: strict),
+    .target(name: "Eyes", swiftSettings: strict),
+    .target(name: "Hands", dependencies: ["Safety"], swiftSettings: strict),
+    .target(name: "Brain", swiftSettings: strict),
+    .target(name: "Overlay", swiftSettings: ui),
+    .target(
+      name: "SosiaApp",
+      dependencies: ["AudioIO", "Listener", "Speaker", "Brain", "Eyes", "Hands", "Safety", "Overlay"],
+      swiftSettings: ui),
+    .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
+
+    .testTarget(name: "AudioIOTests", dependencies: ["AudioIO"], swiftSettings: strict),
+    .testTarget(name: "SpeechModelsTests", dependencies: ["SpeechModels"], swiftSettings: strict),
+    .testTarget(name: "ListenerTests", dependencies: ["Listener"], swiftSettings: strict),
+    .testTarget(name: "SpeakerTests", dependencies: ["Speaker"], swiftSettings: strict),
+    .testTarget(name: "SafetyTests", dependencies: ["Safety"], swiftSettings: strict),
+    .testTarget(name: "EyesTests", dependencies: ["Eyes"], swiftSettings: strict),
+    .testTarget(name: "HandsTests", dependencies: ["Hands"], swiftSettings: strict),
+    .testTarget(name: "BrainTests", dependencies: ["Brain"], swiftSettings: strict),
+    .testTarget(name: "OverlayTests", dependencies: ["Overlay"], swiftSettings: ui),
+    .testTarget(name: "SosiaAppTests", dependencies: ["SosiaApp"], swiftSettings: ui),
+  ],
+  swiftLanguageModes: [.v6]
+)

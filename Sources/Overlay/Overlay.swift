@@ -1,0 +1,151 @@
+import AppKit
+import SwiftUI
+import os
+
+/// The overlay other modules drive (docs/research/edge-look.md §8.3, plan 01's subset). It shows what it is
+/// told and holds no business logic.
+public final class Overlay {
+  /// Called when the user presses Stop on the island.
+  public var onStop: (() -> Void)?
+
+  public private(set) var isAwake = false
+  public var phase: OverlayPhase { model.phase }
+
+  /// The island's size in plan 01.
+  static let islandSize = CGSize(width: 280, height: 40)
+  static let fadeIn = 0.18
+  static let fadeOut = 0.24
+  static let log = Logger(subsystem: "app.sosia", category: "overlay")
+
+  private let model = IslandModel()
+  private var stages: [StagePanel] = []
+  private var island: OverlayPanel?
+  /// The screen the island is on, kept for the whole session (edge-look.md §5.1: don't follow the mouse).
+  private var islandScreenFrame: CGRect?
+  /// Bumped on every wake and sleep, so an older fade's completion can't act on a newer state.
+  private var generation = 0
+  private var screenObserver: NSObjectProtocol?
+
+  public init() {
+    model.onStop = { [weak self] in self?.onStop?() }
+    screenObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      // Safe: the observer was added with `queue: .main`, so this block runs on the main thread.
+      MainActor.assumeIsolated { self?.screensChanged() }
+    }
+  }
+
+  private var allPanels: [OverlayPanel] { stages.map(\.panel) + [island].compactMap { $0 } }
+
+  /// Shows the overlay on the given screen, or the one under the mouse. Returns false, and stays asleep, when
+  /// there is no screen to show it on; the caller must then not treat the session as awake.
+  @discardableResult
+  public func wake(on screen: NSScreen? = nil) -> Bool {
+    guard let target = screen ?? Self.screenUnderMouse() else {
+      Self.log.error("wake: no screen")
+      return false
+    }
+    isAwake = true
+    generation += 1
+    buildStages()
+    placeIsland(on: target)
+    setPhase(.listening)
+    for panel in allPanels {
+      panel.orderFrontRegardless()
+      fade(panel, to: 1, duration: Self.fadeIn)
+    }
+    return true
+  }
+
+  /// Hides the overlay.
+  public func sleep() {
+    isAwake = false
+    generation += 1
+    let current = generation
+    setPhase(.idle)
+    for panel in allPanels {
+      fade(panel, to: 0, duration: Self.fadeOut) { [weak panel, weak self] in
+        guard let self, self.generation == current else { return }
+        panel?.orderOut(nil)
+      }
+    }
+  }
+
+  /// Sets the state, and optionally the current step's label (shown instead of the state word).
+  public func setPhase(_ phase: OverlayPhase, step: String? = nil) {
+    model.phase = phase
+    model.step = step
+  }
+
+  // MARK: - Panels
+
+  private struct StagePanel {
+    let panel: OverlayPanel
+    let screenFrame: CGRect
+  }
+
+  private func buildStages() {
+    let frames = NSScreen.screens.map(\.frame)
+    if stages.map(\.screenFrame) == frames { return }
+    stages.forEach { $0.panel.orderOut(nil) }
+    stages = frames.map { frame in
+      let panel = OverlayPanel(frame: frame, interactive: false)
+      panel.contentView = StageView(frame: CGRect(origin: .zero, size: frame.size))
+      return StagePanel(panel: panel, screenFrame: frame)
+    }
+  }
+
+  private func placeIsland(on screen: NSScreen) {
+    islandScreenFrame = screen.frame
+    let frame = IslandPlacement.frame(
+      screenFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top,
+      menuBarThickness: NSStatusBar.system.thickness, size: Self.islandSize)
+    if let island {
+      island.setFrame(frame, display: true)
+      return
+    }
+    let panel = OverlayPanel(frame: frame, interactive: true)
+    panel.contentView = FirstMouseHostingView(rootView: IslandView(model: model))
+    island = panel
+  }
+
+  private func screensChanged() {
+    guard isAwake else {
+      stages.forEach { $0.panel.orderOut(nil) }
+      stages = []
+      return
+    }
+    buildStages()
+    // Stay on the island's screen if it is still there (matched by its old frame, then by any screen at the
+    // same origin); otherwise move to the screen under the mouse.
+    let screens = NSScreen.screens
+    let same =
+      screens.first { $0.frame == islandScreenFrame }
+      ?? screens.first { $0.frame.origin == islandScreenFrame?.origin }
+    if let screen = same ?? Self.screenUnderMouse() { placeIsland(on: screen) }
+    for panel in allPanels {
+      panel.alphaValue = 1
+      panel.orderFrontRegardless()
+    }
+  }
+
+  private func fade(
+    _ panel: NSPanel, to alpha: CGFloat, duration: Double, completion: (@MainActor () -> Void)? = nil
+  ) {
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
+      panel.animator().alphaValue = alpha
+    } completionHandler: {
+      // Safe: AppKit runs animation-group completion handlers on the main thread.
+      MainActor.assumeIsolated { completion?() }
+    }
+  }
+
+  static func screenUnderMouse() -> NSScreen? {
+    let screens = NSScreen.screens
+    guard let index = IslandPlacement.screenIndex(containing: NSEvent.mouseLocation, frames: screens.map(\.frame))
+    else { return nil }
+    return screens[index]
+  }
+}
