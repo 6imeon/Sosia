@@ -24,13 +24,13 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 05 | `05-talk-loop.md` | Voice in, voice out: Listener → Brain → Speaker, interrupt, states on the overlay | 02, 03, 04 | Done: reviewed, committed, checked by hand |
 | 06 | `06-eyes-hands-safety.md` | Accessibility snapshots, screen frames, actions, the confirm gate, stop, input priority, action log | 02, 05 | Built; owner checks pending |
 | 07 | `07-edge-look.md` | The Edge look: orb, edge light, island, ghost pointer, confirm row | 01, 06 | Done: reviewed, committed; owner checks pending |
-| 08 | `08-feel.md` | Early start, progress lines, speak-while-acting, the Phase 0 benchmarks | 05, 06 | Planned |
+| 08 | `08-feel.md` | Early start, progress lines, speak-while-acting, the Phase 0 benchmarks | 05, 06 | Done: reviewed, committed; owner checks pending |
+| 09 | `09-claude-api-brain.md` | The Claude API brain (Path B): streaming, the computer toolset, caching, refusals; built and tested with fakes | 02, 06, 08 | Planned; live runs wait for an API key |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.
 
 **Later, not yet planned:**
-- The Claude API brain (Path B), once an API key exists.
 - Launch at login.
 - Onboarding polish.
 - Developer ID signing, if Sosia is ever handed to others.

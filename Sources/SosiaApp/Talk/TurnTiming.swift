@@ -1,0 +1,158 @@
+import AXKit
+import Brain
+import Foundation
+import os
+
+/// Where one turn's time went (docs/research/feel.md §1), measured from the moment the user stopped speaking.
+/// Numbers only: it never holds what was said.
+nonisolated struct TurnTiming: Sendable, Equatable {
+  enum Stage: String, Sendable, CaseIterable {
+    /// The listener decided the turn was over.
+    case turnEnd
+    /// The turn went to the brain.
+    case sent
+    case firstWord
+    case firstAudio
+    /// The first tool of any kind started.
+    case firstTool
+    /// The first tool that shows or changes something started: not a look.
+    case firstAction
+    /// The brain finished the turn.
+    case done
+
+    /// The Instruments event for the stages worth seeing on a timeline.
+    var signpostName: StaticString? {
+      switch self {
+      case .firstWord: "first word"
+      case .firstAudio: "first audio"
+      case .firstAction: "first action"
+      case .turnEnd, .sent, .firstTool, .done: nil
+      }
+    }
+  }
+
+  /// How the reply ended.
+  enum End: String, Sendable {
+    case completed, interrupted, refused, failed
+    /// The user started a new turn before the reply was over.
+    case superseded
+    /// The user talked over the reply.
+    case cutIn
+    /// Stop, Esc-Esc or sleep.
+    case stopped
+
+    init(_ end: TurnEnd) {
+      switch end {
+      case .completed: self = .completed
+      case .interrupted: self = .interrupted
+      case .refused: self = .refused
+      case .failed: self = .failed
+      }
+    }
+  }
+
+  /// Whether the tool is something the user sees happen: anything but a look, or clearing the marks away.
+  static func isSeen(_ tool: String) -> Bool {
+    !SosiaToolHost.looks.contains(tool) && tool != "clear_marks"
+  }
+
+  let speechEnd: ContinuousClock.Instant
+  private(set) var marks: [Stage: Duration] = [:]
+  var tools = 0
+  var end: End?
+
+  init(speechEnd: ContinuousClock.Instant) {
+    self.speechEnd = speechEnd
+  }
+
+  /// When the user really stopped speaking, from when `turnEnded` arrived and the listener's own times (audio ms).
+  /// The listener reports speech stopping `trailingSilence` after the last voiced audio.
+  static func speechEnd(
+    turnEndedArrived arrived: ContinuousClock.Instant, turnEndedMs: Int64, speechStoppedMs: Int64?,
+    trailingSilence: Duration = .milliseconds(200)
+  ) -> ContinuousClock.Instant {
+    guard let stopped = speechStoppedMs, stopped <= turnEndedMs else { return arrived }
+    return arrived - .milliseconds(turnEndedMs - stopped) - trailingSilence
+  }
+
+  /// Marks `stage` at `time`, unless it was marked already: only the first of each counts. Returns whether it
+  /// marked it.
+  @discardableResult
+  mutating func mark(_ stage: Stage, at time: ContinuousClock.Instant = .now) -> Bool {
+    guard marks[stage] == nil else { return false }
+    marks[stage] = time - speechEnd
+    return true
+  }
+
+  /// A turn superseded before any of its audio played cost plan usage for nothing.
+  var wasted: Bool { end == .superseded && marks[.firstAudio] == nil }
+
+  /// The JSON line for the timing file: whole milliseconds since speech ended, the tool count and how it ended.
+  /// `session` is when Sosia woke, so wasted starts can be counted per session.
+  struct Line: Codable, Equatable, Sendable {
+    var at: Int
+    var session: Int
+    var turnEndMs: Int?
+    var sentMs: Int?
+    var firstWordMs: Int?
+    var firstAudioMs: Int?
+    var firstToolMs: Int?
+    var firstActionMs: Int?
+    var doneMs: Int?
+    var tools: Int
+    var end: String
+    var wasted: Bool
+  }
+
+  func line(at date: Date, session: Int) -> Line {
+    func ms(_ stage: Stage) -> Int? { marks[stage].map(\.wholeMilliseconds) }
+    return Line(
+      at: Int(date.timeIntervalSince1970), session: session, turnEndMs: ms(.turnEnd), sentMs: ms(.sent),
+      firstWordMs: ms(.firstWord),
+      firstAudioMs: ms(.firstAudio), firstToolMs: ms(.firstTool), firstActionMs: ms(.firstAction),
+      doneMs: ms(.done), tools: tools, end: (end ?? .completed).rawValue, wasted: wasted)
+  }
+}
+
+/// Appends one line per turn to `timings.jsonl` in the log folder, for `scripts/timings.py`. Numbers only.
+actor TimingLog {
+  private let url: URL
+  /// Past this size the file is moved aside to `timings.old.jsonl`, so it can't grow without end.
+  private let limit: Int
+  private static let log = Logger(subsystem: "app.sosia", category: "timing")
+
+  init(folder: URL, limit: Int = 4_000_000) {
+    url = folder.appending(path: "timings.jsonl")
+    self.limit = limit
+  }
+
+  func write(_ line: TurnTiming.Line) {
+    do {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.sortedKeys]
+      try append(try encoder.encode(line) + Data("\n".utf8))
+    } catch {
+      Self.log.error("timing not written: \(String(describing: error), privacy: .public)")
+    }
+  }
+
+  private func append(_ data: Data) throws {
+    let manager = FileManager.default
+    try manager.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    if let size = try? manager.attributesOfItem(atPath: url.path)[.size] as? Int, size > limit {
+      let old = url.deletingLastPathComponent().appending(path: "timings.old.jsonl")
+      try? manager.removeItem(at: old)
+      try manager.moveItem(at: url, to: old)
+    }
+    if !manager.fileExists(atPath: url.path) {
+      guard manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+        throw CocoaError(.fileWriteNoPermission)
+      }
+    }
+    let handle = try FileHandle(forWritingTo: url)
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: data)
+  }
+}

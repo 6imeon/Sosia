@@ -66,11 +66,20 @@ public actor ClaudeCodeBrain: Brain {
 
   private struct ToolTask {
     let call: ToolCall?
+    /// The JSON-RPC id inside the MCP message, for an answer made here.
+    var rpcID: JSONValue?
     let task: Task<Void, Never>
   }
 
   /// MCP requests being answered, by the CLI's request id.
   private var toolTasks: [String: ToolTask] = [:]
+  /// Tool calls run one at a time, in the order the CLI sent them (docs/research/feel.md §3): each waits for the
+  /// call before it. `lane` is the last call's task.
+  private var lane: Task<Void, Never>?
+  /// A step in the model's current response didn't go through: its later calls are skipped, not run, until the
+  /// model starts a new response, having seen what happened. The CLI may send a batch's calls at once or one by
+  /// one after each answer; either way they come before the next `message_start`.
+  private var batchFailed = false
   /// The models the plan offers, from the last `initialize`.
   public private(set) var models: [PlanModel] = []
 
@@ -308,6 +317,9 @@ public actor ClaudeCodeBrain: Brain {
   private func stopTools() {
     let running = toolTasks
     toolTasks = [:]
+    batchFailed = false
+    // A cancelled call that is slow to stop doesn't hold up the next turn's first tool.
+    lane = nil
     for (id, entry) in running {
       entry.task.cancel()
       write(ControlChannel.error(id: id, message: "Stopped by the user."))
@@ -347,6 +359,8 @@ public actor ClaudeCodeBrain: Brain {
       if let call = entry.call { emit(.toolFinished(id: call.id, ok: false)) }
     case .words(let text):
       emit(.words(text))
+    case .responseStarted:
+      batchFailed = false
     case .usage(let usage):
       lastUsage = usage
       emit(.usage(usage))
@@ -370,22 +384,45 @@ public actor ClaudeCodeBrain: Brain {
       return
     }
     let mcpRequest = McpServer.Request(message: message, requestID: id)
-    if let call = mcpRequest.call {
-      // A tool acts only inside a running turn: never after Stop, and never between turns.
-      guard let current = turn, !current.interrupting else {
-        write(ControlChannel.error(id: id, message: "No turn is running."))
-        return
-      }
-      emit(.toolStarted(call, summary: host.summary(for: call)))
-    }
     let mcp = self.mcp
     let current = generation
+    guard mcpRequest.call != nil else {
+      // Not a tool call (initialize, tools/list, notifications): answered at once, outside the lane.
+      let task = Task.detached { [weak self] in
+        let response = await mcp.handle(mcpRequest)
+        await self?.answer(id, response: response, generation: current)
+      }
+      toolTasks[id] = ToolTask(call: nil, task: task)
+      return
+    }
+    // A tool acts only inside a running turn: never after Stop, and never between turns.
+    guard let turn, !turn.interrupting else {
+      write(ControlChannel.error(id: id, message: "No turn is running."))
+      return
+    }
+    let previous = lane
     // Detached, so a slow tool runs off this actor and can be cancelled.
     let task = Task.detached { [weak self] in
+      await previous?.value
+      guard let self, await self.startCall(id, generation: current) else { return }
       let response = await mcp.handle(mcpRequest)
-      await self?.answer(id, response: response, generation: current)
+      await self.answer(id, response: response, generation: current)
     }
-    toolTasks[id] = ToolTask(call: mcpRequest.call, task: task)
+    lane = task
+    toolTasks[id] = ToolTask(call: mcpRequest.call, rpcID: mcpRequest.message["id"], task: task)
+  }
+
+  /// The call's turn in the lane has come. Returns false if it was stopped meanwhile, or is skipped (and then
+  /// answers it as skipped).
+  private func startCall(_ id: String, generation: Int) -> Bool {
+    guard generation == self.generation, let entry = toolTasks[id], !entry.task.isCancelled, let call = entry.call
+    else { return false }
+    if batchFailed {
+      answer(id, response: McpServer.skipped(id: entry.rpcID), generation: generation)
+      return false
+    }
+    emit(.toolStarted(call, summary: host.summary(for: call)))
+    return true
   }
 
   private func answer(_ id: String, response: McpServer.Response, generation: Int) {
@@ -393,6 +430,8 @@ public actor ClaudeCodeBrain: Brain {
     guard generation == self.generation, let entry = toolTasks.removeValue(forKey: id) else { return }
     write(ControlChannel.success(id: id, response: ["mcp_response": response.message]))
     if let call = entry.call { emit(.toolFinished(id: call.id, ok: response.ok)) }
+    // The calls sent with a step that didn't go through are not run.
+    if response.endsBatch { batchFailed = true }
   }
 
   private func finishTurn(_ result: ControlChannel.TurnResult) {

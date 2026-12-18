@@ -51,7 +51,20 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Whether the user's own input can be noticed (the input tap is running). Without it, nothing acts.
     var canWatch: @Sendable () -> Bool
     var screen: Screen
+    /// Waits until the user's turn is confirmed (true) or superseded (false): early start (SPEC §9). Only acting
+    /// tools and `ask_confirm` wait.
+    var turnConfirmed: @Sendable () async -> Bool = { true }
+    /// The turn did something the user can see, for its timing line.
+    var turnSeen: @Sendable () -> Void = {}
   }
+
+  /// Tools that only look.
+  static let looks: Set<String> = ["ui_snapshot", "screenshot"]
+  /// Tools that only draw on Sosia's own overlay.
+  static let marks: Set<String> = ["point", "highlight", "clear_marks"]
+  /// Tools that change nothing in any app, so they may run before the turn is confirmed.
+  static let readOnly = looks.union(marks)
+  static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
     var latest: UISnapshot?
@@ -112,6 +125,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard let names = ToolSchemas.argumentNames[call.name] else { return .error("unknown_tool: \(call.name)") }
     do {
       let args = try ToolArgs(call.arguments, known: names)
+      if !Self.readOnly.contains(call.name), !(await parts.turnConfirmed()) {
+        if let halt = parts.stop.halted { return .notDone(halt.words) }
+        await parts.log.write(ActionLogEntry(kind: "superseded", tool: call.name, result: "superseded"))
+        return .notDone(Self.superseded)
+      }
+      if TurnTiming.isSeen(call.name) { parts.turnSeen() }
       switch call.name {
       case "ui_snapshot": return try await snapshot(args)
       case "screenshot": return try await screenshot(args)
@@ -546,7 +565,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     // Stopped, or the user took over: nothing more until their next turn.
     if let halt = parts.stop.halted {
       await log(step, verdict, confirm: nil, result: halt == .stopped ? "stopped" : "pause_by_user")
-      return .text(halt.words)
+      return .notDone(halt.words)
     }
     var confirm: String?
     // Stop or a takeover while the pointer moves or the question waits ends the step, even if a new turn or wake
@@ -577,7 +596,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         confirm = answer.rawValue
         guard answer == .confirmed else {
           await log(step, verdict, confirm: confirm, result: answer.rawValue)
-          return .text(Self.declined(answer))
+          return .notDone(Self.declined(answer))
         }
         if let halt = await halted(since: mark, step, verdict, confirm: confirm) { return halt }
       }
@@ -592,7 +611,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       let ms = (ContinuousClock.now - start).wholeMilliseconds
       if case .halted(let halt) = error {
         await log(step, verdict, confirm: confirm, result: halt == .stopped ? "stopped" : "pause_by_user", ms: ms)
-        return .text(halt.words)
+        return .notDone(halt.words)
       }
       await log(step, verdict, confirm: confirm, result: "failed", ms: ms)
       return await withSnapshotAfterError(error.words, app: step.app)
@@ -615,7 +634,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       return nil
     } catch {
       await log(step, verdict, confirm: confirm, result: error == .stopped ? "stopped" : "pause_by_user")
-      return .text(error.words)
+      return .notDone(error.words)
     }
   }
 
@@ -644,7 +663,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       shown = RiskRules.describe(ProposedAction(inner.kind, target: inner.facts, because: inner.because))
       step = inner
     }
-    if let halt = parts.stop.halted { return .text(halt.words) }
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
     let answer = await parts.broker.ask(
       summary: shown, button: button, reason: "Claude asked first",
       actionHash: ActionHash.of(["ask_confirm", summary] + (step?.hashParts ?? [])), frame: step?.frame)
@@ -658,7 +677,7 @@ nonisolated final class SosiaToolHost: ToolHost {
             kind: "cancelled", tool: "ask_confirm", risk: asked.name, confirm: answer.rawValue,
             result: answer.rawValue))
       }
-      return .text(Self.declined(answer))
+      return .notDone(Self.declined(answer))
     }
     if step == nil {
       await parts.log.write(

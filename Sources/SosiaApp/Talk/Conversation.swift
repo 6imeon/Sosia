@@ -1,5 +1,6 @@
 import AudioIO
 import Brain
+import Foundation
 import Listener
 import Overlay
 import Speaker
@@ -47,7 +48,14 @@ actor Conversation {
   private let heard: SpokenWords
   /// Called as each of the user's turns starts: a halt from the turn before is lifted.
   private let onTurn: @Sendable () -> Void
+  /// Called with the user's words so far as they come, to prepare while they talk. Never log them.
+  private let onHearing: @Sendable (String) -> Void
+  /// Early start: the turn is sent at once, but its acting tools wait until it is confirmed (SPEC §9).
+  private let gate: TurnGate
+  /// Where each turn's stage times go; nil writes none.
+  private let timingLog: TimingLog?
   private static let log = Logger(subsystem: "app.sosia", category: "conversation")
+  private let signposter = OSSignposter(subsystem: "app.sosia", category: "turn")
 
   private var awake = false
   /// The user is talking: from speech starting until the turn ends, or the speech is ignored.
@@ -56,6 +64,13 @@ actor Conversation {
   /// The summary of the step waiting for Return or Esc. While it waits, speech can't approve it or start a turn
   /// (SPEC §11: never by voice).
   private var confirming: String?
+  /// The listener's last "speech stopped", in its audio milliseconds, to date the end of the user's words.
+  private var speechStoppedMs: Int64?
+  /// When Sosia last woke (seconds since 1970): the timing lines of one session share it.
+  private var session = 0
+  /// The current reply's stage times and its signpost interval.
+  private var turnTiming: TurnTiming?
+  private var interval: OSSignpostIntervalState?
 
   /// Bumped by every turn and every stop, so work begun for an older one can tell.
   private var turns = 0
@@ -99,9 +114,13 @@ actor Conversation {
 
   init(
     brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
-    timing: Timing = Timing(), onTurn: @escaping @Sendable () -> Void = {}
+    timing: Timing = Timing(), gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil,
+    onTurn: @escaping @Sendable () -> Void = {}, onHearing: @escaping @Sendable (String) -> Void = { _ in }
   ) {
+    self.onHearing = onHearing
     self.brain = brain
+    self.gate = gate
+    self.timingLog = timingLog
     self.heard = heard
     self.onTurn = onTurn
     self.speaker = speaker
@@ -123,6 +142,8 @@ actor Conversation {
   func wake() {
     guard !awake else { return }
     awake = true
+    session = Int(Date().timeIntervalSince1970)
+    speechStoppedMs = nil
     userSpeaking = false
     userWords = ""
     sink.yield(.caption(nil))
@@ -139,7 +160,7 @@ actor Conversation {
     awake = false
     userSpeaking = false
     idleTask?.cancel()
-    await cutReply()
+    await cutReply(.stopped)
     // A turn still waiting for the brain to stop belongs to this session, not the next.
     turns += 1
     // The next wake is a new conversation (SPEC §7.2).
@@ -171,6 +192,8 @@ actor Conversation {
   /// The microphone or speakers stopped, or came back.
   func audio(running: Bool) {
     guard awake, !running else { return }
+    // Speech under way won't end now: it can't hold the turn's steps.
+    gate.speechCameToNothing()
     sink.yield(.notice(TalkWords.audioStopped))
   }
 
@@ -185,44 +208,59 @@ actor Conversation {
       // The user went on speaking before hearing anything: the reply may answer half a turn, so it waits. If this
       // speech makes a turn, the turn supersedes it; if it comes to nothing (a cough), the reply goes on.
       if replyActive && !begun && held == nil { held = [] }
+      // Until the turn is confirmed, this speech holds its acting tools too.
+      if replyActive { gate.speechStarted() }
       publish()
     case .words(_, let text, _):
       userWords = userWords.isEmpty ? text : userWords + " " + text
+      onHearing(userWords)
       if !replyActive || !talking { sink.yield(.caption(Self.hearing(userWords))) }
-    case .turnEnded(_, let text, _):
+    case .turnEnded(let atMs, let text, _):
+      let arrived = ContinuousClock.now
+      let speechEnd = TurnTiming.speechEnd(
+        turnEndedArrived: arrived, turnEndedMs: atMs, speechStoppedMs: speechStoppedMs)
+      speechStoppedMs = nil
       userSpeaking = false
       userWords = ""
       let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
       if confirming != nil {
-        // A spoken "yes" is not an answer: say how to answer, and drop the words.
+        // A spoken "yes" is not an answer: say how to answer, and drop the words. The turn they came during stands.
+        gate.speechCameToNothing()
         publish()
         if !said.isEmpty, replyActive { await say(TalkWords.confirmByKey, reply: reply) }
         return
       }
       if said.isEmpty {
+        gate.speechCameToNothing()
         if !replyActive || !talking { sink.yield(.clearCaption(after: timing.yourWordsStay)) }
         publish()
         if !replyActive { startIdle() }
         await release()
         return
       }
-      await startTurn(said)
+      var turnTiming = TurnTiming(speechEnd: speechEnd)
+      turnTiming.mark(.turnEnd, at: arrived)
+      await startTurn(said, timing: turnTiming)
     case .interrupted:
       // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
       if confirming != nil { return }
       // Stop speaking now; the user's turn goes on and ends as usual.
-      await cutReply()
+      await cutReply(.cutIn)
       userSpeaking = true
       sink.yield(.caption(userWords.isEmpty ? nil : Self.hearing(userWords)))
       publish()
     case .speechIgnored:
+      gate.speechCameToNothing()
+      speechStoppedMs = nil
       userSpeaking = false
       userWords = ""
       if !replyActive || !talking { sink.yield(.clearCaption(after: timing.yourWordsStay)) }
       publish()
       if !replyActive { startIdle() }
       await release()
-    case .speechStopped, .turnDecision:
+    case .speechStopped(let atMs):
+      speechStoppedMs = atMs
+    case .turnDecision:
       break
     }
   }
@@ -232,9 +270,9 @@ actor Conversation {
 
   // MARK: - Turns
 
-  private func startTurn(_ text: String) async {
+  private func startTurn(_ text: String, timing turnTiming: TurnTiming) async {
     // A turn while a reply is under way supersedes it, as talking over it would.
-    await cutReply()
+    await cutReply(.superseded)
     turns += 1
     let mine = turns
     await brainStop?.value
@@ -264,6 +302,10 @@ actor Conversation {
     sink.yield(.caption(Caption(.you, text)))
     sink.yield(.clearCaption(after: timing.yourWordsStay))
     publish()
+    gate.begin()
+    self.turnTiming = turnTiming
+    mark(.sent)
+    interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
     let events = brain.send(TurnInput(text: text, note: note, recap: recap))
     turnTask = Task { for await event in events { await self.brainSaid(event, reply: reply) } }
     startProgress(reply: reply)
@@ -273,12 +315,15 @@ actor Conversation {
     guard reply == self.reply, replyActive else { return }
     switch event {
     case .words(let text):
+      mark(.firstWord)
       saidAnything = true
       replyWords += text
       quietSince = .now
       if held == nil { sink.yield(.caption(Caption(.sosia, replyWords))) }
       await voice(.text(text), reply: reply)
     case .toolStarted(_, let summary):
+      turnTiming?.tools += 1
+      mark(.firstTool)
       // Words before a tool are said now, while it runs (SPEC §9.5).
       await voice(.endOfMessage, reply: reply)
       if !replyWords.isEmpty, held == nil { sink.yield(.clearCaption(after: timing.myWordsStay)) }
@@ -301,6 +346,9 @@ actor Conversation {
         await self.slowCheck(reply: reply)
       }
     case .done(let end):
+      markFirstSeen()
+      mark(.done)
+      turnTiming?.end = TurnTiming.End(end)
       brainDone = true
       progressTask?.cancel()
       switch end {
@@ -358,9 +406,12 @@ actor Conversation {
   }
 
   /// Stops the reply under way, if any: the speaker fades out, the brain is interrupted and the next turn is told
-  /// where the user cut in.
-  private func cutReply() async {
+  /// where the user cut in. `why` goes in the timing line.
+  private func cutReply(_ why: TurnTiming.End) async {
     guard replyActive else { return }
+    turnTiming?.end = why
+    markFirstSeen()
+    gate.end()
     let played = playback.played
     let heardWords = chunks.heard(played: played)
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: chunks.unheard(played: played))
@@ -379,6 +430,7 @@ actor Conversation {
   }
 
   private func endReply() {
+    finishTiming()
     replyActive = false
     talking = false
     held = nil
@@ -394,6 +446,7 @@ actor Conversation {
     switch event {
     case .firstAudio(let reply):
       guard reply == self.reply, replyActive else { return }
+      mark(.firstAudio)
       talking = true
       begun = true
       quietSince = .now
@@ -425,6 +478,30 @@ actor Conversation {
     sink.yield(.clearCaption(after: timing.myWordsStay))
     publish()
     startIdle()
+  }
+
+  // MARK: - Timing
+
+  private func mark(_ stage: TurnTiming.Stage, at time: ContinuousClock.Instant = .now) {
+    guard turnTiming?.mark(stage, at: time) == true, let name = stage.signpostName else { return }
+    signposter.emitEvent(name)
+  }
+
+  /// The first visible action is noted by the tools, when a step gets past the gate (docs/research/feel.md §1).
+  private func markFirstSeen() {
+    if let seen = gate.firstSeen { mark(.firstAction, at: seen) }
+  }
+
+  /// The reply is over, heard or cut: its line goes to the timing file.
+  private func finishTiming() {
+    if let interval { signposter.endInterval("turn", interval) }
+    interval = nil
+    guard let finished = turnTiming else { return }
+    turnTiming = nil
+    if finished.wasted { Self.log.info("wasted start: superseded before any audio") }
+    guard let timingLog else { return }
+    let line = finished.line(at: Date(), session: session)
+    Task { await timingLog.write(line) }
   }
 
   // MARK: - Timers

@@ -54,6 +54,20 @@ public struct Snapshotter: Sendable {
     return try result.get()
   }
 
+  /// Switches on a thin app's tree ahead of the snapshot, while the user is still talking (docs/plan/08-feel.md).
+  /// It reads nothing and keeps no ids, so it can't push out the snapshot the model is acting on. It does set the
+  /// app's tree switch, as a snapshot would. `isAwake` is asked on the accessibility queue, so a warm that lands
+  /// after Sosia has slept does nothing.
+  public func warm(_ app: AppInfo, isAwake: @escaping @Sendable () -> Bool) async {
+    guard enablesTrees, AXIsProcessTrusted() else { return }
+    if let bundle = app.bundleID, excluded().contains(bundle) { return }
+    let enabler = enabler
+    await ax.run { _ in
+      guard isAwake() else { return }
+      enabler.enable(app: app, element: AXRead.app(app.pid))
+    }
+  }
+
   /// Puts every Chromium app's tree switch back. Called when Sosia sleeps.
   public func restoreTrees() async {
     let enabler = enabler
@@ -62,18 +76,25 @@ public struct Snapshotter: Sendable {
 
   // MARK: - On the accessibility queue
 
+  /// How long a tree takes to fill in after its switch is set.
+  static let treeSettle = Duration.milliseconds(300)
+
   private func take(app: AppInfo, scope: SnapshotScope, service: isolated AXService) throws(SnapshotError)
     -> UISnapshot
   {
     let start = ContinuousClock.now
     let appElement = AXRead.app(app.pid)
     var snapshot = try walk(app: app, appElement: appElement, scope: scope, service: service, start: start)
-    // Electron and Chromium apps show almost nothing until asked (research §1.5).
-    if enablesTrees, snapshot.seen < 8, enabler.enable(app: app, element: appElement) {
-      Thread.sleep(forTimeInterval: 0.3)
-      // The first walk's ids go, so the second doesn't push out the snapshot the model is acting on.
-      service.discardLatest()
-      snapshot = try walk(app: app, appElement: appElement, scope: scope, service: service, start: start)
+    // Electron and Chromium apps show almost nothing until asked (research §1.5). The switch may have been set
+    // already, by a warm while the user talked: then only what is left of the wait remains.
+    if enablesTrees, snapshot.seen < 8 {
+      enabler.enable(app: app, element: appElement)
+      if let wait = enabler.stillFilling(pid: app.pid, settle: Self.treeSettle) {
+        Thread.sleep(forTimeInterval: wait.seconds)
+        // The first walk's ids go, so the second doesn't push out the snapshot the model is acting on.
+        service.discardLatest()
+        snapshot = try walk(app: app, appElement: appElement, scope: scope, service: service, start: start)
+      }
     }
     return snapshot
   }

@@ -1,0 +1,109 @@
+import Synchronization
+
+/// Early start (SPEC §9, docs/research/feel.md §2): a turn goes to the brain as soon as the listener ends it, but
+/// it may only act once it is confirmed. Until then only read-only tools run; acting tools and `ask_confirm` wait
+/// on `confirmed()`.
+///
+/// A turn is confirmed once `settle` has passed since it was sent and the user is quiet. Speech that starts after
+/// it holds it: if the speech comes to nothing, the turn stands (confirmed, once the settle is over too); if it
+/// becomes a turn, that one supersedes it. A superseded turn, or one whose reply was cut, never acts.
+/// Once confirmed it stays confirmed: the user talking later is an interruption, handled as one.
+nonisolated final class TurnGate: Sendable {
+  struct Timing: Sendable {
+    var settle: Duration = .milliseconds(500)
+    /// How often a waiting tool looks again, so it notices a new turn or speech at once.
+    var poll: Duration = .milliseconds(25)
+  }
+
+  private struct State {
+    var turn = 0
+    var open = false
+    var sentAt = ContinuousClock.now
+    var speaking = false
+    var confirmed = false
+    /// When the turn first did something the user can see, for its timing line.
+    var seenAt: ContinuousClock.Instant?
+  }
+
+  private let timing: Timing
+  private let state = Mutex(State())
+
+  init(timing: Timing = Timing()) {
+    self.timing = timing
+  }
+
+  /// A turn has been sent: tools from now on belong to it, and any still waiting for an older one give up.
+  func begin() {
+    state.withLock {
+      $0.turn += 1
+      $0.open = true
+      $0.sentAt = .now
+      $0.speaking = false
+      $0.confirmed = false
+      $0.seenAt = nil
+    }
+  }
+
+  /// The turn's reply was cut (a new turn, Stop, sleep or an interruption): its waiting tools give up.
+  func end() {
+    state.withLock {
+      $0.turn += 1
+      $0.open = false
+    }
+  }
+
+  /// The user started speaking again. Before the turn is confirmed this holds it: if the speech becomes a turn,
+  /// that turn supersedes this one.
+  func speechStarted() {
+    state.withLock {
+      // A turn whose settle passed with the user quiet was confirmed then, whether or not a tool asked.
+      if $0.open, !$0.speaking, .now >= $0.sentAt + timing.settle { $0.confirmed = true }
+      $0.speaking = true
+    }
+  }
+
+  /// The user's speech came to nothing: the turn they ended before still stands.
+  func speechCameToNothing() {
+    state.withLock { $0.speaking = false }
+  }
+
+  /// Whether the current turn has been confirmed, without waiting.
+  var isConfirmed: Bool {
+    state.withLock { $0.open && ($0.confirmed || (!$0.speaking && .now >= $0.sentAt + timing.settle)) }
+  }
+
+  /// Waits until the current turn is confirmed (true), or superseded or cancelled (false). Returns at once if it
+  /// already is either.
+  func confirmed() async -> Bool {
+    if Task.isCancelled { return false }
+    let mine = state.withLock { $0.turn }
+    while true {
+      let wait = state.withLock { state -> Duration? in
+        guard state.open, state.turn == mine else { return .zero }
+        if state.confirmed { return nil }
+        if state.speaking { return timing.poll }
+        let left = state.sentAt + timing.settle - .now
+        guard left > .zero else {
+          state.confirmed = true
+          return nil
+        }
+        return min(left, timing.poll)
+      }
+      guard let wait else { return true }
+      if wait == .zero { return false }
+      try? await Task.sleep(for: wait)
+      if Task.isCancelled { return false }
+    }
+  }
+
+  /// The current turn did something the user can see: a step got past the gate, or a mark went up. Only the
+  /// first counts.
+  func seen(at time: ContinuousClock.Instant = .now) {
+    state.withLock {
+      if $0.open, $0.seenAt == nil { $0.seenAt = time }
+    }
+  }
+
+  /// When the current turn first did something the user can see, if it has.
+  var firstSeen: ContinuousClock.Instant? { state.withLock { $0.open ? $0.seenAt : nil } }
+}

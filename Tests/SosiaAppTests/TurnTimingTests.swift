@@ -1,0 +1,90 @@
+import Foundation
+import Testing
+
+@testable import SosiaApp
+
+struct TurnTimingTests {
+  @Test func speechEndComesFromTheListenersOwnTimes() {
+    let arrived = ContinuousClock.now
+    // The turn ended 700 ms of audio after speech stopped; speech stops 200 ms after the last word.
+    let end = TurnTiming.speechEnd(turnEndedArrived: arrived, turnEndedMs: 5_700, speechStoppedMs: 5_000)
+    // 700 + 200
+    #expect(arrived - end == .milliseconds(900))
+    // Without a stop time, or with one after the end, the arrival is all there is.
+    #expect(TurnTiming.speechEnd(turnEndedArrived: arrived, turnEndedMs: 5_700, speechStoppedMs: nil) == arrived)
+    #expect(TurnTiming.speechEnd(turnEndedArrived: arrived, turnEndedMs: 5_700, speechStoppedMs: 6_000) == arrived)
+  }
+
+  @Test func onlyTheFirstMarkOfEachStageCounts() {
+    let start = ContinuousClock.now
+    var timing = TurnTiming(speechEnd: start)
+    timing.mark(.firstWord, at: start + .milliseconds(640))
+    timing.mark(.firstWord, at: start + .milliseconds(900))
+    timing.mark(.done, at: start + .milliseconds(2_500))
+    timing.tools = 2
+    let line = timing.line(at: Date(timeIntervalSince1970: 1_000), session: 900)
+    #expect(line.firstWordMs == 640)
+    #expect(line.doneMs == 2_500)
+    #expect(line.sentMs == nil)
+    #expect(line.tools == 2)
+    #expect(line.end == "completed")
+    #expect(line.at == 1_000)
+    #expect(line.session == 900)
+  }
+
+  @Test func looksAndClearingMarksAreNotTheFirstThingSeen() {
+    #expect(!TurnTiming.isSeen("ui_snapshot"))
+    #expect(!TurnTiming.isSeen("screenshot"))
+    #expect(!TurnTiming.isSeen("clear_marks"))
+    #expect(TurnTiming.isSeen("point"))
+    #expect(TurnTiming.isSeen("highlight"))
+    #expect(TurnTiming.isSeen("click"))
+  }
+
+  @Test func aTurnSupersededBeforeItsAudioIsAWastedStart() {
+    let start = ContinuousClock.now
+    var timing = TurnTiming(speechEnd: start)
+    timing.end = .superseded
+    #expect(timing.wasted)
+    timing.mark(.firstAudio, at: start + .milliseconds(800))
+    #expect(!timing.wasted)
+    timing.end = .cutIn
+    #expect(!timing.wasted)
+  }
+
+  @Test func theTimingFileHoldsNumbersOnly() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-timing-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let log = TimingLog(folder: folder)
+    var timing = TurnTiming(speechEnd: .now)
+    timing.mark(.sent)
+    timing.end = .failed
+    await log.write(timing.line(at: Date(), session: 1))
+    await log.write(timing.line(at: Date(), session: 1))
+    let url = folder.appending(path: "timings.jsonl")
+    let text = try String(contentsOf: url, encoding: .utf8)
+    let lines = text.split(separator: "\n")
+    #expect(lines.count == 2)
+    let object = try #require(
+      try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
+    // The only string is how the turn ended, from a fixed list.
+    let strings = object.filter { $0.value is String }
+    #expect(strings.keys.sorted() == ["end"])
+    #expect(object["end"] as? String == "failed")
+    let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+    #expect(permissions == 0o600)
+  }
+
+  @Test func aFullTimingFileIsMovedAside() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-timing-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let log = TimingLog(folder: folder, limit: 10)
+    let line = TurnTiming(speechEnd: .now).line(at: Date(), session: 1)
+    await log.write(line)
+    await log.write(line)
+    let old = try String(contentsOf: folder.appending(path: "timings.old.jsonl"), encoding: .utf8)
+    let new = try String(contentsOf: folder.appending(path: "timings.jsonl"), encoding: .utf8)
+    #expect(old.split(separator: "\n").count == 1)
+    #expect(new.split(separator: "\n").count == 1)
+  }
+}

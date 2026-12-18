@@ -19,24 +19,39 @@ final class TreeEnabler: Sendable {
   private struct State {
     var tried: Set<pid_t> = []
     var chromium: Set<pid_t> = []
+    /// When each app's switch was set: its tree takes a moment to fill in after.
+    var switchedOn: [pid_t: ContinuousClock.Instant] = [:]
   }
 
   private let state = Mutex(State())
 
-  /// Sets the app's switch, once per process. Returns true when it set one, so the caller walks again.
+  /// Sets the app's switch, once per process. Returns true when it set one.
+  @discardableResult
   func enable(app: AppInfo, element: AXUIElement) -> Bool {
     let first = state.withLock { $0.tried.insert(app.pid).inserted }
     guard first else { return false }
+    var set = false
     if let bundle = app.bundleID, Self.chromium.contains(bundle) {
-      guard AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success
-      else { return false }
-      state.withLock { _ = $0.chromium.insert(app.pid) }
-      return true
+      set = AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success
+      if set { state.withLock { _ = $0.chromium.insert(app.pid) } }
+    } else if Self.isElectron(pid: app.pid) {
+      set = AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
     }
-    if Self.isElectron(pid: app.pid) {
-      return AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
-    }
-    return false
+    if set { switchedOn(pid: app.pid) }
+    return set
+  }
+
+  /// Notes that the app's switch was set at `time`.
+  func switchedOn(pid: pid_t, at time: ContinuousClock.Instant = .now) {
+    state.withLock { $0.switchedOn[pid] = time }
+  }
+
+  /// How much longer the app's tree needs after its switch was set, or nil if it was never set or has had
+  /// `settle` already: then a thin tree is all there is.
+  func stillFilling(pid: pid_t, settle: Duration) -> Duration? {
+    guard let at = state.withLock({ $0.switchedOn[pid] }) else { return nil }
+    let left = at + settle - .now
+    return left > .zero ? left : nil
   }
 
   func restoreAll() {

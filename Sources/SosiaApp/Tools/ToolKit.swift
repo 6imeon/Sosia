@@ -11,8 +11,11 @@ struct ToolKit {
   let heard: SpokenWords
   let presenter: ToolPresenter
   let watcher: InputWatcher
+  let gate: TurnGate
+  let warmer: AppWarmer
 
   init(overlay: Overlay) {
+    let gate = TurnGate()
     let ax = AXService()
     let stop = StopController()
     let excludedApps = Exclusions.all(adding: [])
@@ -52,7 +55,10 @@ struct ToolKit {
           usingPointer: { using in
             if using { Task { @MainActor in presenter.usingPointer() } }
           }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
-        willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen))
+        willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
+        turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }))
+    self.gate = gate
+    warmer = AppWarmer(snapshotter: snapshotter)
     self.stop = stop
     self.heard = heard
     self.presenter = presenter

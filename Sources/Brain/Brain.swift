@@ -39,14 +39,24 @@ public enum ToolContent: Sendable, Equatable {
 public struct ToolResult: Sendable, Equatable {
   public var content: [ToolContent]
   public var isError: Bool
+  /// The step didn't happen, though nothing went wrong (a "no", a halt).
+  private var notDone: Bool
 
-  public init(content: [ToolContent], isError: Bool = false) {
+  /// The step didn't go through (it failed, was declined, blocked or halted): the calls the model sent with it in
+  /// the same response are skipped, not run (docs/research/feel.md §3). An error always ends the batch, however
+  /// the result was made.
+  public var endsBatch: Bool { isError || notDone }
+
+  public init(content: [ToolContent], isError: Bool = false, endsBatch: Bool = false) {
     self.content = content
     self.isError = isError
+    self.notDone = endsBatch
   }
 
   public static func text(_ text: String) -> ToolResult { ToolResult(content: [.text(text)]) }
   public static func error(_ text: String) -> ToolResult { ToolResult(content: [.text(text)], isError: true) }
+  /// Words for the model about a step that didn't happen, though nothing went wrong (a "no", a halt).
+  public static func notDone(_ text: String) -> ToolResult { ToolResult(content: [.text(text)], endsBatch: true) }
 }
 
 /// Sosia's tools. The brain never runs a tool itself: it asks the host, and the Safety gate lives inside the real

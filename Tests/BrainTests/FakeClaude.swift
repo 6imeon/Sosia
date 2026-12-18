@@ -62,6 +62,11 @@ final class FakeClaude: ClaudeTransport {
     ]
   }
 
+  /// The model starting a new response.
+  static func messageStart() -> JSONValue {
+    ["type": "stream_event", "event": ["type": "message_start", "message": ["id": "msg_1"]]]
+  }
+
   static func result(error: Bool = false, terminal: String = "completed", status: Int? = nil) -> JSONValue {
     var result: [String: JSONValue] = [
       "type": "result", "subtype": error ? "error_during_execution" : "success", "is_error": .bool(error),

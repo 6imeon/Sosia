@@ -2,6 +2,7 @@ import AudioIO
 import Brain
 import Listener
 import Overlay
+import Safety
 import Speaker
 import SpeechModels
 import os
@@ -45,7 +46,9 @@ final class Talk {
     let speaker = SpeakQueue(voice: voice, playback: playback)
     let stop = tools.stop
     conversation = Conversation(
-      brain: brain, speaker: speaker, playback: playback, heard: tools.heard, onTurn: { stop.resume() })
+      brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
+      timingLog: TimingLog(folder: ActionLog.standardFolder()), onTurn: { stop.resume() },
+      onHearing: { [warmer = tools.warmer] words in warmer.heard(words) })
     tools.presenter.conversation = conversation
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)
@@ -128,6 +131,7 @@ final class Talk {
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11).
     tools.host.halt()
     tools.watcher.stop()
+    tools.warmer.sleep()
     let host = tools.host
     inToolsOrder { await host.sleep() }
     let (conversation, brain) = (conversation, brain)
@@ -140,6 +144,7 @@ final class Talk {
   /// The frame stream, and the tap that notices the user's own input (asked for on the first wake without it).
   private func startTools() {
     if !tools.watcher.start() { tools.presenter.ask(.inputMonitoring) }
+    tools.warmer.wake()
     let host = tools.host
     inToolsOrder { await host.wake() }
   }

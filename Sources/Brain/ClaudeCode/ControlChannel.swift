@@ -13,6 +13,8 @@ enum ControlChannel {
     case cancel(requestID: String)
     /// Reply text, from a `text_delta`.
     case words(String)
+    /// The model began a new response (`message_start`): the tool calls from here on are a new batch.
+    case responseStarted
     /// The plan's usage, from a `rate_limit_event`.
     case usage(PlanUsage)
     /// A `system/api_retry`: the API failed for a moment and the CLI is trying again.
@@ -52,6 +54,7 @@ enum ControlChannel {
       return .cancel(requestID: id)
     case "stream_event":
       let event = json["event"]
+      if event?["type"]?.string == "message_start" { return .responseStarted }
       guard event?["type"]?.string == "content_block_delta", let delta = event?["delta"],
         delta["type"]?.string == "text_delta", let text = delta["text"]?.string
       else { return .other }

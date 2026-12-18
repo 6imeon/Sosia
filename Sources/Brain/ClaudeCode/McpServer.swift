@@ -26,10 +26,12 @@ struct McpServer: Sendable {
     }
   }
 
-  /// The answer, ready to go in `{"mcp_response": …}`, and whether a tool call succeeded.
+  /// The answer, ready to go in `{"mcp_response": …}`, whether a tool call succeeded, and whether calls queued
+  /// behind it should be skipped.
   struct Response: Sendable {
     let message: JSONValue
     let ok: Bool
+    var endsBatch = false
   }
 
   /// Answers one message. Notifications (no id) get `{"jsonrpc":"2.0","result":{}}`, which the CLI expects even
@@ -52,11 +54,19 @@ struct McpServer: Sendable {
         return Response(message: Self.error(id: id, code: -32602, message: "tools/call without a tool name"), ok: false)
       }
       let result = await run(call)
-      return Response(message: Self.envelope(id: id, "result", Self.encode(result)), ok: !result.isError)
+      return Response(
+        message: Self.envelope(id: id, "result", Self.encode(result)), ok: !result.isError, endsBatch: result.endsBatch)
     default:
       // `server/discover`, `ping`, `notifications/*` and anything new: an empty result is accepted.
       return Response(message: Self.envelope(id: id, "result", [:]), ok: true)
     }
+  }
+
+  /// The answer for a call that was queued behind one that didn't go through, and wasn't run.
+  static func skipped(id: JSONValue?) -> Response {
+    let result = ToolResult.notDone(
+      "skipped: an earlier step in this batch didn't go through, so this one wasn't run; look again before going on")
+    return Response(message: envelope(id: id, "result", encode(result)), ok: false, endsBatch: true)
   }
 
   private func run(_ call: ToolCall) async -> ToolResult {

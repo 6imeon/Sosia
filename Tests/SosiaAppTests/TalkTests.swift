@@ -105,17 +105,21 @@ final class Rig {
   let playback = Playback()
   let speaker: SpeakQueue
   let conversation: Conversation
+  let gate: TurnGate
   let listen: AsyncStream<ListenEvent>.Continuation
   private(set) var updates: [Conversation.Update] = []
   private var tasks: [Task<Void, Never>] = []
 
   init(
     timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
-    script: @escaping FakeBrain.Script
+    gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(script: script)
     speaker = SpeakQueue(voice: voice, playback: playback)
-    conversation = Conversation(brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing)
+    self.gate = gate
+    conversation = Conversation(
+      brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
+      timingLog: timingLog)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
@@ -177,6 +181,29 @@ struct ConversationTests {
     #expect(input?.recap == nil)
     #expect(rig.voice.all == ["It's noon."])
     await rig.close()
+  }
+
+  @Test func eachReplyWritesItsTimingLine() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-timing-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let rig = Rig(timingLog: TimingLog(folder: folder), script: FakeBrain.replying("It's ", "noon."))
+    await rig.conversation.wake()
+    rig.say("What time is it")
+    await rig.until("the reply to play out") { rig.phases.last == .listening && rig.phases.contains(.speaking) }
+    let url = folder.appending(path: "timings.jsonl")
+    await rig.until("the timing line") { FileManager.default.fileExists(atPath: url.path) }
+    await rig.close()
+    let data = try Data(contentsOf: url)
+    let line = try JSONDecoder().decode(TurnTiming.Line.self, from: data)
+    #expect(line.end == "completed")
+    #expect(line.session > 0)
+    #expect(line.turnEndMs != nil)
+    #expect(line.sentMs != nil)
+    #expect(line.firstWordMs != nil)
+    #expect(line.firstAudioMs != nil)
+    #expect(line.doneMs != nil)
+    #expect(line.tools == 0)
+    #expect(!line.wasted)
   }
 
   @Test func talkingOverItStopsItAndTheNextTurnSaysWhatWasHeard() async {
@@ -268,6 +295,37 @@ struct ConversationTests {
     await rig.until("the reply") { rig.voice.text.contains("Scafell Pike") }
     await rig.until("listening again") { rig.phases.last == .listening }
     #expect(rig.brain.interrupts == 0)
+    await rig.close()
+  }
+
+  /// A gate that only the user's speech can confirm in a test's time.
+  static func slowGate() -> TurnGate { TurnGate(timing: TurnGate.Timing(settle: .seconds(3), poll: .milliseconds(5))) }
+
+  @Test func aNewTurnSupersedesTheToolsOfTheOneBefore() async {
+    let rig = Rig(gate: Self.slowGate(), script: Self.lateAnswer)
+    await rig.conversation.wake()
+    rig.say("What's the tallest mountain in England?")
+    await rig.until("working") { rig.phases.last == .working }
+    let gate = rig.gate
+    let waiting = Task { await gate.confirmed() }
+    // The tool's wait begins during the first turn.
+    try? await Task.sleep(for: .milliseconds(30))
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.turnEnded(atMs: 0, text: "And is it hard to climb?", reason: .smartTurn))
+    #expect(await waiting.value == false)
+    await rig.close()
+  }
+
+  @Test func speechThatComesToNothingConfirmsTheTurn() async {
+    let gate = TurnGate(timing: TurnGate.Timing(settle: .milliseconds(300), poll: .milliseconds(5)))
+    let rig = Rig(gate: gate, script: Self.lateAnswer)
+    await rig.conversation.wake()
+    rig.say("What's the tallest mountain in England?")
+    await rig.until("working") { rig.phases.last == .working }
+    let waiting = Task { await gate.confirmed() }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.speechIgnored(atMs: 0))
+    #expect(await waiting.value)
     await rig.close()
   }
 
@@ -365,7 +423,12 @@ struct ConversationTests {
     let rig = Rig(timing: timing, script: FakeBrain.replying("Hi."))
     await rig.conversation.wake()
     rig.say("Hello")
-    await rig.until("idle") { rig.updates.contains(.idle) }
+    // The idle that counts is the one after the reply: under load, the one from the wake can come first.
+    await rig.until("idle after the reply") {
+      let updates = rig.updates
+      guard let reply = updates.firstIndex(of: .caption(Caption(.sosia, "Hi."))) else { return false }
+      return updates[reply...].contains(.idle)
+    }
     #expect(rig.phases.last == .listening)
     await rig.close()
   }

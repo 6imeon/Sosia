@@ -93,7 +93,10 @@ final class HostRig {
   /// What the ghost pointer, the gate and the step did, in order.
   let seen = Seen()
 
-  init(answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in }) {
+  init(
+    answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
+    confirmed: @escaping @Sendable () async -> Bool = { true }
+  ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
     let (asked, seen, stop) = (asked, seen, stop)
@@ -121,7 +124,11 @@ final class HostRig {
             seen.add("move")
             moving(stop)
           },
-          click: { seen.add("press") })))
+          click: { seen.add("press") }),
+        turnConfirmed: {
+          seen.add("gate")
+          return await confirmed()
+        }, turnSeen: { seen.add("seen") }))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {
@@ -263,6 +270,21 @@ struct GateOrderTests {
     }
   }
 
+  @Test func aStepThatFailsWhileRunningEndsItsBatch() async {
+    let rig = HostRig(answer: .confirmed)
+    let type = SosiaToolHost.Step(
+      tool: "type", action: "type", kind: .element(verb: "type"),
+      facts: TargetFacts(bundleID: "com.apple.mail", appName: "Mail", role: "AXTextArea", label: "Body"), app: nil,
+      id: nil, frame: nil, because: .user, hashParts: ["type", "Body"], typed: nil, aim: nil, presses: false
+    ) { () throws(HandsError) in
+      throw .failed("the text didn't go in")
+    }
+    let result = await rig.host.perform(type, approved: false)
+    #expect(result.isError)
+    // The Send queued behind it must not run.
+    #expect(result.endsBatch)
+  }
+
   @Test func thePointerGoesFirstThenTheQuestionThenThePress() async {
     let rig = HostRig(answer: .confirmed)
     let send = Self.step("click", label: "Send", kind: .click(count: 1, button: "left"), presses: true, seen: rig.seen)
@@ -287,5 +309,34 @@ struct GateOrderTests {
     let result = await rig.host.perform(send, approved: false)
     #expect(result.firstText?.hasPrefix("stopped") == true)
     #expect(rig.seen.all == ["move"])
+  }
+}
+
+/// Early start (SPEC §9): before the turn is confirmed, only tools that change nothing run.
+struct EarlyStartTests {
+  @Test func aSupersededTurnsActingToolDoesNothing() async {
+    let rig = HostRig(answer: .confirmed, confirmed: { false })
+    let result = await rig.call("key", ["keys": "cmd+a"])
+    #expect(result.firstText == SosiaToolHost.superseded)
+    #expect(result.endsBatch)
+    #expect(rig.seen.all == ["gate"])
+    let asked = await rig.call("ask_confirm", ["summary": "Send it"])
+    #expect(asked.firstText == SosiaToolHost.superseded)
+    #expect(rig.asked.list.withLock { $0.isEmpty })
+  }
+
+  @Test func lookingAndShowingDoNotWait() async {
+    let rig = HostRig(answer: .confirmed, confirmed: { false })
+    let result = await rig.call("clear_marks", [:])
+    #expect(result.firstText == "ok")
+    // Clearing the marks away isn't the first thing the user sees happen either.
+    #expect(rig.seen.all.isEmpty)
+  }
+
+  @Test func aConfirmedTurnActs() async {
+    let rig = HostRig(answer: .confirmed)
+    _ = await rig.call("ask_confirm", ["summary": "Send it"])
+    // Past the gate, the step is the turn's first visible action.
+    #expect(rig.seen.all == ["gate", "seen", "ask"])
   }
 }
