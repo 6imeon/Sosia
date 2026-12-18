@@ -96,6 +96,8 @@ struct SettingsTests {
     #expect(settings.effort == "high")
     #expect(settings.wakeShortcut == .controlSpace)
     #expect(settings.model == "claude-opus-5-5")
+    // Settings saved before plan 10 have no `welcomed`: the welcome is still due.
+    #expect(!settings.welcomed)
   }
 
   @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {
@@ -117,12 +119,24 @@ struct SettingsTests {
     #expect(settings.effort == "high")
   }
 
+  /// A settings model on throwaway defaults, a fake login item and every permission granted, unless given.
+  private func settingsModel(
+    _ defaults: UserDefaults, keys: APIKeyStore = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+    loginItem: FakeLoginItem = FakeLoginItem(),
+    checkPermission: @escaping (PermissionKind) -> PermissionState = { _ in .granted },
+    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {}
+  ) -> SettingsModel {
+    SettingsModel(
+      store: SettingsStore(defaults: defaults), keys: keys, loginItem: loginItem, checkPermission: checkPermission,
+      shortcut: shortcut, changed: changed)
+  }
+
   @Test func theSettingsWindowSavesAtOnceAndForgetsTheTypedKey() {
     let defaults = freshDefaults()
     let keys = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)")
     defer { try? keys.remove() }
     var changes = 0
-    let model = SettingsModel(store: SettingsStore(defaults: defaults), keys: keys) { changes += 1 }
+    let model = settingsModel(defaults, keys: keys, changed: { changes += 1 })
     #expect(!model.hasKey)
     model.brain = .claudeAPI
     model.fast = true
@@ -142,6 +156,93 @@ struct SettingsTests {
     model.removeKey()
     #expect(!model.hasKey)
     #expect(keys.read() == nil)
+  }
+
+  @Test func modelEffortAndVoiceSaveAndOnlyTheBrainOnesAreTold() {
+    let defaults = freshDefaults()
+    var changes = 0
+    let model = settingsModel(defaults, changed: { changes += 1 })
+    #expect(model.models.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5"])
+    #expect(model.efforts == ["low", "medium", "high"])
+    #expect(model.fastAvailable)
+    model.model = "claude-sonnet-5-5"
+    model.effort = "medium"
+    #expect(!model.fastAvailable)
+    model.voice = .apple
+    #expect(changes == 2)
+    // The same value again is no change: the brain isn't made again for nothing.
+    model.model = "claude-sonnet-5-5"
+    model.effort = "medium"
+    #expect(changes == 2)
+    let saved = SettingsStore(defaults: defaults).settings
+    #expect(saved.model == "claude-sonnet-5-5")
+    #expect(saved.effort == "medium")
+    #expect(saved.voice == "apple")
+    #expect(saved.voiceChoice == .apple)
+  }
+
+  @Test func aSavedModelOutsideTheListIsStillShown() {
+    let defaults = freshDefaults()
+    SettingsStore(defaults: defaults).settings.model = "claude-haiku-5-5"
+    #expect(settingsModel(defaults).models.last?.id == "claude-haiku-5-5")
+  }
+
+  @Test func fastModeIsOnlySentWithOpus() {
+    var settings = SosiaSettings()
+    settings.fast = true
+    #expect(settings.fastApplies)
+    settings.model = "claude-sonnet-5-5"
+    #expect(!settings.fastApplies)
+  }
+
+  @Test func startAtLoginShowsWhatTheSystemSays() {
+    let item = FakeLoginItem()
+    let model = settingsModel(freshDefaults(), loginItem: item)
+    #expect(!model.startAtLogin)
+    item.next = .needsApproval
+    model.setStartAtLogin(true)
+    #expect(model.loginState == .needsApproval)
+    #expect(model.startAtLogin)
+    item.fails = true
+    model.setStartAtLogin(false)
+    #expect(model.message != nil)
+    #expect(model.loginState == .needsApproval)
+  }
+
+  @Test func aFailedRegisterThatNeedsApprovalIsNotAnError() {
+    let item = FakeLoginItem()
+    item.fails = true
+    item.state = .needsApproval
+    let model = settingsModel(freshDefaults(), loginItem: item)
+    model.setStartAtLogin(true)
+    #expect(model.message == nil)
+    #expect(model.loginState == .needsApproval)
+  }
+
+  @Test func thePermissionsAreListedWithTheirState() {
+    var state = PermissionState.notDetermined
+    let model = settingsModel(freshDefaults(), checkPermission: { $0 == .microphone ? state : .granted })
+    #expect(model.permissions.map(\.kind) == PermissionKind.allCases)
+    #expect(model.permissions.first?.state == .notDetermined)
+    state = .granted
+    model.refresh()
+    #expect(model.permissions.allSatisfy { $0.state == .granted })
+  }
+
+  @Test func theWelcomeShowsOnceAndIsMarkedSeen() {
+    let defaults = freshDefaults()
+    #expect(!SettingsStore(defaults: defaults).settings.welcomed)
+    let first = settingsModel(defaults)
+    #expect(first.welcome)
+    #expect(SettingsStore(defaults: defaults).settings.welcomed)
+    first.hideWelcome()
+    #expect(!first.welcome)
+    #expect(!settingsModel(defaults).welcome)
+  }
+
+  @Test func theWakeHintNamesTheShortcutThatWorks() {
+    #expect(settingsModel(freshDefaults()).wakeHint.contains(KeyCombo.controlSpace.display))
+    #expect(settingsModel(freshDefaults(), shortcut: { nil }).wakeHint.contains("menu bar"))
   }
 
   @Test func theAPIChoiceMakesThePathBBrain() async throws {
@@ -233,4 +334,21 @@ struct PermissionsTests {
 nonisolated private final class NoTools: ToolHost {
   var tools: [ToolSpec] { [] }
   func call(_ call: ToolCall) async -> ToolResult { .error("none") }
+}
+
+/// Stands in for the system's login items.
+private final class FakeLoginItem: LoginItem {
+  var state: LoginItemState = .off
+  /// The state after the next successful change; by default, what was asked for.
+  var next: LoginItemState?
+  var fails = false
+
+  func set(_ on: Bool) throws {
+    struct Refused: Error {}
+    if fails { throw Refused() }
+    state = next ?? (on ? .on : .off)
+    next = nil
+  }
+
+  func openSystemSettings() {}
 }

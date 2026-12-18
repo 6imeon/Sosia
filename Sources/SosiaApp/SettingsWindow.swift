@@ -1,44 +1,121 @@
 import AppKit
 import Observation
+import Speaker
 import SwiftUI
 
-/// What the settings window edits (plan 09): which brain, the Claude API key and fast mode. Each change is saved at
-/// once and applies from the next wake.
+/// What the settings window edits (plans 09 and 10): which brain, model, effort, the Claude API key, fast mode,
+/// voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
+/// from the next wake, the voice from the next start of Sosia.
 @Observable
 final class SettingsModel {
   private let store: SettingsStore
   private let keys: APIKeyStore
-  /// Told after each saved change, so the next wake makes the brain the settings now choose.
+  private let loginItem: any LoginItem
+  private let checkPermission: (PermissionKind) -> PermissionState
+  /// The wake shortcut that works now; nil when none is registered or the system takes it.
+  private let shortcut: () -> KeyCombo?
+  /// Told after each saved change to the brain's settings, so the next wake makes the brain they choose.
   private let changed: () -> Void
 
+  // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
-    didSet {
-      store.settings.brain = brain
-      changed()
-    }
+    didSet { if brain != oldValue { saveBrain { $0.brain = brain } } }
+  }
+
+  var model: String {
+    didSet { if model != oldValue { saveBrain { $0.model = model } } }
+  }
+
+  var effort: String {
+    didSet { if effort != oldValue { saveBrain { $0.effort = effort } } }
   }
 
   var fast: Bool {
-    didSet {
-      store.settings.fast = fast
-      changed()
-    }
+    didSet { if fast != oldValue { saveBrain { $0.fast = fast } } }
+  }
+
+  /// Saved now, used from the next start of Sosia: the talk loop holds its voice.
+  var voice: VoiceChoice {
+    didSet { if voice != oldValue { store.settings.voice = voice.rawValue } }
   }
 
   /// What the user is typing or pasting. Cleared as soon as it is saved.
   var keyField = ""
   private(set) var hasKey: Bool
   private(set) var message: String?
+  private(set) var loginState: LoginItemState
+  private(set) var permissions: [(kind: PermissionKind, state: PermissionState)] = []
+  /// The first launch: the window opens with a welcome. Marked seen as soon as it is made.
+  private(set) var welcome: Bool
 
-  init(store: SettingsStore, keys: APIKeyStore = .standard, changed: @escaping () -> Void = {}) {
+  init(
+    store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
+    checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
+    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {}
+  ) {
     self.store = store
     self.keys = keys
+    self.loginItem = loginItem
+    self.checkPermission = checkPermission
+    self.shortcut = shortcut
     self.changed = changed
     let settings = store.settings
     brain = settings.brain
+    model = settings.model
+    effort = settings.effort
     fast = settings.fast
+    voice = settings.voiceChoice
+    welcome = !settings.welcomed
     hasKey = keys.hasKey
+    loginState = loginItem.state
+    if welcome { store.settings.welcomed = true }
+    refresh()
   }
+
+  /// The models to offer: the two that work on both paths, and the saved one if it is neither.
+  var models: [(id: String, label: String)] {
+    var models = ModelChoice.allCases.map { (id: $0.rawValue, label: $0.label) }
+    if !models.contains(where: { $0.id == model }) { models.append((id: model, label: model)) }
+    return models
+  }
+
+  var efforts: [String] {
+    let offered = SosiaSettings.offeredEfforts
+    return offered.contains(effort) ? offered : offered + [effort]
+  }
+
+  var fastAvailable: Bool { ModelChoice.hasFastMode(model) }
+
+  /// How to wake Sosia, by the shortcut that really works.
+  var wakeHint: String {
+    guard let combo = shortcut() else {
+      return "Click the waveform in the menu bar and choose Wake to talk to Sosia."
+    }
+    return "Press \(combo.display) to wake Sosia and talk."
+  }
+
+  /// The welcome is for the first opening only.
+  func hideWelcome() { welcome = false }
+
+  var startAtLogin: Bool { loginState != .off }
+
+  /// Reads again what can change outside the window: the permissions and the login item.
+  func refresh() {
+    permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
+    loginState = loginItem.state
+  }
+
+  func setStartAtLogin(_ on: Bool) {
+    var failed = false
+    do { try loginItem.set(on) } catch { failed = true }
+    loginState = loginItem.state
+    // Turning it on and waiting for approval is said by its own row, not as a failure.
+    if failed, !(on && loginState == .needsApproval) {
+      message = on ? "Sosia couldn't be added to your login items." : "Sosia couldn't be removed from your login items."
+    }
+  }
+
+  func openLoginItems() { loginItem.openSystemSettings() }
 
   func saveKey() {
     defer { keyField = "" }
@@ -64,6 +141,25 @@ final class SettingsModel {
       message = "The key couldn't be removed from the Keychain (error \(error.status))."
     }
   }
+
+  private func saveBrain(_ change: (inout SosiaSettings) -> Void) {
+    var settings = store.settings
+    change(&settings)
+    store.settings = settings
+    changed()
+  }
+}
+
+extension PermissionKind {
+  /// The name System Settings uses.
+  var title: String {
+    switch self {
+    case .microphone: "Microphone"
+    case .screenRecording: "Screen Recording"
+    case .accessibility: "Accessibility"
+    case .inputMonitoring: "Input Monitoring"
+    }
+  }
 }
 
 struct SettingsView: View {
@@ -71,11 +167,30 @@ struct SettingsView: View {
 
   var body: some View {
     Form {
-      Picker("Claude", selection: $model.brain) {
-        Text("Claude Code, on your Max plan").tag(BrainChoice.claudeCode)
-        Text("Claude API, with a key").tag(BrainChoice.claudeAPI)
+      if model.welcome {
+        Section("Welcome to Sosia") {
+          Text("\(model.wakeHint) Press Esc twice to stop it at once.")
+          Text("Sosia asks for each permission the first time it needs it.")
+            .foregroundStyle(.secondary)
+        }
       }
-      .pickerStyle(.radioGroup)
+
+      Section("Claude") {
+        Picker("Connection", selection: $model.brain) {
+          Text("Claude Code, on your Max plan").tag(BrainChoice.claudeCode)
+          Text("Claude API, with a key").tag(BrainChoice.claudeAPI)
+        }
+        .pickerStyle(.radioGroup)
+        Picker("Model", selection: $model.model) {
+          ForEach(model.models, id: \.id) { Text($0.label).tag($0.id) }
+        }
+        Picker("Effort", selection: $model.effort) {
+          ForEach(model.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+        }
+        Text("Changes apply from the next wake.")
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+      }
 
       Section("Claude API") {
         if model.hasKey {
@@ -91,44 +206,101 @@ struct SettingsView: View {
             .disabled(model.keyField.isEmpty)
         }
         Toggle("Fast mode: quicker replies at twice the price", isOn: $model.fast)
+          .disabled(!model.fastAvailable)
+        if !model.fastAvailable {
+          Text("Fast mode is only on Opus 5.5.").font(.footnote).foregroundStyle(.secondary)
+        }
+      }
+
+      Section("Voice") {
+        Picker("Voice", selection: $model.voice) {
+          Text("Maeve (Phonon)").tag(VoiceChoice.phonon)
+          Text("Apple").tag(VoiceChoice.apple)
+        }
+        Text("Applies when Sosia next starts.").font(.footnote).foregroundStyle(.secondary)
+      }
+
+      Section("Start") {
+        Toggle(
+          "Start Sosia at login",
+          isOn: Binding(get: { model.startAtLogin }, set: { model.setStartAtLogin($0) }))
+        if model.loginState == .needsApproval {
+          HStack {
+            Text("Allow Sosia in Login Items to finish.")
+            Spacer()
+            Button("Open") { model.openLoginItems() }
+          }
+        }
+      }
+
+      Section("Permissions") {
+        ForEach(model.permissions, id: \.kind) { row in
+          HStack {
+            VStack(alignment: .leading) {
+              Text(row.kind.title)
+              Text(row.kind.reason).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            switch row.state {
+            case .granted:
+              Text("Allowed").foregroundStyle(.secondary)
+            case .notDetermined:
+              // System Settings doesn't list Sosia until it has asked.
+              Text("Asked when first needed").foregroundStyle(.secondary)
+            case .denied, .notGranted:
+              Text("Not allowed").foregroundStyle(.secondary)
+              Button("Open") { Permissions.openSettings(for: row.kind) }
+            }
+          }
+        }
+        Text("Screen Recording and Input Monitoring show a change after Sosia restarts.")
+          .font(.footnote)
+          .foregroundStyle(.secondary)
       }
 
       if let message = model.message {
         Text(message).foregroundStyle(.secondary)
       }
-      Text("Changes apply from the next wake.")
-        .font(.footnote)
-        .foregroundStyle(.secondary)
     }
     .formStyle(.grouped)
-    .frame(width: 440)
+    // Scrolls rather than growing past a small screen.
+    .frame(minWidth: 460, idealWidth: 460, minHeight: 360, idealHeight: 620)
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      model.refresh()
+    }
   }
 }
 
-/// The one settings window, made when first opened.
+/// The settings window, made on first use and kept.
 final class SettingsWindow {
   private let store: SettingsStore
+  private let shortcut: () -> KeyCombo?
   private let changed: () -> Void
   private var window: NSWindow?
+  private var model: SettingsModel?
 
-  init(store: SettingsStore, changed: @escaping () -> Void) {
+  init(store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void) {
     self.store = store
+    self.shortcut = shortcut
     self.changed = changed
   }
 
   func show() {
+    if self.window != nil { model?.hideWelcome() }
     let window = self.window ?? make()
     self.window = window
+    model?.refresh()
     NSApp.activate()
     window.makeKeyAndOrderFront(nil)
   }
 
   private func make() -> NSWindow {
-    let window = NSWindow(
-      contentViewController: NSHostingController(
-        rootView: SettingsView(model: SettingsModel(store: store, changed: changed))))
+    let model = SettingsModel(store: store, shortcut: shortcut, changed: changed)
+    self.model = model
+    let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"
-    window.styleMask = [.titled, .closable]
+    window.styleMask = [.titled, .closable, .resizable]
+    window.setContentSize(NSSize(width: 460, height: 620))
     window.isReleasedWhenClosed = false
     window.center()
     return window

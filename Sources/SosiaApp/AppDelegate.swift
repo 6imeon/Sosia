@@ -14,9 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var workingShortcut: KeyCombo?
   private lazy var stopKeys = StopKeys { [weak self] in self?.session.sleep() }
   private lazy var talk = Talk(store: settingsStore, overlay: overlay)
-  private lazy var settingsWindow = SettingsWindow(store: settingsStore) { [weak self] in
-    self?.talk.settingsChanged()
-  }
+  private lazy var settingsWindow = SettingsWindow(
+    store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
+    changed: { [weak self] in self?.talk.settingsChanged() })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -39,7 +39,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let statusWindow = statusItem?.button?.window?.windowNumber ?? -1
     Log.app.info("ready; status item window \(statusWindow, privacy: .public)")
-    if wakeOnLaunch { session.wake() }
+    if wakeOnLaunch {
+      session.wake()
+    } else if !settingsStore.settings.welcomed {
+      // The first launch: say how to begin. The window marks the welcome seen (plan 10).
+      settingsWindow.show()
+    }
   }
 
   private func buildStatusItem() {

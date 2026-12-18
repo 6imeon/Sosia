@@ -1,4 +1,6 @@
+import Brain
 import Foundation
+import Speaker
 
 /// The owner's settings. Defaults live here and only here.
 struct SosiaSettings: Codable, Equatable, Sendable {
@@ -11,11 +13,23 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var brain: BrainChoice = .claudeCode
   /// Path B's fast mode: about 2.5 times the output speed, at twice the price. Off unless the owner turns it on.
   var fast = false
+  /// The first launch's welcome has been shown (plan 10).
+  var welcomed = false
 
   init() {}
 
+  /// Fast mode is only sent with the model that has it: `speed: "fast"` on another is an error (research
+  /// finish.md §2).
+  nonisolated var fastApplies: Bool { fast && ModelChoice.hasFastMode(model) }
+
+  /// The voice to speak with; Phonon if the saved name is unknown.
+  nonisolated var voiceChoice: VoiceChoice { VoiceChoice(rawValue: voice) ?? .phonon }
+
+  /// The efforts the window offers. Higher ones think for longer than a spoken reply can wait.
+  nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
+
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast
+    case wakeShortcut, model, effort, voice, brain, fast, welcomed
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -29,7 +43,24 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // A brain this version doesn't know falls back to the default, not every setting.
     brain = (try? container.decodeIfPresent(BrainChoice.self, forKey: .brain)) ?? defaults.brain
     fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? defaults.fast
+    welcomed = try container.decodeIfPresent(Bool.self, forKey: .welcomed) ?? defaults.welcomed
   }
+}
+
+/// The models the settings window offers; both work on either path (research finish.md §2).
+nonisolated enum ModelChoice: String, CaseIterable, Sendable {
+  case opus = "claude-opus-5-5"
+  case sonnet = "claude-sonnet-5-5"
+
+  var label: String {
+    switch self {
+    case .opus: "Opus 5.5"
+    case .sonnet: "Sonnet 5.5"
+    }
+  }
+
+  /// Only Opus 5.5 has fast mode: `speed: "fast"` on another model is an error.
+  static func hasFastMode(_ model: String) -> Bool { model == opus.rawValue }
 }
 
 /// The two ways Sosia reaches Claude (SPEC §7.1).

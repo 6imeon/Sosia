@@ -41,7 +41,7 @@ final class Talk {
     self.overlay = overlay
     let tools = ToolKit(overlay: overlay)
     self.tools = tools
-    voice = (VoiceChoice(rawValue: settings.voice) ?? .phonon).make()
+    voice = settings.voiceChoice.make()
     brain = LaunchingBrain { [host = tools.host] in
       try await Self.makeBrain(settings: await store.settings, host: host)
     }
@@ -68,7 +68,7 @@ final class Talk {
       configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
       return try await ClaudeCodeBrain.live(configuration: configuration, host: host)
     case .claudeAPI:
-      var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fast)
+      var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fastApplies)
       if let effort = ClaudeCli.Effort(rawValue: settings.effort) { configuration.effort = effort.rawValue }
       return ClaudeAPIBrain(
         configuration: configuration, host: host, systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(),
