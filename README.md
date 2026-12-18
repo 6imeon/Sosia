@@ -193,4 +193,15 @@ Logs use `os.Logger` with the subsystem `app.sosia`. They never record what you 
 
 ## Licence
 
-No licence has been chosen yet. All rights reserved.
+Sosia's code is under the [MIT licence](LICENSE).
+
+The speech models, ONNX Runtime and the Phonon voice are fetched by script, never committed, and keep their own
+licences:
+
+| Component | Licence |
+|---|---|
+| Silero VAD | MIT |
+| Smart Turn v3.2 | BSD-2-Clause |
+| Parakeet TDT 0.6B v3 | CC-BY-4.0 |
+| ONNX Runtime | MIT |
+| xn-ptts and Phonon | See [the xn-ptts repository](https://github.com/gradium-ai/xn-ptts) |
