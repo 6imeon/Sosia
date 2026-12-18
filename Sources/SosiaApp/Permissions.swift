@@ -78,6 +78,14 @@ enum Permissions {
     return check(kind)
   }
 
+  /// Asks macOS first, because System Settings lists Sosia only once it has asked. Opens the pane if that
+  /// didn't grant it.
+  @MainActor
+  static func allow(_ kind: PermissionKind) async {
+    if await request(kind) == .granted { return }
+    openSettings(for: kind)
+  }
+
   @MainActor
   static func openSettings(for kind: PermissionKind) {
     if let url = kind.settingsURL { NSWorkspace.shared.open(url) }

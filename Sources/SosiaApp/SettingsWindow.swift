@@ -249,7 +249,12 @@ struct SettingsView: View {
               Text("Asked when first needed").foregroundStyle(.secondary)
             case .denied, .notGranted:
               Text("Not allowed").foregroundStyle(.secondary)
-              Button("Open") { Permissions.openSettings(for: row.kind) }
+              Button("Open") {
+                Task {
+                  await Permissions.allow(row.kind)
+                  model.refresh()
+                }
+              }
             }
           }
         }
