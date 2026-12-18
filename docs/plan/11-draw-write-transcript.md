@@ -72,7 +72,7 @@ None. Core Animation, AppKit and SwiftUI are Apple frameworks.
 - [x] Prompts and SPEC §7.4 updated
 - [x] Format, lint, all tests, app build
 - [x] Run `sosia-code-review` against this plan; fix the findings or record why not
-- [ ] Commit and push
+- [x] Commit and push
 
 ## Notes from building
 
