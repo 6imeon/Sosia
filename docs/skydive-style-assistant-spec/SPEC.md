@@ -45,7 +45,7 @@ From OpenAI's announcement, system card and help pages (launched 14 December 202
 | Surface | A panel that opens top-centre and can be dragged. Default shortcut ⌃Space. |
 | Control | Stop button, or Esc twice within a second. Pauses for review before send and delete. |
 | Safety | Two monitors run alongside every action: a fast probe and a slower reasoning check. |
-| Permissions | Screen Recording, Accessibility, optionally Microphone. macOS 26 or later. |
+| Permissions | Screen Recording, Accessibility, optionally Microphone and Automation (music apps). macOS 26 or later. |
 | API | None. |
 
 What matters for us is the list of behaviours, not the model: instant start, talk-over, pointing, a visible
@@ -349,9 +349,11 @@ Claude Console.
 | `ui_snapshot(scope)` | The focused window's accessibility tree as compact text, each element with a short id, role, label, value and frame |
 | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
 | `open(app or url)` | Launch or switch |
-| `point(x, y, label?)`, `highlight(rect, label?)`, `clear_marks()` | Draw on the overlay to show the user something |
-| `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?)`, `write(text, id or x,y, color?, size?, sticky?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky |
-| `transcript(show)` | Show or hide the transcript box under the island, when the user asks |
+| `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something |
+| `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`) |
+| `change_marks(changes[{id or name, color?, text?, size?, move?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14) |
+| `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
+| `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
@@ -467,8 +469,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   from you.
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
-- **Permissions**: Microphone, Screen Recording, Accessibility. Onboarding asks for each when first needed and
-  explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
+- **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the
+  first time `media` is used). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
 - **What leaves the machine.** Either path: your words as text, accessibility text and screen frames go to
   Anthropic; audio never leaves the Mac. Nothing is stored locally beyond the

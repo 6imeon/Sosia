@@ -11,12 +11,12 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreFifteenToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreSeventeenToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
-        "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "clear_marks", "transcript",
-        "ask_confirm", "screenshot", "click", "type", "key", "scroll",
+        "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "change_marks", "clear_marks",
+        "media", "transcript", "ask_confirm", "screenshot", "click", "type", "key", "scroll",
       ])
     for spec in ToolSchemas.all {
       #expect(spec.inputSchema["additionalProperties"] == false, "\(spec.name)")
@@ -25,7 +25,7 @@ import Testing
   }
 
   @Test func everyActingToolNeedsBecause() {
-    for name in ["ui_act", "open", "click", "type", "key"] {
+    for name in ["ui_act", "open", "click", "type", "key", "media"] {
       let required = ToolSchemas.all.first { $0.name == name }?.inputSchema["required"]?.array ?? []
       #expect(required.contains("because"), "\(name)")
     }
@@ -90,6 +90,9 @@ nonisolated final class Shown: Sendable {
   let drawings = Mutex<[Drawing]>([])
   let writings = Mutex<[Writing]>([])
   let transcript = Mutex<[Bool]>([])
+  let changes = Mutex<[[MarkChange]]>([])
+  /// What the overlay answers to a change.
+  let report = Mutex(MarkReport())
 }
 
 nonisolated final class Seen: Sendable {
@@ -138,7 +141,7 @@ final class HostRig {
         broker: broker, log: ActionLog(folder: folder), stop: stop, excluded: { Exclusions.defaults },
         userWords: { "" }, willAct: {}, canWatch: { true },
         screen: SosiaToolHost.Screen(
-          point: { _, _ in }, highlight: { _, _, _ in }, clearMarks: {}, needs: { _ in },
+          point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { _ in },
           movePointer: { _ in
             seen.add("move")
             moving(stop)
@@ -146,7 +149,11 @@ final class HostRig {
           click: { seen.add("press") },
           draw: { drawing in shown.drawings.withLock { $0.append(drawing) } },
           write: { writing in shown.writings.withLock { $0.append(writing) } },
-          transcript: { show in shown.transcript.withLock { $0.append(show) } }),
+          transcript: { show in shown.transcript.withLock { $0.append(show) } },
+          changeMarks: { changes in
+            shown.changes.withLock { $0.append(changes) }
+            return shown.report.withLock { $0 }
+          }),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
@@ -253,9 +260,9 @@ struct DrawWriteToolTests {
     let rig = HostRig(answer: .confirmed)
     let circle = await rig.call(
       "draw", ["shape": "circle", "x": 200, "y": 150, "color": "red", "label": "This one", "sticky": true])
-    #expect(circle.firstText == "ok: drawn until cleared")
+    #expect(circle.firstText == "ok: m1, drawn until cleared")
     let arrow = await rig.call("draw", ["shape": "arrow", "rect": [10, 10, 50, 20], "from": [300, 300]])
-    #expect(arrow.firstText == "ok: drawn for 8 s")
+    #expect(arrow.firstText == "ok: m2, drawn for 8 s")
     #expect(await rig.call("draw", ["shape": "line", "points": [[0, 0], [40, 40], [80, 0]]]).isError == false)
 
     let drawings = rig.shown.drawings.withLock { $0 }
@@ -292,7 +299,7 @@ struct DrawWriteToolTests {
   @Test func writingIsTrimmedSizedAndNeverEmpty() async {
     let rig = HostRig(answer: .confirmed)
     let done = await rig.call("write", ["text": "  Click here \n", "x": 50, "y": 60, "size": "large"])
-    #expect(done.firstText == "ok: written for 15 s")
+    #expect(done.firstText == "ok: m1, written for 15 s")
     #expect(await rig.call("write", ["text": "   ", "x": 50, "y": 60]).firstText == "bad_args: text is empty")
     #expect(await rig.call("write", ["text": "Hi"]).firstText == "bad_args: give id, or x and y")
     let writings = rig.shown.writings.withLock { $0 }
@@ -337,6 +344,157 @@ struct DrawWriteToolTests {
     #expect(offered == Ink.allCases.map(\.rawValue))
     let shapes = spec?.inputSchema["properties"]?["shape"]?["enum"]?.array?.compactMap(\.string) ?? []
     #expect(shapes == ["arrow", "circle", "underline", "tick", "cross", "line"])
+  }
+}
+
+/// Changing marks in place, by id or name (plan 14).
+@Suite(.timeLimit(.minutes(1)))
+struct ChangeMarksToolTests {
+  @Test func everyMarkGetsItsOwnIdAndItsName() async {
+    let rig = HostRig(answer: .confirmed)
+    let face = await rig.call("draw", ["shape": "circle", "x": 200, "y": 200, "name": " clock ", "sticky": true])
+    #expect(face.firstText == "ok: m1 (clock), drawn until cleared")
+    let hello = await rig.call("write", ["text": "Hello", "x": 50, "y": 50])
+    #expect(hello.firstText == "ok: m2, written for 15 s")
+    #expect(rig.shown.drawings.withLock { $0.first?.tag } == MarkTag(id: 1, name: "clock"))
+    #expect(rig.shown.writings.withLock { $0.first?.tag } == MarkTag(id: 2))
+  }
+
+  @Test func changesReachTheOverlayAsAsked() async {
+    let rig = HostRig(answer: .confirmed)
+    let result = await rig.call(
+      "change_marks",
+      [
+        "changes": [
+          ["name": "clock", "color": "blue"], ["id": "m3", "text": " XII ", "size": "large"],
+          ["id": "m4", "move": [10, 0]], ["id": "m5", "sticky": false], ["id": "m6", "remove": true],
+        ]
+      ])
+    #expect(result.isError == false)
+    let changes = rig.shown.changes.withLock { $0.first } ?? []
+    #expect(changes.count == 5)
+    guard changes.count == 5 else { return }
+    #expect(changes[0] == MarkChange(.name("clock"), ink: .blue))
+    #expect(changes[1] == MarkChange(.id(3), text: "XII", size: .large))
+    #expect(changes[2].target == .id(4))
+    #expect((changes[2].move?.dx ?? 0) > 0)
+    #expect(changes[2].move?.dy == 0)
+    #expect(changes[3] == MarkChange(.id(5), sticky: false))
+    #expect(changes[4] == MarkChange(.id(6), remove: true))
+  }
+
+  @Test func badChangesAreRefusedBeforeAnythingMoves() async {
+    let rig = HostRig(answer: .confirmed)
+    let cases: [(JSONValue, String)] = [
+      (["changes": [["color": "red"]]], "bad_args: each change needs an id or a name, not both"),
+      (
+        ["changes": [["id": "m1", "name": "clock", "color": "red"]]],
+        "bad_args: each change needs an id or a name, not both"
+      ),
+      (["changes": [["id": "4", "color": "red"]]], "bad_args: a mark's id looks like m4"),
+      (["changes": [["id": "m1"]]], "bad_args: say what to change about m1: color, text, size, move, sticky or remove"),
+      (["changes": [["id": "m1", "text": "  "]]], "bad_args: text is empty; to take words away, remove the mark"),
+    ]
+    for (arguments, words) in cases {
+      #expect(await rig.call("change_marks", arguments).firstText == words)
+    }
+    #expect(await rig.call("change_marks", ["changes": [["id": "m1", "colour": "red"]]]).isError)
+    #expect(rig.shown.changes.withLock { $0.isEmpty })
+  }
+
+  @Test func theModelHearsWhatIsOnScreen() {
+    let marks = [
+      MarkSummary(id: 1, name: "clock", made: "circle", text: nil, ink: .blue, sticky: true),
+      MarkSummary(id: 3, name: "clock", made: "writing", text: "XII", ink: .blue, sticky: true),
+    ]
+    let done = SosiaToolHost.words(MarkReport(notes: ["m1 has no words to change"], marks: marks), changed: true)
+    #expect(
+      done.firstText
+        == "ok: changed. m1 has no words to change. On screen: m1 circle blue, sticky (clock); "
+        + "m3 writing “XII” blue, sticky (clock).")
+    let missing = SosiaToolHost.words(MarkReport(missing: [.name("sun")], marks: marks), changed: true)
+    #expect(missing.isError)
+    #expect(missing.firstText?.hasPrefix("not_found: nothing on screen is “sun”, so nothing was changed.") == true)
+    #expect(SosiaToolHost.words(MarkReport(), changed: false).firstText == "ok. Nothing Sosia drew is on screen.")
+  }
+
+  @Test func changingRunsBeforeTheTurnIsConfirmed() async {
+    let rig = HostRig(answer: .confirmed, confirmed: { false })
+    #expect(await rig.call("change_marks", ["changes": [["id": "m1", "color": "red"]]]).isError == false)
+    #expect(!rig.seen.all.contains("gate"))
+  }
+}
+
+/// Music commands: what the arguments pick (plan 14).
+@Suite struct MediaArgumentTests {
+  enum Picked: Equatable {
+    case success(MediaRequest)
+    case failure(String)
+  }
+
+  static func request(_ arguments: JSONValue, running: Set<MediaApp> = [.spotify, .music]) -> Picked {
+    do {
+      let args = try ToolArgs(arguments, known: ToolSchemas.argumentNames["media"] ?? [])
+      return .success(try SosiaToolHost.mediaRequest(args, running: running.contains))
+    } catch {
+      return .failure(SosiaToolHost.words(error))
+    }
+  }
+
+  @Test func aURIPlaysInSpotifyAndAPlaylistInMusic() {
+    let id = "37i9dQZF1DXcBWIGoYBM5M"
+    #expect(
+      Self.request(["action": "play", "uri": .string("https://open.spotify.com/playlist/\(id)"), "because": "user"])
+        == .success(MediaRequest(.play, in: .spotify, start: "spotify:playlist:\(id)")))
+    #expect(
+      Self.request(["action": "play", "playlist": " Running ", "because": "user"])
+        == .success(MediaRequest(.play, in: .music, start: "Running")))
+  }
+
+  @Test func withNothingNamedTheOpenAppIsUsedSpotifyFirst() {
+    #expect(
+      Self.request(["action": "pause", "because": "user"])
+        == .success(MediaRequest(.pause, in: .spotify, orPlaying: .music)))
+    #expect(
+      Self.request(["action": "pause", "app": "spotify", "because": "user"])
+        == .success(MediaRequest(.pause, in: .spotify)))
+    #expect(
+      Self.request(["action": "next", "because": "user"], running: [.music])
+        == .success(MediaRequest(.next, in: .music)))
+    #expect(
+      Self.request(["action": "status", "app": "music", "because": "user"], running: [])
+        == .success(MediaRequest(.status, in: .music)))
+    #expect(
+      Self.request(["action": "play", "because": "user"], running: [])
+        == .failure("not_found: neither Spotify nor Music is open; say which app, or open one"))
+  }
+
+  @Test func mismatchedArgumentsAreRefused() {
+    let id = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
+    #expect(
+      Self.request(["action": "play", "uri": .string(id), "playlist": "Running", "because": "user"])
+        == .failure("bad_args: give uri or playlist, not both"))
+    #expect(
+      Self.request(["action": "pause", "uri": .string(id), "because": "user"])
+        == .failure("bad_args: uri is only for play"))
+    #expect(
+      Self.request(["action": "play", "uri": .string(id), "app": "music", "because": "user"])
+        == .failure("bad_args: uri is for Spotify; use playlist for Music"))
+    #expect(
+      Self.request(["action": "play", "playlist": "Running", "app": "spotify", "because": "user"])
+        == .failure("bad_args: Spotify can't play by name; use its link as uri, or press play in Spotify once"))
+    #expect(
+      Self.request(["action": "play", "uri": "spotify:playlist:x\" to quit", "because": "user"])
+        == .failure("bad_args: uri must be a spotify: URI or an open.spotify.com link"))
+    if case .success = Self.request(["action": "toggle", "because": "user"]) { Issue.record("toggle isn't an action") }
+  }
+
+  @Test func theStepLabelSaysWhatItDoes() async {
+    let rig = HostRig(answer: .confirmed)
+    #expect(rig.host.summary(for: ToolCall(id: "1", name: "media", arguments: ["action": "play"])) == "Playing")
+    #expect(
+      rig.host.summary(for: ToolCall(id: "1", name: "media", arguments: ["action": "status"])) == "Checking the music")
+    #expect(rig.host.summary(for: ToolCall(id: "1", name: "change_marks", arguments: [:])) == "Changing it")
   }
 }
 

@@ -28,21 +28,26 @@ public enum HandsError: Error, Sendable, Equatable {
 /// How a step was done, and whether anything visibly changed.
 public struct StepResult: Sendable, Equatable {
   public enum Via: String, Sendable {
-    case ax, events, launch
+    /// `script`: an app's own scripting commands (plan 14).
+    case ax, events, launch, script
   }
 
   public var via: Via
   /// Nil when not checked (synthetic events); false when an accessibility action left everything as it was.
   public var changed: Bool?
   public var elapsed: Duration
+  /// What the step found out, told to the model in place of the usual words, such as a player's state.
+  public var said: String?
 
-  public init(via: Via, changed: Bool?, elapsed: Duration) {
+  public init(via: Via, changed: Bool?, elapsed: Duration, said: String? = nil) {
     self.via = via
     self.changed = changed
     self.elapsed = elapsed
+    self.said = said
   }
 
   public var words: String {
+    if let said { return "ok: \(said)" }
     let ms = elapsed.wholeMilliseconds
     let change =
       switch changed {
@@ -202,7 +207,7 @@ public actor Hands {
   }
 
   /// One acting run: a ticket from the stop controller, a halt check for each step, and errors mapped.
-  private func run<T: Sendable>(_ body: (HaltCheck) async throws -> T) async throws(HandsError) -> T {
+  func run<T: Sendable>(_ body: (HaltCheck) async throws -> T) async throws(HandsError) -> T {
     let ticket = stop.begin()
     defer { stop.end(ticket) }
     let stop = stop

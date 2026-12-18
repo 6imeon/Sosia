@@ -84,6 +84,16 @@ nonisolated struct ToolArgs {
     return numbers
   }
 
+  /// A list of up to `limit` objects, each to be read with its own `ToolArgs`.
+  func objects(_ key: String, limit: Int) throws(Bad) -> [JSONValue]? {
+    guard let value = values[key], value != .null else { return nil }
+    guard let items = value.array, items.allSatisfy({ if case .object = $0 { true } else { false } }) else {
+      throw Bad(words: "bad_args: \(key) must be a list of objects")
+    }
+    guard items.count <= limit else { throw Bad(words: "bad_args: \(key) takes at most \(limit) at once") }
+    return items
+  }
+
   func object(_ key: String) throws(Bad) -> JSONValue? {
     guard let value = values[key], value != .null else { return nil }
     guard case .object = value else { throw Bad(words: "bad_args: \(key) must be an object") }

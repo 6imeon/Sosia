@@ -44,12 +44,27 @@ nonisolated public struct Drawing: Sendable, Equatable {
   /// Written at an arrow's tail, or under other shapes.
   public var label: String?
   public var sticky: Bool
+  /// Its id and name, so it can be changed later (plan 14).
+  public var tag: MarkTag?
 
-  public init(_ shape: Shape, ink: Ink = .blue, label: String? = nil, sticky: Bool = false) {
+  public init(_ shape: Shape, ink: Ink = .blue, label: String? = nil, sticky: Bool = false, tag: MarkTag? = nil) {
     self.shape = shape
     self.ink = ink
     self.label = label
     self.sticky = sticky
+    self.tag = tag
+  }
+
+  /// What the shape is called, for the list of marks.
+  var made: String {
+    switch shape {
+    case .arrow: "arrow"
+    case .circle: "circle"
+    case .underline: "underline"
+    case .tick: "tick"
+    case .cross: "cross"
+    case .line: "line"
+    }
   }
 }
 
@@ -79,16 +94,21 @@ nonisolated public struct Writing: Sendable, Equatable {
   public var ink: Ink
   public var size: Size
   public var sticky: Bool
+  /// Its id and name, so it can be changed later (plan 14).
+  public var tag: MarkTag?
 
   /// The most characters written: longer text is cut.
   public static let limit = 200
 
-  public init(_ text: String, place: Place, ink: Ink = .blue, size: Size = .medium, sticky: Bool = false) {
+  public init(
+    _ text: String, place: Place, ink: Ink = .blue, size: Size = .medium, sticky: Bool = false, tag: MarkTag? = nil
+  ) {
     self.text = String(text.prefix(Self.limit))
     self.place = place
     self.ink = ink
     self.size = size
     self.sticky = sticky
+    self.tag = tag
   }
 }
 

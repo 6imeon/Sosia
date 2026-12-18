@@ -23,6 +23,9 @@ public enum ActionKind: Sendable, Equatable {
   case key(KeyChord)
   case open(app: String?, url: String?)
   case scroll
+  /// Play, pause, skip or read a music app's player through its own commands, which never toggle (plan 14).
+  /// `start` is what to play: a Spotify URI or a Music playlist's name.
+  case media(action: String, start: String? = nil)
 
   /// Verbs that set something off, as a click does. `show_menu`, `expand` and `collapse` fall back to a press when
   /// the element doesn't take them, so they count too.

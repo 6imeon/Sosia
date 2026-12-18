@@ -3,7 +3,7 @@ import QuartzCore
 
 /// A point marker, a highlight box, a drawing or written text on the stage (docs/research/eyes-hands-safety.md §9,
 /// draw-write-transcript.md §3–4), in the Edge look (docs/research/edge-look.md §6.3).
-struct Mark: Equatable {
+nonisolated struct Mark: Equatable {
   enum Kind: Equatable {
     case pointer
     case box
@@ -14,22 +14,30 @@ struct Mark: Equatable {
   }
 
   let serial: Int
-  let kind: Kind
+  var kind: Kind
   /// AppKit global coordinates (origin bottom left of the primary screen). A drawing's bounds; a note's frame.
-  let rect: CGRect
+  var rect: CGRect
   /// A pointer's or box's tag.
-  let label: String?
-  let sticky: Bool
+  var label: String?
+  var sticky: Bool
+  /// The id and name the tools gave it; a drawing's label shares its drawing's (plan 14).
+  var tag: MarkTag? = nil
+  /// What the tools made, such as "circle", "writing" or "highlight"; nil for a drawing's label.
+  var made: String? = nil
+
+  /// Whether it draws the same as `other`: pinning or naming a mark doesn't change how it looks.
+  func looksLike(_ other: Mark) -> Bool { kind == other.kind && rect == other.rect && label == other.label }
 
   func offsetBy(dx: CGFloat, dy: CGFloat) -> Mark {
-    var kind = kind
-    if case .sketch(let sketch) = kind { kind = .sketch(sketch.offsetBy(dx: dx, dy: dy)) }
-    return Mark(serial: serial, kind: kind, rect: rect.offsetBy(dx: dx, dy: dy), label: label, sticky: sticky)
+    var moved = self
+    if case .sketch(let sketch) = kind { moved.kind = .sketch(sketch.offsetBy(dx: dx, dy: dy)) }
+    moved.rect = rect.offsetBy(dx: dx, dy: dy)
+    return moved
   }
 }
 
 /// Written text: what it says, its size and colour.
-struct Note: Equatable {
+nonisolated struct Note: Equatable {
   var text: String
   var size: Writing.Size
   var ink: Ink
@@ -101,6 +109,9 @@ final class MarksView: NSView {
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+  /// The layer drawn for a mark, for tests.
+  func drawn(_ serial: Int) -> CALayer? { layers[serial] }
+
   func apply(_ theme: Theme) {
     guard theme != self.theme else { return }
     self.theme = theme
@@ -112,7 +123,8 @@ final class MarksView: NSView {
   }
 
   /// Replaces what is drawn with `marks`, in this view's coordinates. New marks fade in over 200 ms; drawings draw
-  /// themselves on.
+  /// themselves on. A mark that is still here but changed (recoloured, rewritten, moved) is swapped for its new
+  /// look with a fade, and every other mark is left exactly as it is (plan 14).
   func show(_ marks: [Mark], animated: Bool = true) {
     guard let layer else { return }
     let keep = Set(marks.map(\.serial))
@@ -120,12 +132,20 @@ final class MarksView: NSView {
       old.removeFromSuperlayer()
       layers[serial] = nil
     }
+    let before = Dictionary(shown.map { ($0.serial, $0) }, uniquingKeysWith: { first, _ in first })
+    var changed: Set<Int> = []
+    for mark in marks {
+      guard let old = layers[mark.serial], let was = before[mark.serial], !was.looksLike(mark) else { continue }
+      layers[mark.serial] = nil
+      changed.insert(mark.serial)
+      fadeOut(old, animated: animated)
+    }
     for mark in marks where layers[mark.serial] == nil {
       let drawn = draw(mark)
       layers[mark.serial] = drawn
       layer.addSublayer(drawn)
       guard animated else { continue }
-      if case .sketch = mark.kind, !reduceMotion {
+      if case .sketch = mark.kind, !reduceMotion, !changed.contains(mark.serial) {
         drawOn(drawn)
         continue
       }
@@ -137,6 +157,24 @@ final class MarksView: NSView {
       drawn.add(fadeIn, forKey: "fade")
     }
     shown = marks
+  }
+
+  /// The old look of a changed mark goes as its new look comes, so the change reads as one.
+  private func fadeOut(_ old: CALayer, animated: Bool) {
+    guard animated else {
+      old.removeFromSuperlayer()
+      return
+    }
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { old.removeFromSuperlayer() }
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = old.presentation()?.opacity ?? old.opacity
+    fade.toValue = 0
+    fade.duration = Tokens.Time.markFade
+    fade.timingFunction = Curves.easeOutTiming
+    old.opacity = 0
+    old.add(fade, forKey: "fade")
+    CATransaction.commit()
   }
 
   private func draw(_ mark: Mark) -> CALayer {

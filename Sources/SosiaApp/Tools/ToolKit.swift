@@ -43,14 +43,17 @@ struct ToolKit {
     }
     let screen = SosiaToolHost.Screen(
       point: { [weak overlay] point, label in overlay?.point(at: point, label: label) },
-      highlight: { [weak overlay] rect, label, sticky in overlay?.highlight(rect, label: label, sticky: sticky) },
+      highlight: { [weak overlay] rect, label, sticky, tag in
+        overlay?.highlight(rect, label: label, sticky: sticky, tag: tag)
+      },
       clearMarks: { [weak overlay] in overlay?.clearMarks() },
       needs: { need in presenter.needs(need) },
       movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
       click: { [weak overlay] in overlay?.click() },
       draw: { [weak overlay] drawing in overlay?.draw(drawing) },
       write: { [weak overlay] writing in overlay?.write(writing) },
-      transcript: transcript)
+      transcript: transcript,
+      changeMarks: { [weak overlay] changes in overlay?.changeMarks(changes) ?? MarkReport() })
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),

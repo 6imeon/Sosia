@@ -35,6 +35,8 @@ public final class Overlay {
   private var observers: [NSObjectProtocol] = []
   private var marks: [Mark] = []
   private var markSerial = 0
+  /// Each fading mark's timer, by serial.
+  private var fades: [Int: Task<Void, Never>] = [:]
   private var confirmPanel: ConfirmPanel?
   /// The transcript box under the island, made when first shown.
   private var transcriptPanel: OverlayPanel?
@@ -283,9 +285,11 @@ public final class Overlay {
   }
 
   /// Draws a box round an AX rect. It fades after 8 s unless `sticky`.
-  public func highlight(_ quartz: CGRect, label: String?, sticky: Bool) {
+  public func highlight(_ quartz: CGRect, label: String?, sticky: Bool, tag: MarkTag? = nil) {
     guard isAwake else { return }
-    add(.box, MarkGeometry.cocoa(quartz, primaryHeight: primaryHeight), label: label, sticky: sticky)
+    add(
+      .box, MarkGeometry.cocoa(quartz, primaryHeight: primaryHeight), label: label, sticky: sticky, tag: tag,
+      made: "highlight")
   }
 
   /// Draws a shape that draws itself on, with its label written by it. It fades after 8 s unless sticky.
@@ -317,7 +321,9 @@ public final class Overlay {
     let sketch = Sketch(strokes: strokes, ink: drawing.ink)
     guard !sketch.bounds.isNull else { return }
     let room = MarkGeometry.haloWidth
-    add(.sketch(sketch), sketch.bounds.insetBy(dx: -room, dy: -room), label: nil, sticky: drawing.sticky)
+    add(
+      .sketch(sketch), sketch.bounds.insetBy(dx: -room, dy: -room), label: nil, sticky: drawing.sticky,
+      tag: drawing.tag, made: drawing.made)
     guard let label = drawing.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return }
     let size = NoteLayout.size(of: label, .small)
     let frame =
@@ -325,7 +331,7 @@ public final class Overlay {
       ?? NoteLayout.frame(size: size, under: sketch.bounds, screen: screen)
     add(
       .note(Note(text: label, size: .small, ink: drawing.ink)), frame, label: nil, sticky: drawing.sticky,
-      life: Self.markLife)
+      tag: drawing.tag, life: Self.markLife)
   }
 
   /// Writes text on the screen. It fades after 15 s unless sticky.
@@ -347,7 +353,7 @@ public final class Overlay {
     }
     add(
       .note(Note(text: text, size: writing.size, ink: writing.ink)), frame, label: nil, sticky: writing.sticky,
-      life: Self.noteLife)
+      tag: writing.tag, made: "writing", life: Self.noteLife)
   }
 
   /// The frame of the screen an AppKit point is on, else the active screen's.
@@ -375,27 +381,64 @@ public final class Overlay {
 
   public func clearMarks() {
     marks = []
+    fades.values.forEach { $0.cancel() }
+    fades = [:]
     drawMarks()
   }
 
+  /// Changes marks the tools made, by id or name, all or nothing (plan 14). Only what is named changes; the rest
+  /// stays as it is.
+  public func changeMarks(_ changes: [MarkChange]) -> MarkReport {
+    let outcome = MarkEditor.apply(changes, to: marks, screens: NSScreen.screens.map(\.frame))
+    guard outcome.report.missing.isEmpty else { return outcome.report }
+    let left = Set(outcome.marks.map(\.serial))
+    for (serial, timer) in fades where !left.contains(serial) {
+      timer.cancel()
+      fades[serial] = nil
+    }
+    marks = outcome.marks
+    drawMarks()
+    // A changed mark that fades gets its full time again, so the change is seen; a pinned one stops fading.
+    for serial in outcome.touched {
+      guard let mark = marks.first(where: { $0.serial == serial }) else { continue }
+      if mark.sticky {
+        fades.removeValue(forKey: serial)?.cancel()
+      } else {
+        fade(serial, after: Self.life(of: mark))
+      }
+    }
+    return outcome.report
+  }
+
+  /// How long a mark stays when it isn't sticky: words longer, for reading.
+  private static func life(of mark: Mark) -> Duration { mark.made == "writing" ? noteLife : markLife }
+
   private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
-  private func add(_ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool, life: Duration = markLife) {
+  private func add(
+    _ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool, tag: MarkTag? = nil, made: String? = nil,
+    life: Duration = markLife
+  ) {
     markSerial += 1
     let serial = markSerial
-    marks.append(Mark(serial: serial, kind: kind, rect: rect, label: label, sticky: sticky))
+    marks.append(Mark(serial: serial, kind: kind, rect: rect, label: label, sticky: sticky, tag: tag, made: made))
     drawMarks()
-    if !sticky {
-      Task { [weak self] in
-        try? await Task.sleep(for: life)
-        self?.removeMark(serial)
-      }
+    if !sticky { fade(serial, after: life) }
+  }
+
+  /// Removes the mark after `life`. A mark has one timer: a new one replaces the old.
+  private func fade(_ serial: Int, after life: Duration) {
+    fades[serial]?.cancel()
+    fades[serial] = Task { [weak self] in
+      guard (try? await Task.sleep(for: life)) != nil else { return }
+      self?.removeMark(serial)
     }
   }
 
   private func removeMark(_ serial: Int) {
+    fades[serial] = nil
     let before = marks.count
-    marks.removeAll { $0.serial == serial }
+    marks.removeAll { $0.serial == serial && !$0.sticky }
     if marks.count != before { drawMarks() }
   }
 

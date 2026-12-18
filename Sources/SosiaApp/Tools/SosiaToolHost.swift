@@ -20,7 +20,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// A pointer dot at a Quartz point.
     var point: @MainActor @Sendable (CGPoint, String?) -> Void
     /// A box around a Quartz rect; `sticky` keeps it past the usual fade.
-    var highlight: @MainActor @Sendable (CGRect, String?, Bool) -> Void
+    var highlight: @MainActor @Sendable (CGRect, String?, Bool, MarkTag) -> Void
     var clearMarks: @MainActor @Sendable () -> Void
     /// A permission the tools need and don't have: say why, and ask.
     var needs: @MainActor @Sendable (Need) -> Void
@@ -34,6 +34,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var write: @MainActor @Sendable (Writing) -> Void = { _ in }
     /// Shows or hides the transcript box.
     var transcript: @MainActor @Sendable (Bool) -> Void = { _ in }
+    /// Changes marks already on screen by id or name, all or nothing, and says what is there now (plan 14).
+    var changeMarks: @MainActor @Sendable ([MarkChange]) -> MarkReport = { _ in MarkReport() }
   }
 
   enum Need: Sendable, Hashable {
@@ -68,7 +70,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Tools that only look.
   static let looks: Set<String> = ["ui_snapshot", "screenshot"]
   /// Tools that only draw on Sosia's own overlay.
-  static let marks: Set<String> = ["point", "highlight", "draw", "write", "clear_marks", "transcript"]
+  static let marks: Set<String> = [
+    "point", "highlight", "draw", "write", "change_marks", "clear_marks", "transcript",
+  ]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed.
   static let readOnly = looks.union(marks)
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
@@ -83,6 +87,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// The display last looked at, by snapshot or screenshot: coordinates without a display are on it.
     var lastDisplay: CGDirectDisplayID?
     var asked: Set<Need> = []
+    /// The last mark id given out; ids count up for the session, so one is never reused.
+    var lastMark = 0
   }
 
   /// How much screen text the provenance rule keeps.
@@ -162,6 +168,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "highlight": return try await highlight(args)
       case "draw": return try await draw(args)
       case "write": return try await write(args)
+      case "change_marks": return try await changeMarks(args)
       case "transcript":
         guard let show = try args.bool("show") else { throw Failure("bad_args: show is required") }
         await parts.screen.transcript(show)
@@ -197,7 +204,15 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "key": return "Pressing " + (args["keys"]?.string ?? "a key")
     case "scroll": return "Scrolling"
     case "point", "highlight", "draw", "write": return "Showing you"
+    case "change_marks": return "Changing it"
     case "clear_marks": return "Clearing"
+    case "media":
+      switch args["action"]?.string {
+      case "play": return "Playing"
+      case "pause": return "Pausing"
+      case "next", "previous": return "Skipping"
+      default: return "Checking the music"
+      }
     case "transcript": return args["show"]?.bool == false ? "Closing the transcript" : "Opening the transcript"
     case "ask_confirm": return "Waiting for you"
     default: return call.name
@@ -316,8 +331,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     } else {
       throw Failure("bad_args: give id or rect")
     }
-    await parts.screen.highlight(rect, label, sticky)
-    return .text(sticky ? "ok: highlighted until cleared" : "ok: highlighted for 8 s")
+    let tag = try newTag(args)
+    await parts.screen.highlight(rect, label, sticky, tag)
+    return .text(Self.made(tag, sticky ? "highlighted until cleared" : "highlighted for 8 s"))
   }
 
   /// How big a tick, cross or circle is round a bare point.
@@ -351,8 +367,9 @@ nonisolated final class SosiaToolHost: ToolHost {
       case .line: throw Failure("bad_args: a line needs points")
       }
     }
-    await parts.screen.draw(Drawing(shape, ink: ink, label: label, sticky: sticky))
-    return .text(sticky ? "ok: drawn until cleared" : "ok: drawn for 8 s")
+    let tag = try newTag(args)
+    await parts.screen.draw(Drawing(shape, ink: ink, label: label, sticky: sticky, tag: tag))
+    return .text(Self.made(tag, sticky ? "drawn until cleared" : "drawn for 8 s"))
   }
 
   /// What a drawing aims at: an element's live frame, a rect, or a point.
@@ -381,11 +398,99 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     let size = try args.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue)), default: "medium")
     let sticky = try args.bool("sticky") ?? false
+    let ink = try ink(args)
+    let tag = try newTag(args)
     let writing = Writing(
-      text, place: place, ink: try ink(args), size: size.flatMap(Writing.Size.init(rawValue:)) ?? .medium,
-      sticky: sticky)
+      text, place: place, ink: ink, size: size.flatMap(Writing.Size.init(rawValue:)) ?? .medium, sticky: sticky,
+      tag: tag)
     await parts.screen.write(writing)
-    return .text(sticky ? "ok: written until cleared" : "ok: written for 15 s")
+    return .text(Self.made(tag, sticky ? "written until cleared" : "written for 15 s"))
+  }
+
+  // MARK: - Changing marks
+
+  /// The next mark id, with the call's name for the picture it belongs to.
+  private func newTag(_ args: ToolArgs) throws -> MarkTag {
+    let name = try args.string("name").map {
+      String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ToolSchemas.nameLimit))
+    }
+    let id = state.withLock { state in
+      state.lastMark += 1
+      return state.lastMark
+    }
+    return MarkTag(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 })
+  }
+
+  /// "ok: m4 (clock), drawn until cleared".
+  static func made(_ tag: MarkTag, _ words: String) -> String {
+    "ok: \(MarkTag.word(tag.id))" + (tag.name.map { " (\($0))" } ?? "") + ", " + words
+  }
+
+  private static let changeKeys: Set<String> = ["id", "name", "color", "text", "size", "move", "sticky", "remove"]
+
+  private func changeMarks(_ args: ToolArgs) async throws -> ToolResult {
+    let items = try args.objects("changes", limit: ToolSchemas.changeLimit) ?? []
+    var changes: [MarkChange] = []
+    for item in items {
+      let change = try ToolArgs(item, known: Self.changeKeys)
+      let target: MarkChange.Target
+      switch (try change.string("id"), try change.string("name")) {
+      case (let id?, nil):
+        guard id.first == "m", let number = Int(id.dropFirst()), number > 0 else {
+          throw Failure("bad_args: a mark's id looks like m4")
+        }
+        target = .id(number)
+      case (nil, let name?):
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw Failure("bad_args: name is empty") }
+        target = .name(name)
+      default: throw Failure("bad_args: each change needs an id or a name, not both")
+      }
+      let ink = try change.choice("color", from: Set(Ink.allCases.map(\.rawValue))).flatMap(Ink.init(rawValue:))
+      let text = try change.string("text").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      if text?.isEmpty == true { throw Failure("bad_args: text is empty; to take words away, remove the mark") }
+      let size = try change.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue)))
+        .flatMap(Writing.Size.init(rawValue:))
+      var move: CGVector?
+      if let n = try change.numbers("move", count: 2) {
+        // Model space to Quartz points: the same scale as a point on the display.
+        let display = try display(try args.display())
+        let origin = Geometry.toQuartz(CGPoint.zero, on: display)
+        let moved = Geometry.toQuartz(CGPoint(x: n[0], y: n[1]), on: display)
+        move = CGVector(dx: moved.x - origin.x, dy: moved.y - origin.y)
+      }
+      let sticky = try change.bool("sticky")
+      let remove = try change.bool("remove") ?? false
+      guard ink != nil || text != nil || size != nil || move != nil || sticky != nil || remove else {
+        throw Failure("bad_args: say what to change about \(target): color, text, size, move, sticky or remove")
+      }
+      changes.append(MarkChange(target, ink: ink, text: text, size: size, move: move, sticky: sticky, remove: remove))
+    }
+    let report = await parts.screen.changeMarks(changes)
+    return Self.words(report, changed: !changes.isEmpty)
+  }
+
+  /// The most marks listed back to the model.
+  static let listLimit = 60
+
+  /// What `change_marks` tells the model: what didn't match, what didn't apply, and what is on screen now.
+  static func words(_ report: MarkReport, changed: Bool) -> ToolResult {
+    let shown = report.marks.prefix(listLimit).map { mark in
+      var line = "\(MarkTag.word(mark.id)) \(mark.made)"
+      if let text = mark.text { line += " “\(String(text.prefix(40)))”" }
+      if let ink = mark.ink { line += " \(ink.rawValue)" }
+      if mark.sticky { line += ", sticky" }
+      if let name = mark.name { line += " (\(name))" }
+      return line
+    }
+    var list = shown.isEmpty ? "Nothing Sosia drew is on screen." : "On screen: " + shown.joined(separator: "; ") + "."
+    if report.marks.count > listLimit { list += " And \(report.marks.count - listLimit) more." }
+    guard report.missing.isEmpty else {
+      let names = report.missing.map(\.description).joined(separator: ", ")
+      return .error("not_found: nothing on screen is \(names), so nothing was changed. \(list)")
+    }
+    let notes = report.notes.isEmpty ? "" : " " + report.notes.joined(separator: "; ") + "."
+    return .text((changed ? "ok: changed." : "ok.") + notes + " " + list)
   }
 
   private func ink(_ args: ToolArgs) throws -> Ink {
@@ -448,6 +553,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "key": return try await key(args, hands)
     case "open": return try await open(args, hands)
     case "scroll": return try await scroll(args, hands)
+    case "media": return try await media(args, hands)
     default: throw Failure("unknown_tool: \(tool)")
     }
   }
@@ -597,6 +703,55 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
+  /// Play, pause, skip or check a music app through its own commands, which never toggle (plan 14).
+  private func media(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    let because = try args.because()
+    let request = try Self.mediaRequest(args, running: \.isRunning)
+    return Step(
+      tool: "media", action: request.action.rawValue,
+      kind: .media(action: request.action.rawValue, start: request.start),
+      facts: TargetFacts(bundleID: request.app.bundleID, appName: request.app.name), because: because,
+      hashParts: ["media", request.action.rawValue, request.app.bundleID, request.start ?? ""]
+    ) { () throws(HandsError) in try await hands.media(request) }
+  }
+
+  /// The music app and command a `media` call names. A URI means Spotify and a playlist's name means Music, and
+  /// both only start playing; with neither, the app named, or else the open one that is playing, Spotify first.
+  static func mediaRequest(_ args: ToolArgs, running: (MediaApp) -> Bool) throws -> MediaRequest {
+    guard
+      let action = try args.choice("action", from: Set(MediaAction.allCases.map(\.rawValue)))
+        .flatMap(MediaAction.init(rawValue:))
+    else { throw Failure("bad_args: action is required") }
+    let named = try args.choice("app", from: Set(MediaApp.allCases.map(\.rawValue))).flatMap(MediaApp.init(rawValue:))
+    let uri = try args.string("uri")
+    let playlist = try args.string("playlist")?.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch (uri, playlist) {
+    case (_?, _?): throw Failure("bad_args: give uri or playlist, not both")
+    case (let uri?, nil):
+      guard action == .play else { throw Failure("bad_args: uri is only for play") }
+      guard named != .music else { throw Failure("bad_args: uri is for Spotify; use playlist for Music") }
+      guard let checked = MediaControl.spotifyURI(uri) else {
+        throw Failure("bad_args: uri must be a spotify: URI or an open.spotify.com link")
+      }
+      return MediaRequest(.play, in: .spotify, start: checked)
+    case (nil, let playlist?):
+      guard action == .play else { throw Failure("bad_args: playlist is only for play") }
+      guard named != .spotify else {
+        throw Failure("bad_args: Spotify can't play by name; use its link as uri, or press play in Spotify once")
+      }
+      guard !playlist.isEmpty else { throw Failure("bad_args: playlist is empty") }
+      return MediaRequest(.play, in: .music, start: String(playlist.prefix(ToolSchemas.playlistLimit)))
+    case (nil, nil):
+      if let named { return MediaRequest(action, in: named) }
+      let open = MediaApp.allCases.filter(running)
+      guard let app = open.first else {
+        throw Failure("not_found: neither Spotify nor Music is open; say which app, or open one")
+      }
+      // Both open: whichever is playing, else Spotify.
+      return MediaRequest(action, in: app, orPlaying: open.dropFirst().first)
+    }
+  }
+
   private func scroll(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     guard let direction = try args.choice("direction", from: ["up", "down", "left", "right"]) else {
       throw Failure("bad_args: direction is required")
@@ -723,6 +878,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     await log(
       step, verdict, confirm: confirm, result: "ok", via: result.via.rawValue, ms: result.elapsed.wholeMilliseconds)
+    // A player's state is the whole answer: no snapshot of the app is needed.
+    if step.tool == "media" { return .text(result.words) }
     if step.tool == "open" || result.via == .events {
       // Let the app catch up before looking again.
       try? await Task.sleep(for: .milliseconds(step.tool == "open" ? 400 : 150))

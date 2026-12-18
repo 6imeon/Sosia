@@ -23,6 +23,17 @@ public enum RiskRules {
     switch action.kind {
     case .scroll:
       return .allow
+    case .media(_, let start):
+      // Music can be paused again: only a reason from the screen asks first, or something to play that is on the
+      // screen and that the user didn't say.
+      if action.because == .screen {
+        return .confirm(summary: describe(action), button: button(action), reason: "the reason came from the screen")
+      }
+      if let start, Provenance.onScreenOnly(start, context) {
+        return .confirm(
+          summary: describe(action), button: button(action), reason: "it is on the screen but you didn't say it")
+      }
+      return .allow
     case .open(let app, let url):
       if let url { return open(url: url, app: app, because: action.because, context: context) }
       return action.because == .screen
@@ -217,7 +228,7 @@ public enum RiskRules {
       return RiskTables.settingRoles.contains(action.target.role ?? "")
     case .setValue, .type, .key, .drag:
       return true
-    case .menu, .open, .scroll:
+    case .menu, .open, .scroll, .media:
       return false
     }
   }
@@ -319,6 +330,9 @@ public enum RiskRules {
     case .key(let chord): return "Press \(chord)"
     case .open(let app, let url): return "Open \(url ?? app ?? "it")"
     case .scroll: return "Scroll"
+    case .media(let verb, let start):
+      let what = start.map { " “\(String($0.prefix(60)))”" } ?? ""
+      return verb.capitalized + what
     }
   }
 
@@ -331,6 +345,7 @@ public enum RiskRules {
     case .open: "Open"
     case .drag: "Drag"
     case .scroll: "Scroll"
+    case .media(let verb, _): verb.capitalized
     }
   }
 
@@ -340,6 +355,15 @@ public enum RiskRules {
 }
 
 extension Provenance {
+  /// Whether something to play is on the screen and not in the user's words. A Spotify URI is matched by its id,
+  /// which is what a link on the screen shows.
+  static func onScreenOnly(_ start: String, _ context: SafetyContext) -> Bool {
+    let probe = (start.hasPrefix("spotify:") ? start.split(separator: ":").last.map(String.init) : start) ?? start
+    let lower = probe.lowercased()
+    guard !lower.isEmpty, context.screenText.lowercased().contains(lower) else { return false }
+    return !context.userWords.lowercased().contains(lower)
+  }
+
   /// The first address, link, phone number or amount in `text` that is on the screen and not in the user's words:
   /// the model can't talk past this one (research §7.2, "Provenance").
   static func fromScreen(_ text: String, _ context: SafetyContext) -> String? {

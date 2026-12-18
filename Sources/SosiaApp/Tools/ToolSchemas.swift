@@ -1,8 +1,10 @@
 import Brain
+import Hands
 import Overlay
 
-// Sosia's fifteen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
-// draw, write and transcript from docs/research/draw-write-transcript.md). Every coordinate is in model space: screen
+// Sosia's seventeen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
+// docs/research/marks-and-media.md). Every coordinate is in model space: screen
 // points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
@@ -21,6 +23,17 @@ nonisolated enum ToolSchemas {
   ]
   /// The longest label on a drawing.
   static let labelLimit = 60
+  /// The longest name for a picture's marks.
+  static let nameLimit = 40
+  /// The longest playlist name or Spotify link.
+  static let playlistLimit = 200
+  static let markName: JSONValue = [
+    "type": "string", "maxLength": .number(Double(nameLimit)),
+    "description": "Name of the picture this is part of, such as clock; give every part of one picture the same name",
+  ]
+  static let markID: JSONValue = ["type": "string", "pattern": "^m[0-9]+$"]
+  /// The most changes in one call: enough for a clock's twelve numbers and its hands.
+  static let changeLimit = 50
   static let pair: JSONValue = ["type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2]
   static let rect: JSONValue = [
     "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4, "description": "[x,y,w,h]",
@@ -86,27 +99,28 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "highlight",
       description:
-        "Draw a box around something on screen for the user. By element id or rect [x,y,w,h]. Fades after 8 s unless sticky.",
+        "Draw a box around something on screen for the user. By element id or rect [x,y,w,h]. Fades after 8 s unless sticky. Returns the mark's id (m4).",
       inputSchema: object([
         "id": id, "rect": rect,
         "display": display, "label": ["type": "string", "maxLength": 60], "sticky": ["type": "boolean"],
+        "name": markName,
       ])),
     ToolSpec(
       name: "draw",
       description:
-        "Draw on the screen for the user, like a pen: an arrow, circle, underline, tick, cross or freehand line. Aim at an element (id), a rect [x,y,w,h] or a point (x,y); a line goes through `points`. An arrow comes from up-left unless `from` [x,y] says where. Fades after 8 s unless sticky.",
+        "Draw on the screen for the user, like a pen: an arrow, circle, underline, tick, cross or freehand line. Aim at an element (id), a rect [x,y,w,h] or a point (x,y); a line goes through `points`. An arrow comes from up-left unless `from` [x,y] says where. Fades after 8 s unless sticky. Returns the mark's id (m4).",
       inputSchema: object(
         [
           "shape": ["type": "string", "enum": .array(DrawShape.allCases.map { .string($0.rawValue) })],
           "id": id, "rect": rect, "x": ["type": "number"], "y": ["type": "number"], "from": pair,
           "points": ["type": "array", "items": pair, "minItems": 2, "maxItems": 50],
           "display": display, "color": ink, "label": ["type": "string", "maxLength": .number(Double(labelLimit))],
-          "sticky": ["type": "boolean"],
+          "sticky": ["type": "boolean"], "name": markName,
         ], required: ["shape"])),
     ToolSpec(
       name: "write",
       description:
-        "Write short text on the screen for the user: under an element (id), or with its top left at x,y. Fades after 15 s unless sticky. Never passwords, codes or card details.",
+        "Write short text on the screen for the user: under an element (id), or with its top left at x,y. Fades after 15 s unless sticky. Returns the mark's id (m4). Never passwords, codes or card details.",
       inputSchema: object(
         [
           "text": ["type": "string", "maxLength": .number(Double(Writing.limit))],
@@ -114,16 +128,53 @@ nonisolated enum ToolSchemas {
           "size": [
             "type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) }), "default": "medium",
           ],
-          "sticky": ["type": "boolean"],
+          "sticky": ["type": "boolean"], "name": markName,
         ], required: ["text"])),
+    ToolSpec(
+      name: "change_marks",
+      description:
+        "Change highlights, drawings and writings already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize the words, move by [dx,dy], make sticky or not, or remove. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
+      inputSchema: object(
+        [
+          "changes": [
+            "type": "array", "maxItems": .number(Double(changeLimit)),
+            "items": object([
+              "id": markID, "name": ["type": "string", "maxLength": .number(Double(nameLimit))],
+              "color": ["type": "string", "enum": .array(Ink.allCases.map { .string($0.rawValue) })],
+              "text": ["type": "string", "maxLength": .number(Double(Writing.limit))],
+              "size": ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
+              "move": pair,
+              "sticky": ["type": "boolean"], "remove": ["type": "boolean"],
+            ]),
+          ],
+          "display": display,
+        ])),
     ToolSpec(
       name: "clear_marks",
       description: "Remove every pointer, highlight, drawing and writing from the overlay.", inputSchema: object([:])
     ),
     ToolSpec(
+      name: "media",
+      description:
+        "Play, pause, skip or check Spotify or Music with their own commands. Unlike a play button or the space bar these never toggle: play leaves music playing. Returns what is playing. play with uri (Spotify) or playlist (Music) starts that; app defaults to the one that is open.",
+      inputSchema: object(
+        [
+          "action": ["type": "string", "enum": .array(MediaAction.allCases.map { .string($0.rawValue) })],
+          "app": ["type": "string", "enum": .array(MediaApp.allCases.map { .string($0.rawValue) })],
+          "uri": [
+            "type": "string", "maxLength": .number(Double(playlistLimit)),
+            "description": "For play in Spotify: a spotify: URI or open.spotify.com link",
+          ],
+          "playlist": [
+            "type": "string", "maxLength": .number(Double(playlistLimit)),
+            "description": "For play in Music: a playlist's name",
+          ],
+          "because": because,
+        ], required: ["action", "because"])),
+    ToolSpec(
       name: "transcript",
       description:
-        "Show or hide the transcript: a box under the island with everything said. Only when the user asks.",
+        "Show or hide the transcript: captions of what is said, under the island. Only when the user asks.",
       inputSchema: object(["show": ["type": "boolean"]], required: ["show"])),
     ToolSpec(
       name: "ask_confirm",

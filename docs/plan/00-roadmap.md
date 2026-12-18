@@ -30,6 +30,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 11 | `11-draw-write-transcript.md` | Drawing and writing on the screen, the transcript on request, Stop as an icon, five logo ideas | 07, 10 | Done; the owner chose the orb as the logo (plan 12) |
 | 12 | `12-transcript-voice-icon.md` | A transcript box that fits its lines, no talk between steps, the orb as app icon, menu bar icon and logo | 11 | Done; the owner picked in plan 13 |
 | 13 | `13-owner-picks.md` | The owner's picks: captions for the transcript, a full-bleed app icon, a colour orb in the menu bar, the logo lockup | 12 | Done: reviewed, committed |
+| 14 | `14-marks-and-media.md` | Change one drawing at a time by id or name; play music with commands that never toggle | 11, 13 | Done: reviewed, committed |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

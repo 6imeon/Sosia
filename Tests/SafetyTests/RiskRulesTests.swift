@@ -68,6 +68,36 @@ struct RiskRulesTests {
     #expect(verdict(.scroll, button("List", app: bundle)) == "block")
   }
 
+  @Test func musicCommandsRunWhenTheUserAsked() {
+    let spotify = TargetFacts(bundleID: "com.spotify.client", appName: "Spotify")
+    #expect(verdict(.media(action: "play"), spotify) == "allow")
+    #expect(verdict(.media(action: "pause"), spotify) == "allow")
+    // Something on screen said to play: the user says yes first.
+    #expect(verdict(.media(action: "play"), spotify, because: .screen) == "confirm")
+    let context = SafetyContext(excluded: Exclusions.all(adding: ["com.spotify.client"]))
+    #expect(verdict(.media(action: "play"), spotify, context: context) == "block")
+  }
+
+  @Test func somethingToPlayFromTheScreenAsksFirstAndSaysWhat() {
+    let spotify = TargetFacts(bundleID: "com.spotify.client", appName: "Spotify")
+    let id = "37i9dQZF1DXcBWIGoYBM5M"
+    let kind = ActionKind.media(action: "play", start: "spotify:playlist:\(id)")
+    let onScreen = SafetyContext(userWords: "play this", screenText: "Listen: https://open.spotify.com/playlist/\(id)")
+    let verdict = RiskRules.evaluate(ProposedAction(kind, target: spotify, because: .user), onScreen)
+    #expect(verdict.name == "confirm")
+    if case .confirm(let summary, let button, _) = verdict {
+      #expect(summary == "Play “spotify:playlist:\(id)” in Spotify")
+      #expect(button == "Play")
+    }
+    // A Music playlist the user named is theirs, even when its name is on the screen too.
+    let music = TargetFacts(bundleID: "com.apple.Music", appName: "Music")
+    let named = SafetyContext(userWords: "play my running playlist", screenText: "Running")
+    #expect(
+      RiskRules.evaluate(
+        ProposedAction(.media(action: "play", start: "Running"), target: music, because: .user), named
+      ).name == "allow")
+  }
+
   @Test func theUsersOwnExclusionsAreBlocked() {
     let context = SafetyContext(excluded: Exclusions.all(adding: ["com.example.bank"]))
     #expect(verdict(press, button("Show", app: "com.example.bank"), context: context) == "block")
