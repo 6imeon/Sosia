@@ -24,8 +24,11 @@ public final class Level: Sendable {
 /// them; the overlay (plan 07) only reads. This replaces the overlay-side `VoiceLevels` sketched in
 /// docs/research/edge-look.md §3.5, with `input` and `output` for its `mic` and `playback`.
 public final class VoiceLevels: Sendable {
-  public let input = Level()
+  public let input: Level
   public let output: Level
 
-  init(output: Level) { self.output = output }
+  init(input: Level, output: Level) {
+    self.input = input
+    self.output = output
+  }
 }

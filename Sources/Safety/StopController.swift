@@ -20,13 +20,16 @@ public final class StopController: Sendable {
     }
   }
 
-  /// One acting run.
+  /// One acting run, or one step on its way to acting (`mark()`).
   public struct Ticket: Sendable, Equatable {
     let generation: Int
+    let resumes: Int
   }
 
   private struct State {
     var generation = 0
+    /// Bumped by `resume()`: a step from before the user's new turn or a new wake must not carry on.
+    var resumes = 0
     var reason = Halt.stopped
     var acting = 0
     /// Set by a halt; cleared by `resume()`.
@@ -44,18 +47,25 @@ public final class StopController: Sendable {
     state.withLock { state in
       state.acting += 1
       state.actedThisTurn = true
-      return Ticket(generation: state.generation)
+      return Ticket(generation: state.generation, resumes: state.resumes)
     }
+  }
+
+  /// A ticket for a step that hasn't started acting yet (it is waiting for the pointer or the confirm). `check`
+  /// fails if a halt came meanwhile, even one that a new turn or wake has since lifted.
+  public func mark() -> Ticket {
+    state.withLock { Ticket(generation: $0.generation, resumes: $0.resumes) }
   }
 
   public func end(_ ticket: Ticket) {
     state.withLock { $0.acting = max(0, $0.acting - 1) }
   }
 
-  /// Throws if the run was halted since it began, or a halt is latched.
+  /// Throws if the run was halted since it began, a halt is latched, or the user has had a new turn since.
   public func check(_ ticket: Ticket) throws(Halt) {
     let halted = state.withLock { state in
-      state.latched ?? (state.generation == ticket.generation ? nil : state.reason)
+      state.latched
+        ?? (state.generation == ticket.generation && state.resumes == ticket.resumes ? nil : state.reason)
     }
     if let halted { throw halted }
   }
@@ -96,6 +106,7 @@ public final class StopController: Sendable {
     state.withLock { state in
       state.latched = nil
       state.actedThisTurn = false
+      state.resumes += 1
     }
   }
 }

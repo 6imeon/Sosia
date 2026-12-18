@@ -18,7 +18,7 @@ public final class FileAudioIO: AudioIO {
   public init(playback: Playback = Playback()) {
     (frames, continuation) = AsyncStream.makeStream(of: [Float].self)
     self.playback = playback
-    levels = VoiceLevels(output: playback.level)
+    levels = VoiceLevels(input: Level(), output: playback.level)
   }
 
   /// Feeds `samples` (16 kHz mono) as 32 ms frames, rendering 32 ms of playback alongside each, then `tail` more of

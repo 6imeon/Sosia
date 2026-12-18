@@ -3,7 +3,8 @@ import Foundation
 
 /// Entry point. `--diagnose` prints the app's state as JSON and exits; `--diagnose-out <path>` writes it to a file
 /// (use that when launching with `open --args`, which has no stdout). Debug builds also take `--wake`, which wakes at
-/// launch for the overlay checks in `scripts/measure/overlay/`.
+/// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--dark]`, which
+/// plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md).
 public enum SosiaApp {
   public static func main() {
     let app = NSApplication.shared
@@ -14,6 +15,15 @@ public enum SosiaApp {
     }
     app.setActivationPolicy(.accessory)
     #if DEBUG
+      if arguments.contains("--debug-story") {
+        // The overlay alone, playing the mockup's story: no microphone, no Claude, no tools.
+        let story = StoryDelegate(
+          at: value(after: "--at", in: arguments).flatMap(Double.init), pause: arguments.contains("--pause"),
+          sky: arguments.contains("--dark") ? .darkAqua : arguments.contains("--light") ? .aqua : nil)
+        app.delegate = story
+        app.run()
+        return
+      }
       let delegate = AppDelegate(wakeOnLaunch: arguments.contains("--wake"))
     #else
       let delegate = AppDelegate()
@@ -42,3 +52,24 @@ public enum SosiaApp {
     }
   }
 }
+
+#if DEBUG
+  import Overlay
+
+  /// Plays the Edge mockup's story on the overlay (debug builds only).
+  final class StoryDelegate: NSObject, NSApplicationDelegate {
+    private let overlay = Overlay()
+    private let player: StoryPlayer
+
+    init(at: Double?, pause: Bool, sky: NSAppearance.Name?) {
+      // Night or day whatever the system says: the overlay and its glass follow the app's appearance.
+      if let sky { NSApp.appearance = NSAppearance(named: sky) }
+      player = StoryPlayer(overlay: overlay, at: at, pause: pause)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+      overlay.onStop = { NSApp.terminate(nil) }
+      player.start()
+    }
+  }
+#endif

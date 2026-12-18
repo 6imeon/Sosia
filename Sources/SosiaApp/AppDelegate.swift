@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     buildStatusItem()
     overlay.onStop = { [weak self] in self?.session.sleep() }
+    overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
+    overlay.levelSource = talk.levels
     session.onChange = { [weak self] state in self?.sessionChanged(state) }
     registerWakeShortcut()
     updateWakeTitle()
@@ -90,8 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard session.state == .awake else { return }
     switch update {
     case .phase(let phase, let step): overlay.setPhase(phase, step: step)
-    case .caption(let text): overlay.setCaption(text)
-    case .notice(let text): overlay.setCaption(text)
+    case .caption(let caption): overlay.showCaption(caption)
+    case .clearCaption(let delay): overlay.clearCaption(after: delay)
+    case .notice(let text): overlay.showCaption(Caption(.sosia, text))
     case .idle: session.sleep()
     }
   }

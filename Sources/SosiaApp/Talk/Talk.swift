@@ -23,10 +23,16 @@ final class Talk {
   private var last: Task<Void, Never>?
   /// The tools' own wakes and sleeps, in order, so a late wake can't leave the frame stream running while asleep.
   private var toolsLast: Task<Void, Never>?
+  private let overlay: Overlay
+  /// The user pressed Mute on the island: the listener hears nothing until they press it again or Sosia sleeps.
+  private var muted = false
+  /// The voices' raw levels for the overlay: the microphone's and Sosia's own.
+  let levels: () -> (mic: Float, playback: Float)
   private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
 
   init(settings: SosiaSettings, overlay: Overlay) {
     let playback = Playback()
+    self.overlay = overlay
     let tools = ToolKit(overlay: overlay)
     self.tools = tools
     voice = (VoiceChoice(rawValue: settings.voice) ?? .phonon).make()
@@ -42,7 +48,16 @@ final class Talk {
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, onTurn: { stop.resume() })
     tools.presenter.conversation = conversation
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
-    microphone = Microphone(playback: playback, inputs: inputs)
+    let microphone = Microphone(playback: playback, inputs: inputs)
+    self.microphone = microphone
+    levels = { [level = microphone.level] in (level.value, playback.level.value) }
+  }
+
+  /// Mute on the island. Muted, the listener drops what it has heard and hears nothing more.
+  func toggleMute() {
+    muted.toggle()
+    inputs.yield(.mute(muted))
+    overlay.setMuted(muted)
   }
 
   /// Starts Claude, readies the voice and loads the speech models, each in the background.
@@ -96,7 +111,7 @@ final class Talk {
       guard await microphoneAllowed(), wanted else { return }
       do {
         let conversation = conversation
-        try await microphone.start { running in await conversation.audio(running: running) }
+        try await microphone.start(muted: muted) { running in await conversation.audio(running: running) }
       } catch {
         Self.log.error("Audio didn't start: \(String(describing: error), privacy: .private)")
         await conversation.notice(TalkWords.audioStopped)
@@ -109,6 +124,7 @@ final class Talk {
   /// wake.
   func sleep() {
     wanted = false
+    muted = false
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11).
     tools.host.halt()
     tools.watcher.stop()

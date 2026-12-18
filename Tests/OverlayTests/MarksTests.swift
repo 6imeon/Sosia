@@ -1,5 +1,6 @@
-import CoreGraphics
+import AppKit
 import Safety
+import SwiftUI
 import Testing
 
 @testable import Overlay
@@ -22,22 +23,43 @@ import Testing
     #expect(MarkGeometry.local([mark], on: left).first?.rect == CGRect(x: 500, y: 100, width: 50, height: 50))
   }
 
-  @Test func theConfirmRowSitsUnderTheTargetOrAboveItWhenThereIsNoRoom() {
+  @Test func theConfirmTagIsWideEnoughForItsQuestion() {
+    for summary in ["Send this reply to Dana?", "Delete these three files from the shared folder for good?"] {
+      let card = ConfirmCard(summary: summary, button: "Send", frame: nil)
+      let ideal = NSHostingView(rootView: ConfirmTag(card: card, theme: .night) { _ in }).fittingSize
+      #expect(ConfirmPanel.size(for: card).width >= ideal.width)
+    }
+  }
+
+  @Test func theConfirmTagSitsBesideTheTargetThenLeftThenUnder() {
     let screen = CGRect(x: 0, y: 0, width: 1500, height: 1000)
     let visible = CGRect(x: 0, y: 0, width: 1500, height: 970)
     let fallback = CGPoint(x: 750, y: 900)
-    let under = ConfirmPanel.frame(
-      near: CGRect(x: 600, y: 500, width: 80, height: 30), screen: screen, visible: visible, fallback: fallback)
-    #expect(under.maxY == 490)
-    #expect(under.midX == 640)
-    let low = ConfirmPanel.frame(
-      near: CGRect(x: 600, y: 20, width: 80, height: 30), screen: screen, visible: visible, fallback: fallback)
-    #expect(low.minY == 60)
-    let none = ConfirmPanel.frame(near: nil, screen: screen, visible: visible, fallback: fallback)
-    #expect(none.maxY == 890)
-    let edge = ConfirmPanel.frame(
-      near: CGRect(x: 1480, y: 500, width: 20, height: 20), screen: screen, visible: visible, fallback: fallback)
-    #expect(edge.maxX <= visible.maxX)
+    let size = CGSize(width: 300, height: 40)
+    // Room on the right: 12 pt right of the ring (3 pt outside the target), centred on it.
+    let right = ConfirmPanel.frame(
+      near: CGRect(x: 600, y: 500, width: 80, height: 30), size: size, screen: screen, visible: visible,
+      fallback: fallback)
+    #expect(right.minX == 695)  // 680 + 3 + 12
+    #expect(right.midY == 515)
+    // No room on the right: on the left.
+    let left = ConfirmPanel.frame(
+      near: CGRect(x: 1300, y: 500, width: 150, height: 30), size: size, screen: screen, visible: visible,
+      fallback: fallback)
+    #expect(left.maxX == 1285)  // 1300 − 3 − 12
+    // No room either side: under it.
+    let wide = ConfirmPanel.frame(
+      near: CGRect(x: 100, y: 500, width: 1300, height: 30), size: size, screen: screen, visible: visible,
+      fallback: fallback)
+    #expect(wide.maxY == 485)  // 500 − 3 − 12
+    // No target: under the island.
+    let none = ConfirmPanel.frame(near: nil, size: size, screen: screen, visible: visible, fallback: fallback)
+    #expect(none.maxY == 888)
+    // Always inside the visible frame.
+    let corner = ConfirmPanel.frame(
+      near: CGRect(x: 1480, y: 960, width: 20, height: 20), size: size, screen: screen, visible: visible,
+      fallback: fallback)
+    #expect(visible.contains(corner))
   }
 
   @Test func onlyRealHardwareEventsCanAnswer() {
@@ -48,6 +70,15 @@ import Testing
     #expect(!RealInput.isReal(stateID: hid, userData: SyntheticMarker.value))
     #expect(!RealInput.isReal(stateID: session, userData: 0))
     #expect(!RealInput.isReal(stateID: own, userData: 0))
+  }
+
+  @Test func onlyAFreshMouseClickCanAnswerByClick() {
+    #expect(ConfirmPanel.isClick(.leftMouseUp, age: 0.01))
+    #expect(ConfirmPanel.isClick(.leftMouseDown, age: 0.2))
+    #expect(!ConfirmPanel.isClick(.leftMouseUp, age: 0.6))  // an old click
+    #expect(!ConfirmPanel.isClick(.keyDown, age: 0.01))  // a key, as an accessibility press might find
+    #expect(!ConfirmPanel.isClick(.rightMouseUp, age: 0.01))
+    #expect(!ConfirmPanel.isClick(.mouseMoved, age: 0))
   }
 
   @Test func theConfirmRowIgnoresEarlyAndRepeatedKeys() {

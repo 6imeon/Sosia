@@ -137,7 +137,7 @@ final class Rig {
     updates.compactMap { if case .phase(let phase, _) = $0 { phase } else { nil } }
   }
 
-  var captions: [String] { updates.compactMap { if case .caption(let text?) = $0 { text } else { nil } } }
+  var captions: [String] { updates.compactMap { if case .caption(let caption?) = $0 { caption.text } else { nil } } }
 
   /// Waits until `condition` holds, or fails after 5 s.
   func until(_ what: Comment, _ condition: () -> Bool) async {

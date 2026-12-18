@@ -12,7 +12,7 @@ public enum OverlayPhase: String, Sendable, CaseIterable {
     switch self {
     case .idle: ""
     case .listening: "Listening"
-    case .hearing: "Hearing you"
+    case .hearing: "Listening"
     case .working: "Working"
     case .speaking: "Speaking"
     case .waiting: "Waiting for you"

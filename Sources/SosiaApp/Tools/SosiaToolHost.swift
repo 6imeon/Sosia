@@ -23,6 +23,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var clearMarks: @MainActor @Sendable () -> Void
     /// A permission the tools need and don't have: say why, and ask.
     var needs: @MainActor @Sendable (Need) -> Void
+    /// The ghost pointer: travels to a Quartz point, returning when it is nearly there (edge-look.md §6.2).
+    var movePointer: @MainActor @Sendable (CGPoint) async -> Void = { _ in }
+    /// The ghost pointer's press and ripple, as a click or press lands.
+    var click: @MainActor @Sendable () -> Void = {}
   }
 
   enum Need: Sendable, Hashable {
@@ -292,6 +296,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// What an approval is bound to: tool, element or point, action and value.
     var hashParts: [String]
     var typed: String?
+    /// Quartz: where the ghost pointer goes before the step acts; nil for steps with no place (keys, menus, apps).
+    var aim: CGPoint?
+    /// The step presses what it aims at, so the pointer shows a press and a ripple there.
+    var presses = false
     var run: @Sendable () async throws(HandsError) -> StepResult
   }
 
@@ -325,6 +333,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     "increment", "decrement", "cancel", "menu",
   ]
 
+  /// The `ui_act` verbs that press their control, as a click would.
+  static let pressVerbs: Set<String> = [
+    "press", "confirm", "show_menu", "pick", "select", "expand", "collapse", "increment", "decrement", "cancel",
+  ]
+
+  private static func middle(of frame: CGRect?) -> CGPoint? { frame.map { CGPoint(x: $0.midX, y: $0.midY) } }
+
   private func uiAct(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     guard let verb = try args.choice("action", from: Self.verbs) else { throw Failure("bad_args: action is required") }
     let because = try args.because()
@@ -347,7 +362,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     return Step(
       tool: "ui_act", action: verb, kind: verb == "set_value" ? .setValue(value ?? "") : .element(verb: verb),
       facts: facts, app: app, id: id, frame: frame, because: because,
-      hashParts: ["ui_act", id.description, verb, value ?? ""], typed: value
+      hashParts: ["ui_act", id.description, verb, value ?? ""], typed: value, aim: Self.middle(of: frame),
+      presses: Self.pressVerbs.contains(verb)
     ) { () throws(HandsError) in try await hands.act(id, action) }
   }
 
@@ -379,7 +395,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     return Step(
       tool: "click", action: dragTo == nil ? "click" : "drag", kind: kind, facts: target.facts, app: target.app,
       id: target.id, frame: target.frame, because: because,
-      hashParts: ["click", place, buttonName, String(count), mods, dragTo.map { "\(Int($0.x)),\(Int($0.y))" } ?? ""]
+      hashParts: ["click", place, buttonName, String(count), mods, dragTo.map { "\(Int($0.x)),\(Int($0.y))" } ?? ""],
+      aim: at, presses: true
     ) { () throws(HandsError) in
       try await hands.click(at: at, button: button, count: count, modifiers: held, dragTo: to)
     }
@@ -405,7 +422,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     return Step(
       tool: "type", kind: .type(text), facts: facts, app: app, id: into, frame: frame, because: because,
-      hashParts: ["type", into?.description ?? "focused", app.bundleID ?? app.name, text], typed: text
+      hashParts: ["type", into?.description ?? "focused", app.bundleID ?? app.name, text], typed: text,
+      aim: Self.middle(of: frame)
     ) { () throws(HandsError) in try await hands.type(text, in: app, into: into) }
   }
 
@@ -482,7 +500,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     let at = target.at
     return Step(
       tool: "scroll", action: direction, kind: .scroll, facts: target.facts, app: target.app, id: target.id,
-      because: .user, hashParts: ["scroll", direction, String(amount)]
+      because: .user, hashParts: ["scroll", direction, String(amount)], aim: at
     ) { () throws(HandsError) in try await hands.scroll(at: at, dx: dx, dy: dy) }
   }
 
@@ -522,7 +540,7 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
   /// exact step (ask_confirm with an action), so a confirm verdict doesn't ask again; a block still blocks.
-  private func perform(_ step: Step, approved: Bool) async -> ToolResult {
+  func perform(_ step: Step, approved: Bool) async -> ToolResult {
     let verdict = RiskRules.evaluate(
       ProposedAction(step.kind, target: step.facts, because: step.because), safetyContext())
     // Stopped, or the user took over: nothing more until their next turn.
@@ -531,10 +549,24 @@ nonisolated final class SosiaToolHost: ToolHost {
       return .text(halt.words)
     }
     var confirm: String?
+    // Stop or a takeover while the pointer moves or the question waits ends the step, even if a new turn or wake
+    // has lifted the halt by then.
+    let mark = parts.stop.mark()
     switch verdict {
     case .block(let reason):
       await log(step, verdict, confirm: nil, result: "blocked")
       return .error("blocked: \(reason)")
+    case .confirm, .allow:
+      break
+    }
+    // The ghost pointer goes first, so the user sees where the step will land, and before any question about it.
+    if let aim = step.aim {
+      await parts.screen.movePointer(aim)
+      if let halt = await halted(since: mark, step, verdict, confirm: nil) { return halt }
+    }
+    switch verdict {
+    case .block, .allow:
+      break
     case .confirm(let summary, let button, let reason):
       if approved {
         confirm = ConfirmAnswer.confirmed.rawValue
@@ -547,14 +579,14 @@ nonisolated final class SosiaToolHost: ToolHost {
           await log(step, verdict, confirm: confirm, result: answer.rawValue)
           return .text(Self.declined(answer))
         }
+        if let halt = await halted(since: mark, step, verdict, confirm: confirm) { return halt }
       }
-    case .allow:
-      break
     }
     let start = ContinuousClock.now
     let result: StepResult
     do {
       parts.willAct()
+      if step.aim != nil, step.presses { await parts.screen.click() }
       result = try await step.run()
     } catch {
       let ms = (ContinuousClock.now - start).wholeMilliseconds
@@ -572,6 +604,19 @@ nonisolated final class SosiaToolHost: ToolHost {
       try? await Task.sleep(for: .milliseconds(step.tool == "open" ? 400 : 150))
     }
     return await report(result.words, app: step.app)
+  }
+
+  /// The halt since `mark`, logged, as the model's tool result; nil if the step may go on.
+  private func halted(
+    since mark: StopController.Ticket, _ step: Step, _ verdict: RiskVerdict, confirm: String?
+  ) async -> ToolResult? {
+    do {
+      try parts.stop.check(mark)
+      return nil
+    } catch {
+      await log(step, verdict, confirm: confirm, result: error == .stopped ? "stopped" : "pause_by_user")
+      return .text(error.words)
+    }
   }
 
   /// The model's own confirm (research §7.3). With an action, Return runs exactly that action and nothing else.

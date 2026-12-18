@@ -2,6 +2,7 @@ import AXKit
 import Brain
 import Eyes
 import Foundation
+import Hands
 import Overlay
 import Safety
 import Synchronization
@@ -73,6 +74,12 @@ nonisolated final class Asked: Sendable {
   let list = Mutex<[ConfirmRequest]>([])
 }
 
+nonisolated final class Seen: Sendable {
+  let list = Mutex<[String]>([])
+  func add(_ item: String) { list.withLock { $0.append(item) } }
+  var all: [String] { list.withLock { $0 } }
+}
+
 /// A host with no Hands and a confirm gate a test answers.
 @MainActor
 final class HostRig {
@@ -83,14 +90,17 @@ final class HostRig {
   let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-tools-\(UUID().uuidString)")
 
   let stop = StopController()
+  /// What the ghost pointer, the gate and the step did, in order.
+  let seen = Seen()
 
-  init(answer: ConfirmAnswer) {
+  init(answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in }) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
-    let asked = asked
+    let (asked, seen, stop) = (asked, seen, stop)
     let broker = ConfirmBroker(timeout: .seconds(5)) { request in
       guard let request else { return }
       asked.list.withLock { $0.append(request) }
+      seen.add("ask")
       // The user answers a moment later, as a real one would.
       Task {
         try? await Task.sleep(for: .milliseconds(20))
@@ -105,7 +115,13 @@ final class HostRig {
         ax: ax, snapshotter: Snapshotter(ax: ax), capture: ScreenCapture(excluded: { [] }), hands: nil,
         broker: broker, log: ActionLog(folder: folder), stop: stop, excluded: { Exclusions.defaults },
         userWords: { "" }, willAct: {}, canWatch: { true },
-        screen: SosiaToolHost.Screen(point: { _, _ in }, highlight: { _, _, _ in }, clearMarks: {}, needs: { _ in })))
+        screen: SosiaToolHost.Screen(
+          point: { _, _ in }, highlight: { _, _, _ in }, clearMarks: {}, needs: { _ in },
+          movePointer: { _ in
+            seen.add("move")
+            moving(stop)
+          },
+          click: { seen.add("press") })))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {
@@ -226,5 +242,50 @@ struct ConfirmConversationTests {
     await rig.conversation.sleep()
     #expect(heard.all.isEmpty)
     await rig.close()
+  }
+}
+
+/// The gate's order (edge-look.md §6.2): the pointer, then the question, then the press and the step; and a halt
+/// while the pointer moves ends the step even if a new turn lifts it.
+@Suite(.timeLimit(.minutes(1)))
+struct GateOrderTests {
+  static func step(
+    _ tool: String, label: String, kind: ActionKind, presses: Bool, seen: Seen
+  ) -> SosiaToolHost.Step {
+    SosiaToolHost.Step(
+      tool: tool, action: tool, kind: kind,
+      facts: TargetFacts(bundleID: "com.apple.mail", appName: "Mail", role: "AXButton", label: label), app: nil,
+      id: nil, frame: nil, because: .user, hashParts: [tool, label], typed: nil, aim: CGPoint(x: 40, y: 40),
+      presses: presses
+    ) { () throws(HandsError) in
+      seen.add("run")
+      return StepResult(via: .ax, changed: true, elapsed: .milliseconds(5))
+    }
+  }
+
+  @Test func thePointerGoesFirstThenTheQuestionThenThePress() async {
+    let rig = HostRig(answer: .confirmed)
+    let send = Self.step("click", label: "Send", kind: .click(count: 1, button: "left"), presses: true, seen: rig.seen)
+    _ = await rig.host.perform(send, approved: false)
+    #expect(rig.seen.all == ["move", "ask", "press", "run"])
+  }
+
+  @Test func onlyAPressShowsTheRipple() async {
+    let rig = HostRig(answer: .confirmed)
+    let focus = Self.step("ui_act", label: "Subject", kind: .element(verb: "focus"), presses: false, seen: rig.seen)
+    _ = await rig.host.perform(focus, approved: false)
+    #expect(rig.seen.all == ["move", "run"])
+  }
+
+  @Test func aStopWhileThePointerMovesEndsTheStepEvenAfterANewTurn() async {
+    // Stop, then the user wakes Sosia again before the pointer arrives.
+    let rig = HostRig(answer: .confirmed) { stop in
+      stop.stop()
+      stop.resume()
+    }
+    let send = Self.step("click", label: "Send", kind: .click(count: 1, button: "left"), presses: true, seen: rig.seen)
+    let result = await rig.host.perform(send, approved: false)
+    #expect(result.firstText?.hasPrefix("stopped") == true)
+    #expect(rig.seen.all == ["move"])
   }
 }

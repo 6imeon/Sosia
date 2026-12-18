@@ -23,7 +23,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 04 | `04-speaking-and-audio.md` | Echo-cancelled AudioIO, Spark's reply side ported, text-to-speech | 01 | Done; two owner checks pending |
 | 05 | `05-talk-loop.md` | Voice in, voice out: Listener → Brain → Speaker, interrupt, states on the overlay | 02, 03, 04 | Done: reviewed, committed, checked by hand |
 | 06 | `06-eyes-hands-safety.md` | Accessibility snapshots, screen frames, actions, the confirm gate, stop, input priority, action log | 02, 05 | Built; owner checks pending |
-| 07 | `07-edge-look.md` | The Edge look: orb, edge light, island, ghost pointer, confirm row | 01, 06 | Planned |
+| 07 | `07-edge-look.md` | The Edge look: orb, edge light, island, ghost pointer, confirm row | 01, 06 | Done: reviewed, committed; owner checks pending |
 | 08 | `08-feel.md` | Early start, progress lines, speak-while-acting, the Phase 0 benchmarks | 05, 06 | Planned |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look

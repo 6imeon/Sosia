@@ -41,7 +41,9 @@ struct ToolKit {
       point: { [weak overlay] point, label in overlay?.point(at: point, label: label) },
       highlight: { [weak overlay] rect, label, sticky in overlay?.highlight(rect, label: label, sticky: sticky) },
       clearMarks: { [weak overlay] in overlay?.clearMarks() },
-      needs: { need in presenter.needs(need) })
+      needs: { need in presenter.needs(need) },
+      movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
+      click: { [weak overlay] in overlay?.click() })
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),

@@ -1,0 +1,278 @@
+import AppKit
+import QuartzCore
+import SwiftUI
+
+/// The island under the notch, in the Edge look (docs/research/edge-look.md §1.3): Spark's orb, the state and
+/// timer, the words, Mute and Stop, and the ask row while a step waits for Return.
+struct IslandView: View {
+  let model: IslandModel
+  let orb: OrbSurface
+
+  /// Room round the island inside its panel, for the orb's halo and the shadow.
+  static let margin = NSEdgeInsets(top: 10, left: 36, bottom: 40, right: 36)
+
+  var body: some View {
+    let motion = !model.display.reduceMotion
+    // The mockup's curves: opacity eases out over 300 ms, the scale and lift take the 520 ms drawer, from the
+    // centre. With Reduce Motion the island only fades. The animation nearest a modifier wins, so opacity's comes
+    // first.
+    island
+      .frame(width: model.width)
+      .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
+      .opacity(model.shown ? 1 : 0)
+      .animation(Curves.easeOut(Tokens.Time.fade), value: model.shown)
+      .scaleEffect(model.shown || !motion ? 1 : Tokens.Island.hiddenScale)
+      .offset(y: model.shown || !motion ? 0 : -Tokens.Island.hiddenLift)
+      .animation(Curves.drawer(Tokens.Time.drawer), value: model.shown)
+      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.caption != nil)
+      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.ask != nil)
+      .padding(.top, Self.margin.top)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .environment(\.colorScheme, model.theme.isNight ? .dark : .light)
+  }
+
+  private var wide: Bool { model.caption != nil || model.ask != nil }
+  private var theme: Theme { model.theme }
+
+  private var island: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      row
+      if let ask = model.ask { askRow(ask).transition(.opacity) }
+    }
+    .padding(
+      EdgeInsets(
+        top: Tokens.Island.padding.top, leading: Tokens.Island.padding.left, bottom: Tokens.Island.padding.bottom,
+        trailing: Tokens.Island.padding.right)
+    )
+    .background(glass)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Sosia")
+  }
+
+  private var row: some View {
+    HStack(spacing: Tokens.Island.gap) {
+      // The orb's drawable is wider than its cell and spills over the glass: not clipped.
+      Color.clear
+        .frame(width: Tokens.Island.orbCell, height: Tokens.Island.orbCell)
+        .overlay {
+          OrbView(surface: orb).frame(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)
+        }
+        .frame(width: 40)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 1) {
+        stateLine
+        if let caption = model.caption {
+          // The row opens over 420 ms; the words fade in over 260 ms.
+          captionText(caption).transition(.opacity.animation(Curves.easeOut(Tokens.Time.captionFade)))
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      buttons
+    }
+    .frame(minHeight: Tokens.Island.rowHeight)
+  }
+
+  private var stateLine: some View {
+    let small = model.caption != nil
+    return HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text(IslandMetrics.fit(model.label, in: Tokens.Island.wideWidth))
+        .font(.system(size: small ? 11.5 : 13, weight: .semibold))
+        .foregroundStyle(small ? theme.ink2.color : theme.ink.color)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Text(IslandMetrics.timer(model.elapsed))
+        .font(.system(size: 12, weight: .medium).monospacedDigit())
+        .foregroundStyle(theme.ink3.color)
+        .accessibilityHidden(true)
+    }
+  }
+
+  private func captionText(_ caption: Caption) -> some View {
+    let runs = IslandMetrics.runs(caption)
+    var text = AttributedString()
+    if let prefix = runs.prefix {
+      var you = AttributedString(prefix + "  ")
+      you.font = .system(size: 13.5, weight: .semibold)
+      you.foregroundColor = theme.ink.opacity(0.62).color
+      text += you
+    }
+    var settled = AttributedString(runs.settled)
+    settled.foregroundColor = theme.ink.color
+    text += settled
+    if !runs.provisional.isEmpty {
+      var tail = AttributedString((runs.settled.isEmpty ? "" : " ") + runs.provisional)
+      tail.foregroundColor = theme.ink.opacity(0.5).color
+      text += tail
+    }
+    // The newest words matter most: a long caption keeps its last two lines.
+    return Text(text)
+      .font(.system(size: 13.5))
+      .lineSpacing(13.5 * 0.35)
+      .lineLimit(2)
+      .truncationMode(.head)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private var buttons: some View {
+    HStack(spacing: Tokens.Island.buttonGap) {
+      Button(action: model.onMute) {
+        Image(systemName: model.muted ? "mic.slash" : "mic")
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(theme.ink.color)
+          .frame(width: Tokens.Island.buttonSize, height: Tokens.Island.buttonSize)
+          .background(Circle().fill(theme.ink.opacity(model.muted ? 0.2 : 0.09).color))
+          .contentShape(Circle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(model.muted ? "Unmute microphone" : "Mute microphone")
+      Button(action: model.onStop) {
+        HStack(spacing: 7) {
+          Text("Stop").font(.system(size: 12.5, weight: .semibold))
+          Text("esc esc").font(.system(size: 11, weight: .medium)).opacity(0.55)
+        }
+        .foregroundStyle(theme.window.color)
+        .padding(.horizontal, 11)
+        .frame(height: Tokens.Island.buttonSize)
+        .background(Capsule().fill(theme.ink.color))
+        .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Stop")
+      .accessibilityHint("Esc twice")
+    }
+  }
+
+  private func askRow(_ ask: ConfirmCard) -> some View {
+    HStack(spacing: 8) {
+      Text(ask.summary)
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(theme.ink.color)
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      KeyCap(key: .returnKey, title: ask.button, theme: theme) { model.onAnswer(true) }
+      KeyCap(key: .escape, title: "Cancel", theme: theme) { model.onAnswer(false) }
+    }
+    .padding(EdgeInsets(top: 8, leading: 9, bottom: 6, trailing: 6))
+    .frame(height: Tokens.Island.askHeight)
+  }
+
+  private var glass: some View {
+    let shape = RoundedRectangle(cornerRadius: IslandMetrics.corner(wide: wide), style: .continuous)
+    let solid = model.display.reduceTransparency || model.display.increaseContrast
+    return ZStack {
+      if !solid { GlassEffect().clipShape(shape) }
+      shape.fill(solid ? theme.window.color : theme.glass.color)
+      if model.display.increaseContrast {
+        shape.strokeBorder(theme.ink.opacity(0.3).color, lineWidth: 1)
+      } else {
+        shape.strokeBorder(theme.glassLine.color, lineWidth: 0.5)
+      }
+    }
+    .compositingGroup()
+    .shadow(color: theme.shadow.color, radius: 20, x: 0, y: 10)
+  }
+}
+
+/// A key the confirm offers: `↩ Send` (filled with the orb's body) or `esc Cancel`.
+struct KeyCap: View {
+  /// The key that answers, as the cap shows it and VoiceOver says it. Return is the action, Esc cancels.
+  enum Key {
+    case returnKey, escape
+
+    var glyph: String { self == .returnKey ? "↩" : "esc" }
+    var spoken: String { self == .returnKey ? "Return" : "Escape" }
+  }
+
+  let key: Key
+  let title: String
+  let theme: Theme
+  private var glyph: String { key.glyph }
+  private var primary: Bool { key == .returnKey }
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 6) {
+        Text(glyph).font(.system(size: 12, weight: .medium)).opacity(0.6)
+        Text(title).font(.system(size: 12, weight: .semibold))
+      }
+      .foregroundStyle(primary ? Color.white : theme.ink.color)
+      .padding(.horizontal, 9)
+      .frame(height: 24)
+      .background(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .fill(primary ? theme.body.color : theme.ink.opacity(0.13).color)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(title) (\(key.spoken))")
+  }
+}
+
+/// The frosted glass behind the island: a behind-window blur that stays active, since the panel is never key and
+/// an inactive effect view draws flat grey.
+struct GlassEffect: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSVisualEffectView {
+    let view = NSVisualEffectView()
+    view.blendingMode = .behindWindow
+    view.state = .active
+    view.material = .popover
+    return view
+  }
+
+  func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// The orb's Metal layer, owned by the overlay (which draws it each frame) and shown in the island.
+final class OrbSurface: NSView {
+  let metal = CAMetalLayer()
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    layer?.masksToBounds = false
+    metal.frame = bounds
+    metal.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    layer?.addSublayer(metal)
+    setAccessibilityElement(false)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("not used") }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  override func layout() {
+    super.layout()
+    without {
+      metal.bounds = bounds
+      metal.position = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+    updateDrawableSize()
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    updateDrawableSize()
+  }
+
+  private func updateDrawableSize() {
+    let scale = window?.backingScaleFactor ?? 2
+    metal.contentsScale = scale
+    metal.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+  }
+}
+
+struct OrbView: NSViewRepresentable {
+  let surface: OrbSurface
+
+  func makeNSView(context: Context) -> OrbSurface { surface }
+  func updateNSView(_ view: OrbSurface, context: Context) {}
+}
+
+/// Lets the first click on the non-activating island act straight away.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}

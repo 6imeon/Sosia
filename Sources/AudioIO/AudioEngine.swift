@@ -30,12 +30,14 @@ public actor AudioEngine: AudioIO {
   private var wanted = false
   private let log = Logger(subsystem: "app.sosia", category: "audio")
 
-  /// - Parameter voiceProcessing: Off for playback only (development: no microphone, so no echo cancelling).
-  public init(voiceProcessing: Bool = true, playback: Playback = Playback()) {
+  /// - Parameters:
+  ///   - voiceProcessing: Off for playback only (development: no microphone, so no echo cancelling).
+  ///   - inputLevel: Where the microphone's level goes; the owner may keep one across engines.
+  public init(voiceProcessing: Bool = true, playback: Playback = Playback(), inputLevel: Level = Level()) {
     (frames, continuation) = AsyncStream.makeStream(of: [Float].self, bufferingPolicy: .bufferingNewest(256))
     (running, runningSink) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
     self.playback = playback
-    levels = VoiceLevels(output: playback.level)
+    levels = VoiceLevels(input: inputLevel, output: playback.level)
     self.voiceProcessing = voiceProcessing
   }
 

@@ -20,13 +20,18 @@ actor Conversation {
     var slowAfter: Duration = .seconds(4)
     /// Nothing said by either side after the last reply: the session ends.
     var idleAfter: Duration = .seconds(30)
+    /// How long the words stay on the island after the user stops, and after Sosia stops (edge-look.md §1.3).
+    var yourWordsStay: Duration = .milliseconds(800)
+    var myWordsStay: Duration = .milliseconds(1100)
   }
 
   enum Update: Sendable, Equatable {
     case phase(OverlayPhase, step: String?)
     /// The caption: the user's words while they talk, then Sosia's. Nil clears it. Holds what was said: never log
     /// it.
-    case caption(String?)
+    case caption(Caption?)
+    /// Clear the caption after this long, unless new words come first.
+    case clearCaption(after: Duration)
     /// Shown, not spoken: a plan warning, or audio that stopped.
     case notice(String)
     /// The session has been idle for `idleAfter`: the app should sleep.
@@ -183,7 +188,7 @@ actor Conversation {
       publish()
     case .words(_, let text, _):
       userWords = userWords.isEmpty ? text : userWords + " " + text
-      if !replyActive || !talking { sink.yield(.caption(userWords)) }
+      if !replyActive || !talking { sink.yield(.caption(Self.hearing(userWords))) }
     case .turnEnded(_, let text, _):
       userSpeaking = false
       userWords = ""
@@ -195,6 +200,7 @@ actor Conversation {
         return
       }
       if said.isEmpty {
+        if !replyActive || !talking { sink.yield(.clearCaption(after: timing.yourWordsStay)) }
         publish()
         if !replyActive { startIdle() }
         await release()
@@ -207,11 +213,12 @@ actor Conversation {
       // Stop speaking now; the user's turn goes on and ends as usual.
       await cutReply()
       userSpeaking = true
-      sink.yield(.caption(userWords.isEmpty ? nil : userWords))
+      sink.yield(.caption(userWords.isEmpty ? nil : Self.hearing(userWords)))
       publish()
     case .speechIgnored:
       userSpeaking = false
       userWords = ""
+      if !replyActive || !talking { sink.yield(.clearCaption(after: timing.yourWordsStay)) }
       publish()
       if !replyActive { startIdle() }
       await release()
@@ -219,6 +226,9 @@ actor Conversation {
       break
     }
   }
+
+  /// The user's words as they come: the last two may still change, so they show fainter (edge-look.md §1.3).
+  private static func hearing(_ words: String) -> Caption { Caption(.you, words, provisionalWords: 2) }
 
   // MARK: - Turns
 
@@ -251,7 +261,8 @@ actor Conversation {
     retrying = false
     slowSaid = false
     idleTask?.cancel()
-    sink.yield(.caption(text))
+    sink.yield(.caption(Caption(.you, text)))
+    sink.yield(.clearCaption(after: timing.yourWordsStay))
     publish()
     let events = brain.send(TurnInput(text: text, note: note, recap: recap))
     turnTask = Task { for await event in events { await self.brainSaid(event, reply: reply) } }
@@ -265,11 +276,12 @@ actor Conversation {
       saidAnything = true
       replyWords += text
       quietSince = .now
-      if held == nil { sink.yield(.caption(replyWords)) }
+      if held == nil { sink.yield(.caption(Caption(.sosia, replyWords))) }
       await voice(.text(text), reply: reply)
     case .toolStarted(_, let summary):
       // Words before a tool are said now, while it runs (SPEC §9.5).
       await voice(.endOfMessage, reply: reply)
+      if !replyWords.isEmpty, held == nil { sink.yield(.clearCaption(after: timing.myWordsStay)) }
       step = summary
       talking = false
       begun = true
@@ -303,7 +315,7 @@ actor Conversation {
   /// Sosia's own words in the reply, said and shown as if the brain had said them.
   private func say(_ words: String, reply: Int) async {
     replyWords += replyWords.isEmpty ? words : " " + words
-    if held == nil { sink.yield(.caption(replyWords)) }
+    if held == nil { sink.yield(.caption(Caption(.sosia, replyWords))) }
     await voice(.text(words + " "), reply: reply)
     await voice(.endOfMessage, reply: reply)
   }
@@ -331,7 +343,7 @@ actor Conversation {
     while let items = held, replyActive, reply == self.reply {
       if items.isEmpty {
         held = nil
-        sink.yield(.caption(replyWords.isEmpty ? nil : replyWords))
+        sink.yield(.caption(replyWords.isEmpty ? nil : Caption(.sosia, replyWords)))
         return
       }
       held = []
@@ -410,6 +422,7 @@ actor Conversation {
     guard reply == self.reply, replyActive, brainDone else { return }
     transcript.sosia(chunks.all)
     endReply()
+    sink.yield(.clearCaption(after: timing.myWordsStay))
     publish()
     startIdle()
   }
