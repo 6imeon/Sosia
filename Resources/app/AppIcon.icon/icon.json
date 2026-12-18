@@ -1,6 +1,6 @@
 {
   "fill" : {
-    "solid" : "srgb:0.05490,0.08235,0.18824,1.00000"
+    "solid" : "srgb:0.09020,0.20392,0.43922,1.00000"
   },
   "groups" : [
     {
@@ -8,7 +8,14 @@
         {
           "glass" : false,
           "image-name" : "orb.png",
-          "name" : "orb"
+          "name" : "orb",
+          "position" : {
+            "scale" : 1.7,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
         }
       ],
       "shadow" : {

@@ -1,6 +1,9 @@
-<p align="center"><img src="docs/design/logo/orb.png" alt="" width="96"></p>
-
-# Sosia
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/design/logo/sosia-dark.png">
+    <img src="docs/design/logo/sosia-light.png" alt="Sosia" height="96">
+  </picture>
+</h1>
 
 A voice assistant for the Mac that sees your screen and operates your apps while you watch.
 
@@ -21,7 +24,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 - **Acts in any app.** It presses buttons, fills fields, opens apps, types, scrolls and clicks. A ghost
   pointer shows each move.
 - **Shows you.** It can point, draw arrows, circles, ticks and crosses, and write short notes on the screen.
-- **Transcript on request.** Say "show the transcription" for a box with everything said. It is off by default.
+- **Transcript on request.** Say "show the transcription" for captions of the last two lines said, under the
+  island. They fade when it goes quiet. It is off by default.
 - **Asks before anything irreversible.** Sending, deleting, paying, submitting, posting, installing and
   changing settings all wait for Return or a click. Voice can never approve them.
 - **Stops at once.** Press Esc twice, or use the Stop control. Moving your own mouse or typing pauses it.
@@ -163,7 +167,7 @@ If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the 
 2. Interrupt any time by talking.
 3. Press **Esc twice** to stop.
 4. When it asks to confirm, press **Return** to go ahead or **Esc** to cancel.
-5. Say "show the transcription" to see everything said, or use **Show Transcript** in the menu.
+5. Say "show the transcription" to see captions of what is said, or use **Show Transcript** in the menu.
 
 ## Development
 

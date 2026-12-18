@@ -6,35 +6,47 @@ import UniformTypeIdentifiers
 
 @testable import Overlay
 
-/// Renders the orb, with the island's own shader, for the app icon and the logo (plan 12). It runs only from
+/// Renders the orb artwork with the island's own shader (plans 12 and 13). It runs only from
 /// scripts/render-orb.sh, which sets SOSIA_ORB_OUT to the repo root; a normal test run skips it.
-@Suite struct OrbArtTests {
+@MainActor @Suite struct OrbArtTests {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_ORB_OUT"] != nil))
   func renderTheOrbArtwork() throws {
     let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SOSIA_ORB_OUT"]))
     let renderer = OverlayRenderer(try OverlayRenderer.compile())
-    // The icon's orb leaves room for its glow on the icon's dark ground; the logo's fills its frame.
-    try save(still(renderer, halo: 1.6), root.appending(path: "Resources/app/AppIcon.icon/Assets/orb.png"))
-    try save(still(renderer, halo: 1.02), root.appending(path: "docs/design/logo/orb.png"))
+    let orb = try #require(OrbStill.render(renderer, pixels: 1024))
+    // The app icon scales the orb up in its .icon file until its clouds fill the tile.
+    try save(orb, root.appending(path: "Resources/app/AppIcon.icon/Assets/orb.png"))
+    try save(orb, root.appending(path: "docs/design/logo/orb.png"))
+    // The logo: the orb and the name, in dark ink for light pages and light ink for dark ones.
+    try save(try lockup(orb, ink: Theme.day.ink), root.appending(path: "docs/design/logo/sosia-light.png"))
+    try save(try lockup(orb, ink: Theme.night.ink), root.appending(path: "docs/design/logo/sosia-dark.png"))
   }
 
-  /// The day orb, settled for two seconds at a fixed time so every render is the same.
-  private func still(_ renderer: OverlayRenderer, halo: Float) throws -> CGImage {
-    let size = 1024
-    var orb = OrbAnimator(halo: halo, time: 11, bandT: 2.2)
-    for _ in 0..<120 {
-      orb.step(dt: 1.0 / 60, now: 0, phase: .listening, level: 0.25, dark: false, reduceMotion: false)
-    }
-    let uniforms = orb.uniforms(drawablePixels: SIMD2(Float(size), Float(size)), palette: Theme.day.orbPalette)
-    let bytes = try #require(renderer.renderOffscreen(.orb(uniforms), width: size, height: size))
-    let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
+  /// The orb with "Sosia" beside it, on a clear ground, 320 px tall.
+  private func lockup(_ orb: CGImage, ink: RGBA) throws -> CGImage {
+    let height = 320
+    let orbSize: CGFloat = 216
+    let gap: CGFloat = 34
+    let pad: CGFloat = 24
+    let font = NSFont.systemFont(ofSize: 168, weight: .semibold)
+    let name = NSAttributedString(
+      string: "Sosia", attributes: [.font: font, .foregroundColor: ink.nsColor, .kern: -3.4])
+    let nameSize = name.size()
+    let width = Int((pad + orbSize + gap + nameSize.width + pad).rounded(.up))
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-    let info = CGBitmapInfo(
-      rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-    return try #require(
-      CGImage(
-        width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4, space: space,
-        bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent))
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let middle = CGFloat(height) / 2
+    context.draw(orb, in: CGRect(x: pad, y: middle - orbSize / 2, width: orbSize, height: orbSize))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    // Centred on the orb by its cap height, so the letters sit level with it.
+    let baseline = middle - font.capHeight / 2
+    name.draw(at: NSPoint(x: pad + orbSize + gap, y: baseline + font.descender))
+    NSGraphicsContext.restoreGraphicsState()
+    return try #require(context.makeImage())
   }
 
   private func save(_ image: CGImage, _ url: URL) throws {

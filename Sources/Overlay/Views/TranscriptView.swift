@@ -42,6 +42,10 @@ nonisolated struct TranscriptLog: Equatable {
   mutating func drop(_ id: Int) {
     lines.removeAll { $0.id == id }
   }
+
+  /// The lines the captions show: the newest two, so a question and its answer stay together.
+  static let captionCount = 2
+  var captions: [TranscriptLine] { Array(lines.suffix(Self.captionCount)) }
 }
 
 /// The transcript box's state, owned by `Overlay`.
@@ -50,139 +54,179 @@ final class TranscriptModel {
   var log = TranscriptLog()
   var theme = Theme.day
   var display = DisplayOptions()
+  /// How many times the box has come on screen. Each time, faded captions show again for a spell.
+  var reveals = 0
+  /// Someone is talking or Sosia is at work: the captions stay up however long it takes.
+  var busy = false
 }
 
-/// The transcript box under the island (plan 12, design A): the island's glass, as tall as its lines and no taller,
-/// up to `maxHeight`. The user's words sit in a tinted bubble on the right, Sosia's on the left after the orb's dot.
-/// New lines rise in at the bottom; once it is full the oldest slide off the top under a fade. It never takes a
-/// click.
+/// How one speaker's caption looks.
+nonisolated struct CaptionStyle: Equatable {
+  let size: CGFloat
+  let weight: Font.Weight
+  /// The most lines it takes. Longer words are cut in the middle, so the first and the newest always show.
+  let lineLimit: Int
+  let maxWidth: CGFloat
+  let radius: CGFloat
+  let padding: EdgeInsets
+  /// Between the marker and the words.
+  let spacing: CGFloat
+  /// The extra space between lines of a caption, as a share of its type size.
+  static let lineSpacing: CGFloat = 0.2
+
+  /// The user: smaller and fainter, after a ring.
+  static let you = CaptionStyle(
+    size: 13.5, weight: .regular, lineLimit: 2, maxWidth: 520, radius: 14,
+    padding: EdgeInsets(top: 6, leading: 13, bottom: 6, trailing: 13), spacing: 8)
+  /// Sosia: larger, after the orb's dot.
+  static let sosia = CaptionStyle(
+    size: 16, weight: .medium, lineLimit: 3, maxWidth: 560, radius: 16,
+    padding: EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16), spacing: 9)
+
+  static func of(_ source: Caption.Source) -> CaptionStyle { source == .you ? .you : .sosia }
+
+  /// The height of a pill at its line limit, with the text's line spacing.
+  var tallest: CGFloat {
+    let line = (size * 1.2).rounded(.up) + size * Self.lineSpacing
+    return line * CGFloat(lineLimit) + padding.top + padding.bottom
+  }
+}
+
+/// The transcript under the island as captions (plan 13, design B): no box, just the newest two lines, each on
+/// its own small pill of the island's glass. Sosia's words are larger, after the orb's dot; the user's are
+/// smaller and fainter, after a ring. A new line rises in, the older one dims and the one before shrinks away.
+/// Once nobody has spoken for a spell they fade, until someone speaks again. It never takes a click.
 struct TranscriptView: View {
   let model: TranscriptModel
 
-  static let width: CGFloat = 420
-  static let maxHeight: CGFloat = 280
-  /// Room round the box inside its panel, for the shadow.
+  /// The panel's room for the captions: the widest pill, and the two tallest with the gap between them.
+  static let width: CGFloat = CaptionStyle.sosia.maxWidth + 40
+  static let spacing: CGFloat = 6
+  static let height: CGFloat = (CaptionStyle.sosia.tallest + spacing + CaptionStyle.you.tallest).rounded(.up)
+  /// Room round the captions inside their panel, for the shadow.
   static let margin = NSEdgeInsets(top: 0, left: 30, bottom: 40, right: 30)
-  static let padding = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
-  /// The lines' room: the box's most, less its padding.
-  static var listHeight: CGFloat { maxHeight - padding.top - padding.bottom }
-  /// The fade over the top of a full box.
-  static let fade: CGFloat = 40
-  static let fontSize: CGFloat = 13.5
-  /// The widest a line may be, as a share of the box: the user's bubble, and Sosia's words.
-  static let bubbleShare: CGFloat = 0.74
-  static let sosiaShare: CGFloat = 0.86
+  /// After this long with nothing new and nobody busy, the captions fade away.
+  static let quietAfter: Duration = .seconds(6)
 
-  /// The lines' own height, measured, so the box fits them; nil until the first measure.
-  @State private var contentHeight: CGFloat?
+  /// Nothing new for `quietAfter`: the captions are faded out.
+  @State private var quiet = false
+
+  /// What restarts the quiet clock: a new or changed line, the box coming back on screen, or a change in who is
+  /// busy.
+  private struct Activity: Equatable {
+    let log: TranscriptLog
+    let reveals: Int
+    let busy: Bool
+  }
 
   private var theme: Theme { model.theme }
-  private var overflows: Bool { (contentHeight ?? 0) > Self.listHeight }
-  private var motion: Animation? { model.display.reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.1) }
+  private var reduceMotion: Bool { model.display.reduceMotion }
+  /// With Reduce Motion, lines only fade: no spring, no rise, no shrink.
+  private var motion: Animation {
+    reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.4, bounce: 0.1)
+  }
+  private var lineTransition: AnyTransition {
+    reduceMotion
+      ? .opacity
+      : .asymmetric(
+        insertion: .opacity.combined(with: .offset(y: 10)),
+        removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if model.log.lines.isEmpty {
-        Text("Nothing said yet.")
-          .font(.system(size: Self.fontSize))
-          .foregroundStyle(theme.ink3.color)
-          .padding(.horizontal, 2)
+    let captions = model.log.captions
+    VStack(spacing: Self.spacing) {
+      if captions.isEmpty {
+        pill(.you) {
+          Text("Nothing said yet.")
+            .font(.system(size: CaptionStyle.you.size))
+            .foregroundStyle(theme.ink3.color)
+        }
       }
-      ForEach(model.log.lines) { line in
-        row(line).transition(.opacity.combined(with: .offset(y: 10)))
-      }
-    }
-    .animation(motion, value: model.log.lines.map(\.id))
-    // Its full height, measured, so the frame below fits it and clips the oldest lines once it is full.
-    .fixedSize(horizontal: false, vertical: true)
-    .onGeometryChange(for: CGFloat.self) {
-      $0.size.height
-    } action: { height in
-      // The first measure sets the height at once; later ones grow the box with the line rising in.
-      if contentHeight == nil {
-        contentHeight = height
-      } else {
-        withAnimation(motion) { contentHeight = height }
+      ForEach(captions) { line in
+        caption(line)
+          .opacity(line.id == captions.last?.id ? 1 : 0.6)
+          .transition(lineTransition)
       }
     }
-    .frame(width: Self.width - Self.padding.leading - Self.padding.trailing, alignment: .leading)
-    .frame(height: min(contentHeight ?? 0, Self.listHeight), alignment: .bottom)
-    .clipped()
-    .mask { topFade }
-    .padding(Self.padding)
-    .background(glass)
-    // Hidden until measured, so the glass doesn't flash at its padding's height first.
-    .opacity(contentHeight == nil ? 0 : 1)
+    .animation(motion, value: captions.map(\.id))
+    .frame(width: Self.width)
+    .opacity(quiet ? 0 : 1)
+    .animation(.easeInOut(duration: 0.5), value: quiet)
+    .task(id: Activity(log: model.log, reveals: model.reveals, busy: model.busy)) {
+      quiet = false
+      guard !model.busy else { return }
+      try? await Task.sleep(for: Self.quietAfter)
+      if !Task.isCancelled { quiet = true }
+    }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .environment(\.colorScheme, theme.isNight ? .dark : .light)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Transcript")
   }
 
-  @ViewBuilder private func row(_ line: TranscriptLine) -> some View {
-    if line.source == .you {
-      words(line)
-        .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12))
-        .background(
-          UnevenRoundedRectangle(
-            topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 5, topTrailingRadius: 16,
-            style: .continuous
-          )
-          .fill(bubble)
-        )
-        .frame(maxWidth: Self.width * Self.bubbleShare, alignment: .trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("You: \(line.text)")
-    } else {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Circle()
-          .fill(dot)
-          .frame(width: 9, height: 9)
-          .shadow(color: dot, radius: 4)
-          .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
-        words(line)
+  private func caption(_ line: TranscriptLine) -> some View {
+    let style = CaptionStyle.of(line.source)
+    let you = line.source == .you
+    return pill(style) {
+      HStack(alignment: .firstTextBaseline, spacing: style.spacing) {
+        marker(you: you)
+        words(line, style: style, ink: you ? theme.ink2 : theme.ink)
       }
-      .padding(.horizontal, 2)
-      .frame(maxWidth: Self.width * Self.sosiaShare, alignment: .leading)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel("Sosia: \(line.text)")
+    }
+    .frame(maxWidth: style.maxWidth)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("\(you ? "You" : "Sosia"): \(line.text)")
+  }
+
+  /// A hollow ring for the user; the orb's dot, glowing, for Sosia.
+  @ViewBuilder private func marker(you: Bool) -> some View {
+    if you {
+      Circle()
+        .strokeBorder(theme.ink3.color, lineWidth: 1.5)
+        .frame(width: 8, height: 8)
+        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
+    } else {
+      Circle()
+        .fill(dot)
+        .frame(width: 9, height: 9)
+        .shadow(color: dot, radius: 4)
+        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
     }
   }
 
-  /// The line's words, the last few fainter while they may still change.
-  private func words(_ line: TranscriptLine) -> some View {
+  /// The line's words, the last few fainter while they may still change. Past its line limit the middle goes, so
+  /// the newest words always show.
+  private func words(_ line: TranscriptLine, style: CaptionStyle, ink: RGBA) -> some View {
     let runs = IslandMetrics.runs(Caption(line.source, line.text, provisionalWords: line.provisionalWords))
     var text = AttributedString(runs.settled)
-    text.foregroundColor = theme.ink.color
+    text.foregroundColor = ink.color
     if !runs.provisional.isEmpty {
       var tail = AttributedString((runs.settled.isEmpty ? "" : " ") + runs.provisional)
-      tail.foregroundColor = theme.ink.opacity(0.5).color
+      tail.foregroundColor = ink.opacity(0.55).color
       text += tail
     }
     return Text(text)
-      .font(.system(size: Self.fontSize))
-      .lineSpacing(Self.fontSize * 0.25)
+      .font(.system(size: style.size, weight: style.weight))
+      .lineSpacing(style.size * CaptionStyle.lineSpacing)
+      .lineLimit(style.lineLimit)
+      .truncationMode(.head)
+      .multilineTextAlignment(.leading)
       .fixedSize(horizontal: false, vertical: true)
   }
 
-  /// The user's bubble: the orb's body, faint.
-  private var bubble: Color { theme.body.opacity(theme.isNight ? 0.24 : 0.16).color }
   /// Sosia's dot: the orb's glow at night, its body by day.
   private var dot: Color { (theme.isNight ? theme.glow : theme.body).color }
 
-  /// Opaque, but for a fade over the top once the box is full, so the oldest line slides out under it.
-  private var topFade: some View {
-    VStack(spacing: 0) {
-      LinearGradient(colors: [overflows ? .clear : .black, .black], startPoint: .top, endPoint: .bottom)
-        .frame(height: Self.fade)
-      Color.black
-    }
+  /// A small pill of the island's glass round `content`.
+  private func pill(_ style: CaptionStyle, @ViewBuilder _ content: () -> some View) -> some View {
+    content()
+      .padding(style.padding)
+      .background(glass(radius: style.radius))
   }
 
-  private var glass: some View {
-    let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+  private func glass(radius: CGFloat) -> some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
     let solid = model.display.reduceTransparency || model.display.increaseContrast
     return ZStack {
       if !solid { GlassEffect().clipShape(shape) }
@@ -194,7 +238,7 @@ struct TranscriptView: View {
       }
     }
     .compositingGroup()
-    .shadow(color: theme.shadow.color, radius: 20, x: 0, y: 10)
+    .shadow(color: theme.shadow.color, radius: 14, x: 0, y: 6)
   }
 }
 

@@ -161,4 +161,17 @@ import Testing
     #expect(log.lines.first?.id == 51)
     #expect(log.lines.last?.id == 250)
   }
+
+  @Test func theCaptionsAreTheNewestTwoLines() {
+    var log = TranscriptLog()
+    #expect(log.captions.isEmpty)
+    log.put(TranscriptLine(id: 1, source: .you, text: "Open Notes"))
+    #expect(log.captions.map(\.id) == [1])
+    log.put(TranscriptLine(id: 2, source: .sosia, text: "Done."))
+    log.put(TranscriptLine(id: 3, source: .you, text: "Thanks"))
+    #expect(log.captions.map(\.id) == [2, 3])
+    // A line updated in place keeps its spot.
+    log.put(TranscriptLine(id: 2, source: .sosia, text: "Done. Anything else?"))
+    #expect(log.captions.map(\.text) == ["Done. Anything else?", "Thanks"])
+  }
 }

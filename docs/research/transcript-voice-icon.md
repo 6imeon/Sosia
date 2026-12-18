@@ -29,7 +29,7 @@ on a loop, by night or by day.
 | Motion | Lines rise in | Lines rise in; old ones shrink away | The panel slides in; lines rise in |
 | Covers the screen | A little, near the top | Least | A strip down the right |
 
-**Choice for now: A.** It fixes the empty box directly and keeps the box where plan 11 put it, so placement and
+**Choice for now: A.** The owner later chose B (§4). A fixes the empty box directly and keeps the box where plan 11 put it, so placement and
 the confirm card's rule (the box sits below the island's level) stay as they are. B or C can replace it later
 without touching anything outside `TranscriptView`, except C's placement.
 
@@ -85,7 +85,7 @@ seconds at a fixed time, so each run gives the same image:
 
 | File | Use |
 |---|---|
-| `Resources/app/AppIcon.icon/Assets/orb.png` | The app icon's orb, with room for its glow |
+| `Resources/app/AppIcon.icon/Assets/orb.png` | The app icon's orb, with room for its glow (since plan 13, the tight orb) |
 | `docs/design/logo/orb.png` | The logo: the orb filling its frame |
 
 ### 3.2 App icons on macOS 26
@@ -117,6 +117,63 @@ Sources: [9to5Mac on grey-box icons](https://9to5mac.com/2025/08/08/macos-tahoe-
 | 3 Graphite: the night orb on graphite | c Outline orb: a ring with two cloud strokes |
 | 4 Full bleed: the orb's clouds fill the tile | |
 
-**Defaults built: 1 and b.** The navy ground makes the orb's glow read in the Dock. The menu bar wants a
+**Defaults built: 1 and b.** The owner later chose 4 and a (§4). The navy ground makes the orb's glow read in the Dock. The menu bar wants a
 one-colour template image, which macOS tints for light and dark bars; b keeps the orb's shape and reads at
 16 pt. Either is a small change if the owner picks another.
+
+## 4. The owner's choice
+
+On 18 December 2026 the owner chose from the canvas:
+
+| What | Choice | What it means in the app |
+|---|---|---|
+| Transcript | B · Captions | The newest two lines as glass pills under the island; they fade after 6 s of quiet |
+| App icon | 4 · Full bleed | The orb's clouds fill the rounded square |
+| Menu bar | a · Colour orb | A 16 pt orb drawn once at launch by the island's shader, in colour, not a template |
+| Logo | The orb and the word "Sosia" | Two lockups, dark ink for light pages and light ink for dark ones |
+
+### 4.1 Captions in SwiftUI
+
+Captions need no measuring: each pill is as tall as its text, and the stack sits at the top of a fixed panel.
+The panel ignores the mouse, as before, so nothing under the empty part of it is blocked. Each caption has a
+line limit (three for Sosia, two for you), and the panel is sized for both at their limit. Past it, SwiftUI's
+head truncation cuts the middle of the text, so the first and the newest words show.
+
+- **The last two lines.** `TranscriptLog` keeps the full log, so turning the box off and on again loses nothing;
+  the view shows `captions`, its last two lines. The older one is at 60 % opacity.
+- **Fading out.** A `.task(id:)` restarts when a line changes, when the box comes back on screen, or when the
+  island's phase moves between busy and not. It shows the pills; then, unless someone is talking, Sosia is
+  working or a question waits, it waits 6 s and fades them. A newer line cancels the wait. Sosia's words reach
+  the log faster than they are spoken, so the busy check is what keeps a long answer up until it ends.
+- **Who said it.** Sosia's line is larger (16 pt medium) after the orb's dot; yours is smaller (13.5 pt) and
+  fainter, after a hollow ring. Screen readers hear "You: …" or "Sosia: …".
+- **Motion.** A new line rises in with a spring, and the line it pushes out shrinks away. With Reduce Motion,
+  lines only fade in and out.
+
+### 4.2 A colour orb in the menu bar
+
+Menu bar images are usually template images, which macOS tints. A colour image is allowed, and many apps use
+one; it is not tinted when the item is pressed, which is fine for a round mark. The orb is rendered once by
+`OverlayRenderer.renderOffscreen` at four times its point size, so it stays sharp on any display. It uses the
+island's own renderer, so the shaders compile once. Loading them is async, so the template disc from plan 12
+shows for a moment at launch and stays if Metal is missing.
+
+### 4.3 The full-bleed icon
+
+The `.icon` keeps one layer: the tight orb, scaled to 1.7 so its clouds pass the rounded square's edges, over a
+deep navy fill (`#173470`). At that scale the orb covers the whole tile, so the fill shows only if the art
+changes. Glass is off for the layer, so its clouds are not blurred, and translucency is off.
+`actool` compiles it as before.
+
+### 4.4 The logo lockup
+
+`scripts/render-orb.sh` draws it with the orb: the orb 216 px tall, a 34 px gap, then "Sosia" in the system font
+(168 pt semibold, kerned −3.4), centred on the orb by its cap height, on a clear ground 320 px tall. The ink is
+the theme's: `#14171F` on light pages, `#F1F3F8` on dark ones. The README picks one with `<picture>` and
+`prefers-color-scheme`.
+
+| File | Use |
+|---|---|
+| `docs/design/logo/sosia-light.png` | The logo on light pages |
+| `docs/design/logo/sosia-dark.png` | The logo on dark pages |
+| `docs/design/logo/orb.png` | The orb alone, for square spaces |

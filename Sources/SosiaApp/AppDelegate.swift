@@ -4,6 +4,8 @@ import Overlay
 /// The menu-bar shell: status item, wake shortcut, stop keys and the overlay.
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let wakeHotKeyID: UInt32 = 1
+  /// The colour orb's size in the menu bar: a little larger than the template disc, as it has no outline.
+  private static let menuBarOrbPoints: CGFloat = 16
 
   private let settingsStore = SettingsStore()
   private let session = Session()
@@ -54,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func buildStatusItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = StatusIcon.image()
+    // The colour orb, drawn once by the overlay's shader (plan 13). The template disc stays if Metal is missing.
+    Task { [weak self, weak item] in
+      if let orb = await self?.overlay.menuBarOrb(points: Self.menuBarOrbPoints) { item?.button?.image = orb }
+    }
     let menu = NSMenu()
     let wake = NSMenuItem(title: "Wake", action: #selector(toggleFromMenu), keyEquivalent: "")
     wake.target = self

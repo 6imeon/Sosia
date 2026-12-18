@@ -21,6 +21,8 @@ public final class Overlay {
   private let orbSurface = OrbSurface(
     frame: CGRect(origin: .zero, size: CGSize(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)))
   private var renderer: OverlayRenderer?
+  /// The shaders compiling at launch; also awaited by `menuBarOrb`, so they are built once.
+  private var rendererLoading: Task<OverlayRenderer?, Never>?
   private let clock = FrameClock()
   private var orb = OrbAnimator()
   private var edge = EdgeAnimator()
@@ -82,11 +84,23 @@ public final class Overlay {
         // Safe: as above, `queue: .main`.
         MainActor.assumeIsolated { self?.displayOptionsChanged() }
       })
+    let loading = Task { await OverlayRenderer.load() }
+    rendererLoading = loading
     Task { [weak self] in
-      let renderer = await OverlayRenderer.load()
-      guard let self, let renderer else { return }
+      guard let renderer = await loading.value, let self else { return }
       self.rendererLoaded(renderer)
     }
+  }
+
+  /// The orb in colour for the menu bar, `points` across, drawn by the island's renderer at four pixels a point so
+  /// it stays sharp on any display. Nil when Metal can't draw it; the caller keeps its plain icon.
+  public func menuBarOrb(points: CGFloat) async -> NSImage? {
+    guard let renderer = await rendererLoading?.value,
+      let orb = OrbStill.render(renderer, pixels: Int(points * 4))
+    else { return nil }
+    let image = NSImage(cgImage: orb, size: NSSize(width: points, height: points))
+    image.accessibilityDescription = "Sosia"
+    return image
   }
 
   private func rendererLoaded(_ renderer: OverlayRenderer) {
@@ -158,6 +172,8 @@ public final class Overlay {
     let changed = phase != model.phase || step != model.step
     model.phase = phase
     model.step = step
+    // While anyone talks, Sosia works or a question waits, the captions stay up.
+    transcriptModel.busy = phase != .listening && phase != .idle
     clock.slow = phase == .waiting
     // The turn is over: the ghost pointer goes.
     if phase == .listening || phase == .hearing || phase == .idle { hidePointer() }
@@ -630,7 +646,7 @@ public final class Overlay {
     let island = islandFrame(on: screen)
     let margin = TranscriptView.margin
     let width = TranscriptView.width + margin.left + margin.right
-    let height = TranscriptView.maxHeight + margin.top + margin.bottom
+    let height = TranscriptView.height + margin.top + margin.bottom
     let frame = CGRect(x: island.midX - width / 2, y: island.minY - 8 - height, width: width, height: height)
     let panel =
       transcriptPanel
@@ -643,6 +659,8 @@ public final class Overlay {
         transcriptPanel = panel
         return panel
       }()
+    // Only coming on screen shows faded captions again; a relayout while it shows does not.
+    if !panel.isVisible { transcriptModel.reveals += 1 }
     panel.setFrame(frame, display: true)
     panel.alphaValue = 1
     panel.orderFrontRegardless()

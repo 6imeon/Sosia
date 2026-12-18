@@ -1,7 +1,8 @@
 import AppKit
 
-/// The menu bar icon: the orb as one colour, a disc with its highlight cut out (plan 12, option b). A template
-/// image, so macOS tints it for light and dark menu bars and for the pressed state.
+/// The menu bar fallback: the orb as one colour, a disc with its highlight cut out (plan 12, option b). A template
+/// image, so macOS tints it for light and dark menu bars and for the pressed state. The menu bar shows the colour
+/// orb from `Overlay.menuBarOrb(points:)` once it is drawn (plan 13); this disc shows until then, or if Metal is missing.
 enum StatusIcon {
   static let size = NSSize(width: 18, height: 18)
 

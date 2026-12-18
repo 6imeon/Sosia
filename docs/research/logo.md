@@ -55,6 +55,11 @@ On 18 December 2026 the owner chose none of the five: the orb itself is the logo
 place of a drawn idea. Step 1 was cut down: the icon is one orb layer on a solid fill, built by hand rather than
 in Icon Composer, and its clear and tinted looks have not been checked.
 
+The same day the owner picked from the canvas: the full-bleed app icon, the colour orb in the menu bar, and the
+orb with the word "Sosia" as the logo. Plan 13 and `docs/research/transcript-voice-icon.md` §4 carry it out.
+The colour orb replaces the advice above for a one-colour template mark: macOS allows a colour menu bar image,
+and plan 12's template disc stays as the fallback.
+
 ## After the owner chooses
 
 1. Separate the chosen idea into a background layer and foreground layers. Build the `.icon` in Icon Composer,
