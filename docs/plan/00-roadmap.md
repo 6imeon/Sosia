@@ -41,7 +41,8 @@ and feel right.
 - **One Swift package** with `Sources/<Module>` targets and no Xcode project. A script assembles and signs
   `Sosia.app` (`docs/research/app-shell.md`).
 - **Signing.** Use the identity named "Sosia Development" when it exists, and ad-hoc signing until then.
-  The owner has been asked to create the certificate.
+  The owner created it on 18 December 2026. macOS reads it as untrusted, which is normal for a self-signed
+  certificate, so `build-app.sh` lists identities without `-v`. Permissions key on the certificate's hash.
 - **The tool channel.** Claude Code's in-process `sdk` MCP server comes first (`claude-code-brain.md` §3.4 (b)).
   Plan 02's live gate decides: if `tools/call` fails on that route, use the stdio shim and Unix socket
   (option (a)).
