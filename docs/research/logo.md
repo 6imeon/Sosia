@@ -48,6 +48,13 @@ Each has a menu-bar mark beside it (`*-glyph.svg`), drawn in black for template 
 |---|---|---|---|---|
 | ![The double](../design/logo/1-double.svg) | ![The second pointer](../design/logo/2-second-pointer.svg) | ![The edge light](../design/logo/3-edge-light.svg) | ![Voice into action](../design/logo/4-s-wave.svg) | ![Talk and point](../design/logo/5-talk-and-point.svg) |
 
+## The owner's choice
+
+On 18 December 2026 the owner chose none of the five: the orb itself is the logo and the icon. Plan 12 and
+`docs/research/transcript-voice-icon.md` §3 carry it out. Steps 2 and 3 below were followed, with the orb in
+place of a drawn idea. Step 1 was cut down: the icon is one orb layer on a solid fill, built by hand rather than
+in Icon Composer, and its clear and tinted looks have not been checked.
+
 ## After the owner chooses
 
 1. Separate the chosen idea into a background layer and foreground layers. Build the `.icon` in Icon Composer,

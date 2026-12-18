@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/design/logo/orb.png" alt="" width="96"></p>
+
 # Sosia
 
 A voice assistant for the Mac that sees your screen and operates your apps while you watch.

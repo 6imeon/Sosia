@@ -20,6 +20,22 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Framewor
 cp "$bin/Sosia" "$app/Contents/MacOS/Sosia"
 cp Resources/app/Info.plist "$app/Contents/Info.plist"
 
+# The app icon, compiled from its Icon Composer source (plan 12): Assets.car for macOS 26, AppIcon.icns beside it.
+# actool comes with Xcode. Without it, or if it fails, the app keeps the plain icon and the build goes on.
+icon_out="$(mktemp -d)"
+trap 'rm -rf "$icon_out"' EXIT
+if ! xcrun --find actool >/dev/null 2>&1; then
+  echo "warning: actool not found (it comes with Xcode); the app keeps the plain icon" >&2
+elif ! xcrun actool Resources/app/AppIcon.icon --compile "$icon_out" --platform macosx \
+  --minimum-deployment-target 26.0 --app-icon AppIcon --output-partial-info-plist "$icon_out/partial.plist" \
+  >"$icon_out/actool.log" 2>&1 \
+  || [ ! -f "$icon_out/Assets.car" ] || [ ! -f "$icon_out/AppIcon.icns" ]; then
+  cat "$icon_out/actool.log" >&2
+  echo "warning: actool could not compile the icon; the app keeps the plain icon" >&2
+else
+  cp "$icon_out/Assets.car" "$icon_out/AppIcon.icns" "$app/Contents/Resources/"
+fi
+
 # Bundle.module only finds resource bundles in Contents/Resources.
 shopt -s nullglob
 for bundle in "$bin"/*.bundle; do

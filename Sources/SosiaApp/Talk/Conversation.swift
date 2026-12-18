@@ -86,6 +86,8 @@ actor Conversation {
   private var step: String?
   private var chunks = HeardReply()
   private var replyWords = ""
+  /// The brain's words between tool calls, held until the next tool drops them or the reply's end lets them go.
+  private var narration = Narration()
   private var saidAnything = false
   private var progressSaid = 0
   private var quietSince = ContinuousClock.now
@@ -342,6 +344,7 @@ actor Conversation {
     step = nil
     chunks = HeardReply()
     replyWords = ""
+    narration = Narration()
     saidAnything = false
     progressSaid = 0
     quietSince = .now
@@ -364,16 +367,13 @@ actor Conversation {
     guard reply == self.reply, replyActive else { return }
     switch event {
     case .words(let text):
-      mark(.firstWord)
-      saidAnything = true
-      replyWords += text
-      quietSince = .now
-      if held == nil { putReplyLine(replyWords) }
-      await voice(.text(text), reply: reply)
+      guard let now = narration.words(text, after: replyWords) else { return }
+      await sayWords(now, reply: reply)
     case .toolStarted(_, let summary):
       turnTiming?.tools += 1
       mark(.firstTool)
-      // Words before a tool are said now, while it runs (SPEC §9.5).
+      // Words before the first tool are said now, while it runs (SPEC §9.5); words between tools are not.
+      narration.toolStarted()
       await voice(.endOfMessage, reply: reply)
       step = summary
       talking = false
@@ -399,6 +399,12 @@ actor Conversation {
       turnTiming?.end = TurnTiming.End(end)
       brainDone = true
       progressTask?.cancel()
+      // Held words go out only when the reply finished: a failure or refusal may have cut them short.
+      let last = narration.end()
+      if end == .completed, !last.isEmpty {
+        await sayWords(last, reply: reply)
+        guard reply == self.reply, replyActive else { return }
+      }
       switch end {
       case .completed, .interrupted: break
       case .refused: await say(TalkWords.refused, reply: reply)
@@ -408,9 +414,20 @@ actor Conversation {
     }
   }
 
+  /// The brain's words, shown and said.
+  private func sayWords(_ text: String, reply: Int) async {
+    mark(.firstWord)
+    saidAnything = true
+    replyWords += text
+    quietSince = .now
+    if held == nil { putReplyLine(replyWords) }
+    await voice(.text(text), reply: reply)
+  }
+
   /// Sosia's own words in the reply, said and shown as if the brain had said them.
   private func say(_ words: String, reply: Int) async {
     replyWords += replyWords.isEmpty ? words : " " + words
+    narration.sosiaSpoke()
     if held == nil { putReplyLine(replyWords) }
     await voice(.text(words + " "), reply: reply)
     await voice(.endOfMessage, reply: reply)
@@ -462,7 +479,8 @@ actor Conversation {
     gate.end()
     let played = playback.played
     let heardWords = chunks.heard(played: played)
-    let unheard = chunks.unheard(played: played)
+    // Words still held were never said either.
+    let unheard = chunks.unheard(played: played) || !narration.held.isEmpty
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard)
     transcript.sosia(heardWords)
     // The box keeps what the user heard of the reply, not what was never said.

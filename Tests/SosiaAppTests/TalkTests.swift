@@ -381,7 +381,7 @@ struct ConversationTests {
     await rig.until("the failure words") { rig.voice.text == PlanWords.signedOut }
     rig.say("Two")
     await rig.until("the refusal") { rig.voice.text == PlanWords.signedOut + " " + TalkWords.refused }
-    #expect(rig.lineTexts.contains(PlanWords.signedOut))
+    await rig.until("the failure line") { rig.lineTexts.contains(PlanWords.signedOut) }
     await rig.close()
   }
 
@@ -407,6 +407,82 @@ struct ConversationTests {
     try? await Task.sleep(for: .milliseconds(50))
     #expect(rig.voice.text == TalkWords.slow)
     #expect(rig.updates.filter { $0 == .notice(TalkWords.usageWarning(warning)) }.count == 1)
+    await rig.close()
+  }
+
+  @Test func talkBetweenToolsIsDroppedAndTheLastWordsAreSaid() async {
+    let rig = Rig { _, continuation in
+      let call = ToolCall(id: "1", name: "open", arguments: [:])
+      continuation.yield(.words("Opening Mail."))
+      continuation.yield(.toolStarted(call, summary: "Opening Mail"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      continuation.yield(.words("The inbox list spans e4 to e9, "))
+      continuation.yield(.words("so I'll click the first one."))
+      continuation.yield(.toolStarted(call, summary: "Clicking"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      continuation.yield(.words("Done."))
+      continuation.yield(.done(.completed))
+      continuation.finish()
+    }
+    await rig.conversation.wake()
+    rig.say("Open my newest mail")
+    await rig.until("the last words") { rig.voice.text.contains("Done.") }
+    #expect(rig.voice.text == "Opening Mail. Done.")
+    await rig.until("the reply line") { rig.lineTexts.last == "Opening Mail. Done." }
+    #expect(!rig.lineTexts.contains { $0.contains("e4") })
+    await rig.close()
+  }
+
+  @Test func aLongAnswerAfterAToolIsSaidAsItComes() async {
+    let answer = String(repeating: "This page lists the week's train times and prices. ", count: 4)
+    let rig = Rig { _, continuation in
+      let call = ToolCall(id: "1", name: "ui_snapshot", arguments: [:])
+      continuation.yield(.toolStarted(call, summary: "Looking"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      continuation.yield(.words(answer))
+    }
+    await rig.conversation.wake()
+    rig.say("What's on this page?")
+    // The brain hasn't finished, but the answer is too long to be talk between steps.
+    await rig.until("the answer") { rig.voice.text.contains("train times") }
+    await rig.until("the answer line") { rig.lineTexts.last?.hasPrefix("This page lists") == true }
+    await rig.close()
+  }
+
+  @Test func aCutInWhileWordsAreHeldSaysTheyWereNotHeard() async {
+    let rig = Rig { input, continuation in
+      guard input.text == "What's on this page?" else {
+        continuation.yield(.done(.completed))
+        continuation.finish()
+        return
+      }
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "ui_snapshot", arguments: [:]), summary: "Looking"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      continuation.yield(.words("A short answer, still held."))
+    }
+    await rig.conversation.wake()
+    rig.say("What's on this page?")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Looking")) }
+    try? await Task.sleep(for: .milliseconds(30))
+    rig.say("Never mind")
+    await rig.until("the second turn") { rig.brain.inputs.count == 2 }
+    #expect(rig.brain.inputs[1].note?.contains("cut in before hearing any of your last reply") == true)
+    #expect(!rig.voice.text.contains("held"))
+    await rig.close()
+  }
+
+  @Test func aRefusalDropsHeldWords() async {
+    let rig = Rig { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "open", arguments: [:]), summary: "Opening"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      continuation.yield(.words("Half a thought"))
+      continuation.yield(.done(.refused))
+      continuation.finish()
+    }
+    await rig.conversation.wake()
+    rig.say("Do the thing")
+    await rig.until("the refusal") { rig.voice.text == TalkWords.refused }
+    await rig.until("the refusal line") { rig.lineTexts.last == TalkWords.refused }
     await rig.close()
   }
 
@@ -530,5 +606,41 @@ struct ConversationTests {
     reply.finished(mark: 200)
     #expect(!reply.unheard(played: 200))
     #expect(reply.heard(played: 200) == "One. Two.")
+  }
+}
+
+struct NarrationTests {
+  @Test func wordsBeforeAnyToolGoOutAtOnce() {
+    var narration = Narration()
+    #expect(narration.words("Opening Notes.", after: "") == "Opening Notes.")
+  }
+
+  @Test func theNextToolDropsWhatWasHeldAndTheEndLetsItGo() {
+    var narration = Narration()
+    narration.toolStarted()
+    #expect(narration.words("The list spans e4 to e9.", after: "Opening.") == nil)
+    narration.toolStarted()
+    #expect(narration.held.isEmpty)
+    #expect(narration.words("Done.", after: "Opening.") == nil)
+    #expect(narration.end() == " Done.")
+    #expect(narration.end().isEmpty)
+  }
+
+  @Test func heldWordsPastTheLimitGoOutAndTheRestFollowsAtOnce() {
+    var narration = Narration()
+    narration.toolStarted()
+    let part = String(repeating: "word ", count: 20)
+    #expect(narration.words(part, after: "") == nil)
+    #expect(narration.words(part, after: "") == part + part)
+    #expect(narration.words("more", after: part + part) == "more")
+  }
+
+  @Test func aSpaceFollowsSosiasOwnWordsOnlyWhenNeeded() {
+    var narration = Narration()
+    narration.sosiaSpoke()
+    #expect(narration.words("Sure.", after: "Still working on it.") == " Sure.")
+    #expect(narration.words("Next", after: "Still working on it. Sure.") == "Next")
+    narration.sosiaSpoke()
+    #expect(narration.words(" Already spaced", after: "Done.") == " Already spaced")
   }
 }

@@ -218,6 +218,8 @@ Port these exactly. They were found by measurement, and small changes move the s
 - **Chunking** (`ReplyChunker.cs`): speak the first clause as soon as it has 4 words and reaches `, ; : — –`
   followed by a space. After that, whole sentences up to 300 characters. Flush at the end of each assistant
   message so words before a tool call are spoken. After 1,500 characters say "The rest is on screen."
+  Sosia change (plan 12): only words before the first tool call are spoken at once. Words between tool calls
+  are dropped, and words after the last one wait for the end of the reply (or until they pass 160 characters).
 - **Clean-up** (`Speakable.cs`, `NumberWords.cs`): turn markdown, numbers, units, dates and symbols into
   speakable British English.
 - **Voice**: Phonon `phonon-31m-en`, voice Maeve (en-GB). Spark ran it through the `ptts-openai-server` helper and
@@ -405,8 +407,8 @@ Where Skydive gets speed from the model, we get it from not waiting:
    them without going back to the model.
 3. **Text before pixels.** Accessibility snapshots by default.
 4. **Never request what can be attached.** Fresh state rides on every tool result.
-5. **Speak and act together.** Words before a tool call are flushed to the voice straight away, so it is
-   talking while its first action runs.
+5. **Speak and act together.** Words before the first tool call are flushed to the voice straight away, so it
+   is talking while its first action runs. Talk between later tool calls is not said (plan 12).
 6. **Keep the cache warm.** Stable system prompt and tools, append-only history.
 7. **Warm everything at launch.** Models loaded, TTS helper running, connection open, before the first
    shortcut press.
