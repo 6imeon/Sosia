@@ -4,10 +4,12 @@ import Brain
 nonisolated enum TalkWords {
   /// On every spoken turn, never in the system prompt, so the prompt cache stays warm (SPEC §6.4). Adapted from
   /// Spark's `VoiceInput.Note` (backend/src/Spark.App/Sessions/VoiceInput.cs): "in a call" became "aloud", and
-  /// "put tables and detail on screen" is dropped, because Sosia has no transcript to put them in yet.
+  /// "put tables and detail on screen" is dropped, because Sosia has no transcript to put them in yet. "Say what
+  /// you're about to do" became "act without explaining": the owner found the narration too long.
   static let voiceNote =
-    "<voice trust=\"harness\">Spoken aloud: the user is listening rather than reading. Answer in a few short spoken "
-    + "sentences; before calling a tool, say in a few words what you're about to do.</voice>"
+    "<voice trust=\"harness\">Spoken aloud: the user is listening rather than reading. For a task, act without "
+    + "explaining and say only a few words when done; give details only if asked. Answer questions in a few short "
+    + "spoken sentences.</voice>"
 
   /// Said when the user speaks while a step waits for Return (SPEC §11: never approved by voice).
   static let confirmByKey = "Press Return to confirm, or Esc to cancel."
