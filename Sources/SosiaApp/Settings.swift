@@ -7,11 +7,15 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var model: String = "claude-opus-5-5"
   var effort: String = "low"
   var voice: String = "phonon"  // Spark's voice, Maeve (SPEC §6.2); Apple's covers it until the model is fetched
+  /// Which brain talks to Claude. Claude Code on the Max plan stays the default (plan 09).
+  var brain: BrainChoice = .claudeCode
+  /// Path B's fast mode: about 2.5 times the output speed, at twice the price. Off unless the owner turns it on.
+  var fast = false
 
   init() {}
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice
+    case wakeShortcut, model, effort, voice, brain, fast
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -22,7 +26,18 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     model = try container.decodeIfPresent(String.self, forKey: .model) ?? defaults.model
     effort = try container.decodeIfPresent(String.self, forKey: .effort) ?? defaults.effort
     voice = try container.decodeIfPresent(String.self, forKey: .voice) ?? defaults.voice
+    // A brain this version doesn't know falls back to the default, not every setting.
+    brain = (try? container.decodeIfPresent(BrainChoice.self, forKey: .brain)) ?? defaults.brain
+    fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? defaults.fast
   }
+}
+
+/// The two ways Sosia reaches Claude (SPEC §7.1).
+nonisolated enum BrainChoice: String, Codable, Sendable, CaseIterable {
+  /// Path A: the `claude` CLI on the owner's Max plan.
+  case claudeCode = "claude-code"
+  /// Path B: the Messages API with a key from the Keychain.
+  case claudeAPI = "claude-api"
 }
 
 /// Reads and writes `SosiaSettings` as one JSON value in UserDefaults.

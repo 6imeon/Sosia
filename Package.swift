@@ -34,7 +34,9 @@ let package = Package(
     .target(name: "Safety", swiftSettings: strict),
     .target(name: "Eyes", dependencies: ["AXKit"], swiftSettings: strict),
     .target(name: "Hands", dependencies: ["AXKit", "Safety"], swiftSettings: strict),
-    .target(name: "Brain", resources: [.copy("Resources/system.md")], swiftSettings: strict),
+    .target(
+      name: "Brain", resources: [.copy("Resources/system.md"), .copy("Resources/system-api.md")],
+      swiftSettings: strict),
     .target(name: "Overlay", dependencies: ["Safety"], swiftSettings: ui),
     .target(
       name: "SosiaApp",

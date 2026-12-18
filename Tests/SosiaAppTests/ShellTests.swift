@@ -1,3 +1,4 @@
+import Brain
 import Carbon.HIToolbox
 import Foundation
 import Testing
@@ -97,6 +98,59 @@ struct SettingsTests {
     #expect(settings.model == "claude-opus-5-5")
   }
 
+  @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {
+    let settings = SettingsStore(defaults: freshDefaults()).settings
+    #expect(settings.brain == .claudeCode)
+    #expect(!settings.fast)
+  }
+
+  @Test func theBrainChoiceSavesAndAnUnknownOneFallsBack() {
+    let defaults = freshDefaults()
+    let store = SettingsStore(defaults: defaults)
+    store.settings.brain = .claudeAPI
+    store.settings.fast = true
+    #expect(SettingsStore(defaults: defaults).settings.brain == .claudeAPI)
+    #expect(SettingsStore(defaults: defaults).settings.fast)
+    defaults.set(Data(#"{"brain":"carrier-pigeon","effort":"high"}"#.utf8), forKey: SettingsStore.key)
+    let settings = SettingsStore(defaults: defaults).settings
+    #expect(settings.brain == .claudeCode)
+    #expect(settings.effort == "high")
+  }
+
+  @Test func theSettingsWindowSavesAtOnceAndForgetsTheTypedKey() {
+    let defaults = freshDefaults()
+    let keys = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)")
+    defer { try? keys.remove() }
+    var changes = 0
+    let model = SettingsModel(store: SettingsStore(defaults: defaults), keys: keys) { changes += 1 }
+    #expect(!model.hasKey)
+    model.brain = .claudeAPI
+    model.fast = true
+    // Each saved change is passed on, so the next wake makes the brain they choose.
+    #expect(changes == 2)
+    #expect(SettingsStore(defaults: defaults).settings.brain == .claudeAPI)
+    #expect(SettingsStore(defaults: defaults).settings.fast)
+    model.keyField = "not a key"
+    model.saveKey()
+    #expect(!model.hasKey)
+    #expect(model.keyField.isEmpty)
+    model.keyField = "test-key"
+    model.saveKey()
+    #expect(model.hasKey)
+    #expect(model.keyField.isEmpty)
+    #expect(keys.read() == "test-key")
+    model.removeKey()
+    #expect(!model.hasKey)
+    #expect(keys.read() == nil)
+  }
+
+  @Test func theAPIChoiceMakesThePathBBrain() async throws {
+    var settings = SosiaSettings()
+    settings.brain = .claudeAPI
+    let brain = try await Talk.makeBrain(settings: settings, host: NoTools())
+    #expect(brain is ClaudeAPIBrain)
+  }
+
   @Test func badDataFallsBackToDefaults() {
     let defaults = freshDefaults()
     defaults.set(Data("not json".utf8), forKey: SettingsStore.key)
@@ -173,4 +227,10 @@ struct PermissionsTests {
   #expect(decoded.bundleID == "app.sosia.Sosia")
   #expect(decoded.permissions == ["microphone": "granted"])
   #expect(decoded.screens.first?.scale == 2)
+}
+
+/// A host with no tools, for making a brain without running one.
+nonisolated private final class NoTools: ToolHost {
+  var tools: [ToolSpec] { [] }
+  func call(_ call: ToolCall) async -> ToolResult { .error("none") }
 }

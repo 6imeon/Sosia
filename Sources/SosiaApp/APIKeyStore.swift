@@ -1,0 +1,88 @@
+import Foundation
+import Security
+import os
+
+/// The Claude API key for Path B, in the Keychain (docs/research/claude-api-brain.md §9). A generic password, read
+/// for each request and never kept longer, never logged, never written to a file or the environment.
+///
+/// It uses the login keychain: the data protection keychain needs a signing entitlement that Sosia's local
+/// certificate can't carry (plan 09). The login keychain ignores "when unlocked, this device only": it is locked
+/// while the Mac is, and it isn't synced, but a backup carries it.
+nonisolated struct APIKeyStore: Sendable {
+  static let standard = APIKeyStore(service: "app.sosia.claude-api")
+
+  let service: String
+  let account: String
+
+  init(service: String, account: String = "default") {
+    self.service = service
+    self.account = account
+  }
+
+  struct Failure: Error, Equatable {
+    var status: OSStatus
+  }
+
+  private static let log = Logger(subsystem: "app.sosia", category: "api-key")
+
+  private var query: [CFString: Any] {
+    [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
+  }
+
+  /// The key, or nil when none is saved or it can't be read.
+  func read() -> String? {
+    var query = self.query
+    query[kSecReturnData] = true
+    query[kSecMatchLimit] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data else {
+      if status != errSecItemNotFound { Self.log.error("reading the key failed: \(status)") }
+      return nil
+    }
+    return String(data: data, encoding: .utf8)
+  }
+
+  /// Whether a key is saved, without reading it.
+  var hasKey: Bool {
+    SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+  }
+
+  /// Saves the key, replacing any saved before. Spaces and line ends around it are dropped.
+  func save(_ key: String) throws(Failure) {
+    guard let trimmed = Self.cleaned(key) else { throw Failure(status: errSecParam) }
+    // Replaced in place, so a failed save keeps the old key.
+    let data = Data(trimmed.utf8)
+    let updated = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+    if updated == errSecSuccess { return }
+    guard updated == errSecItemNotFound else {
+      Self.log.error("replacing the key failed: \(updated)")
+      throw Failure(status: updated)
+    }
+    var add = query
+    add[kSecValueData] = data
+    add[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    add[kSecAttrLabel] = "Sosia: Claude API key"
+    let status = SecItemAdd(add as CFDictionary, nil)
+    guard status == errSecSuccess else {
+      Self.log.error("saving the key failed: \(status)")
+      throw Failure(status: status)
+    }
+  }
+
+  func remove() throws(Failure) {
+    let status = SecItemDelete(query as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      Self.log.error("removing the key failed: \(status)")
+      throw Failure(status: status)
+    }
+  }
+
+  /// The key as typed or pasted, trimmed; nil if it can't be a key (empty, too long, or with spaces inside).
+  static func cleaned(_ key: String) -> String? {
+    let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.count <= 512, !trimmed.contains(where: { $0.isWhitespace || $0.isNewline })
+    else { return nil }
+    return trimmed
+  }
+}

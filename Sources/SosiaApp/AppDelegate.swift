@@ -13,7 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
   private lazy var stopKeys = StopKeys { [weak self] in self?.session.sleep() }
-  private lazy var talk = Talk(settings: settingsStore.settings, overlay: overlay)
+  private lazy var talk = Talk(store: settingsStore, overlay: overlay)
+  private lazy var settingsWindow = SettingsWindow(store: settingsStore) { [weak self] in
+    self?.talk.settingsChanged()
+  }
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -46,14 +49,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let wake = NSMenuItem(title: "Wake", action: #selector(toggleFromMenu), keyEquivalent: "")
     wake.target = self
     menu.addItem(wake)
-    let settings = NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ",")
-    settings.isEnabled = false  // Plan 05 onwards.
+    let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+    settings.target = self
     menu.addItem(settings)
     menu.addItem(.separator())
     menu.addItem(withTitle: "Quit Sosia", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     item.menu = menu
     statusItem = item
     wakeItem = wake
+  }
+
+  @objc private func openSettings() {
+    settingsWindow.show()
   }
 
   /// ⌃Space toggles: it wakes Sosia, and pressed again while awake it sleeps, like Stop.

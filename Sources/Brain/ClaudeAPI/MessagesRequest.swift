@@ -1,0 +1,72 @@
+import Foundation
+
+// The Messages API request (docs/research/claude-api-brain.md §2, §4 and §6).
+
+enum MessagesRequest {
+  struct Settings: Sendable, Equatable {
+    /// A full model id, never an alias.
+    var model: String
+    /// `low`, `medium`, `high`, `xhigh` or `max`. Opus 5.5's default is `medium`, so it is always sent.
+    var effort: String
+    /// `speed: "fast"`: about 2.5 times the output speed, at twice the price. The owner's call.
+    var fast: Bool
+    var maxTokens: Int
+
+    init(model: String = "claude-opus-5-5", effort: String = "low", fast: Bool = false, maxTokens: Int = 16_000) {
+      self.model = model
+      self.effort = effort
+      self.fast = fast
+      self.maxTokens = maxTokens
+    }
+  }
+
+  static let url = URL(string: "https://api.anthropic.com/v1/messages")
+  static let apiVersion = "2026-10-21"
+  static let betas = "thinking-display-updates-2026-08-18,server-side-fallback-2026-07-01"
+
+  static let computerToolset = ToolCall.computerToolset
+
+  /// Sosia's tools that the computer toolset stands in for (SPEC §7.4).
+  static let replacedByToolset: Set<String> = ["screenshot", "click", "type", "key", "scroll"]
+
+  /// Toolset members switched off: each would move or hold the user's real pointer or keys, which Sosia never does
+  /// (research §4.2).
+  static let membersOff = ["mouse_move", "left_mouse_down", "left_mouse_up", "cursor_position", "hold_key"]
+
+  /// The tools entry: Sosia's own tools in the host's order, then the computer toolset. Built once per brain, so
+  /// it is the same bytes on every request and stays cached.
+  static func tools(_ specs: [ToolSpec]) -> [JSONValue] {
+    let own: [JSONValue] = specs.filter { !replacedByToolset.contains($0.name) }.map { spec in
+      ["name": .string(spec.name), "description": .string(spec.description), "input_schema": spec.inputSchema]
+    }
+    let configs = Dictionary(uniqueKeysWithValues: membersOff.map { ($0, ["enabled": false] as JSONValue) })
+    return own + [["type": "computer_toolset_20260801", "configs": .object(configs)]]
+  }
+
+  /// The request body. No `temperature`, `top_p` or `top_k` (refused on this API version), no `tool_choice`
+  /// (forcing it is refused on Opus 5.5) and no prefill.
+  static func body(settings: Settings, system: String, tools: [JSONValue], messages: [JSONValue]) -> JSONValue {
+    var body: [String: JSONValue] = [
+      "model": .string(settings.model),
+      "max_tokens": .number(Double(settings.maxTokens)),
+      "stream": true,
+      "thinking": ["type": "adaptive", "display": "updates"],
+      "output_config": ["effort": .string(settings.effort)],
+      "system": [["type": "text", "text": .string(system), "cache_control": ["type": "ephemeral"]]],
+      "tools": .array(tools),
+      "messages": .array(messages),
+      "cache_control": ["type": "ephemeral"],
+      "fallbacks": "default",
+    ]
+    if settings.fast { body["speed"] = "fast" }
+    return .object(body)
+  }
+
+  /// The headers, without the key.
+  static let headers: [String: String] = [
+    "anthropic-version": apiVersion,
+    "anthropic-beta": betas,
+    "content-type": "application/json",
+    "accept": "text/event-stream",
+  ]
+}

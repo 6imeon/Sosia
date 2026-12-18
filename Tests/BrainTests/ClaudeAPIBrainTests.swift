@@ -1,0 +1,438 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import Brain
+
+@Suite(.timeLimit(.minutes(1)))
+struct ClaudeAPIBrainTests {
+  private func brain(
+    _ transport: FakeMessages, host: APITestHost = APITestHost(), key: String? = "test-key", maxRounds: Int = 25
+  ) -> ClaudeAPIBrain {
+    ClaudeAPIBrain(
+      configuration: .init(maxRounds: maxRounds, retryDelays: [.zero, .zero, .zero]), host: host,
+      systemPrompt: "Be brief.", key: { key }, transport: transport)
+  }
+
+  /// The content of the last user message of request `index`.
+  private func lastUser(_ transport: FakeMessages, _ index: Int) -> [JSONValue] {
+    transport.messages(index).last { $0["role"] == "user" }?["content"]?.array ?? []
+  }
+
+  // MARK: - Words
+
+  @Test func wordsAndNotesStreamThenTheTurnCompletes() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.thinking(0, "Checking.") + SSE.text(1, ["It's ", "sunny."]) + SSE.end("end_turn"))
+    ])
+    let events = await collect(brain(transport).send(TurnInput(text: "Weather?", note: "Voice conversation.")))
+    #expect(words(events) == "Checking. It's sunny.")
+    #expect(events.last == .done(.completed))
+    #expect(transport.keys == ["test-key"])
+    let body = try #require(transport.bodies.first)
+    #expect(body["system"]?.array?.first?["text"] == "Be brief.")
+    #expect(lastUser(transport, 0).map { $0["text"]?.string } == ["[Voice conversation.]", "Weather?"])
+  }
+
+  @Test func aSecondTurnSendsTheWholeConversationUnchanged() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.thinking(0, "") + SSE.text(1, ["One."]) + SSE.end("end_turn")), .ok(SSE.reply("Two.")),
+    ])
+    let brain = brain(transport)
+    _ = await collect(brain.send(TurnInput(text: "First")))
+    _ = await collect(brain.send(TurnInput(text: "Second")))
+    let first = transport.messages(0)
+    let second = transport.messages(1)
+    #expect(second.count == 3)
+    #expect(Array(second.prefix(first.count)) == first)
+    #expect(second[1]["content"]?.array?.first == ["type": "thinking", "thinking": "", "signature": "sig"])
+  }
+
+  // MARK: - Tools
+
+  @Test func aToolRoundTripAnswersEveryCallInOrderAndAddsAScreenshot() async throws {
+    let transport = FakeMessages([
+      .ok(
+        SSE.start() + SSE.thinking(0, "Clicking.")
+          + SSE.toolUse(1, id: "t1", name: "left_click", input: ["coordinate": [10, 20]], toolset: "computer")
+          + SSE.toolUse(2, id: "t2", name: "ui_act", input: ["id": "e3", "action": "press", "because": "user"])
+          + SSE.end("tool_use")),
+      .ok(SSE.reply("Done.")),
+    ])
+    let host = APITestHost()
+    let events = await collect(brain(transport, host: host).send(TurnInput(text: "Click it")))
+    #expect(events.last == .done(.completed))
+    #expect(words(events) == "Clicking. Done.")
+    #expect(host.received.map(\.name) == ["left_click", "ui_act", "screenshot"])
+    #expect(host.received.map(\.toolset) == ["computer", nil, "computer"])
+    #expect(host.received[0].arguments == ["coordinate": [10, 20]])
+    let started = events.compactMap {
+      if case .toolStarted(let call, let summary) = $0 { (call.id, summary) } else { nil }
+    }
+    #expect(started.map { $0.0 } == ["t1", "t2"])
+    #expect(started.first?.1 == "Doing left_click")
+    #expect(events.contains(.toolFinished(id: "t1", ok: true)))
+
+    let results = lastUser(transport, 1)
+    #expect(results.map { $0["tool_use_id"]?.string } == ["t1", "t2"])
+    #expect(results[0]["toolset_name"] == "computer")
+    #expect(results[1]["toolset_name"] == nil)
+    // The screenshot goes on the last result, as base64.
+    let last = try #require(results[1]["content"]?.array)
+    #expect(last.map { $0["type"]?.string } == ["text", "image"])
+    #expect(last[1]["source"]?["data"] == .string(Data([1, 2, 3]).base64EncodedString()))
+    // The assistant's response went back with the toolset name kept.
+    let assistant = try #require(transport.messages(1)[1]["content"]?.array)
+    #expect(assistant[1]["toolset_name"] == "computer")
+  }
+
+  @Test func noScreenshotIsAddedWhenTheBatchEndsOnOne() async throws {
+    let transport = FakeMessages([
+      .ok(
+        SSE.start() + SSE.toolUse(0, id: "t1", name: "type", input: ["text": "hi"], toolset: "computer")
+          + SSE.toolUse(1, id: "t2", name: "screenshot", input: [:], toolset: "computer") + SSE.end("tool_use")),
+      .ok(SSE.reply("Done.")),
+    ])
+    let host = APITestHost()
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Type hi")))
+    #expect(host.received.map(\.name) == ["type", "screenshot"])
+  }
+
+  @Test func aBatchThatOnlyLooksGetsNoScreenshot() async throws {
+    let transport = FakeMessages([
+      .ok(
+        SSE.start() + SSE.toolUse(0, id: "t1", name: "zoom", input: ["region": [0, 0, 9, 9]], toolset: "computer")
+          + SSE.toolUse(1, id: "t2", name: "ui_snapshot", input: [:]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Done.")),
+    ])
+    let host = APITestHost()
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Look closer")))
+    #expect(host.received.map(\.name) == ["zoom", "ui_snapshot"])
+  }
+
+  @Test func sosiaToolsAloneGetNoScreenshot() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Done.")),
+    ])
+    let host = APITestHost()
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Look")))
+    #expect(host.received.map(\.name) == ["ui_snapshot"])
+  }
+
+  @Test func aFailedStepEndsTheBatch() async throws {
+    let transport = FakeMessages([
+      .ok(
+        SSE.start()
+          + SSE.toolUse(0, id: "t1", name: "left_click", input: ["coordinate": [1, 2]], toolset: "computer")
+          + SSE.toolUse(1, id: "t2", name: "type", input: ["text": "x"], toolset: "computer")
+          + SSE.toolUse(2, id: "t3", name: "ui_act", input: ["id": "e1"]) + SSE.end("tool_use")),
+      .ok(SSE.reply("It didn't work.")),
+    ])
+    let host = APITestHost { _ in .error("covered") }
+    let events = await collect(brain(transport, host: host).send(TurnInput(text: "Do it")))
+    #expect(events.last == .done(.completed))
+    #expect(host.received.map(\.name) == ["left_click", "screenshot"])
+    #expect(events.contains(.toolFinished(id: "t1", ok: false)))
+    let results = lastUser(transport, 1)
+    #expect(results[0]["is_error"] == true)
+    #expect(results[1] == History.notExecuted(id: "t2", toolset: "computer"))
+    #expect(results[2]["is_error"] == nil)
+    #expect(
+      results[2]["content"]?.array?.first?["text"]
+        == .string(
+          ToolResult.skipped.content.first.map {
+            if case .text(let text) = $0 { text } else { "" }
+          } ?? ""))
+  }
+
+  @Test func aDeclinedComputerActionIsMarkedAsAnError() async throws {
+    let transport = FakeMessages([
+      .ok(
+        SSE.start()
+          + SSE.toolUse(0, id: "t1", name: "left_click", input: ["coordinate": [1, 2]], toolset: "computer")
+          + SSE.end("tool_use")),
+      .ok(SSE.reply("Okay.")),
+    ])
+    let host = APITestHost { _ in .notDone("cancelled_by_user") }
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Click")))
+    #expect(lastUser(transport, 1)[0]["is_error"] == true)
+  }
+
+  @Test func anUnknownToolOrBadInputIsAnsweredWithAnError() async throws {
+    var lines = SSE.start() + SSE.toolUse(0, id: "t1", name: "format_disk", input: [:])
+    lines += SSE.event(
+      "content_block_start",
+      [
+        "type": "content_block_start", "index": 1,
+        "content_block": ["type": "tool_use", "id": "t2", "name": "ui_act", "input": [:]],
+      ])
+    lines += SSE.event(
+      "content_block_delta",
+      ["type": "content_block_delta", "index": 1, "delta": ["type": "input_json_delta", "partial_json": "{bad"]])
+    lines += SSE.stop(1) + SSE.end("tool_use")
+    let transport = FakeMessages([.ok(lines), .ok(SSE.reply("Sorry."))])
+    let host = APITestHost()
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Go")))
+    #expect(host.received.isEmpty)
+    let results = lastUser(transport, 1)
+    #expect(results.map { $0["is_error"] } == [true, nil])
+    #expect(results.count == 2)
+  }
+
+  @Test func pathAToolsAreNotRunWhenTheModelNamesThem() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "click", input: ["x": 1, "y": 2]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Sorry.")),
+    ])
+    let host = APITestHost()
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Go")))
+    #expect(host.received.isEmpty)
+    #expect(lastUser(transport, 1).first?["is_error"] == true)
+  }
+
+  @Test func tooManyRoundsStopsAndOwesTheCalls() async throws {
+    let round = SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:]) + SSE.end("tool_use")
+    let transport = FakeMessages([.ok(round), .ok(round), .ok(SSE.reply("Okay."))])
+    let host = APITestHost()
+    let brain = brain(transport, host: host, maxRounds: 2)
+    let events = await collect(brain.send(TurnInput(text: "Go")))
+    #expect(events.last == .done(.failed(APIWords.tooManySteps)))
+    #expect(host.received.count == 1)
+    _ = await collect(brain.send(TurnInput(text: "Carry on")))
+    let next = lastUser(transport, 2)
+    #expect(next.first?["type"] == "tool_result")
+    #expect(next.first?["is_error"] == true)
+    #expect(next.last?["text"] == "Carry on")
+  }
+
+  @Test func aToolCallCutOffByMaxTokensIsAnsweredNextTurn() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:]) + SSE.end("max_tokens")),
+      .ok(SSE.reply("Hi.")),
+    ])
+    let host = APITestHost()
+    let brain = brain(transport, host: host)
+    #expect(await collect(brain.send(TurnInput(text: "Go"))).last == .done(.completed))
+    #expect(host.received.isEmpty)
+    _ = await collect(brain.send(TurnInput(text: "Again")))
+    #expect(lastUser(transport, 1).map { $0["type"]?.string } == ["tool_result", "text"])
+  }
+
+  @Test func pauseTurnCountsTowardTheLimit() async throws {
+    let pause = SSE.start() + SSE.text(0, ["Working."]) + SSE.end("pause_turn")
+    let transport = FakeMessages([.ok(pause), .ok(pause), .ok(SSE.reply("Done."))])
+    let events = await collect(brain(transport, maxRounds: 2).send(TurnInput(text: "Go")))
+    #expect(events.last == .done(.failed(APIWords.tooManySteps)))
+    #expect(transport.bodies.count == 2)
+  }
+
+  @Test func aToolUseStopWithoutACallEndsTheTurn() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.text(0, ["Hmm."]) + SSE.end("tool_use")), .ok(SSE.reply("Next.")),
+    ])
+    let brain = brain(transport)
+    #expect(await collect(brain.send(TurnInput(text: "Go"))).last == .done(.completed))
+    #expect(transport.bodies.count == 1)
+    _ = await collect(brain.send(TurnInput(text: "Again")))
+    #expect(transport.messages(1).last?["role"] == "user")
+  }
+
+  @Test func pauseTurnAsksAgain() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.text(0, ["Working."]) + SSE.end("pause_turn")), .ok(SSE.reply("Done.")),
+    ])
+    let events = await collect(brain(transport).send(TurnInput(text: "Go")))
+    #expect(events.last == .done(.completed))
+    #expect(transport.bodies.count == 2)
+    #expect(transport.messages(1).last?["role"] == "assistant")
+  }
+
+  // MARK: - Ends
+
+  @Test func aRefusalEndsTheTurnAndItsPartialIsNotKept() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.text(0, ["I can"]) + SSE.end("refusal")), .ok(SSE.reply("Sure.")),
+    ])
+    let brain = brain(transport)
+    #expect(await collect(brain.send(TurnInput(text: "Bad"))).last == .done(.refused))
+    _ = await collect(brain.send(TurnInput(text: "Good")))
+    let messages = transport.messages(1)
+    #expect(messages.count == 1)
+    #expect(messages[0]["content"]?.array?.map { $0["text"]?.string } == ["Bad", "Good"])
+  }
+
+  @Test func busyIsRetriedAndSaysSo() async throws {
+    let transport = FakeMessages([
+      .status(529, body: #"{"type":"error","error":{"type":"overloaded_error"}}"#), .offline,
+      .ok(SSE.start() + SSE.error("overloaded_error")), .ok(SSE.reply("Hi.")),
+    ])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events.filter { if case .retrying = $0 { true } else { false } }.count == 3)
+    #expect(events.contains(.retrying(attempt: 3)))
+    #expect(events.last == .done(.completed))
+    #expect(transport.bodies.count == 4)
+  }
+
+  @Test func retriesStopAfterThree() async throws {
+    let transport = FakeMessages(Array(repeating: .status(503), count: 5))
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events.last == .done(.failed(APIWords.busy)))
+    #expect(transport.bodies.count == 4)
+  }
+
+  @Test func nothingIsRetriedOnceWordsWereSaid() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.text(0, ["Half"]) + SSE.error("overloaded_error")), .ok(SSE.reply("Again.")),
+    ])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events.last == .done(.failed(APIWords.busy)))
+    #expect(transport.bodies.count == 1)
+  }
+
+  @Test func aRefusedKeyFailsInPlainWords() async throws {
+    let transport = FakeMessages([.status(401, body: #"{"type":"error","error":{"type":"authentication_error"}}"#)])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events == [.done(.failed(APIWords.keyRefused))])
+    #expect(transport.bodies.count == 1)
+  }
+
+  @Test func aRefusedKeyMidStreamFailsInPlainWords() async throws {
+    let transport = FakeMessages([.ok(SSE.start() + SSE.error("authentication_error")), .ok(SSE.reply("Hi."))])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events.last == .done(.failed(APIWords.keyRefused)))
+    #expect(transport.bodies.count == 1)
+  }
+
+  @Test func aLongRetryAfterFailsAtOnce() async throws {
+    let transport = FakeMessages([.status(429, retryAfter: .seconds(60)), .ok(SSE.reply("Hi."))])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events == [.done(.failed(APIWords.failure(status: 429)))])
+    #expect(transport.bodies.count == 1)
+  }
+
+  @Test func theKeyIsReadForEachRequest() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Done.")),
+    ])
+    let reads = Mutex(0)
+    let brain = ClaudeAPIBrain(
+      host: APITestHost(), systemPrompt: "Be brief.",
+      key: {
+        reads.withLock { $0 += 1 }
+        return "test-key"
+      }, transport: transport)
+    #expect(await collect(brain.send(TurnInput(text: "Look"))).last == .done(.completed))
+    #expect(reads.withLock { $0 } == 2)
+  }
+
+  @Test func aBadRequestIsNotRetried() async throws {
+    let transport = FakeMessages([.status(400), .ok(SSE.reply("Hi."))])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    #expect(events.last == .done(.failed(APIWords.failure(status: 400))))
+    #expect(transport.bodies.count == 1)
+  }
+
+  @Test func withoutAKeyTheFirstTurnSaysSo() async throws {
+    let transport = FakeMessages([])
+    let events = await collect(brain(transport, key: nil).send(TurnInput(text: "Hello")))
+    #expect(events == [.done(.failed(APIWords.noKey))])
+    #expect(transport.bodies.isEmpty)
+  }
+
+  // MARK: - Interrupt
+
+  @Test func anInterruptMidStreamDropsTheResponse() async throws {
+    let transport = FakeMessages([.hang(SSE.start() + SSE.text(0, ["Long"])), .ok(SSE.reply("Okay."))])
+    let brain = brain(transport)
+    let events = await collectActing(brain.send(TurnInput(text: "Talk")), when: { $0 == .words("Long") }) {
+      await brain.interrupt()
+    }
+    #expect(events.last == .done(.interrupted))
+    _ = await collect(brain.send(TurnInput(text: "Stop", note: "Your previous response was interrupted.")))
+    let messages = transport.messages(1)
+    #expect(messages.count == 1)
+    #expect(messages[0]["content"]?.array?.last?["text"] == "Stop")
+  }
+
+  @Test func anInterruptMidToolsOwesTheirResults() async throws {
+    let transport = FakeMessages([
+      .ok(
+        SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:])
+          + SSE.toolUse(1, id: "t2", name: "ui_act", input: ["id": "e1"])
+          + SSE.toolUse(2, id: "t3", name: "ui_act", input: ["id": "e2"]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Okay.")),
+    ])
+    let cancelled = Mutex(false)
+    let host = APITestHost { call in
+      guard call.name == "ui_act" else { return .text("snapshot") }
+      try? await Task.sleep(for: .seconds(30))
+      if Task.isCancelled { cancelled.withLock { $0 = true } }
+      return .text("late")
+    }
+    let brain = brain(transport, host: host)
+    let events = await collectActing(
+      brain.send(TurnInput(text: "Go")),
+      when: { if case .toolStarted(let call, _) = $0 { call.id == "t2" } else { false } }
+    ) { await brain.interrupt() }
+    #expect(events.last == .done(.interrupted))
+    #expect(events.contains(.toolFinished(id: "t2", ok: false)))
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(cancelled.withLock { $0 })
+    _ = await collect(brain.send(TurnInput(text: "Next")))
+    let next = lastUser(transport, 1)
+    #expect(next.map { $0["tool_use_id"]?.string } == ["t1", "t2", "t3", nil])
+    #expect(next[0]["is_error"] == nil)
+    #expect(next[1]["is_error"] == true)
+    // The running call may have acted; the one after it never began.
+    #expect(next[1]["content"]?.array?.first?["text"] == .string(APIWords.interruptedWhileRunning))
+    #expect(next[2]["content"]?.array?.first?["text"] == .string(APIWords.interrupted))
+    // The late result never arrives in history.
+    #expect(!transport.messages(1).description.contains("late"))
+  }
+
+  @Test func onlyTheNewestSendRuns() async throws {
+    let transport = FakeMessages([.hang(SSE.start()), .ok(SSE.reply("Second."))])
+    let brain = brain(transport)
+    let first = brain.send(TurnInput(text: "One"))
+    try await Task.sleep(for: .milliseconds(50))
+    let second = brain.send(TurnInput(text: "Two"))
+    let (a, b) = await (collect(first), collect(second))
+    #expect(a.last == .done(.interrupted))
+    #expect(b.last == .done(.completed))
+    #expect(words(b) == "Second.")
+  }
+
+  @Test func afterShutdownSendsEndAtOnce() async throws {
+    let transport = FakeMessages([])
+    let brain = brain(transport)
+    await brain.shutdown()
+    #expect(await collect(brain.send(TurnInput(text: "Hi"))) == [.done(.interrupted)])
+    await #expect(throws: BrainFailure.self) { try await brain.prepare() }
+    #expect(transport.bodies.isEmpty)
+  }
+
+  @Test func theBundledPromptHasBothParts() throws {
+    let prompt = try ClaudeAPIBrain.bundledSystemPrompt()
+    #expect(prompt.contains("You are Sosia"))
+    #expect(prompt.contains("computer tools"))
+  }
+}
+
+/// Collects a turn, calling `act` once, on the first event that matches.
+private func collectActing(
+  _ stream: AsyncStream<BrainEvent>, when matches: @escaping (BrainEvent) -> Bool,
+  act: @escaping @Sendable () async -> Void
+) async -> [BrainEvent] {
+  var events: [BrainEvent] = []
+  var acted = false
+  for await event in stream {
+    events.append(event)
+    if !acted, matches(event) {
+      acted = true
+      Task { await act() }
+    }
+  }
+  return events
+}

@@ -64,9 +64,7 @@ struct McpServer: Sendable {
 
   /// The answer for a call that was queued behind one that didn't go through, and wasn't run.
   static func skipped(id: JSONValue?) -> Response {
-    let result = ToolResult.notDone(
-      "skipped: an earlier step in this batch didn't go through, so this one wasn't run; look again before going on")
-    return Response(message: envelope(id: id, "result", encode(result)), ok: false, endsBatch: true)
+    Response(message: envelope(id: id, "result", encode(.skipped)), ok: false, endsBatch: true)
   }
 
   private func run(_ call: ToolCall) async -> ToolResult {

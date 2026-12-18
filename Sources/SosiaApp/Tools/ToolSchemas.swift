@@ -94,9 +94,12 @@ nonisolated enum ToolSchemas {
           "summary": ["type": "string", "maxLength": 120],
           "risk": ["type": "string", "enum": ["send", "delete", "pay", "submit", "install", "settings", "other"]],
           "action": [
-            "type": "object", "description": "One ui_act, click, key or type call to run on Return",
+            "type": "object",
+            "description":
+              "One ui_act, click, key or type call to run on Return. With Claude's computer tools: tool computer, args {action, ...that action's input}",
             "properties": [
-              "tool": ["type": "string", "enum": ["ui_act", "click", "key", "type"]], "args": ["type": "object"],
+              "tool": ["type": "string", "enum": ["ui_act", "click", "key", "type", "computer"]],
+              "args": ["type": "object"],
             ],
             "required": ["tool", "args"],
           ],

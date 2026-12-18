@@ -1,0 +1,485 @@
+import Foundation
+import Synchronization
+import os
+
+/// Path B: the Claude Messages API, with Claude's computer toolset beside Sosia's own tools (SPEC §7.1, §7.4;
+/// docs/research/claude-api-brain.md). Sosia keeps the conversation. Every tool call, computer actions included,
+/// goes to the `ToolHost`, so the gate, rules, confirm row, Stop and action log apply to all of them.
+public actor ClaudeAPIBrain: Brain {
+  public struct Configuration: Sendable {
+    public var model: String
+    public var effort: String
+    public var fast: Bool
+    public var maxTokens: Int
+    /// Model requests in one turn, tool rounds included, before Sosia stops and asks.
+    public var maxRounds: Int
+    /// The waits before each retry, when the API doesn't say how long. Their count is the number of retries.
+    public var retryDelays: [Duration]
+
+    public init(
+      model: String = "claude-opus-5-5", effort: String = "low", fast: Bool = false, maxTokens: Int = 16_000,
+      maxRounds: Int = 25, retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)]
+    ) {
+      self.model = model
+      self.effort = effort
+      self.fast = fast
+      self.maxTokens = maxTokens
+      self.maxRounds = maxRounds
+      self.retryDelays = retryDelays
+    }
+  }
+
+  /// Reads the API key from the Keychain, for one request. Nil when none is saved. Called off the actor.
+  public typealias KeySource = @Sendable () -> String?
+
+  static let log = Logger(subsystem: "app.sosia", category: "brain-api")
+
+  private let configuration: Configuration
+  private let host: any ToolHost
+  private let system: String
+  private let key: KeySource
+  private let transport: any MessagesTransport
+  /// Built once, so the tool list is the same bytes on every request and stays cached (research §6).
+  private let tools: [JSONValue]
+  private let toolNames: Set<String>
+
+  // Sends, numbered in `send` itself, as on Path A: only the newest runs.
+  private struct Sends {
+    var issued = 0
+    var abandoned: Set<Int> = []
+  }
+
+  private let sends = Mutex(Sends())
+  private var stoppedThrough = 0
+  private var closed = false
+
+  private var history = History()
+  /// Tool results the last turn still owes, sent first in the next user message (research §5).
+  private var owed: [JSONValue] = []
+
+  private struct Turn {
+    let sequence: Int
+    let continuation: AsyncStream<BrainEvent>.Continuation
+    var task: Task<Void, Never>?
+  }
+
+  private var turn: Turn?
+  /// The turn's last words didn't end in a space, so the next response's first words need one.
+  private var wordsNeedSpace = false
+
+  /// The tool calls of the response being answered, and the results so far, so an interrupt can answer the rest.
+  private struct Batch {
+    let uses: [ToolUse]
+    var results: [JSONValue?]
+    /// The call running now.
+    var running: String?
+  }
+
+  private var batch: Batch?
+
+  public init(
+    configuration: Configuration = Configuration(), host: any ToolHost, systemPrompt: String, key: @escaping KeySource,
+    transport: any MessagesTransport = URLSessionMessagesTransport()
+  ) {
+    self.configuration = configuration
+    self.host = host
+    self.system = systemPrompt
+    self.key = key
+    self.transport = transport
+    tools = MessagesRequest.tools(host.tools)
+    toolNames = Set(host.tools.map(\.name)).subtracting(MessagesRequest.replacedByToolset)
+  }
+
+  /// Path A's prompt with Path B's addition.
+  public static func bundledSystemPrompt() throws -> String {
+    guard let url = Bundle.module.url(forResource: "system-api", withExtension: "md") else {
+      throw BrainFailure("The brain's system prompt is missing from the app.")
+    }
+    return try BrainFolder.bundledSystemPrompt() + "\n" + String(contentsOf: url, encoding: .utf8)
+  }
+
+  // MARK: - Brain
+
+  /// Nothing to start: each turn is one HTTPS request.
+  public func prepare() async throws {
+    guard !closed else { throw BrainFailure(APIWords.closed) }
+  }
+
+  public nonisolated func send(_ input: TurnInput) -> AsyncStream<BrainEvent> {
+    let (stream, continuation) = AsyncStream<BrainEvent>.makeStream()
+    let sequence = sends.withLock { sends in
+      sends.issued += 1
+      return sends.issued
+    }
+    // Holds the brain until `.done`, as on Path A; the stream drops this closure when it ends.
+    continuation.onTermination = { reason in
+      guard case .cancelled = reason else { return }
+      self.sends.withLock { _ = $0.abandoned.insert(sequence) }
+      Task { await self.stopIfRunning(sequence) }
+    }
+    Task { await self.begin(input, sequence: sequence, continuation: continuation) }
+    return stream
+  }
+
+  public func interrupt() async {
+    stoppedThrough = sends.withLock { $0.issued }
+    stopCurrentTurn()
+  }
+
+  public func shutdown() async {
+    closed = true
+    stoppedThrough = sends.withLock { $0.issued }
+    stopCurrentTurn()
+  }
+
+  // MARK: - Turns
+
+  private func wanted(_ sequence: Int) -> Bool {
+    guard !closed, sequence > stoppedThrough else { return false }
+    return sends.withLock { $0.issued == sequence && !$0.abandoned.contains(sequence) }
+  }
+
+  private func begin(_ input: TurnInput, sequence: Int, continuation: AsyncStream<BrainEvent>.Continuation) {
+    guard wanted(sequence) else {
+      continuation.yield(.done(.interrupted))
+      continuation.finish()
+      sends.withLock { _ = $0.abandoned.remove(sequence) }
+      return
+    }
+    stopCurrentTurn()
+    turn = Turn(sequence: sequence, continuation: continuation)
+    turn?.task = Task { await self.run(input, sequence: sequence) }
+  }
+
+  private func stopIfRunning(_ sequence: Int) {
+    if turn?.sequence == sequence { stopCurrentTurn() }
+  }
+
+  /// Stops the running turn at once: its request and tools are cancelled, and the calls it owes are answered in
+  /// the next turn. Nothing waits for the model (SPEC §11).
+  private func stopCurrentTurn() {
+    guard let current = turn else { return }
+    Self.log.info("interrupt")
+    current.task?.cancel()
+    if let batch {
+      for (index, use) in batch.uses.enumerated() {
+        // The running call may already have acted, so the model is told to look before doing it again.
+        let words = use.id == batch.running ? APIWords.interruptedWhileRunning : APIWords.interrupted
+        owed.append(batch.results[index] ?? use.notRun(words))
+      }
+      if let running = batch.running { current.continuation.yield(.toolFinished(id: running, ok: false)) }
+      self.batch = nil
+    }
+    endTurn(.interrupted)
+  }
+
+  private func isCurrent(_ sequence: Int) -> Bool {
+    turn?.sequence == sequence && !Task.isCancelled
+  }
+
+  private func emit(_ event: BrainEvent) {
+    turn?.continuation.yield(event)
+  }
+
+  private func endTurn(_ end: TurnEnd) {
+    guard let current = turn else { return }
+    turn = nil
+    batch = nil
+    current.continuation.yield(.done(end))
+    current.continuation.finish()
+    sends.withLock { _ = $0.abandoned.remove(current.sequence) }
+  }
+
+  // MARK: - One turn
+
+  private func run(_ input: TurnInput, sequence: Int) async {
+    // Stopped before it began: the stop has ended it, and its words mustn't reach the history.
+    guard isCurrent(sequence) else { return }
+    guard ClaudeCli.isFullModelID(configuration.model) else {
+      Self.log.error("the model setting is not a full model id")
+      return endTurn(.failed(PlanWords.notAModelID))
+    }
+    history.appendUser(History.userTurn(input, owed: owed))
+    owed = []
+    wordsNeedSpace = false
+    var rounds = 0
+    while isCurrent(sequence) {
+      rounds += 1
+      let outcome = await respond(sequence: sequence)
+      guard isCurrent(sequence) else { return }
+      let response: ResponseReader.Response
+      switch outcome {
+      case .failed(let words): return endTurn(.failed(words))
+      case .response(let finished): response = finished
+      }
+      switch response.stopReason {
+      case "refusal":
+        // The partial isn't kept: the turn's user message stays last, and the next turn joins it (research §5).
+        Self.log.info("refused")
+        return endTurn(.refused)
+      case "tool_use":
+        history.appendAssistant(response.content)
+        let uses = ToolUse.all(in: History.echoed(response.content))
+        // Nothing to run: asking again would end the request on an assistant message, which the API refuses.
+        guard !uses.isEmpty else { return endTurn(.completed) }
+        guard rounds < configuration.maxRounds else {
+          owed = uses.map { $0.notRun(APIWords.notRunLimit) }
+          return endTurn(.failed(APIWords.tooManySteps))
+        }
+        let results = await runBatch(uses, invalid: response.invalidInputs, sequence: sequence)
+        guard isCurrent(sequence), let results else { return }
+        history.appendUser(results)
+      case "pause_turn":
+        history.appendAssistant(response.content)
+        guard rounds < configuration.maxRounds else { return endTurn(.failed(APIWords.tooManySteps)) }
+      default:
+        // `end_turn`, `max_tokens`, `stop_sequence` and anything new. A tool call cut short is answered next turn.
+        history.appendAssistant(response.content)
+        owed = ToolUse.all(in: History.echoed(response.content)).map { $0.notRun(APIWords.notRunCut) }
+        return endTurn(.completed)
+      }
+    }
+  }
+
+  private enum Outcome {
+    case response(ResponseReader.Response)
+    case failed(String)
+  }
+
+  /// One model request, retried while nothing has been said (research §8).
+  private func respond(sequence: Int) async -> Outcome {
+    var retries = 0
+    while true {
+      // Read for each request, off this actor: a Keychain prompt would otherwise hold up Stop (research §9).
+      let source = self.key
+      guard let key = await Task.detached(operation: { source() }).value, !key.isEmpty else {
+        Self.log.error("no API key")
+        return .failed(APIWords.noKey)
+      }
+      guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
+      let body = Data(
+        MessagesRequest.body(
+          settings: .init(
+            model: configuration.model, effort: configuration.effort, fast: configuration.fast,
+            maxTokens: configuration.maxTokens),
+          system: system, tools: tools, messages: history.messages
+        ).line.utf8)
+      var reader = ResponseReader(wordsNeedSpace: wordsNeedSpace)
+      var retryAfter: Duration?
+      var failure: String
+      do {
+        let reply = try await transport.post(body, key: key)
+        guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
+        if (200..<300).contains(reply.status) {
+          var parser = ServerSentEventParser()
+          for try await line in reply.lines {
+            guard let event = parser.add(line) else { continue }
+            try readEvent(event, into: &reader, sequence: sequence)
+          }
+          if let event = parser.finish() { try readEvent(event, into: &reader, sequence: sequence) }
+          guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
+          if reader.finished {
+            let usage = reader.usage
+            Self.log.info(
+              "response \(reader.stopReason ?? "none", privacy: .public): in \(usage.input) cached \(usage.cacheRead) written \(usage.cacheWrite) out \(usage.output)"
+            )
+            return .response(reader.response())
+          }
+          Self.log.error("the stream ended early")
+          failure = APIWords.lost
+        } else {
+          let type = await Self.errorType(reply.lines)
+          Self.log.error("HTTP \(reply.status) \(type ?? "unknown", privacy: .public)")
+          guard Self.retryable(status: reply.status) else { return .failed(APIWords.failure(status: reply.status)) }
+          retryAfter = reply.retryAfter
+          failure = APIWords.failure(status: reply.status)
+        }
+      } catch let error as APIErrorType {
+        Self.log.error("stream error \(error.type, privacy: .public)")
+        guard error.type == "overloaded_error" || error.type == "api_error" else {
+          return .failed(APIWords.failure(type: error.type))
+        }
+        failure = APIWords.busy
+      } catch {
+        if !isCurrent(sequence) { return .failed(APIWords.interrupted) }
+        Self.log.error("network: \(String(describing: type(of: error)), privacy: .public)")
+        failure = APIWords.lost
+      }
+      guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
+      // Never retried once words were said: the reply would start again.
+      guard !reader.spoke, retries < configuration.retryDelays.count else { return .failed(failure) }
+      // A long wait would leave the user in silence: better to say so now.
+      if let retryAfter, retryAfter > Self.longestWait { return .failed(failure) }
+      let wait = retryAfter ?? configuration.retryDelays[retries]
+      retries += 1
+      emit(.retrying(attempt: retries))
+      try? await Task.sleep(for: wait)
+      guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
+    }
+  }
+
+  private func readEvent(_ event: ServerSentEvent, into reader: inout ResponseReader, sequence: Int) throws {
+    try Task.checkCancellation()
+    for words in try reader.read(event) where isCurrent(sequence) {
+      wordsNeedSpace = !(words.last?.isWhitespace ?? true)
+      emit(.words(words))
+    }
+  }
+
+  /// The longest `retry-after` Sosia waits for in a turn.
+  static let longestWait = Duration.seconds(20)
+
+  static func retryable(status: Int) -> Bool {
+    [408, 429, 500, 502, 503, 504, 529].contains(status)
+  }
+
+  /// The `error.type` of an error body. The message is never read: it can quote the request.
+  static func errorType(_ lines: AsyncThrowingStream<String, any Error>) async -> String? {
+    var text = ""
+    do {
+      for try await line in lines {
+        text += line
+        if text.utf8.count > 65_536 { break }
+      }
+    } catch {
+      return nil
+    }
+    return JSONValue.parse(text)?["error"]?["type"]?.string
+  }
+
+  // MARK: - Tools
+
+  /// Runs a response's tool calls in order (research §4.2). Returns their results, or nil if the turn was stopped
+  /// meanwhile (the interrupt has answered them).
+  private func runBatch(_ uses: [ToolUse], invalid: Set<String>, sequence: Int) async -> [JSONValue]? {
+    batch = Batch(uses: uses, results: Array(repeating: nil, count: uses.count))
+    var failed = false
+    var acted = false
+    for (index, use) in uses.enumerated() {
+      let result: JSONValue
+      if failed {
+        result =
+          use.isComputer
+          ? History.notExecuted(id: use.id, toolset: use.toolset)
+          : use.result(.skipped, endsBatch: true)
+      } else if invalid.contains(use.id) {
+        result = use.result(.error(APIWords.invalidInput), endsBatch: true)
+        failed = true
+      } else if !use.isComputer, !toolNames.contains(use.name) {
+        result = use.result(.error("There is no tool called \(use.name)."), endsBatch: true)
+        failed = true
+      } else {
+        let call = use.call
+        emit(.toolStarted(call, summary: host.summary(for: call)))
+        batch?.running = use.id
+        let outcome = await runTool(call)
+        guard isCurrent(sequence) else { return nil }
+        batch?.running = nil
+        emit(.toolFinished(id: use.id, ok: !outcome.isError))
+        if outcome.endsBatch { failed = true }
+        if use.isComputer, !Self.looks.contains(use.name) { acted = true }
+        result = use.result(outcome, endsBatch: outcome.endsBatch)
+      }
+      batch?.results[index] = result
+    }
+    guard var results = batch?.results.compactMap({ $0 }), results.count == uses.count else { return nil }
+    // The model sees where its actions left the screen without asking again (research §4.2), unless the last
+    // result already holds a picture: a look, or an acting tool whose snapshot was thin.
+    let lastHasImage = results.last?["content"]?.array?.contains { $0["type"] == "image" } ?? false
+    if acted, !lastHasImage, let last = uses.last {
+      let shot = await runTool(
+        ToolCall(id: "\(last.id)-after", name: "screenshot", arguments: [:], toolset: MessagesRequest.computerToolset))
+      guard isCurrent(sequence) else { return nil }
+      let images = shot.content.filter { if case .image = $0 { true } else { false } }
+      if !shot.isError, !images.isEmpty, case .object(var block) = results[results.count - 1],
+        let content = block["content"]?.array
+      {
+        block["content"] = .array(content + images.map(History.contentBlock))
+        results[results.count - 1] = .object(block)
+      }
+    }
+    batch = nil
+    return results
+  }
+
+  /// Computer members that only look, so need no picture after them.
+  static let looks: Set<String> = ["screenshot", "zoom"]
+
+  /// Runs one call off this actor, so a slow tool doesn't hold the brain, and cancels it with the turn.
+  private func runTool(_ call: ToolCall) async -> ToolResult {
+    let host = self.host
+    let task = Task.detached { await host.call(call) }
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+  }
+}
+
+/// A `tool_use` block from a response.
+struct ToolUse: Sendable, Equatable {
+  var id: String
+  var name: String
+  var input: JSONValue
+  var toolset: String?
+
+  var isComputer: Bool { toolset == MessagesRequest.computerToolset }
+  var call: ToolCall { ToolCall(id: id, name: name, arguments: input, toolset: toolset) }
+
+  static func all(in content: [JSONValue]) -> [ToolUse] {
+    content.compactMap { block in
+      guard block["type"]?.string == "tool_use", let id = block["id"]?.string, let name = block["name"]?.string
+      else { return nil }
+      return ToolUse(id: id, name: name, input: block["input"] ?? [:], toolset: block["toolset_name"]?.string)
+    }
+  }
+
+  /// The block answering this call. A computer action that didn't go through is marked as an error, so the model
+  /// knows the batch stopped there (research §4.2).
+  func result(_ result: ToolResult, endsBatch: Bool) -> JSONValue {
+    History.toolResult(
+      id: id, toolset: toolset, content: result.content, isError: result.isError || (isComputer && endsBatch))
+  }
+
+  func notRun(_ words: String) -> JSONValue {
+    History.toolResult(id: id, toolset: toolset, content: [.text(words)], isError: true)
+  }
+}
+
+/// Path B's failures, in plain words ready to speak.
+public enum APIWords {
+  public static let noKey =
+    "There's no Claude API key yet. Add one in Sosia's settings, or switch back to Claude Code."
+  public static let keyRefused = "The Claude API key was refused. Check it in Sosia's settings."
+  public static let busy = "Claude is busy right now. Please try again in a moment."
+  public static let lost = "I lost the connection to Claude. Please say that again."
+  public static let closed = "Claude has been shut down."
+  public static let tooManySteps =
+    "That took more steps than I take in one go. Say carry on if you want me to keep going."
+  static let interrupted = "interrupted_by_user: the user stopped this; it wasn't done"
+  static let interruptedWhileRunning =
+    "interrupted_by_user: the user stopped this while it ran; it may have happened, so look before doing it again"
+  static let notRunLimit = "Not run: Sosia's limit of steps in one turn was reached."
+  static let notRunCut = "Not run: the response was cut off before this call could run."
+  static let invalidInput = "The input wasn't valid JSON, so this wasn't run. Send the call again."
+
+  static func failure(status: Int) -> String {
+    switch status {
+    case 401, 403: keyRefused
+    case 429: "The Claude API's rate limit was reached. Please try again in a minute."
+    case 400, 413: "Claude couldn't take that request. Please try again, or start over by saying goodbye."
+    case 402: "The Claude API account has a billing problem."
+    default: busy
+    }
+  }
+
+  static func failure(type: String) -> String {
+    switch type {
+    case "authentication_error", "permission_error": keyRefused
+    case "rate_limit_error": failure(status: 429)
+    case "billing_error": failure(status: 402)
+    default: failure(status: 400)
+    }
+  }
+}

@@ -46,7 +46,8 @@ nonisolated struct ToolArgs {
 
   func int(_ key: String, in range: ClosedRange<Int>, default fallback: Int) throws(Bad) -> Int {
     guard let number = try number(key) else { return fallback }
-    guard number.rounded() == number, range.contains(Int(number)) else {
+    // Checked as a `Double` first: `Int(_:)` traps on a number too large for it.
+    guard number.rounded() == number, number >= Double(range.lowerBound), number <= Double(range.upperBound) else {
       throw Bad(words: "bad_args: \(key) must be a whole number from \(range.lowerBound) to \(range.upperBound)")
     }
     return Int(number)

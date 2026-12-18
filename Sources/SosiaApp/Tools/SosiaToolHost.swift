@@ -122,6 +122,17 @@ nonisolated final class SosiaToolHost: ToolHost {
   // MARK: - Calls
 
   func call(_ call: ToolCall) async -> ToolResult {
+    if call.toolset == ComputerToolset.name {
+      // Claude's computer toolset (Path B): translated into Sosia's own call, which then takes the usual path.
+      switch ComputerToolset.translate(call) {
+      case .call(let sosia): return await self.call(sosia)
+      case .refuse(let words): return .error(words)
+      case .wait(let duration):
+        try? await Task.sleep(for: duration)
+        if let halt = parts.stop.halted { return .notDone(halt.words) }
+        return .text("OK")
+      }
+    }
     guard let names = ToolSchemas.argumentNames[call.name] else { return .error("unknown_tool: \(call.name)") }
     do {
       let args = try ToolArgs(call.arguments, known: names)
@@ -149,6 +160,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   func summary(for call: ToolCall) -> String {
+    if call.toolset == ComputerToolset.name { return ComputerToolset.summary(call) { summary(for: $0) } }
     let args = call.arguments
     switch call.name {
     case "ui_snapshot", "screenshot": return "Looking"
@@ -647,10 +659,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     var shown = String(summary.prefix(120))
     var step: Step?
     if let action = try args.object("action") {
-      guard let tool = action["tool"]?.string, ["ui_act", "click", "key", "type"].contains(tool),
-        let names = ToolSchemas.argumentNames[tool]
-      else { throw Failure("bad_args: action.tool must be ui_act, click, key or type") }
-      let inner = try await self.step(tool, try ToolArgs(action["args"] ?? [:], known: names))
+      let (tool, arguments) = try Self.confirmable(action)
+      guard let names = ToolSchemas.argumentNames[tool] else { throw Failure("bad_args: unknown action.tool") }
+      let inner = try await self.step(tool, try ToolArgs(arguments, known: names))
       // A step the rules block is never offered.
       let verdict = RiskRules.evaluate(
         ProposedAction(inner.kind, target: inner.facts, because: inner.because), safetyContext())
@@ -685,6 +696,23 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     guard let step else { return .text("confirmed: the user pressed Return; go ahead with exactly what you described") }
     return await perform(step, approved: true)
+  }
+
+  /// The tool and arguments an `ask_confirm` action names. On Path B, `computer` carries one computer action, its
+  /// member in `args.action`, translated as when the model calls it directly.
+  nonisolated static func confirmable(_ action: JSONValue) throws -> (String, JSONValue) {
+    let tool = action["tool"]?.string
+    let arguments = action["args"] ?? [:]
+    if let tool, ["ui_act", "click", "key", "type"].contains(tool) { return (tool, arguments) }
+    guard tool == ComputerToolset.name, case .object(var input) = arguments, let member = input["action"]?.string
+    else { throw Failure("bad_args: action.tool must be ui_act, click, key, type or computer") }
+    input["action"] = nil
+    let call = ToolCall(id: "confirm", name: member, arguments: .object(input), toolset: ComputerToolset.name)
+    switch ComputerToolset.translate(call) {
+    case .call(let sosia) where ["click", "key", "type"].contains(sosia.name): return (sosia.name, sosia.arguments)
+    case .refuse(let words): throw Failure(words)
+    default: throw Failure("bad_args: a confirmed computer action is a click, drag, type or key")
+    }
   }
 
   private func withSnapshotAfterError(_ words: String, app: AppInfo?) async -> ToolResult {

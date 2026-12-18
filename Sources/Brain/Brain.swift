@@ -23,11 +23,18 @@ public struct ToolCall: Sendable, Equatable {
   public var id: String
   public var name: String
   public var arguments: JSONValue
+  /// The toolset the call belongs to: `computerToolset` for Claude's computer toolset on Path B (plan 09), nil
+  /// for Sosia's own tools.
+  public var toolset: String?
 
-  public init(id: String, name: String, arguments: JSONValue) {
+  /// The computer toolset's name on its `tool_use` blocks, results and calls.
+  public static let computerToolset = "computer"
+
+  public init(id: String, name: String, arguments: JSONValue, toolset: String? = nil) {
     self.id = id
     self.name = name
     self.arguments = arguments
+    self.toolset = toolset
   }
 }
 
@@ -57,6 +64,10 @@ public struct ToolResult: Sendable, Equatable {
   public static func error(_ text: String) -> ToolResult { ToolResult(content: [.text(text)], isError: true) }
   /// Words for the model about a step that didn't happen, though nothing went wrong (a "no", a halt).
   public static func notDone(_ text: String) -> ToolResult { ToolResult(content: [.text(text)], endsBatch: true) }
+
+  /// The answer for a call sent with a step that didn't go through, and so not run (docs/research/feel.md §3).
+  public static let skipped = ToolResult.notDone(
+    "skipped: an earlier step in this batch didn't go through, so this one wasn't run; look again before going on")
 }
 
 /// Sosia's tools. The brain never runs a tool itself: it asks the host, and the Safety gate lives inside the real

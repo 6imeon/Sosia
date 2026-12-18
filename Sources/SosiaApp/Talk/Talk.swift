@@ -21,6 +21,8 @@ final class Talk {
   private var listenerFailed = false
   /// Whether the user wants Sosia awake; wakes and sleeps run in order, each after the one before.
   private var wanted = false
+  /// The settings changed while awake: the brain is made again at the next sleep, so the next wake uses them.
+  private var brainStale = false
   private var last: Task<Void, Never>?
   /// The tools' own wakes and sleeps, in order, so a late wake can't leave the frame stream running while asleep.
   private var toolsLast: Task<Void, Never>?
@@ -31,17 +33,17 @@ final class Talk {
   let levels: () -> (mic: Float, playback: Float)
   private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
 
-  init(settings: SosiaSettings, overlay: Overlay) {
+  /// `store` is read again each time a brain is made. `settingsChanged` makes one again, so a change of brain
+  /// applies from the next wake.
+  init(store: SettingsStore, overlay: Overlay) {
+    let settings = store.settings
     let playback = Playback()
     self.overlay = overlay
     let tools = ToolKit(overlay: overlay)
     self.tools = tools
     voice = (VoiceChoice(rawValue: settings.voice) ?? .phonon).make()
-    var configuration = ClaudeCodeBrain.Configuration()
-    configuration.model = settings.model
-    configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
-    brain = LaunchingBrain { [configuration, host = tools.host] in
-      try await ClaudeCodeBrain.live(configuration: configuration, host: host)
+    brain = LaunchingBrain { [host = tools.host] in
+      try await Self.makeBrain(settings: await store.settings, host: host)
     }
     let speaker = SpeakQueue(voice: voice, playback: playback)
     let stop = tools.stop
@@ -54,6 +56,35 @@ final class Talk {
     let microphone = Microphone(playback: playback, inputs: inputs)
     self.microphone = microphone
     levels = { [level = microphone.level] in (level.value, playback.level.value) }
+  }
+
+  /// The brain the settings choose (SPEC §7.1): Claude Code on the Max plan, or the Claude API with the key from
+  /// the Keychain.
+  nonisolated static func makeBrain(settings: SosiaSettings, host: any ToolHost) async throws -> any Brain {
+    switch settings.brain {
+    case .claudeCode:
+      var configuration = ClaudeCodeBrain.Configuration()
+      configuration.model = settings.model
+      configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
+      return try await ClaudeCodeBrain.live(configuration: configuration, host: host)
+    case .claudeAPI:
+      var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fast)
+      if let effort = ClaudeCli.Effort(rawValue: settings.effort) { configuration.effort = effort.rawValue }
+      return ClaudeAPIBrain(
+        configuration: configuration, host: host, systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(),
+        key: { APIKeyStore.standard.read() })
+    }
+  }
+
+  /// A setting was saved. Asleep, the brain is made again now, warm for the next wake. Awake, the conversation
+  /// keeps its brain until it sleeps.
+  func settingsChanged() {
+    guard !wanted else {
+      brainStale = true
+      return
+    }
+    let brain = brain
+    Task.detached { await brain.startOver() }
   }
 
   /// Mute on the island. Muted, the listener drops what it has heard and hears nothing more.
@@ -123,8 +154,8 @@ final class Talk {
   }
 
   /// Stops speech and the brain at once, without waiting for a wake still under way (it may be asking for the
-  /// microphone), then turns the microphone off. A conversation that had turns gets a fresh, warm Claude for the next
-  /// wake.
+  /// microphone), then turns the microphone off. A conversation that had turns, or whose settings changed, gets a
+  /// fresh, warm Claude for the next wake.
   func sleep() {
     wanted = false
     muted = false
@@ -134,9 +165,10 @@ final class Talk {
     tools.warmer.sleep()
     let host = tools.host
     inToolsOrder { await host.sleep() }
-    let (conversation, brain) = (conversation, brain)
+    let (conversation, brain, stale) = (conversation, brain, brainStale)
+    brainStale = false
     Task {
-      if await conversation.sleep() { Task.detached { await brain.startOver() } }
+      if await conversation.sleep() || stale { Task.detached { await brain.startOver() } }
     }
     run { [self] in await microphone.stop() }
   }
