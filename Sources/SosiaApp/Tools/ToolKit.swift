@@ -1,0 +1,111 @@
+import AXKit
+import Eyes
+import Hands
+import Overlay
+import Safety
+
+/// Eyes, Hands and Safety put together for the talk loop (docs/plan/06-eyes-hands-safety.md).
+struct ToolKit {
+  let host: SosiaToolHost
+  let stop: StopController
+  let heard: SpokenWords
+  let presenter: ToolPresenter
+  let watcher: InputWatcher
+
+  init(overlay: Overlay) {
+    let ax = AXService()
+    let stop = StopController()
+    let excludedApps = Exclusions.all(adding: [])
+    let excluded: @Sendable () -> Set<String> = { excludedApps }
+    let snapshotter = Snapshotter(
+      ax: ax,
+      isRisky: { node, app in
+        RiskRules.wouldConfirmPress(
+          TargetFacts(
+            bundleID: app.bundleID, appName: app.name, role: node.axRole, label: node.label,
+            identifier: node.identifier))
+      }, excluded: excluded)
+    let presenter = ToolPresenter(overlay: overlay)
+    let broker = ConfirmBroker { request in presenter.present(request) }
+    presenter.broker = broker
+    let heard = SpokenWords()
+    let log = ActionLog(folder: ActionLog.standardFolder())
+    // The user's own input halts Sosia (SPEC §11): the tap's thread only flips the stop controller. Keys and clicks
+    // that answer a confirm question are not a takeover.
+    let watcher = InputWatcher { _ in
+      guard !broker.isAnswering, stop.userInput() else { return }
+      Task { await log.write(ActionLogEntry(kind: "pause_by_user", result: "paused")) }
+      Task { @MainActor in presenter.tookOver() }
+    }
+    let screen = SosiaToolHost.Screen(
+      point: { [weak overlay] point, label in overlay?.point(at: point, label: label) },
+      highlight: { [weak overlay] rect, label, sticky in overlay?.highlight(rect, label: label, sticky: sticky) },
+      clearMarks: { [weak overlay] in overlay?.clearMarks() },
+      needs: { need in presenter.needs(need) })
+    host = SosiaToolHost(
+      parts: SosiaToolHost.Parts(
+        ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
+        hands: Hands(
+          ax: ax, stop: stop,
+          usingPointer: { using in
+            if using { Task { @MainActor in presenter.usingPointer() } }
+          }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
+        willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen))
+    self.stop = stop
+    self.heard = heard
+    self.presenter = presenter
+    self.watcher = watcher
+  }
+}
+
+/// What the tools show and ask on the main actor: the confirm row, permission prompts and the paused notice.
+final class ToolPresenter {
+  private let overlay: Overlay
+  var broker: ConfirmBroker?
+  var conversation: Conversation?
+  private var asked: Set<PermissionKind> = []
+
+  init(overlay: Overlay) {
+    self.overlay = overlay
+  }
+
+  /// Shows a confirm question, or (nil) takes it away. Only the user's own Return or click answers yes.
+  func present(_ request: ConfirmRequest?) {
+    let conversation = conversation
+    Task { await conversation?.confirm(pending: request?.summary) }
+    guard let request else {
+      overlay.hideConfirm()
+      return
+    }
+    let card = ConfirmCard(summary: request.summary, button: request.button, frame: request.frame)
+    overlay.showConfirm(card) { [weak self] yes in
+      self?.broker?.answer(yes ? .confirmed : .cancelled, to: request.id)
+    }
+  }
+
+  /// A permission the tools need: the reason first, then the system's prompt, once per launch.
+  func needs(_ need: SosiaToolHost.Need) {
+    ask(need == .accessibility ? .accessibility : .screenRecording)
+  }
+
+  /// Input Monitoring, for noticing the user's own input, asked on the first wake that needs it.
+  func ask(_ kind: PermissionKind) {
+    guard Permissions.check(kind) != .granted, asked.insert(kind).inserted else { return }
+    let conversation = conversation
+    Task {
+      await conversation?.notice(kind.reason)
+      _ = await Permissions.request(kind)
+    }
+  }
+
+  func tookOver() {
+    let conversation = conversation
+    Task { await conversation?.notice(TalkWords.tookOver) }
+  }
+
+  /// A click or scroll is about to move the user's own pointer.
+  func usingPointer() {
+    let conversation = conversation
+    Task { await conversation?.notice(TalkWords.usingPointer) }
+  }
+}

@@ -8,7 +8,7 @@ enum PermissionKind: String, Codable, CaseIterable, Sendable {
   case microphone
   case screenRecording
   case accessibility
-  /// Not asked for: Sosia uses no event tap. Listed so `--diagnose` shows its state.
+  /// For the listen-only tap that notices your own mouse and keyboard while Sosia acts (plan 06).
   case inputMonitoring
 
   /// One line of why, shown before the system prompt.
@@ -17,7 +17,7 @@ enum PermissionKind: String, Codable, CaseIterable, Sendable {
     case .microphone: "Sosia listens only while it is awake, after you press the shortcut."
     case .screenRecording: "Sosia looks at the screen so it can see what you are asking about."
     case .accessibility: "Sosia reads and presses buttons in apps for you, and notices Esc twice to stop."
-    case .inputMonitoring: "Not needed."
+    case .inputMonitoring: "Sosia notices when you use the mouse or keyboard, so it stops and lets you take over."
     }
   }
 
@@ -73,7 +73,7 @@ enum Permissions {
       let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
       _ = AXIsProcessTrustedWithOptions(options)
     case .inputMonitoring:
-      break
+      _ = CGRequestListenEventAccess()
     }
     return check(kind)
   }

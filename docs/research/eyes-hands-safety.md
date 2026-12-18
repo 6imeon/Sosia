@@ -148,8 +148,9 @@ e1 window "…" [0,33,1512,949]
   (`nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }`). This compiles
   cleanly under Swift 6.4 (checked). The main actor is never blocked.
 - `AXUIElement` is **not** `Sendable` (checked against the Swift 6.4 SDK). Keep elements inside the actor;
-  return only `Sendable` value types (`UISnapshot`, `UINode`, `ElementRef` ids). `CGEvent` and `CGEventSource`
-  type-check as `Sendable`.
+  return only `Sendable` value types (`UISnapshot`, `UINode`, `ElementRef` ids). `CGEvent` type-checks as
+  `Sendable`. **Correction (plan 06):** `CGEventSource` does not in this SDK, so the event source is owned by the
+  `Hands` actor.
 - Change notifications (`AXObserver`) need a run loop. Run one `Thread` with a `CFRunLoop` for observers and
   the event tap (§4), and forward notifications into actors with `AsyncStream`.
 
@@ -625,7 +626,7 @@ Brain tool call ─► ToolRouter ─► SafetyGate.evaluate(ProposedAction, fac
 - `AXIsProcessTrusted()` **false**, `CGPreflightPostEventAccess()` **false**, `CGPreflightScreenCaptureAccess()`
   **true**, `CGPreflightListenEventAccess()` **true**, all for the responsible process (VS Code). So no tree
   was read and no Finder snapshot was timed. Nothing was prompted, clicked or typed.
-- `AXUIElement` is not `Sendable`; `CGEvent` and `CGEventSource` are; an actor with a `DispatchSerialQueue`
+- `AXUIElement` is not `Sendable`; `CGEvent` is, `CGEventSource` is not (corrected in plan 06); an actor with a `DispatchSerialQueue`
   executor compiles under Swift 6 language mode.
 - Downscale and encode timings in §6.3 (synthetic image; no screen was captured).
 - The fixture app sketch compiles (Swift 6 language mode, about 90 lines, 94 KB binary). It was not launched.

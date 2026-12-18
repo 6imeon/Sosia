@@ -26,6 +26,13 @@ public final class Overlay {
   /// Bumped on every wake and sleep, so an older fade's completion can't act on a newer state.
   private var generation = 0
   private var screenObserver: NSObjectProtocol?
+  private var marks: [Mark] = []
+  private var markSerial = 0
+  private var confirmPanel: ConfirmPanel?
+  /// The box round the target of the confirm on screen.
+  private var confirmMark: Int?
+  /// How long a mark stays unless it is sticky (research §9).
+  static let markLife: Duration = .seconds(8)
 
   public init() {
     model.onStop = { [weak self] in self?.onStop?() }
@@ -64,6 +71,8 @@ public final class Overlay {
     isAwake = false
     generation += 1
     let current = generation
+    hideConfirm()
+    clearMarks()
     setPhase(.idle)
     setCaption(nil)
     for panel in allPanels {
@@ -91,6 +100,103 @@ public final class Overlay {
     placeIsland(on: screen)
   }
 
+  // MARK: - Marks
+
+  /// Points at a Quartz point (origin top left of the primary screen). One pointer at a time.
+  public func point(at quartz: CGPoint, label: String?) {
+    guard isAwake else { return }
+    marks.removeAll { $0.kind == .pointer }
+    _ = add(.pointer, MarkGeometry.dot(at: quartz, primaryHeight: primaryHeight), label: label, sticky: false)
+  }
+
+  /// Draws a box round a Quartz rect. It fades after 8 s unless `sticky`.
+  public func highlight(_ quartz: CGRect, label: String?, sticky: Bool) {
+    guard isAwake else { return }
+    _ = add(.box, MarkGeometry.cocoa(quartz, primaryHeight: primaryHeight), label: label, sticky: sticky)
+  }
+
+  public func clearMarks() {
+    marks = []
+    confirmMark = nil
+    drawMarks()
+  }
+
+  private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
+
+  private func add(_ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool) -> Int {
+    markSerial += 1
+    let serial = markSerial
+    marks.append(Mark(serial: serial, kind: kind, rect: rect, label: label, sticky: sticky))
+    drawMarks()
+    if !sticky {
+      Task { [weak self] in
+        try? await Task.sleep(for: Self.markLife)
+        self?.removeMark(serial)
+      }
+    }
+    return serial
+  }
+
+  private func removeMark(_ serial: Int) {
+    let before = marks.count
+    marks.removeAll { $0.serial == serial }
+    if marks.count != before { drawMarks() }
+  }
+
+  private func drawMarks() {
+    for stage in stages {
+      (stage.panel.contentView as? StageView)?.marks.show(MarkGeometry.local(marks, on: stage.screenFrame))
+    }
+  }
+
+  // MARK: - Confirm
+
+  /// Shows the confirm row beside the target and takes Return or Esc (research §7.3). `answer` is called once,
+  /// with true only for the user's own Return or click on the button. Asleep, it answers no at once.
+  public func showConfirm(_ card: ConfirmCard, answer: @escaping (Bool) -> Void) {
+    hideConfirm()
+    guard isAwake else {
+      answer(false)
+      return
+    }
+    let target = card.frame.map { MarkGeometry.cocoa($0, primaryHeight: primaryHeight) }
+    let screens = NSScreen.screens
+    let screen =
+      target.flatMap { rect in screens.first { $0.frame.intersects(rect) } } ?? islandScreen ?? screens.first
+    guard let screen else {
+      answer(false)
+      return
+    }
+    let islandFrame = island?.frame ?? CGRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
+    let panel = ConfirmPanel(card: card)
+    panel.setFrame(
+      ConfirmPanel.frame(
+        near: target, screen: screen.frame, visible: screen.visibleFrame,
+        fallback: CGPoint(x: islandFrame.midX, y: islandFrame.minY)),
+      display: false)
+    panel.onAnswer = { [weak self] yes in
+      self?.hideConfirm()
+      answer(yes)
+    }
+    confirmPanel = panel
+    if let target { confirmMark = add(.box, target, label: nil, sticky: true) }
+    panel.alphaValue = 1
+    panel.orderFrontRegardless()
+    panel.makeKey()
+  }
+
+  /// Takes the confirm row away and gives the keyboard back.
+  public func hideConfirm() {
+    guard let panel = confirmPanel else { return }
+    confirmPanel = nil
+    panel.onAnswer = nil
+    panel.orderOut(nil)
+    if let confirmMark {
+      self.confirmMark = nil
+      removeMark(confirmMark)
+    }
+  }
+
   // MARK: - Panels
 
   private struct StagePanel {
@@ -107,6 +213,7 @@ public final class Overlay {
       panel.contentView = StageView(frame: CGRect(origin: .zero, size: frame.size))
       return StagePanel(panel: panel, screenFrame: frame)
     }
+    drawMarks()
   }
 
   /// The screen the island is on, if it is still connected.

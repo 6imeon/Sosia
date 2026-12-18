@@ -1,6 +1,7 @@
 import AudioIO
 import Brain
 import Listener
+import Overlay
 import Speaker
 import SpeechModels
 import os
@@ -12,6 +13,7 @@ final class Talk {
   private let microphone: Microphone
   private let voice: any TextToSpeech
   private let brain: LaunchingBrain
+  private let tools: ToolKit
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private let inputStream: AsyncStream<ListenerInput>
   private var listening: ListeningLoop?
@@ -19,19 +21,26 @@ final class Talk {
   /// Whether the user wants Sosia awake; wakes and sleeps run in order, each after the one before.
   private var wanted = false
   private var last: Task<Void, Never>?
+  /// The tools' own wakes and sleeps, in order, so a late wake can't leave the frame stream running while asleep.
+  private var toolsLast: Task<Void, Never>?
   private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
 
-  init(settings: SosiaSettings) {
+  init(settings: SosiaSettings, overlay: Overlay) {
     let playback = Playback()
+    let tools = ToolKit(overlay: overlay)
+    self.tools = tools
     voice = (VoiceChoice(rawValue: settings.voice) ?? .phonon).make()
     var configuration = ClaudeCodeBrain.Configuration()
     configuration.model = settings.model
     configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
-    brain = LaunchingBrain { [configuration] in
-      try await ClaudeCodeBrain.live(configuration: configuration, host: NoTools())
+    brain = LaunchingBrain { [configuration, host = tools.host] in
+      try await ClaudeCodeBrain.live(configuration: configuration, host: host)
     }
     let speaker = SpeakQueue(voice: voice, playback: playback)
-    conversation = Conversation(brain: brain, speaker: speaker, playback: playback)
+    let stop = tools.stop
+    conversation = Conversation(
+      brain: brain, speaker: speaker, playback: playback, heard: tools.heard, onTurn: { stop.resume() })
+    tools.presenter.conversation = conversation
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     microphone = Microphone(playback: playback, inputs: inputs)
   }
@@ -76,6 +85,8 @@ final class Talk {
       // A sleep may have come while this waited its turn.
       guard wanted else { return }
       await conversation.wake()
+      guard wanted else { return }
+      startTools()
       if listenerFailed {
         // Nothing would hear the microphone: leave it off.
         await conversation.notice(Self.modelsMissing)
@@ -98,11 +109,31 @@ final class Talk {
   /// wake.
   func sleep() {
     wanted = false
+    // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11).
+    tools.host.halt()
+    tools.watcher.stop()
+    let host = tools.host
+    inToolsOrder { await host.sleep() }
     let (conversation, brain) = (conversation, brain)
     Task {
       if await conversation.sleep() { Task.detached { await brain.startOver() } }
     }
     run { [self] in await microphone.stop() }
+  }
+
+  /// The frame stream, and the tap that notices the user's own input (asked for on the first wake without it).
+  private func startTools() {
+    if !tools.watcher.start() { tools.presenter.ask(.inputMonitoring) }
+    let host = tools.host
+    inToolsOrder { await host.wake() }
+  }
+
+  private func inToolsOrder(_ work: @escaping @Sendable () async -> Void) {
+    let previous = toolsLast
+    toolsLast = Task.detached {
+      await previous?.value
+      await work()
+    }
   }
 
   /// Asks for the microphone on the first wake, with the reason shown first.
@@ -130,10 +161,4 @@ final class Talk {
 
   static let modelsMissing = "Sosia's speech models aren't installed. Run scripts/fetch-models.sh, then try again."
   static let gettingReady = "Getting ready to listen…"
-}
-
-/// Plan 05 talks only: Sosia's tools come with Eyes and Hands in plan 06.
-nonisolated struct NoTools: ToolHost {
-  var tools: [ToolSpec] { [] }
-  func call(_ call: ToolCall) async -> ToolResult { .error("Sosia has no tools yet.") }
 }

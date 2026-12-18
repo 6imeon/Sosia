@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Safety
 
 /// Two presses within `window` seconds. Pure, so it can be tested.
 struct DoubleTapDetector: Sendable {
@@ -61,8 +62,9 @@ final class StopKeys {
   /// Both monitors, or neither. The local one alone is useless: Sosia never has key focus.
   private func armMonitors() -> Bool {
     let handle: (NSEvent) -> Void = { [weak self] event in
-      // A held Esc repeats; only real presses count.
-      if event.keyCode == UInt16(kVK_Escape), !event.isARepeat { self?.escape(at: event.timestamp) }
+      // A held Esc repeats, and Sosia's own Esc presses carry its marker; only the user's own presses count.
+      guard event.keyCode == UInt16(kVK_Escape), !event.isARepeat, !Self.isOurs(event) else { return }
+      self?.escape(at: event.timestamp)
     }
     guard let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: handle) else {
       Log.keys.error("stop keys: the global key monitor did not install")
@@ -75,6 +77,10 @@ final class StopKeys {
     }
     if let local { monitors.append(local) }
     return true
+  }
+
+  private static func isOurs(_ event: NSEvent) -> Bool {
+    event.cgEvent?.getIntegerValueField(.eventSourceUserData) == SyntheticMarker.value
   }
 
   func disarm() {

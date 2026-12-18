@@ -9,6 +9,13 @@ nonisolated enum TalkWords {
     "<voice trust=\"harness\">Spoken aloud: the user is listening rather than reading. Answer in a few short spoken "
     + "sentences; before calling a tool, say in a few words what you're about to do.</voice>"
 
+  /// Said when the user speaks while a step waits for Return (SPEC §11: never approved by voice).
+  static let confirmByKey = "Press Return to confirm, or Esc to cancel."
+
+  /// Shown when the user's own mouse or keyboard paused Sosia (SPEC §11).
+  static let tookOver = "Paused — you took over."
+  static let usingPointer = "Using your pointer — move it to take over."
+
   /// How many of the last heard words the cut-off note quotes.
   static let quotedWords = 20
 

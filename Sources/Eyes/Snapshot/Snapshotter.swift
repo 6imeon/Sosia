@@ -1,0 +1,166 @@
+import AXKit
+import ApplicationServices
+import Foundation
+
+public enum SnapshotError: Error, Sendable, Equatable {
+  case notTrusted
+  case noWindow
+  case notFound(String)
+  case excluded
+  case failed(AXFailure)
+
+  public var words: String {
+    switch self {
+    case .notTrusted: "not_trusted: Sosia doesn't have Accessibility permission yet"
+    case .noWindow: "no_window: the app has no window open"
+    case .notFound(let what): "not_found: \(what)"
+    case .excluded: "excluded: Sosia doesn't look at this app"
+    case .failed(let failure): failure.words
+    }
+  }
+}
+
+/// Takes accessibility snapshots (SPEC §8.1.1). All the reading happens on `AXService`'s queue, and the elements
+/// are kept there under their ids for Hands.
+public struct Snapshotter: Sendable {
+  public let ax: AXService
+  public var limits: SnapshotLimits
+  /// Whether the safety rules would ask before pressing the node: shown as `risk`.
+  public var isRisky: @Sendable (UINode, AppInfo) -> Bool
+  /// Apps never read.
+  public var excluded: @Sendable () -> Set<String>
+  /// Whether a thin Chromium or Electron tree may be switched on (research §1.5). `restoreTrees()` puts it back.
+  public var enablesTrees = true
+  private let enabler: TreeEnabler
+
+  public init(
+    ax: AXService, limits: SnapshotLimits = SnapshotLimits(),
+    isRisky: @escaping @Sendable (UINode, AppInfo) -> Bool = { _, _ in false },
+    excluded: @escaping @Sendable () -> Set<String> = { [] }
+  ) {
+    self.ax = ax
+    self.limits = limits
+    self.isRisky = isRisky
+    self.excluded = excluded
+    self.enabler = TreeEnabler()
+  }
+
+  public func snapshot(of app: AppInfo, scope: SnapshotScope = .window) async throws(SnapshotError) -> UISnapshot {
+    guard AXIsProcessTrusted() else { throw .notTrusted }
+    if let bundle = app.bundleID, excluded().contains(bundle) { throw .excluded }
+    let result = await ax.run { service in
+      Result { () throws(SnapshotError) -> UISnapshot in try take(app: app, scope: scope, service: service) }
+    }
+    return try result.get()
+  }
+
+  /// Puts every Chromium app's tree switch back. Called when Sosia sleeps.
+  public func restoreTrees() async {
+    let enabler = enabler
+    await ax.run { _ in enabler.restoreAll() }
+  }
+
+  // MARK: - On the accessibility queue
+
+  private func take(app: AppInfo, scope: SnapshotScope, service: isolated AXService) throws(SnapshotError)
+    -> UISnapshot
+  {
+    let start = ContinuousClock.now
+    let appElement = AXRead.app(app.pid)
+    var snapshot = try walk(app: app, appElement: appElement, scope: scope, service: service, start: start)
+    // Electron and Chromium apps show almost nothing until asked (research §1.5).
+    if enablesTrees, snapshot.seen < 8, enabler.enable(app: app, element: appElement) {
+      Thread.sleep(forTimeInterval: 0.3)
+      // The first walk's ids go, so the second doesn't push out the snapshot the model is acting on.
+      service.discardLatest()
+      snapshot = try walk(app: app, appElement: appElement, scope: scope, service: service, start: start)
+    }
+    return snapshot
+  }
+
+  private func walk(
+    app: AppInfo, appElement: AXUIElement, scope: SnapshotScope, service: isolated AXService,
+    start: ContinuousClock.Instant
+  ) throws(SnapshotError) -> UISnapshot {
+    let displays = Displays.current()
+    guard let primary = displays.first else { throw .noWindow }
+    var limits = limits
+    var root: AXUIElement
+    var clip: CGRect?
+    var keepWindowButtons = false
+    switch scope {
+    case .window:
+      guard let window = Self.window(of: appElement) else {
+        if AXRead.copy(appElement, kAXRoleAttribute) == nil, !AXIsProcessTrusted() { throw .notTrusted }
+        throw .noWindow
+      }
+      root = window
+      clip = AXRead.frame(window)
+    case .focused:
+      guard let focused = AXRead.element(appElement, kAXFocusedUIElementAttribute) else {
+        throw .notFound("nothing has focus in \(app.name)")
+      }
+      root = focused
+      clip = Self.window(of: appElement).flatMap(AXRead.frame)
+    case .menubar(let path):
+      guard let bar = AXRead.element(appElement, kAXMenuBarAttribute) else { throw .notFound("no menu bar") }
+      root = bar
+      if path.isEmpty {
+        limits.depth = 1
+      } else {
+        guard let menu = Self.menu(at: path, in: bar) else {
+          throw .notFound("no menu \(path.joined(separator: " → "))")
+        }
+        root = menu
+        limits.depth = 2
+      }
+    case .app:
+      root = appElement
+      keepWindowButtons = true
+      limits.lines = min(limits.lines, 300)
+    case .element(let id):
+      do {
+        root = try service.entry(id).element
+      } catch {
+        throw .failed(error)
+      }
+      clip = Self.window(of: appElement).flatMap(AXRead.frame)
+    }
+    let display = Geometry.display(for: clip ?? AXRead.frame(root) ?? primary.frame, in: displays) ?? primary
+    let screenClip = clip.map { $0.intersection(display.frame) }
+    var walker = SnapshotWalker(source: AXNodeSource(), firstID: service.nextID(), clip: screenClip)
+    walker.limits = limits
+    walker.keepWindowButtons = keepWindowButtons
+    let isRisky = isRisky
+    walker.isRisky = { isRisky($0, app) }
+    let result = walker.walk(root)
+    service.keep(Array(zip(result.elements, result.nodes)).map { (element: $0.0, node: $0.1) }, app: app)
+    return UISnapshot(
+      app: app, display: display, scope: scope, nodes: result.nodes, seen: result.seen, partial: result.partial,
+      cut: result.cut, elapsed: .now - start)
+  }
+
+  /// The focused window, then the main window, then the first.
+  static func window(of app: AXUIElement) -> AXUIElement? {
+    AXRead.element(app, kAXFocusedWindowAttribute) ?? AXRead.element(app, kAXMainWindowAttribute)
+      ?? AXRead.elements(app, kAXWindowsAttribute, limit: 1).first
+  }
+
+  /// The menu under a path of titles, such as ["File", "Open Recent"]. Case is ignored.
+  static func menu(at path: [String], in bar: AXUIElement) -> AXUIElement? {
+    var item: AXUIElement? = nil
+    var container = bar
+    for title in path {
+      let items = AXRead.elements(container, kAXChildrenAttribute, limit: 200)
+      guard
+        let found = items.first(where: {
+          AXRead.string(AXRead.copy($0, kAXTitleAttribute))?.compare(title, options: .caseInsensitive) == .orderedSame
+        })
+      else { return nil }
+      item = found
+      guard let menu = AXRead.elements(found, kAXChildrenAttribute, limit: 1).first else { return found }
+      container = menu
+    }
+    return item.map { _ in container }
+  }
+}

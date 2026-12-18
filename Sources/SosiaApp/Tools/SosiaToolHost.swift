@@ -1,0 +1,711 @@
+import AXKit
+import Brain
+import Carbon
+import CoreGraphics
+import Eyes
+import Foundation
+import Hands
+import Safety
+import Synchronization
+
+/// Sosia's tools (SPEC §7.4, §8; docs/research/eyes-hands-safety.md §7.1, §12). Every acting tool goes through the
+/// same four steps: the risk rules, then the confirm gate if they ask for it, then Hands, then the action log. Its
+/// result is a line about what happened, a fresh snapshot, and a screenshot when the snapshot is thin.
+///
+/// Screen text passes through here to the model as data. It is never logged, and never makes a step safe.
+nonisolated final class SosiaToolHost: ToolHost {
+  /// What the host shows on screen, on the main actor.
+  struct Screen: Sendable {
+    /// A pointer dot at a Quartz point.
+    var point: @MainActor @Sendable (CGPoint, String?) -> Void
+    /// A box around a Quartz rect; `sticky` keeps it past the usual fade.
+    var highlight: @MainActor @Sendable (CGRect, String?, Bool) -> Void
+    var clearMarks: @MainActor @Sendable () -> Void
+    /// A permission the tools need and don't have: say why, and ask.
+    var needs: @MainActor @Sendable (Need) -> Void
+  }
+
+  enum Need: Sendable, Hashable {
+    case accessibility
+    case screenRecording
+  }
+
+  struct Parts: Sendable {
+    var ax: AXService
+    var snapshotter: Snapshotter
+    var capture: ScreenCapture
+    /// Nil when no input events can be made: the acting tools then say so.
+    var hands: Hands?
+    var broker: ConfirmBroker
+    var log: ActionLog
+    var stop: StopController
+    var excluded: @Sendable () -> Set<String>
+    /// Everything the user has said this session, for the provenance rule.
+    var userWords: @Sendable () -> String
+    /// Called just before a step acts, so the input watcher counts the user's pointer movement afresh.
+    var willAct: @Sendable () -> Void
+    /// Whether the user's own input can be noticed (the input tap is running). Without it, nothing acts.
+    var canWatch: @Sendable () -> Bool
+    var screen: Screen
+  }
+
+  private struct State {
+    var latest: UISnapshot?
+    /// The text of this session's snapshots, newest last, for the provenance rule: an address read three looks ago
+    /// is still from the screen.
+    var screenText = ""
+    /// The display last looked at, by snapshot or screenshot: coordinates without a display are on it.
+    var lastDisplay: CGDirectDisplayID?
+    var asked: Set<Need> = []
+  }
+
+  /// How much screen text the provenance rule keeps.
+  static let screenTextLimit = 100_000
+
+  private let parts: Parts
+  private let state = Mutex(State())
+
+  init(parts: Parts) {
+    self.parts = parts
+  }
+
+  var tools: [ToolSpec] { ToolSchemas.all }
+
+  // MARK: - Session
+
+  /// A new session: steps may run again, and the frame stream starts on the main display if Screen Recording is
+  /// allowed.
+  func wake() async {
+    parts.stop.resume()
+    guard ScreenCapture.allowed, let display = Displays.current().first else { return }
+    try? await parts.capture.start(on: display)
+  }
+
+  /// Stop: halts Hands and cancels a pending confirm at once, without the model (SPEC §11).
+  func halt() {
+    let busy = parts.stop.isActing || parts.broker.pending != nil
+    parts.stop.stop()
+    parts.broker.cancelAll()
+    if busy {
+      let log = parts.log
+      Task { await log.write(ActionLogEntry(kind: "stopped", result: "stopped")) }
+    }
+  }
+
+  /// Ends the session: everything Sosia changed or kept for it goes.
+  func sleep() async {
+    halt()
+    state.withLock { $0 = State() }
+    await parts.capture.stop()
+    await parts.ax.reset()
+    await parts.snapshotter.restoreTrees()
+    await parts.screen.clearMarks()
+  }
+
+  // MARK: - Calls
+
+  func call(_ call: ToolCall) async -> ToolResult {
+    guard let names = ToolSchemas.argumentNames[call.name] else { return .error("unknown_tool: \(call.name)") }
+    do {
+      let args = try ToolArgs(call.arguments, known: names)
+      switch call.name {
+      case "ui_snapshot": return try await snapshot(args)
+      case "screenshot": return try await screenshot(args)
+      case "point": return try await point(args)
+      case "highlight": return try await highlight(args)
+      case "clear_marks":
+        await parts.screen.clearMarks()
+        return .text("ok")
+      case "ask_confirm": return try await askConfirm(args)
+      default:
+        return await perform(try await step(call.name, args), approved: false)
+      }
+    } catch {
+      return .error(Self.words(error))
+    }
+  }
+
+  func summary(for call: ToolCall) -> String {
+    let args = call.arguments
+    switch call.name {
+    case "ui_snapshot", "screenshot": return "Looking"
+    case "ui_act":
+      if args["action"]?.string == "menu" {
+        return "Choosing " + (args["path"]?.array?.compactMap(\.string).joined(separator: " → ") ?? "a menu item")
+      }
+      let label = args["id"]?.string.flatMap(ElementID.init(parsing:)).flatMap { id in
+        state.withLock { $0.latest?.node(id)?.label }
+      }
+      return label.map { "Pressing “\(String($0.prefix(30)))”" } ?? "Pressing"
+    case "open": return "Opening " + (args["app"]?.string ?? "the link")
+    case "click": return "Clicking"
+    case "type": return "Typing"
+    case "key": return "Pressing " + (args["keys"]?.string ?? "a key")
+    case "scroll": return "Scrolling"
+    case "point", "highlight": return "Showing you"
+    case "clear_marks": return "Clearing"
+    case "ask_confirm": return "Waiting for you"
+    default: return call.name
+    }
+  }
+
+  // MARK: - Looking
+
+  private func snapshot(_ args: ToolArgs) async throws -> ToolResult {
+    let scopeName = try args.choice(
+      "scope", from: ["window", "focused", "menubar", "app", "element"], default: "window")
+    let scope: SnapshotScope
+    switch scopeName {
+    case "focused": scope = .focused
+    case "menubar": scope = .menubar(path: try args.strings("menu") ?? [])
+    case "app": scope = .app
+    case "element":
+      guard let id = try args.id() else { throw Failure("bad_args: scope=element needs an id") }
+      scope = .element(id)
+    default: scope = .window
+    }
+    let app: AppInfo
+    if let name = try args.string("app") {
+      guard let found = Apps.running(named: name) else {
+        throw Failure("not_found: \(name) isn't running; open it first")
+      }
+      app = found
+    } else {
+      app = try frontApp()
+    }
+    let snapshot = try await look(app, scope: scope)
+    return await withFrame(snapshot, [.text(snapshot.render())])
+  }
+
+  private func screenshot(_ args: ToolArgs) async throws -> ToolResult {
+    let display = try display(try args.display())
+    let region = try args.rect("region")
+    let frame: ScreenFrame
+    do throws(CaptureError) {
+      if let region {
+        frame = try await parts.capture.capture(display: display, region: region)
+      } else {
+        frame = try await parts.capture.frame(of: display)
+      }
+    } catch .notAllowed {
+      await need(.screenRecording)
+      throw CaptureError.notAllowed
+    } catch {
+      throw error
+    }
+    state.withLock { $0.lastDisplay = display.id }
+    return ToolResult(content: [.text(frame.caption), .image(frame.jpeg, mimeType: "image/jpeg")])
+  }
+
+  /// A snapshot of `app`, kept as the latest for the provenance rule and the step labels.
+  private func look(_ app: AppInfo, scope: SnapshotScope = .window) async throws -> UISnapshot {
+    do throws(SnapshotError) {
+      let snapshot = try await parts.snapshotter.snapshot(of: app, scope: scope)
+      state.withLock { state in
+        state.latest = snapshot
+        state.lastDisplay = snapshot.display.id
+        state.screenText = String((state.screenText + "\n" + snapshot.screenText).suffix(Self.screenTextLimit))
+      }
+      return snapshot
+    } catch .notTrusted {
+      await need(.accessibility)
+      throw SnapshotError.notTrusted
+    } catch {
+      throw error
+    }
+  }
+
+  /// Adds a screenshot when the snapshot alone is too thin to act on (SPEC §8.1: attach, don't ask).
+  private func withFrame(_ snapshot: UISnapshot, _ content: [ToolContent]) async -> ToolResult {
+    guard snapshot.isThin, ScreenCapture.allowed, let frame = try? await parts.capture.frame(of: snapshot.display)
+    else { return ToolResult(content: content) }
+    return ToolResult(content: content + [.text(frame.caption), .image(frame.jpeg, mimeType: "image/jpeg")])
+  }
+
+  /// A line about the step, then a fresh look at the front app.
+  private func report(_ line: String, app: AppInfo?) async -> ToolResult {
+    guard let app = Apps.front() ?? app else { return .text(line) }
+    do {
+      let snapshot = try await look(app)
+      return await withFrame(snapshot, [.text(line), .text(snapshot.render())])
+    } catch {
+      return ToolResult(content: [.text(line), .text("snapshot: " + Self.words(error))])
+    }
+  }
+
+  // MARK: - Showing
+
+  private func point(_ args: ToolArgs) async throws -> ToolResult {
+    let label = try args.string("label")
+    let at: CGPoint
+    if let id = try args.id() {
+      let frame = try await liveFrame(id)
+      at = CGPoint(x: frame.midX, y: frame.midY)
+    } else if let point = try args.point() {
+      at = Geometry.toQuartz(point, on: try display(try args.display()))
+    } else {
+      throw Failure("bad_args: give id, or x and y")
+    }
+    await parts.screen.point(at, label)
+    return .text("ok: pointing")
+  }
+
+  private func highlight(_ args: ToolArgs) async throws -> ToolResult {
+    let label = try args.string("label")
+    let sticky = try args.bool("sticky") ?? false
+    let rect: CGRect
+    if let id = try args.id() {
+      rect = try await liveFrame(id)
+    } else if let model = try args.rect("rect") {
+      rect = Geometry.toQuartz(model, on: try display(try args.display()))
+    } else {
+      throw Failure("bad_args: give id or rect")
+    }
+    await parts.screen.highlight(rect, label, sticky)
+    return .text(sticky ? "ok: highlighted until cleared" : "ok: highlighted for 8 s")
+  }
+
+  /// An element's frame now (Quartz), which stays right if its window moved since the snapshot.
+  private func liveFrame(_ id: ElementID) async throws -> CGRect {
+    try await parts.ax.run { service throws -> CGRect in
+      let entry = try service.entry(id)
+      guard let frame = AXRead.frame(entry.element) ?? entry.node.frame else {
+        throw Failure("not_found: \(id) has no position on screen")
+      }
+      return frame
+    }
+  }
+
+  // MARK: - Acting
+
+  /// One acting step, with everything the gate and the log need to know about it.
+  struct Step: Sendable {
+    var tool: String
+    var action: String?
+    var kind: ActionKind
+    var facts: TargetFacts
+    var app: AppInfo?
+    var id: ElementID?
+    /// Quartz: where the confirm row goes.
+    var frame: CGRect?
+    var because: Provenance
+    /// What an approval is bound to: tool, element or point, action and value.
+    var hashParts: [String]
+    var typed: String?
+    var run: @Sendable () async throws(HandsError) -> StepResult
+  }
+
+  private func step(_ tool: String, _ args: ToolArgs) async throws -> Step {
+    guard let hands = parts.hands else {
+      throw Failure("unavailable: Sosia can't use the mouse or keyboard here; ask the user to do this step")
+    }
+    guard AXIsProcessTrusted() else {
+      await need(.accessibility)
+      throw Failure("not_trusted: Sosia doesn't have Accessibility permission yet; the user has been asked for it")
+    }
+    // Without the input tap, Sosia couldn't tell that the user had taken over (SPEC §11).
+    guard parts.canWatch() else {
+      throw Failure(
+        "unavailable: Sosia can't notice the user's mouse and keyboard (Input Monitoring is off), so it doesn't "
+          + "act; ask the user to do this step, or to turn on Input Monitoring for Sosia")
+    }
+    switch tool {
+    case "ui_act": return try await uiAct(args, hands)
+    case "click": return try await click(args, hands)
+    case "type": return try await type(args, hands)
+    case "key": return try await key(args, hands)
+    case "open": return try await open(args, hands)
+    case "scroll": return try await scroll(args, hands)
+    default: throw Failure("unknown_tool: \(tool)")
+    }
+  }
+
+  private static let verbs: Set<String> = [
+    "press", "confirm", "show_menu", "pick", "set_value", "focus", "select", "expand", "collapse", "raise",
+    "increment", "decrement", "cancel", "menu",
+  ]
+
+  private func uiAct(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    guard let verb = try args.choice("action", from: Self.verbs) else { throw Failure("bad_args: action is required") }
+    let because = try args.because()
+    if verb == "menu" {
+      guard let path = try args.strings("path"), !path.isEmpty else {
+        throw Failure("bad_args: action=menu needs a path")
+      }
+      let app = try frontApp()
+      return Step(
+        tool: "ui_act", action: verb, kind: .menu(path: path),
+        facts: TargetFacts(bundleID: app.bundleID, appName: app.name, label: path.last), app: app,
+        because: because, hashParts: ["ui_act", "menu", app.bundleID ?? app.name] + path
+      ) { () throws(HandsError) in try await hands.menu(path, in: app) }
+    }
+    guard let id = try args.id() else { throw Failure("bad_args: id is required") }
+    let value = try args.string("value")
+    if verb == "set_value", value == nil { throw Failure("bad_args: set_value needs a value") }
+    guard let action = UIAction(verb: verb, value: value) else { throw Failure("bad_args: unknown action \(verb)") }
+    let (facts, app, frame) = try await hands.facts(of: id)
+    return Step(
+      tool: "ui_act", action: verb, kind: verb == "set_value" ? .setValue(value ?? "") : .element(verb: verb),
+      facts: facts, app: app, id: id, frame: frame, because: because,
+      hashParts: ["ui_act", id.description, verb, value ?? ""], typed: value
+    ) { () throws(HandsError) in try await hands.act(id, action) }
+  }
+
+  private func click(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    let because = try args.because()
+    let buttonName = try args.choice("button", from: ["left", "right", "middle"], default: "left") ?? "left"
+    let button = MouseButton(rawValue: buttonName) ?? .left
+    let count = try args.int("count", in: 1...3, default: 1)
+    var modifiers: Set<KeyModifier> = []
+    for name in try args.strings("modifiers") ?? [] {
+      guard let modifier = KeyModifier(rawValue: name) else { throw Failure("bad_args: unknown modifier \(name)") }
+      modifiers.insert(modifier)
+    }
+    let target = try await pointer(args, hands)
+    var dragTo: CGPoint?
+    var kind = ActionKind.click(count: count, button: buttonName)
+    if let to = try args.numbers("drag_to", count: 2) {
+      let drop = Geometry.toQuartz(CGPoint(x: to[0], y: to[1]), on: target.display)
+      guard target.display.frame.contains(drop) else {
+        throw Failure("bad_args: drag_to is off display \(target.display.number)")
+      }
+      dragTo = drop
+      // The drop target is checked too: a drag onto the Bin deletes.
+      kind = .drag(to: await hands.facts(at: drop).facts)
+    }
+    let (at, held, to) = (target.at, modifiers, dragTo)
+    let place = target.id?.description ?? "\(Int(at.x)),\(Int(at.y))"
+    let mods = modifiers.sorted().map(\.rawValue).joined(separator: "+")
+    return Step(
+      tool: "click", action: dragTo == nil ? "click" : "drag", kind: kind, facts: target.facts, app: target.app,
+      id: target.id, frame: target.frame, because: because,
+      hashParts: ["click", place, buttonName, String(count), mods, dragTo.map { "\(Int($0.x)),\(Int($0.y))" } ?? ""]
+    ) { () throws(HandsError) in
+      try await hands.click(at: at, button: button, count: count, modifiers: held, dragTo: to)
+    }
+  }
+
+  private func type(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    let text = try args.requiredString("text")
+    guard text.count <= 4000 else { throw Failure("bad_args: text is over 4000 characters") }
+    // A Tab would move the focus to a field nobody checked, perhaps a password field.
+    guard !text.contains("\t") else {
+      throw Failure("bad_args: type can't send Tab; use key tab, then type into the next field on its own")
+    }
+    let because = try args.because()
+    let into = try args.id("into")
+    let facts: TargetFacts
+    let app: AppInfo
+    var frame: CGRect?
+    if let into {
+      (facts, app, frame) = try await hands.facts(of: into)
+    } else {
+      app = try frontApp()
+      facts = await hands.focusedFacts(in: app)
+    }
+    return Step(
+      tool: "type", kind: .type(text), facts: facts, app: app, id: into, frame: frame, because: because,
+      hashParts: ["type", into?.description ?? "focused", app.bundleID ?? app.name, text], typed: text
+    ) { () throws(HandsError) in try await hands.type(text, in: app, into: into) }
+  }
+
+  private func key(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    let keys = try args.requiredString("keys")
+    let chord: KeyChord
+    do { chord = try KeyChord.parse(keys) } catch { throw Failure("bad_args: \(keys) isn't a key Sosia knows") }
+    let times = try args.int("repeat", in: 1...20, default: 1)
+    let because = try args.because()
+    let app = try frontApp()
+    let facts = await hands.focusedFacts(in: app)
+    return Step(
+      tool: "key", action: chord.description, kind: .key(chord), facts: facts, app: app, because: because,
+      hashParts: ["key", app.bundleID ?? app.name, chord.description, String(times)]
+    ) { () throws(HandsError) in try await hands.key(chord, times: times, in: app) }
+  }
+
+  private func open(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    let because = try args.because()
+    let appName = try args.string("app")
+    let appURL = appName.flatMap(hands.launcher.find)
+    if let appName, appURL == nil { throw Failure("not_found: no app called \(appName)") }
+    let bundleID = appURL.flatMap { Bundle(url: $0)?.bundleIdentifier }
+    if let text = try args.string("url") {
+      // Checked by the rules before anything opens; an address that won't parse never gets this far.
+      let url = URL(string: text)
+      return Step(
+        tool: "open", action: "url", kind: .open(app: appName, url: text),
+        facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
+        hashParts: ["open", text, bundleID ?? ""]
+      ) { () throws(HandsError) in
+        guard let url else { throw .failed("that address isn't valid") }
+        let start = ContinuousClock.now
+        try await hands.open(url: url, with: appURL)
+        return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+      }
+    }
+    guard let appName, let appURL else { throw Failure("bad_args: give app or url") }
+    return Step(
+      tool: "open", action: "app", kind: .open(app: appName, url: nil),
+      facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
+      hashParts: ["open", appURL.path]
+    ) { () throws(HandsError) in
+      let start = ContinuousClock.now
+      _ = try await hands.open(app: appURL)
+      return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+    }
+  }
+
+  private func scroll(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    guard let direction = try args.choice("direction", from: ["up", "down", "left", "right"]) else {
+      throw Failure("bad_args: direction is required")
+    }
+    let amount = try args.int("amount", in: 1...20, default: 3)
+    let target: Target
+    if args.has("id") || args.has("x") || args.has("y") {
+      target = try await pointer(args, hands)
+    } else {
+      // Nothing named: the middle of the window last looked at.
+      guard let window = state.withLock({ $0.latest?.nodes.first?.frame }) else {
+        throw Failure("bad_args: give id, or x and y")
+      }
+      let at = CGPoint(x: window.midX, y: window.midY)
+      let found = await hands.facts(at: at)
+      target = Target(at: at, facts: found.facts, app: found.app, id: nil, frame: nil, display: try display(0))
+    }
+    let (dx, dy) =
+      switch direction {
+      case "up": (0, -amount)
+      case "down": (0, amount)
+      case "left": (-amount, 0)
+      default: (amount, 0)
+      }
+    let at = target.at
+    return Step(
+      tool: "scroll", action: direction, kind: .scroll, facts: target.facts, app: target.app, id: target.id,
+      because: .user, hashParts: ["scroll", direction, String(amount)]
+    ) { () throws(HandsError) in try await hands.scroll(at: at, dx: dx, dy: dy) }
+  }
+
+  /// Where a click or scroll goes: an element's middle, or a model-space point.
+  private struct Target {
+    var at: CGPoint
+    var facts: TargetFacts
+    var app: AppInfo?
+    var id: ElementID?
+    var frame: CGRect?
+    var display: DisplayInfo
+  }
+
+  private func pointer(_ args: ToolArgs, _ hands: Hands) async throws -> Target {
+    if let id = try args.id() {
+      let (facts, app, frame) = try await hands.facts(of: id)
+      guard let frame else { throw Failure("not_found: \(id) has no position on screen") }
+      let at = CGPoint(x: frame.midX, y: frame.midY)
+      // The click lands on whatever window is on top there, which the rules haven't seen.
+      if let owner = WindowOwner.at(at), owner.pid != app.pid {
+        throw Failure(
+          "covered: a window of \(owner.name) is over \(id); use ui_act on it, or bring its window to the front first")
+      }
+      let display = try Geometry.display(containing: at, in: Displays.current()) ?? display(0)
+      return Target(at: at, facts: facts, app: app, id: id, frame: frame, display: display)
+    }
+    guard let point = try args.point() else { throw Failure("bad_args: give id, or x and y") }
+    let display = try display(try args.display())
+    let at = Geometry.toQuartz(point, on: display)
+    guard display.frame.contains(at) else { throw Failure("bad_args: that point is off display \(display.number)") }
+    // A coordinate click is checked against whatever is under it (research §7.2).
+    let found = await hands.facts(at: at)
+    return Target(at: at, facts: found.facts, app: found.app, id: nil, frame: nil, display: display)
+  }
+
+  // MARK: - The gate
+
+  /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
+  /// exact step (ask_confirm with an action), so a confirm verdict doesn't ask again; a block still blocks.
+  private func perform(_ step: Step, approved: Bool) async -> ToolResult {
+    let verdict = RiskRules.evaluate(
+      ProposedAction(step.kind, target: step.facts, because: step.because), safetyContext())
+    // Stopped, or the user took over: nothing more until their next turn.
+    if let halt = parts.stop.halted {
+      await log(step, verdict, confirm: nil, result: halt == .stopped ? "stopped" : "pause_by_user")
+      return .text(halt.words)
+    }
+    var confirm: String?
+    switch verdict {
+    case .block(let reason):
+      await log(step, verdict, confirm: nil, result: "blocked")
+      return .error("blocked: \(reason)")
+    case .confirm(let summary, let button, let reason):
+      if approved {
+        confirm = ConfirmAnswer.confirmed.rawValue
+      } else {
+        let answer = await parts.broker.ask(
+          summary: summary, button: button, reason: reason, actionHash: ActionHash.of(step.hashParts),
+          frame: step.frame)
+        confirm = answer.rawValue
+        guard answer == .confirmed else {
+          await log(step, verdict, confirm: confirm, result: answer.rawValue)
+          return .text(Self.declined(answer))
+        }
+      }
+    case .allow:
+      break
+    }
+    let start = ContinuousClock.now
+    let result: StepResult
+    do {
+      parts.willAct()
+      result = try await step.run()
+    } catch {
+      let ms = (ContinuousClock.now - start).wholeMilliseconds
+      if case .halted(let halt) = error {
+        await log(step, verdict, confirm: confirm, result: halt == .stopped ? "stopped" : "pause_by_user", ms: ms)
+        return .text(halt.words)
+      }
+      await log(step, verdict, confirm: confirm, result: "failed", ms: ms)
+      return await withSnapshotAfterError(error.words, app: step.app)
+    }
+    await log(
+      step, verdict, confirm: confirm, result: "ok", via: result.via.rawValue, ms: result.elapsed.wholeMilliseconds)
+    if step.tool == "open" || result.via == .events {
+      // Let the app catch up before looking again.
+      try? await Task.sleep(for: .milliseconds(step.tool == "open" ? 400 : 150))
+    }
+    return await report(result.words, app: step.app)
+  }
+
+  /// The model's own confirm (research §7.3). With an action, Return runs exactly that action and nothing else.
+  private func askConfirm(_ args: ToolArgs) async throws -> ToolResult {
+    let summary = try args.requiredString("summary")
+    let risk =
+      try args.choice("risk", from: ["send", "delete", "pay", "submit", "install", "settings", "other"]) ?? "other"
+    var button = risk == "other" ? "Go ahead" : risk.capitalized
+    var shown = String(summary.prefix(120))
+    var step: Step?
+    if let action = try args.object("action") {
+      guard let tool = action["tool"]?.string, ["ui_act", "click", "key", "type"].contains(tool),
+        let names = ToolSchemas.argumentNames[tool]
+      else { throw Failure("bad_args: action.tool must be ui_act, click, key or type") }
+      let inner = try await self.step(tool, try ToolArgs(action["args"] ?? [:], known: names))
+      // A step the rules block is never offered.
+      let verdict = RiskRules.evaluate(
+        ProposedAction(inner.kind, target: inner.facts, because: inner.because), safetyContext())
+      if case .block(let reason) = verdict {
+        await log(inner, verdict, confirm: nil, result: "blocked")
+        return .error("blocked: \(reason)")
+      }
+      if case .confirm(_, let ruleButton, _) = verdict { button = ruleButton }
+      // The row says what Return will really do, not what the model says it will.
+      shown = RiskRules.describe(ProposedAction(inner.kind, target: inner.facts, because: inner.because))
+      step = inner
+    }
+    if let halt = parts.stop.halted { return .text(halt.words) }
+    let answer = await parts.broker.ask(
+      summary: shown, button: button, reason: "Claude asked first",
+      actionHash: ActionHash.of(["ask_confirm", summary] + (step?.hashParts ?? [])), frame: step?.frame)
+    let asked = RiskVerdict.confirm(summary: shown, button: button, reason: risk)
+    guard answer == .confirmed else {
+      if let step {
+        await log(step, asked, confirm: answer.rawValue, result: answer.rawValue)
+      } else {
+        await parts.log.write(
+          ActionLogEntry(
+            kind: "cancelled", tool: "ask_confirm", risk: asked.name, confirm: answer.rawValue,
+            result: answer.rawValue))
+      }
+      return .text(Self.declined(answer))
+    }
+    if step == nil {
+      await parts.log.write(
+        ActionLogEntry(tool: "ask_confirm", risk: asked.name, confirm: answer.rawValue, result: answer.rawValue))
+    }
+    guard let step else { return .text("confirmed: the user pressed Return; go ahead with exactly what you described") }
+    return await perform(step, approved: true)
+  }
+
+  private func withSnapshotAfterError(_ words: String, app: AppInfo?) async -> ToolResult {
+    var result = await report(words, app: app)
+    result.isError = true
+    return result
+  }
+
+  private func safetyContext() -> SafetyContext {
+    SafetyContext(
+      secureInputOn: IsSecureEventInputEnabled(), excluded: parts.excluded(), userWords: parts.userWords(),
+      screenText: state.withLock { $0.screenText }, turnConfirmed: true)
+  }
+
+  private func log(
+    _ step: Step, _ verdict: RiskVerdict, confirm: String?, result: String, via: String? = nil, ms: Int? = nil
+  ) async {
+    let frame = step.frame.map { [Int($0.minX), Int($0.minY), Int($0.width), Int($0.height)] }
+    let target = ActionLogEntry.Target(
+      role: step.facts.role, id: step.id?.description, frame: frame, secure: step.facts.isSecure)
+    let kind =
+      switch result {
+      case "blocked", "stopped", "pause_by_user": result
+      case ConfirmAnswer.cancelled.rawValue, ConfirmAnswer.timedOut.rawValue: "cancelled"
+      default: "tool"
+      }
+    await parts.log.write(
+      ActionLogEntry(
+        kind: kind, tool: step.tool, action: step.action, app: step.facts.bundleID ?? step.app?.bundleID,
+        target: target, typed: step.typed, via: via, because: step.because.rawValue, risk: verdict.name,
+        confirm: confirm, result: result, ms: ms))
+  }
+
+  // MARK: - Helpers
+
+  private func frontApp() throws -> AppInfo {
+    guard let app = Apps.front() else { throw Failure("not_found: no app is in front") }
+    return app
+  }
+
+  /// Display `number`, or (0) the one last looked at, or the main display.
+  private func display(_ number: Int) throws -> DisplayInfo {
+    let displays = Displays.current()
+    if number > 0 {
+      guard let display = Geometry.display(number: number, in: displays) else {
+        throw Failure("bad_args: there is no display \(number)")
+      }
+      return display
+    }
+    let last = state.withLock { $0.lastDisplay }
+    guard let display = displays.first(where: { $0.id == last }) ?? displays.first else {
+      throw Failure("not_found: no display")
+    }
+    return display
+  }
+
+  /// Asks for a permission once a session; the overlay says why.
+  private func need(_ need: Need) async {
+    let first = state.withLock { $0.asked.insert(need).inserted }
+    if first { await parts.screen.needs(need) }
+  }
+
+  private static func declined(_ answer: ConfirmAnswer) -> String {
+    switch answer {
+    case .confirmed: "confirmed"
+    case .cancelled: "cancelled_by_user: the user didn't approve it, so nothing was done; don't try again unless asked"
+    case .timedOut: "timed_out: no answer in 60 s, so nothing was done"
+    }
+  }
+
+  struct Failure: Error {
+    let words: String
+    init(_ words: String) { self.words = words }
+  }
+
+  static func words(_ error: any Error) -> String {
+    switch error {
+    case let error as Failure: error.words
+    case let error as ToolArgs.Bad: error.words
+    case let error as SnapshotError: error.words
+    case let error as HandsError: error.words
+    case let error as CaptureError: error.words
+    case let error as AXFailure: error.words
+    case is CancellationError: StopController.Halt.stopped.words
+    default: "failed"
+    }
+  }
+}

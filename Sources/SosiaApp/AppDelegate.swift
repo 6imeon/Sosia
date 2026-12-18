@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
   private lazy var stopKeys = StopKeys { [weak self] in self?.session.sleep() }
-  private lazy var talk = Talk(settings: settingsStore.settings)
+  private lazy var talk = Talk(settings: settingsStore.settings, overlay: overlay)
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 

@@ -39,12 +39,18 @@ actor Conversation {
   private let speaker: SpeakQueue
   private let playback: Playback
   private let timing: Timing
+  private let heard: SpokenWords
+  /// Called as each of the user's turns starts: a halt from the turn before is lifted.
+  private let onTurn: @Sendable () -> Void
   private static let log = Logger(subsystem: "app.sosia", category: "conversation")
 
   private var awake = false
   /// The user is talking: from speech starting until the turn ends, or the speech is ignored.
   private var userSpeaking = false
   private var userWords = ""
+  /// The summary of the step waiting for Return or Esc. While it waits, speech can't approve it or start a turn
+  /// (SPEC §11: never by voice).
+  private var confirming: String?
 
   /// Bumped by every turn and every stop, so work begun for an older one can tell.
   private var turns = 0
@@ -86,8 +92,13 @@ actor Conversation {
   private var idleTask: Task<Void, Never>?
   private var shown: Update?
 
-  init(brain: any Brain, speaker: SpeakQueue, playback: Playback, timing: Timing = Timing()) {
+  init(
+    brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
+    timing: Timing = Timing(), onTurn: @escaping @Sendable () -> Void = {}
+  ) {
     self.brain = brain
+    self.heard = heard
+    self.onTurn = onTurn
     self.speaker = speaker
     self.playback = playback
     self.timing = timing
@@ -129,6 +140,8 @@ actor Conversation {
     // The next wake is a new conversation (SPEC §7.2).
     let talked = transcript.recap != nil
     cutOffNote = nil
+    confirming = nil
+    heard.clear()
     transcript = Transcript()
     sink.yield(.caption(nil))
     publish()
@@ -139,6 +152,15 @@ actor Conversation {
   func notice(_ text: String) {
     guard awake else { return }
     sink.yield(.notice(text))
+  }
+
+  /// A step is waiting for Return or Esc (`summary`), or no longer is (nil). A new question is said once: the
+  /// answer is a key, never a word.
+  func confirm(pending summary: String?) async {
+    let new = confirming == nil && summary != nil
+    confirming = summary
+    publish()
+    if new, awake, replyActive { await say(TalkWords.confirmByKey, reply: reply) }
   }
 
   /// The microphone or speakers stopped, or came back.
@@ -166,6 +188,12 @@ actor Conversation {
       userSpeaking = false
       userWords = ""
       let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if confirming != nil {
+        // A spoken "yes" is not an answer: say how to answer, and drop the words.
+        publish()
+        if !said.isEmpty, replyActive { await say(TalkWords.confirmByKey, reply: reply) }
+        return
+      }
       if said.isEmpty {
         publish()
         if !replyActive { startIdle() }
@@ -174,6 +202,8 @@ actor Conversation {
       }
       await startTurn(said)
     case .interrupted:
+      // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
+      if confirming != nil { return }
       // Stop speaking now; the user's turn goes on and ends as usual.
       await cutReply()
       userSpeaking = true
@@ -203,6 +233,8 @@ actor Conversation {
     cutOffNote = nil
     let recap = transcript.recap
     transcript.user(text)
+    heard.add(text)
+    onTurn()
     let reply = await speaker.beginReply()
     guard mine == turns, awake else { return }
     self.reply = reply
@@ -399,7 +431,7 @@ actor Conversation {
   private func progressTick(reply: Int) async -> Duration? {
     guard reply == self.reply, replyActive, !brainDone, progressSaid < timing.progressLimit else { return nil }
     let now = ContinuousClock.now
-    if playback.isPlaying || userSpeaking {
+    if playback.isPlaying || userSpeaking || confirming != nil {
       quietSince = now
       return .milliseconds(500)
     }
@@ -434,6 +466,8 @@ actor Conversation {
     let update: Update
     if !awake {
       update = .phase(.idle, step: nil)
+    } else if let confirming, !userSpeaking {
+      update = .phase(.waiting, step: confirming)
     } else if replyActive && talking {
       update = .phase(.speaking, step: nil)
     } else if userSpeaking {

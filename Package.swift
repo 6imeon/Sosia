@@ -29,15 +29,17 @@ let package = Package(
     .target(name: "Listener", dependencies: ["AudioIO", "SpeechModels"], swiftSettings: strict),
     .target(
       name: "Speaker", dependencies: ["AudioIO", .product(name: "ptts", package: "xn-ptts")], swiftSettings: strict),
+    // Accessibility plumbing shared by Eyes and Hands (plan 06): the AX actor, attribute reads, geometry.
+    .target(name: "AXKit", swiftSettings: strict),
     .target(name: "Safety", swiftSettings: strict),
-    .target(name: "Eyes", swiftSettings: strict),
-    .target(name: "Hands", dependencies: ["Safety"], swiftSettings: strict),
+    .target(name: "Eyes", dependencies: ["AXKit"], swiftSettings: strict),
+    .target(name: "Hands", dependencies: ["AXKit", "Safety"], swiftSettings: strict),
     .target(name: "Brain", resources: [.copy("Resources/system.md")], swiftSettings: strict),
-    .target(name: "Overlay", swiftSettings: ui),
+    .target(name: "Overlay", dependencies: ["Safety"], swiftSettings: ui),
     .target(
       name: "SosiaApp",
       dependencies: [
-        "AudioIO", "SpeechModels", "Listener", "Speaker", "Brain", "Eyes", "Hands", "Safety", "Overlay",
+        "AudioIO", "SpeechModels", "Listener", "Speaker", "Brain", "AXKit", "Eyes", "Hands", "Safety", "Overlay",
       ],
       swiftSettings: ui),
     .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
@@ -50,6 +52,10 @@ let package = Package(
     // Development only, never bundled: speechy's scenario suite through the Listener, in virtual time (plan 05).
     .executableTarget(
       name: "sosia-sim", dependencies: ["AudioIO", "Listener", "SpeechModels", "Speaker"], swiftSettings: strict),
+    // Development only, never bundled: accessibility coverage per app, counts only (plan 06).
+    .executableTarget(name: "sosia-axprobe", dependencies: ["AXKit", "Eyes", "Safety"], swiftSettings: strict),
+    // Test only: an AppKit window with a known accessibility tree (SPEC §12, plan 06).
+    .executableTarget(name: "SosiaFixture", path: "Tests/SosiaFixture", swiftSettings: ui),
     // ONNX Runtime 1.32.0, wrapped by scripts/fetch-onnxruntime.sh (plan 03). Not committed.
     .binaryTarget(name: "onnxruntime", path: "Vendor/onnxruntime.xcframework"),
     // Test only: Spark's speech fixtures, from Tests/Fixtures/local/ (scripts/fetch-fixtures.sh).
@@ -62,13 +68,17 @@ let package = Package(
     .testTarget(
       name: "ListenerTests", dependencies: ["Listener", "SpeechModels", "SpeechTestSupport"], swiftSettings: strict),
     .testTarget(name: "SpeakerTests", dependencies: ["AudioIO", "Speaker"], swiftSettings: strict),
+    .testTarget(name: "AXKitTests", dependencies: ["AXKit"], swiftSettings: strict),
     .testTarget(name: "SafetyTests", dependencies: ["Safety"], swiftSettings: strict),
-    .testTarget(name: "EyesTests", dependencies: ["Eyes"], swiftSettings: strict),
-    .testTarget(name: "HandsTests", dependencies: ["Hands"], swiftSettings: strict),
-    .testTarget(name: "BrainTests", dependencies: ["Brain"], swiftSettings: strict),
-    .testTarget(name: "OverlayTests", dependencies: ["Overlay"], swiftSettings: ui),
+    .testTarget(name: "EyesTests", dependencies: ["AXKit", "Eyes"], swiftSettings: strict),
+    // Builds the fixture app too, for the integration tests (SOSIA_UI_TESTS=1).
     .testTarget(
-      name: "SosiaAppTests", dependencies: ["SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker"],
+      name: "HandsTests", dependencies: ["AXKit", "Eyes", "Hands", "Safety", "SosiaFixture"], swiftSettings: strict),
+    .testTarget(name: "BrainTests", dependencies: ["Brain"], swiftSettings: strict),
+    .testTarget(name: "OverlayTests", dependencies: ["Overlay", "Safety"], swiftSettings: ui),
+    .testTarget(
+      name: "SosiaAppTests",
+      dependencies: ["SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Safety"],
       swiftSettings: ui),
   ],
   swiftLanguageModes: [.v6]

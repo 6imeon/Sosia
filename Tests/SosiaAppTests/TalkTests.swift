@@ -109,10 +109,13 @@ final class Rig {
   private(set) var updates: [Conversation.Update] = []
   private var tasks: [Task<Void, Never>] = []
 
-  init(timing: Conversation.Timing = Conversation.Timing(), script: @escaping FakeBrain.Script) {
+  init(
+    timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
+    script: @escaping FakeBrain.Script
+  ) {
     brain = FakeBrain(script: script)
     speaker = SpeakQueue(voice: voice, playback: playback)
-    conversation = Conversation(brain: brain, speaker: speaker, playback: playback, timing: timing)
+    conversation = Conversation(brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation

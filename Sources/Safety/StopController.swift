@@ -1,0 +1,101 @@
+import Synchronization
+
+/// Halts Hands at once, locally (SPEC §11; docs/research/eyes-hands-safety.md §5, §7.5). Stop and the user's own
+/// input both end every run that is acting: Hands checks its ticket before each primitive step (a click, a key, a
+/// character), so nothing more is posted after `stop()` returns. No actor hop and no model round trip.
+///
+/// A halt is latched: no new step starts until `resume()`, which comes with the user's next turn or the next wake.
+/// So the model can't carry on with the next step of a task the user has just taken over.
+public final class StopController: Sendable {
+  public enum Halt: Error, Sendable, Equatable {
+    case stopped
+    /// The user moved, clicked, scrolled or typed while Sosia was acting, or between its steps.
+    case userTookOver
+
+    public var words: String {
+      switch self {
+      case .stopped: "stopped: the user stopped Sosia"
+      case .userTookOver: "interrupted_by_user: the user took over the mouse or keyboard; don't resume unless asked"
+      }
+    }
+  }
+
+  /// One acting run.
+  public struct Ticket: Sendable, Equatable {
+    let generation: Int
+  }
+
+  private struct State {
+    var generation = 0
+    var reason = Halt.stopped
+    var acting = 0
+    /// Set by a halt; cleared by `resume()`.
+    var latched: Halt?
+    /// Sosia has acted since the user's last turn, so their input between steps is a takeover too.
+    var actedThisTurn = false
+  }
+
+  private let state = Mutex(State())
+
+  public init() {}
+
+  /// Starts an acting run. While any run is acting, the user's input halts it.
+  public func begin() -> Ticket {
+    state.withLock { state in
+      state.acting += 1
+      state.actedThisTurn = true
+      return Ticket(generation: state.generation)
+    }
+  }
+
+  public func end(_ ticket: Ticket) {
+    state.withLock { $0.acting = max(0, $0.acting - 1) }
+  }
+
+  /// Throws if the run was halted since it began, or a halt is latched.
+  public func check(_ ticket: Ticket) throws(Halt) {
+    let halted = state.withLock { state in
+      state.latched ?? (state.generation == ticket.generation ? nil : state.reason)
+    }
+    if let halted { throw halted }
+  }
+
+  /// The latched halt, if any: no step may start while there is one.
+  public var halted: Halt? { state.withLock { $0.latched } }
+
+  public var isActing: Bool { state.withLock { $0.acting > 0 } }
+
+  /// Esc-Esc or the Stop control.
+  public func stop() {
+    state.withLock { state in
+      state.generation += 1
+      state.reason = .stopped
+      state.latched = .stopped
+    }
+  }
+
+  /// Real input from the user. It halts a run that is acting, and latches once Sosia has acted this turn. Returns
+  /// true when it newly latched a takeover, so the overlay can say so once.
+  @discardableResult
+  public func userInput() -> Bool {
+    state.withLock { state in
+      if state.acting > 0 {
+        state.generation += 1
+        state.reason = .userTookOver
+      } else if !state.actedThisTurn {
+        return false
+      }
+      guard state.latched == nil else { return false }
+      state.latched = .userTookOver
+      return true
+    }
+  }
+
+  /// The user's next turn, or a new wake: steps may start again.
+  public func resume() {
+    state.withLock { state in
+      state.latched = nil
+      state.actedThisTurn = false
+    }
+  }
+}

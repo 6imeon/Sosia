@@ -1,0 +1,174 @@
+import CoreGraphics
+import Foundation
+import Safety
+
+// Synthetic input (docs/research/eyes-hands-safety.md §4). Every event comes from one private source carrying
+// Sosia's marker, so the input watcher can tell it from yours, and with local-event suppression off, so your own
+// mouse and keys are never muted after one of ours.
+
+public enum MouseButton: String, Sendable, CaseIterable {
+  case left, right, middle
+}
+
+/// Checked before every primitive step; throws once Stop or the user's input has halted the run.
+public typealias HaltCheck = @Sendable () throws -> Void
+
+/// Owned by the `Hands` actor: `CGEventSource` is not `Sendable`, so this stays on that actor.
+public final class EventSynth {
+  private let source: CGEventSource
+
+  public init?() {
+    guard let source = CGEventSource(stateID: .privateState) else { return nil }
+    source.userData = SyntheticMarker.value
+    source.localEventsSuppressionInterval = 0
+    let permit: CGEventFilterMask = [.permitLocalMouseEvents, .permitLocalKeyboardEvents, .permitSystemDefinedEvents]
+    source.setLocalEventsFilterDuringSuppressionState(permit, state: .eventSuppressionStateSuppressionInterval)
+    source.setLocalEventsFilterDuringSuppressionState(permit, state: .eventSuppressionStateRemoteMouseDrag)
+    self.source = source
+  }
+
+  /// Where your pointer is now (Quartz).
+  public static func pointer() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
+
+  // MARK: Mouse
+
+  public func move(to point: CGPoint) {
+    post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+  }
+
+  /// Move, then down and up `count` times (research §4.2 timings). The up is always sent once the down was.
+  public func click(
+    at point: CGPoint, button: MouseButton = .left, count: Int = 1, flags: CGEventFlags = [], check: HaltCheck
+  ) async throws {
+    try check()
+    move(to: point)
+    try await pause(.milliseconds(25))
+    let (down, up, cgButton) = Self.types(button)
+    for click in 1...max(1, min(3, count)) {
+      try check()
+      post(mouse(down, at: point, button: cgButton, clickState: click, flags: flags))
+      try? await Task.sleep(for: .milliseconds(40))
+      // The up goes even if a halt came in between: a button left down confuses every app.
+      post(mouse(up, at: point, button: cgButton, clickState: click, flags: flags))
+      if click < count { try await pause(.milliseconds(60)) }
+    }
+  }
+
+  /// Down at `from`, about 15 drag steps over 200 ms, up at `to`. The up is sent whatever happens.
+  public func drag(from: CGPoint, to: CGPoint, check: HaltCheck) async throws {
+    try check()
+    move(to: from)
+    try await pause(.milliseconds(25))
+    post(mouse(.leftMouseDown, at: from, button: .left, clickState: 1, flags: []))
+    var last = from
+    defer { post(mouse(.leftMouseUp, at: last, button: .left, clickState: 1, flags: [])) }
+    let steps = 15
+    for step in 1...steps {
+      try check()
+      let t = Double(step) / Double(steps)
+      last = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+      post(mouse(.leftMouseDragged, at: last, button: .left, clickState: 1, flags: []))
+      try await pause(.milliseconds(14))
+    }
+  }
+
+  /// Scrolls the window under `point` by `notches`, each about 60 points, in small steps.
+  public func scroll(at point: CGPoint, dx: Int, dy: Int, check: HaltCheck) async throws {
+    try check()
+    move(to: point)
+    try await pause(.milliseconds(25))
+    let steps = max(abs(dx), abs(dy)) * 2
+    for _ in 0..<steps {
+      try check()
+      let wheelY = Int32(dy == 0 ? 0 : (dy > 0 ? -30 : 30))
+      let wheelX = Int32(dx == 0 ? 0 : (dx > 0 ? -30 : 30))
+      post(
+        CGEvent(
+          scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0))
+      try await pause(.milliseconds(10))
+    }
+  }
+
+  // MARK: Keyboard
+
+  /// Types `text` one character at a time, layout-free; newline and tab go as real keys (research §4.3).
+  public func type(_ text: String, check: HaltCheck) async throws {
+    for character in text {
+      try check()
+      switch character {
+      case "\n", "\r", "\r\n": keyStroke(code: KeyCodes.returnKey, flags: [])
+      case "\t": keyStroke(code: KeyCodes.tab, flags: [])
+      default:
+        let units = Array(String(character).utf16)
+        for down in [true, false] {
+          guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+          event.flags = []
+          event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+          post(event)
+        }
+      }
+      try await pause(.milliseconds(6))
+    }
+  }
+
+  public func key(_ chord: KeyChord, times: Int = 1, check: HaltCheck) async throws {
+    guard let code = KeyCodes.code(for: chord.key) else { return }
+    for _ in 0..<max(1, times) {
+      try check()
+      keyStroke(code: code, flags: KeyMap.flags(chord.modifiers))
+      try await pause(.milliseconds(30))
+    }
+  }
+
+  // MARK: -
+
+  private func keyStroke(code: UInt16, flags: CGEventFlags) {
+    for down in [true, false] {
+      guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
+      event.flags = flags
+      post(event)
+    }
+  }
+
+  private func mouse(
+    _ type: CGEventType, at point: CGPoint, button: CGMouseButton, clickState: Int, flags: CGEventFlags
+  ) -> CGEvent? {
+    let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button)
+    event?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+    event?.flags = flags
+    return event
+  }
+
+  private func post(_ event: CGEvent?) {
+    event?.post(tap: .cghidEventTap)
+  }
+
+  private func pause(_ duration: Duration) async throws {
+    try await Task.sleep(for: duration)
+  }
+
+  private static func types(_ button: MouseButton) -> (CGEventType, CGEventType, CGMouseButton) {
+    switch button {
+    case .left: (.leftMouseDown, .leftMouseUp, .left)
+    case .right: (.rightMouseDown, .rightMouseUp, .right)
+    case .middle: (.otherMouseDown, .otherMouseUp, .center)
+    }
+  }
+}
+
+/// Modifier names to event flags.
+public enum KeyMap {
+  public static func flags(_ modifiers: Set<KeyModifier>) -> CGEventFlags {
+    var flags: CGEventFlags = []
+    for modifier in modifiers {
+      switch modifier {
+      case .cmd: flags.insert(.maskCommand)
+      case .shift: flags.insert(.maskShift)
+      case .alt: flags.insert(.maskAlternate)
+      case .ctrl: flags.insert(.maskControl)
+      case .fn: flags.insert(.maskSecondaryFn)
+      }
+    }
+    return flags
+  }
+}

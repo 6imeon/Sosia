@@ -1,0 +1,139 @@
+// What the safety gate is shown before anything acts (docs/research/eyes-hands-safety.md §7, "Key types"). Plain
+// values: the gate does no I/O, so it can be tested with tables.
+
+/// Where the reason for a step came from: the user's words, or text on the screen (SPEC §11).
+public enum Provenance: String, Sendable, Codable, CaseIterable {
+  case user
+  case screen
+}
+
+/// What the step does.
+public enum ActionKind: Sendable, Equatable {
+  /// An accessibility action on an element: `press`, `confirm`, `pick`, `select`, `expand`, `collapse`,
+  /// `show_menu`, `focus`, `raise`, `increment`, `decrement` or `cancel`.
+  case element(verb: String)
+  case setValue(String)
+  /// A menu bar item by path, such as File → Save.
+  case menu(path: [String])
+  /// A synthetic click at an element or a point.
+  case click(count: Int, button: String)
+  /// A drag from the target onto `to`, the element under the drop point.
+  case drag(to: TargetFacts)
+  case type(String)
+  case key(KeyChord)
+  case open(app: String?, url: String?)
+  case scroll
+
+  /// Verbs that set something off, as a click does. `show_menu`, `expand` and `collapse` fall back to a press when
+  /// the element doesn't take them, so they count too.
+  static let activating: Set<String> = ["press", "confirm", "pick", "show_menu", "expand", "collapse"]
+  /// Verbs that change a setting's state.
+  static let changing: Set<String> = [
+    "press", "confirm", "pick", "show_menu", "increment", "decrement", "select", "expand", "collapse",
+  ]
+
+  /// Whether the step sets something off: an activating verb or a click.
+  var activates: Bool {
+    switch self {
+    case .element(let verb): Self.activating.contains(verb)
+    case .click: true
+    default: false
+    }
+  }
+}
+
+/// Facts about the element acted on. For typing and keys, that is the focused element (or the one typed into).
+public struct TargetFacts: Sendable, Equatable {
+  public var bundleID: String?
+  public var appName: String?
+  /// Raw roles: `AXButton`, `AXSecureTextField`.
+  public var role: String?
+  public var subrole: String?
+  public var label: String?
+  public var identifier: String?
+  /// Everything else that names the element: its other title, description, help and placeholder, a static text's
+  /// value, and the labels of the control it sits in. Checked for risky words with the label.
+  public var extraLabels: [String]
+  public var isSecure: Bool
+  /// The element belongs to Sosia (its overlay or confirm panel): never acted on.
+  public var isOwnApp: Bool
+  /// The label of the focused window's default button, which Return presses.
+  public var defaultButtonLabel: String?
+
+  public init(
+    bundleID: String? = nil, appName: String? = nil, role: String? = nil, subrole: String? = nil,
+    label: String? = nil, identifier: String? = nil, extraLabels: [String] = [], isSecure: Bool = false,
+    isOwnApp: Bool = false, defaultButtonLabel: String? = nil
+  ) {
+    self.bundleID = bundleID
+    self.appName = appName
+    self.role = role
+    self.subrole = subrole
+    self.label = label
+    self.identifier = identifier
+    self.extraLabels = extraLabels
+    self.isSecure = isSecure
+    self.isOwnApp = isOwnApp
+    self.defaultButtonLabel = defaultButtonLabel
+  }
+
+  var isTextEntry: Bool {
+    ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role ?? "") || subrole == "AXSearchField"
+  }
+
+  /// The label, the identifier and the other names, for word checks.
+  public var names: [String] { [label, identifier].compactMap { $0 } + extraLabels }
+}
+
+public struct ProposedAction: Sendable, Equatable {
+  public var kind: ActionKind
+  public var target: TargetFacts
+  public var because: Provenance
+
+  public init(_ kind: ActionKind, target: TargetFacts = TargetFacts(), because: Provenance) {
+    self.kind = kind
+    self.target = target
+    self.because = because
+  }
+}
+
+/// The state the rules need beyond the action.
+public struct SafetyContext: Sendable, Equatable {
+  /// Secure Event Input is on: a password field somewhere has the keyboard.
+  public var secureInputOn: Bool
+  /// Bundle ids never read or acted in.
+  public var excluded: Set<String>
+  /// Everything the user has said this conversation, for the provenance backstop.
+  public var userWords: String
+  /// The text of this session's snapshots, newest last.
+  public var screenText: String
+  /// False while early start is still guessing at the turn (SPEC §9.1): only looking is allowed.
+  public var turnConfirmed: Bool
+
+  public init(
+    secureInputOn: Bool = false, excluded: Set<String> = Exclusions.defaults, userWords: String = "",
+    screenText: String = "", turnConfirmed: Bool = true
+  ) {
+    self.secureInputOn = secureInputOn
+    self.excluded = excluded
+    self.userWords = userWords
+    self.screenText = screenText
+    self.turnConfirmed = turnConfirmed
+  }
+}
+
+public enum RiskVerdict: Sendable, Equatable {
+  case allow
+  /// Stop and wait for Return. `summary` is shown beside the control; `button` names the key's action ("Send").
+  case confirm(summary: String, button: String, reason: String)
+  /// Never done: the model is told to hand the step to the user.
+  case block(reason: String)
+
+  public var name: String {
+    switch self {
+    case .allow: "allow"
+    case .confirm: "confirm"
+    case .block: "block"
+    }
+  }
+}
