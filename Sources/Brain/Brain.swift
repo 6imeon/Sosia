@@ -133,6 +133,8 @@ public enum BrainEvent: Sendable, Equatable {
   case words(String)
   /// A tool call began. The Speaker flushes its partial sentence (SPEC §9.5); the overlay shows the summary.
   case toolStarted(ToolCall, summary: String)
+  /// A tool call ended. `ok` is true only when the step was done: false when it failed, was declined, blocked or
+  /// halted.
   case toolFinished(id: String, ok: Bool)
   /// The plan's usage after this request.
   case usage(PlanUsage)

@@ -55,7 +55,8 @@ struct McpServer: Sendable {
       }
       let result = await run(call)
       return Response(
-        message: Self.envelope(id: id, "result", Self.encode(result)), ok: !result.isError, endsBatch: result.endsBatch)
+        message: Self.envelope(id: id, "result", Self.encode(result)), ok: !result.endsBatch,
+        endsBatch: result.endsBatch)
     default:
       // `server/discover`, `ping`, `notifications/*` and anything new: an empty result is accepted.
       return Response(message: Self.envelope(id: id, "result", [:]), ok: true)

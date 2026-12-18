@@ -231,6 +231,19 @@ final class SwitchableVoice: TextToSpeech {
     #expect(chunks.last?.1 == mark)
   }
 
+  @Test func aCueIsPartOfTheReplyButNotItsVoice() async {
+    let voice = ScriptedVoice()
+    let playback = Playback()
+    let queue = SpeakQueue(voice: voice, playback: playback)
+    let reply = await queue.beginReply()
+    await queue.cue(.done, reply: reply)
+    await queue.endOfReply(reply: reply)
+    let seen = await events(queue, until: reply)
+    // The reply ends after the sound, so it counts as heard only once the knock has played.
+    #expect(seen == [.replyQueued(reply: reply, mark: Cue.done.samples.count)])
+    #expect(voice.said.withLock { $0.isEmpty })
+  }
+
   @Test func aReplyOfSeveralMessagesHasOneFirstAudio() async {
     let voice = ScriptedVoice()
     let queue = SpeakQueue(voice: voice, playback: Playback())
@@ -242,6 +255,21 @@ final class SwitchableVoice: TextToSpeech {
     let seen = await events(queue, until: reply)
     #expect(seen.filter { $0 == .firstAudio(reply: reply) }.count == 1)
     #expect(voice.said.withLock { $0.last } == "Another message after a tool ran.")
+  }
+
+  @Test func aCueIsCutLikeSpeech() async throws {
+    let playback = Playback()
+    let queue = SpeakQueue(voice: ScriptedVoice(), playback: playback)
+    let reply = await queue.beginReply()
+    await queue.cue(.done, reply: reply)
+    while playback.queued < Cue.done.samples.count { try await Task.sleep(for: .milliseconds(2)) }
+    #expect(playback.isPlaying)
+    await queue.interrupt()
+    #expect(!playback.isPlaying)
+    // A cue for a reply that has ended is never played.
+    await queue.cue(.done, reply: reply)
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(playback.queued == Cue.done.samples.count)
   }
 
   @Test func interruptCancelsTheChunkAndSkipsTheRest() async throws {

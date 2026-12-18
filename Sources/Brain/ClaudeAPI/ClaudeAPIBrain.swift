@@ -375,7 +375,7 @@ public actor ClaudeAPIBrain: Brain {
         let outcome = await runTool(call)
         guard isCurrent(sequence) else { return nil }
         batch?.running = nil
-        emit(.toolFinished(id: use.id, ok: !outcome.isError))
+        emit(.toolFinished(id: use.id, ok: !outcome.endsBatch))
         if outcome.endsBatch { failed = true }
         if use.isComputer, !Self.looks.contains(use.name) { acted = true }
         result = use.result(outcome, endsBatch: outcome.endsBatch)

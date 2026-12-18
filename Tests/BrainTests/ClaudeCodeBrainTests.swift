@@ -96,7 +96,7 @@ struct ClaudeCodeBrainTests {
     }
     #expect(reply("cli-1")?["response"]?["mcp_response"]?["result"] == [:])
     let tools = reply("cli-2")?["response"]?["mcp_response"]?["result"]?["tools"]?.array
-    #expect(tools?.compactMap { $0["name"]?.string } == ["get_time", "screenshot", "slow"])
+    #expect(tools?.compactMap { $0["name"]?.string } == ["get_time", "screenshot", "slow", "decline"])
     #expect(reply("cli-3")?["response"]?["mcp_response"]?["result"] == [:])
     #expect(reply("cli-4")?["subtype"]?.string == "error")
     #expect(reply("cli-5")?["response"]?["mcp_response"]?["result"]?["isError"] == true)

@@ -1,5 +1,6 @@
 // The speaking loop of Spark's backend/src/Spark.App/Voice/VoiceCall.cs, without the call around it
-// (docs/research/speaking-and-audio.md §1).
+// (docs/research/speaking-and-audio.md §1). Sounds in a reply (`cue`) are Sosia's own addition
+// (docs/research/quiet-replies.md §1.3); Spark has none.
 
 import AudioIO
 
@@ -24,9 +25,15 @@ public actor SpeakQueue {
   }
 
   private struct Chunk: Sendable {
+    enum Part: Sendable {
+      case words(String)
+      /// A sound to play here, in place of words.
+      case sound([Float])
+      /// The reply's end.
+      case end
+    }
     let reply: Int
-    /// Nil marks the reply's end.
-    let text: String?
+    let part: Part
   }
 
   public nonisolated let events: AsyncStream<Event>
@@ -79,7 +86,15 @@ public actor SpeakQueue {
   public func endOfReply(reply: Int) {
     guard reply == self.reply else { return }
     enqueue(chunker.flush())
-    send(Chunk(reply: reply, text: nil))
+    send(Chunk(reply: reply, part: .end))
+  }
+
+  /// A sound in the reply, in order with its words: says what's held back, then plays it. It is not speech, so
+  /// it doesn't announce `firstAudio`.
+  public func cue(_ cue: Cue, reply: Int) {
+    guard reply == self.reply else { return }
+    enqueue(chunker.flush())
+    send(Chunk(reply: reply, part: .sound(cue.samples)))
   }
 
   /// Stops speaking at once: the chunk being made is cancelled, the rest of the reply is skipped and what's playing
@@ -105,7 +120,7 @@ public actor SpeakQueue {
   }
 
   private func enqueue(_ texts: [String]) {
-    for text in texts { send(Chunk(reply: reply, text: text)) }
+    for text in texts { send(Chunk(reply: reply, part: .words(text))) }
   }
 
   private func send(_ chunk: Chunk) {
@@ -116,7 +131,17 @@ public actor SpeakQueue {
   private func run() async {
     for await chunk in chunks {
       guard chunk.reply == reply else { continue }
-      guard let text = chunk.text else {
+      let text: String
+      switch chunk.part {
+      case .words(let words):
+        text = words
+      case .sound(let sound):
+        let task = Task { [playback] in await playback.play(sound) != nil }
+        speaking = task
+        _ = await task.value
+        speaking = nil
+        continue
+      case .end:
         eventSink.yield(.replyQueued(reply: chunk.reply, mark: playback.queued))
         continue
       }

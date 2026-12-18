@@ -155,8 +155,10 @@ struct ClaudeAPIBrainTests {
       .ok(SSE.reply("Okay.")),
     ])
     let host = APITestHost { _ in .notDone("cancelled_by_user") }
-    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Click")))
+    let events = await collect(brain(transport, host: host).send(TurnInput(text: "Click")))
     #expect(lastUser(transport, 1)[0]["is_error"] == true)
+    // Nothing was done, so the turn doesn't end with the done knock (quiet-replies.md §1.3).
+    #expect(events.contains(.toolFinished(id: "t1", ok: false)))
   }
 
   @Test func anUnknownToolOrBadInputIsAnsweredWithAnError() async throws {

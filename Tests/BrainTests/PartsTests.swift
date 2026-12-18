@@ -294,6 +294,15 @@ struct McpServerTests {
     #expect(McpServer.Request(message: ["method": "tools/list"], requestID: "r").call == nil)
   }
 
+  @Test func aDeclinedStepIsAnsweredButNotOk() async {
+    let message: JSONValue = ["jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": ["name": "decline"]]
+    let response = await server.handle(McpServer.Request(message: message, requestID: "r"))
+    // Nothing was done, so the turn doesn't end with the done knock (quiet-replies.md §1.3).
+    #expect(!response.ok)
+    #expect(response.endsBatch)
+    #expect(response.message["result"]?["content"]?.array?.first?["text"] == "cancelled_by_user")
+  }
+
   @Test func aCallWithoutANameIsAnError() async {
     let message: JSONValue = ["jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": [:]]
     let response = await server.handle(McpServer.Request(message: message, requestID: "r"))

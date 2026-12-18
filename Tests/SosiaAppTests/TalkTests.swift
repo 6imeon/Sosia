@@ -71,14 +71,18 @@ nonisolated final class ToneVoice: TextToSpeech {
 
   func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error> {
     said.withLock { $0.append(text) }
-    let words = text.split(separator: " ").count
-    let samples = (0..<(Playback.sampleRate / 10 * max(1, words))).map { index in
+    let samples = (0..<Self.samples(for: text)).map { index in
       Float(sin(Double(index) * 2 * .pi * 440 / Double(Playback.sampleRate)) * 0.5)
     }
     return AsyncThrowingStream { continuation in
       continuation.yield(PCM16.bytes(samples))
       continuation.finish()
     }
+  }
+
+  /// How many samples it makes for `text`: 0.1 s a word.
+  static func samples(for text: String) -> Int {
+    Playback.sampleRate / 10 * max(1, text.split(separator: " ").count)
   }
 
   var all: [String] { said.withLock { $0 } }
@@ -433,6 +437,49 @@ struct ConversationTests {
     await rig.close()
   }
 
+  /// A look, then the step itself: done, or declined at the confirm row.
+  @Test(arguments: [true, false])
+  func aStepDoneInSilenceEndsWithAKnockAndADeclinedOneDoesNot(done: Bool) async {
+    let rig = Rig { _, continuation in
+      let look = ToolCall(id: "1", name: "ui_snapshot", arguments: [:])
+      continuation.yield(.toolStarted(look, summary: "Looking"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      let send = ToolCall(id: "2", name: "ui_act", arguments: [:])
+      continuation.yield(.toolStarted(send, summary: "Sending"))
+      continuation.yield(.toolFinished(id: "2", ok: done))
+      continuation.yield(.done(.completed))
+      continuation.finish()
+    }
+    await rig.conversation.wake()
+    rig.say("Send it")
+    await rig.until("the turn to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
+    if done { await rig.until("the knock") { rig.playback.queued == Cue.done.samples.count } }
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rig.playback.queued == (done ? Cue.done.samples.count : 0))
+    #expect(rig.voice.all.isEmpty)
+    await rig.close()
+  }
+
+  @Test func aSpokenAnswerGetsNoKnock() async {
+    let rig = Rig { _, continuation in
+      let call = ToolCall(id: "1", name: "read", arguments: [:])
+      continuation.yield(.toolStarted(call, summary: "Reading"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      continuation.yield(.words("It's ten past four."))
+      continuation.yield(.done(.completed))
+      continuation.finish()
+    }
+    await rig.conversation.wake()
+    rig.say("What time is it?")
+    await rig.until("the answer") { rig.voice.text == "It's ten past four." }
+    // The answer's audio and nothing after it.
+    let spoken = rig.voice.all.reduce(0) { $0 + ToneVoice.samples(for: $1) }
+    await rig.until("the answer's audio") { rig.playback.queued == spoken }
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(rig.playback.queued == spoken)
+    await rig.close()
+  }
+
   @Test func aLongAnswerAfterAToolIsSaidAsItComes() async {
     let answer = String(repeating: "This page lists the week's train times and prices. ", count: 4)
     let rig = Rig { _, continuation in
@@ -642,5 +689,16 @@ struct NarrationTests {
     #expect(narration.words("Next", after: "Still working on it. Sure.") == "Next")
     narration.sosiaSpoke()
     #expect(narration.words(" Already spaced", after: "Done.") == " Already spaced")
+  }
+}
+
+/// Quiet replies (docs/research/quiet-replies.md §1): a turn that did something and said nothing ends with a knock.
+@Suite struct QuietReplyTests {
+  @Test func onlyAFinishedSilentTurnWhoseLastStepWasDoneKnocks() {
+    #expect(Conversation.knocks(.completed, brainSpoke: false, lastStepDone: true))
+    #expect(!Conversation.knocks(.completed, brainSpoke: true, lastStepDone: true))
+    #expect(!Conversation.knocks(.completed, brainSpoke: false, lastStepDone: false))
+    #expect(!Conversation.knocks(.interrupted, brainSpoke: false, lastStepDone: true))
+    #expect(!Conversation.knocks(.refused, brainSpoke: false, lastStepDone: true))
   }
 }

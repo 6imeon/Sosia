@@ -90,12 +90,20 @@ actor Conversation {
   private var narration = Narration()
   private var saidAnything = false
   private var progressSaid = 0
+  /// The turn's last step was done: it finished and wasn't declined, blocked or halted. A look before a declined
+  /// step doesn't count; a retry that worked does.
+  private var lastStepDone = false
+  /// The done knock was queued for this reply, so audio still to play may be only the knock.
+  private var knocked = false
+  /// The brain said a word this turn (not just punctuation or markdown). Sosia's own lines don't count.
+  private var brainSpoke = false
   private var quietSince = ContinuousClock.now
   private var retrying = false
   private var slowSaid = false
 
   private enum Voiced {
     case text(String)
+    case cue(Cue)
     case endOfMessage
     case endOfReply
   }
@@ -347,6 +355,9 @@ actor Conversation {
     narration = Narration()
     saidAnything = false
     progressSaid = 0
+    lastStepDone = false
+    knocked = false
+    brainSpoke = false
     quietSince = .now
     retrying = false
     slowSaid = false
@@ -379,8 +390,8 @@ actor Conversation {
       talking = false
       begun = true
       publish()
-    case .toolFinished:
-      break
+    case .toolFinished(_, let ok):
+      lastStepDone = ok
     case .usage(let usage):
       guard usage.status == .warning else { return }
       let window = "\(usage.window ?? "")@\(usage.resetsAt?.timeIntervalSince1970 ?? 0)"
@@ -405,6 +416,12 @@ actor Conversation {
         await sayWords(last, reply: reply)
         guard reply == self.reply, replyActive else { return }
       }
+      // Something was done and there is nothing to say: a soft knock says it is done (quiet-replies.md §1).
+      if Self.knocks(end, brainSpoke: brainSpoke, lastStepDone: lastStepDone) {
+        knocked = true
+        await voice(.cue(.done), reply: reply)
+        guard reply == self.reply, replyActive else { return }
+      }
       switch end {
       case .completed, .interrupted: break
       case .refused: await say(TalkWords.refused, reply: reply)
@@ -414,10 +431,17 @@ actor Conversation {
     }
   }
 
+  /// Whether a finished turn ends with the done sound: it finished, its last step was done, and the brain said
+  /// nothing (docs/research/quiet-replies.md §1.3).
+  static func knocks(_ end: TurnEnd, brainSpoke: Bool, lastStepDone: Bool) -> Bool {
+    end == .completed && !brainSpoke && lastStepDone
+  }
+
   /// The brain's words, shown and said.
   private func sayWords(_ text: String, reply: Int) async {
     mark(.firstWord)
     saidAnything = true
+    if !brainSpoke { brainSpoke = Speakable.from(text).contains { $0.isLetter || $0.isNumber } }
     replyWords += text
     quietSince = .now
     if held == nil { putReplyLine(replyWords) }
@@ -445,6 +469,7 @@ actor Conversation {
   private func deliver(_ item: Voiced, reply: Int) async {
     switch item {
     case .text(let text): await speaker.text(text, reply: reply)
+    case .cue(let cue): await speaker.cue(cue, reply: reply)
     case .endOfMessage: await speaker.endOfMessage(reply: reply)
     case .endOfReply: await speaker.endOfReply(reply: reply)
     }
@@ -479,8 +504,9 @@ actor Conversation {
     gate.end()
     let played = playback.played
     let heardWords = chunks.heard(played: played)
-    // Words still held were never said either.
-    let unheard = chunks.unheard(played: played) || !narration.held.isEmpty
+    // Words still held were never said either. A knock still playing is not words: a silent turn wasn't cut off.
+    let onlyTheKnockLeft = knocked && heardWords == chunks.all
+    let unheard = (chunks.unheard(played: played) && !onlyTheKnockLeft) || !narration.held.isEmpty
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard)
     transcript.sosia(heardWords)
     // The box keeps what the user heard of the reply, not what was never said.

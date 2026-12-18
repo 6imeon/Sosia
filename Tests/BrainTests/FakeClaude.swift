@@ -137,6 +137,7 @@ final class TestHost: ToolHost {
       ToolSpec(name: "get_time", description: "The time."),
       ToolSpec(name: "screenshot", description: "A picture of the screen."),
       ToolSpec(name: "slow", description: "Takes a long time."),
+      ToolSpec(name: "decline", description: "Asks first; the user says no."),
     ]
   }
 
@@ -148,6 +149,8 @@ final class TestHost: ToolHost {
     switch call.name {
     case "screenshot":
       return ToolResult(content: [.image(Data([0x89, 0x50, 0x4E, 0x47]), mimeType: "image/png")])
+    case "decline":
+      return .notDone("cancelled_by_user")
     case "slow":
       try? await Task.sleep(for: .seconds(30))
       if Task.isCancelled { cancelled.withLock { $0 = true } }
