@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Sosia logo idea 2: the second pointer. Sosia's pointer (the ghost pointer's own arrow, edge-look.md §6.2)
+       leads, with a ripple where it clicks; the user's pointer is its outline, close behind. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DCE8FB"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6E9CE4"/>
+      <stop offset="1" stop-color="#23498F"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#0A1E50" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <circle cx="300" cy="275" r="96" fill="#9CC2FF" opacity="0.35"/>
+  <circle cx="300" cy="275" r="96" fill="none" stroke="#4F86DA" stroke-width="9" opacity="0.6"/>
+  <!-- The arrow path is the mockup's, 20 units: its tip is at (3.5, 2.2). -->
+  <g transform="translate(400 380) scale(30) translate(-3.5 -2.2)">
+    <path d="M3.5 2.2 16.6 9.4l-5.9 1.5-2.4 5.7z" fill="#FFFFFF" fill-opacity="0.6" stroke="#7FA6E6"
+      stroke-width="0.9" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(300 275) scale(30) translate(-3.5 -2.2)" filter="url(#shadow)">
+    <path d="M3.5 2.2 16.6 9.4l-5.9 1.5-2.4 5.7z" fill="url(#arrow)" stroke="#FFFFFF" stroke-width="1.3"
+      stroke-linejoin="round"/>
+  </g>
+</svg>

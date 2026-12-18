@@ -51,9 +51,10 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     }
   }
 
-  /// Whether the tool is something the user sees happen: anything but a look, or clearing the marks away.
+  /// Whether the tool is something the user sees happen: anything but a look, clearing the marks away, or the
+  /// transcript box.
   static func isSeen(_ tool: String) -> Bool {
-    !SosiaToolHost.looks.contains(tool) && tool != "clear_marks"
+    !SosiaToolHost.looks.contains(tool) && !SosiaToolHost.unseen.contains(tool)
   }
 
   let speechEnd: ContinuousClock.Instant

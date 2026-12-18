@@ -348,6 +348,8 @@ Claude Console.
 | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
 | `open(app or url)` | Launch or switch |
 | `point(x, y, label?)`, `highlight(rect, label?)`, `clear_marks()` | Draw on the overlay to show the user something |
+| `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?)`, `write(text, id or x,y, color?, size?, sticky?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky |
+| `transcript(show)` | Show or hide the transcript box under the island, when the user asks |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 

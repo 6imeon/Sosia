@@ -14,7 +14,8 @@ struct ToolKit {
   let gate: TurnGate
   let warmer: AppWarmer
 
-  init(overlay: Overlay) {
+  /// `transcript` shows or hides the transcript box when the model asks, and saves the choice.
+  init(overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
     let gate = TurnGate()
     let ax = AXService()
     let stop = StopController()
@@ -46,7 +47,10 @@ struct ToolKit {
       clearMarks: { [weak overlay] in overlay?.clearMarks() },
       needs: { need in presenter.needs(need) },
       movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
-      click: { [weak overlay] in overlay?.click() })
+      click: { [weak overlay] in overlay?.click() },
+      draw: { [weak overlay] drawing in overlay?.draw(drawing) },
+      write: { [weak overlay] writing in overlay?.write(writing) },
+      transcript: transcript)
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),

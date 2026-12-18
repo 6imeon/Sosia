@@ -15,6 +15,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var fast = false
   /// The first launch's welcome has been shown (plan 10).
   var welcomed = false
+  /// The transcript box under the island shows while awake. Off unless the owner asks for it (plan 11).
+  var transcript = false
 
   init() {}
 
@@ -29,7 +31,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast, welcomed
+    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -44,6 +46,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     brain = (try? container.decodeIfPresent(BrainChoice.self, forKey: .brain)) ?? defaults.brain
     fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? defaults.fast
     welcomed = try container.decodeIfPresent(Bool.self, forKey: .welcomed) ?? defaults.welcomed
+    transcript = try container.decodeIfPresent(Bool.self, forKey: .transcript) ?? defaults.transcript
   }
 }
 

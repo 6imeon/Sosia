@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Sosia logo idea 4: voice into action. An S that starts as sound and ends in a click. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6E9CE4"/>
+      <stop offset="1" stop-color="#173470"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <g fill="#FFFFFF">
+    <rect x="696" y="238" width="30" height="76" rx="15" opacity="0.75"/>
+    <rect x="752" y="218" width="30" height="116" rx="15" opacity="0.5"/>
+    <rect x="808" y="244" width="30" height="64" rx="15" opacity="0.3"/>
+  </g>
+  <path d="M 630 290 C 520 220 330 240 330 380 C 330 530 694 470 694 640 C 694 760 520 790 380 740"
+    fill="none" stroke="#FFFFFF" stroke-width="84" stroke-linecap="round"/>
+  <circle cx="330" cy="725" r="94" fill="none" stroke="#FFFFFF" stroke-width="14" opacity="0.55"/>
+  <circle cx="330" cy="725" r="150" fill="none" stroke="#FFFFFF" stroke-width="9" opacity="0.25"/>
+</svg>

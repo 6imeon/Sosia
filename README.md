@@ -18,6 +18,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   only when the tree is thin.
 - **Acts in any app.** It presses buttons, fills fields, opens apps, types, scrolls and clicks. A ghost
   pointer shows each move.
+- **Shows you.** It can point, draw arrows, circles, ticks and crosses, and write short notes on the screen.
+- **Transcript on request.** Say "show the transcription" for a box with everything said. It is off by default.
 - **Asks before anything irreversible.** Sending, deleting, paying, submitting, posting, installing and
   changing settings all wait for Return or a click. Voice can never approve them.
 - **Stops at once.** Press Esc twice, or use the Stop control. Moving your own mouse or typing pauses it.
@@ -159,6 +161,7 @@ If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the 
 2. Interrupt any time by talking.
 3. Press **Esc twice** to stop.
 4. When it asks to confirm, press **Return** to go ahead or **Esc** to cancel.
+5. Say "show the transcription" to see everything said, or use **Show Transcript** in the menu.
 
 ## Development
 

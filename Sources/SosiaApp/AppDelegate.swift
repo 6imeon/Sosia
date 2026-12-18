@@ -10,13 +10,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let overlay = Overlay()
   private var statusItem: NSStatusItem?
   private var wakeItem: NSMenuItem?
+  private var transcriptItem: NSMenuItem?
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
   private lazy var stopKeys = StopKeys { [weak self] in self?.session.sleep() }
-  private lazy var talk = Talk(store: settingsStore, overlay: overlay)
+  private lazy var talk = Talk(
+    store: settingsStore, overlay: overlay, transcript: { [weak self] shown in self?.setTranscript(shown) })
   private lazy var settingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
-    changed: { [weak self] in self?.talk.settingsChanged() })
+    changed: { [weak self] in self?.talk.settingsChanged() },
+    transcript: { [weak self] shown in self?.setTranscript(shown) })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -29,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     overlay.onStop = { [weak self] in self?.session.sleep() }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
     overlay.levelSource = talk.levels
+    setTranscript(settingsStore.settings.transcript)
     session.onChange = { [weak self] state in self?.sessionChanged(state) }
     registerWakeShortcut()
     updateWakeTitle()
@@ -54,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let wake = NSMenuItem(title: "Wake", action: #selector(toggleFromMenu), keyEquivalent: "")
     wake.target = self
     menu.addItem(wake)
+    let transcript = NSMenuItem(title: "Show Transcript", action: #selector(toggleTranscript), keyEquivalent: "")
+    transcript.target = self
+    menu.addItem(transcript)
     let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
     settings.target = self
     menu.addItem(settings)
@@ -62,6 +69,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     item.menu = menu
     statusItem = item
     wakeItem = wake
+    transcriptItem = transcript
+  }
+
+  @objc private func toggleTranscript() {
+    setTranscript(!overlay.transcriptShown)
+  }
+
+  /// Shows or hides the transcript box, from the menu, Settings or the model's `transcript` tool, and saves it.
+  private func setTranscript(_ shown: Bool) {
+    if settingsStore.settings.transcript != shown { settingsStore.settings.transcript = shown }
+    overlay.setTranscriptShown(shown)
+    transcriptItem?.state = shown ? .on : .off
+    settingsWindow.refresh()
   }
 
   @objc private func openSettings() {
@@ -99,14 +119,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     wakeItem?.title = workingShortcut.map { "\(verb) (\($0.display))" } ?? verb
   }
 
-  /// What the conversation shows. A notice stays until the next caption replaces it.
+  /// What the conversation shows. What is said goes to the transcript; the island shows notices only, and one stays
+  /// until the user speaks or another replaces it.
   private func show(_ update: Conversation.Update) {
+    // The transcript keeps what was said even as Sosia goes to sleep: the last line's final words, or its drop,
+    // come after Stop, and the box shows them again on the next wake.
+    switch update {
+    case .line(let line):
+      overlay.putTranscriptLine(line)
+      if line.source == .you, session.state == .awake { overlay.showCaption(nil) }
+      return
+    case .dropLine(let id):
+      overlay.dropTranscriptLine(id)
+      return
+    default: break
+    }
     guard session.state == .awake else { return }
     switch update {
+    case .line, .dropLine: break
     case .phase(let phase, let step): overlay.setPhase(phase, step: step)
-    case .caption(let caption): overlay.showCaption(caption)
-    case .clearCaption(let delay): overlay.clearCaption(after: delay)
-    case .notice(let text): overlay.showCaption(Caption(.sosia, text))
+    case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
     case .idle: session.sleep()
     }
   }

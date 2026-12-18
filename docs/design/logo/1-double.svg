@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Sosia logo idea 1: the double. Two orbs, one the other's echo. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1D3B7A"/>
+      <stop offset="1" stop-color="#0C1734"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="0.36" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#F2F7FF"/>
+      <stop offset="0.35" stop-color="#9CC2FF"/>
+      <stop offset="0.75" stop-color="#4F86DA"/>
+      <stop offset="1" stop-color="#173470"/>
+    </radialGradient>
+    <radialGradient id="echo" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#9CC2FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#4F86DA" stop-opacity="0.12"/>
+    </radialGradient>
+    <clipPath id="front"><circle cx="580" cy="580" r="250"/></clipPath>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="28"/></filter>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <circle cx="580" cy="580" r="270" fill="#4F86DA" opacity="0.45" filter="url(#soft)"/>
+  <circle cx="420" cy="420" r="250" fill="url(#echo)" stroke="#9CC2FF" stroke-opacity="0.7" stroke-width="10"/>
+  <circle cx="580" cy="580" r="250" fill="url(#orb)"/>
+  <!-- Where the two overlap, the echo shows through the orb as light. -->
+  <circle cx="420" cy="420" r="250" fill="#FFFFFF" opacity="0.28" clip-path="url(#front)"/>
+  <ellipse cx="500" cy="460" rx="70" ry="44" fill="#FFFFFF" opacity="0.5" transform="rotate(-35 500 460)"/>
+</svg>

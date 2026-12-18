@@ -21,20 +21,17 @@ actor Conversation {
     var slowAfter: Duration = .seconds(4)
     /// Nothing said by either side after the last reply: the session ends.
     var idleAfter: Duration = .seconds(30)
-    /// How long the words stay on the island after the user stops, and after Sosia stops (edge-look.md §1.3).
-    var yourWordsStay: Duration = .milliseconds(800)
-    var myWordsStay: Duration = .milliseconds(1100)
   }
 
   enum Update: Sendable, Equatable {
     case phase(OverlayPhase, step: String?)
-    /// The caption: the user's words while they talk, then Sosia's. Nil clears it. Holds what was said: never log
-    /// it.
-    case caption(Caption?)
-    /// Clear the caption after this long, unless new words come first.
-    case clearCaption(after: Duration)
-    /// Shown, not spoken: a plan warning, or audio that stopped.
-    case notice(String)
+    /// A transcript line, new or updated by its id: the user's words as they are heard, or Sosia's as they are
+    /// said (docs/research/draw-write-transcript.md §6). Holds what was said: never log it.
+    case line(TranscriptLine)
+    /// Speech that came to nothing: its line goes.
+    case dropLine(Int)
+    /// Shown on the island, not spoken: a plan warning, or audio that stopped. Nil clears it.
+    case notice(String?)
     /// The session has been idle for `idleAfter`: the app should sleep.
     case idle
   }
@@ -104,6 +101,16 @@ actor Conversation {
   /// Where the user cut in on the last reply, for the next turn.
   private var cutOffNote: String?
   private var transcript = Transcript()
+  /// The last transcript line's id; each utterance and each reply takes the next.
+  private var lineSerial = 0
+  /// The line of what the user is saying now, and of the reply under way.
+  private var userLine: Int?
+  /// The user's latest line still in the transcript, so Sosia's next words go under it.
+  private var newestUserLine: Int?
+  private var replyLine: Int?
+  /// Where in the reply's words its current line starts, and how far the words went when last put.
+  private var replyLineFrom = 0
+  private var replyLineShown = 0
   private var warnedWindows: Set<String> = []
   /// The brain's interrupt, which a new turn waits for, so it can't stop the turn after it.
   private var brainStop: Task<Void, Never>?
@@ -146,7 +153,7 @@ actor Conversation {
     speechStoppedMs = nil
     userSpeaking = false
     userWords = ""
-    sink.yield(.caption(nil))
+    sink.yield(.notice(nil))
     publish()
     startIdle()
   }
@@ -169,7 +176,10 @@ actor Conversation {
     confirming = nil
     heard.clear()
     transcript = Transcript()
-    sink.yield(.caption(nil))
+    finishUserLine("")
+    replyLine = nil
+    replyLineFrom = 0
+    sink.yield(.notice(nil))
     publish()
     return talked
   }
@@ -214,7 +224,7 @@ actor Conversation {
     case .words(_, let text, _):
       userWords = userWords.isEmpty ? text : userWords + " " + text
       onHearing(userWords)
-      if !replyActive || !talking { sink.yield(.caption(Self.hearing(userWords))) }
+      putUserLine(userWords, provisionalWords: 2)
     case .turnEnded(let atMs, let text, _):
       let arrived = ContinuousClock.now
       let speechEnd = TurnTiming.speechEnd(
@@ -223,6 +233,7 @@ actor Conversation {
       userSpeaking = false
       userWords = ""
       let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      finishUserLine(said)
       if confirming != nil {
         // A spoken "yes" is not an answer: say how to answer, and drop the words. The turn they came during stands.
         gate.speechCameToNothing()
@@ -232,7 +243,6 @@ actor Conversation {
       }
       if said.isEmpty {
         gate.speechCameToNothing()
-        if !replyActive || !talking { sink.yield(.clearCaption(after: timing.yourWordsStay)) }
         publish()
         if !replyActive { startIdle() }
         await release()
@@ -247,14 +257,14 @@ actor Conversation {
       // Stop speaking now; the user's turn goes on and ends as usual.
       await cutReply(.cutIn)
       userSpeaking = true
-      sink.yield(.caption(userWords.isEmpty ? nil : Self.hearing(userWords)))
+      if !userWords.isEmpty { putUserLine(userWords, provisionalWords: 2) }
       publish()
     case .speechIgnored:
       gate.speechCameToNothing()
       speechStoppedMs = nil
       userSpeaking = false
       userWords = ""
-      if !replyActive || !talking { sink.yield(.clearCaption(after: timing.yourWordsStay)) }
+      finishUserLine("")
       publish()
       if !replyActive { startIdle() }
       await release()
@@ -265,8 +275,47 @@ actor Conversation {
     }
   }
 
+  // MARK: - Transcript lines
+
   /// The user's words as they come: the last two may still change, so they show fainter (edge-look.md §1.3).
-  private static func hearing(_ words: String) -> Caption { Caption(.you, words, provisionalWords: 2) }
+  private func putUserLine(_ words: String, provisionalWords: Int) {
+    let id = userLine ?? nextLine()
+    userLine = id
+    newestUserLine = id
+    sink.yield(.line(TranscriptLine(id: id, source: .you, text: words, provisionalWords: provisionalWords)))
+  }
+
+  /// The utterance is over: its line keeps what was said, or goes if nothing was.
+  private func finishUserLine(_ said: String) {
+    defer { userLine = nil }
+    if said.isEmpty {
+      if let userLine { sink.yield(.dropLine(userLine)) }
+      if newestUserLine == userLine { newestUserLine = nil }
+    } else {
+      putUserLine(said, provisionalWords: 0)
+    }
+  }
+
+  /// Sosia's words so far in this reply, all of them. What Sosia says after the user spoke goes on a new line under
+  /// theirs, starting where the line above stopped; `inPlace` rewrites the current line instead, as cutting it short
+  /// does.
+  private func putReplyLine(_ words: String, inPlace: Bool = false) {
+    if !inPlace, let reply = replyLine, let mine = newestUserLine, mine > reply {
+      replyLine = nil
+      replyLineFrom = replyLineShown
+    }
+    let id = replyLine ?? nextLine()
+    replyLine = id
+    replyLineShown = words.count
+    let own = words.dropFirst(min(replyLineFrom, words.count)).trimmingCharacters(in: .whitespaces)
+    // Empty (a cut that kept nothing of this line) drops it.
+    sink.yield(.line(TranscriptLine(id: id, source: .sosia, text: own)))
+  }
+
+  private func nextLine() -> Int {
+    lineSerial += 1
+    return lineSerial
+  }
 
   // MARK: - Turns
 
@@ -299,8 +348,8 @@ actor Conversation {
     retrying = false
     slowSaid = false
     idleTask?.cancel()
-    sink.yield(.caption(Caption(.you, text)))
-    sink.yield(.clearCaption(after: timing.yourWordsStay))
+    replyLine = nil
+    replyLineFrom = 0
     publish()
     gate.begin()
     self.turnTiming = turnTiming
@@ -319,14 +368,13 @@ actor Conversation {
       saidAnything = true
       replyWords += text
       quietSince = .now
-      if held == nil { sink.yield(.caption(Caption(.sosia, replyWords))) }
+      if held == nil { putReplyLine(replyWords) }
       await voice(.text(text), reply: reply)
     case .toolStarted(_, let summary):
       turnTiming?.tools += 1
       mark(.firstTool)
       // Words before a tool are said now, while it runs (SPEC §9.5).
       await voice(.endOfMessage, reply: reply)
-      if !replyWords.isEmpty, held == nil { sink.yield(.clearCaption(after: timing.myWordsStay)) }
       step = summary
       talking = false
       begun = true
@@ -363,7 +411,7 @@ actor Conversation {
   /// Sosia's own words in the reply, said and shown as if the brain had said them.
   private func say(_ words: String, reply: Int) async {
     replyWords += replyWords.isEmpty ? words : " " + words
-    if held == nil { sink.yield(.caption(Caption(.sosia, replyWords))) }
+    if held == nil { putReplyLine(replyWords) }
     await voice(.text(words + " "), reply: reply)
     await voice(.endOfMessage, reply: reply)
   }
@@ -391,7 +439,7 @@ actor Conversation {
     while let items = held, replyActive, reply == self.reply {
       if items.isEmpty {
         held = nil
-        sink.yield(.caption(replyWords.isEmpty ? nil : Caption(.sosia, replyWords)))
+        if !replyWords.isEmpty { putReplyLine(replyWords) }
         return
       }
       held = []
@@ -414,8 +462,17 @@ actor Conversation {
     gate.end()
     let played = playback.played
     let heardWords = chunks.heard(played: played)
-    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: chunks.unheard(played: played))
+    let unheard = chunks.unheard(played: played)
+    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard)
     transcript.sosia(heardWords)
+    // The box keeps what the user heard of the reply, not what was never said.
+    if let replyLine {
+      if heardWords.isEmpty {
+        sink.yield(.dropLine(replyLine))
+      } else {
+        putReplyLine(heardWords + (unheard ? "…" : ""), inPlace: true)
+      }
+    }
     let brainWasDone = brainDone
     endReply()
     turns += 1
@@ -475,7 +532,6 @@ actor Conversation {
     guard reply == self.reply, replyActive, brainDone else { return }
     transcript.sosia(chunks.all)
     endReply()
-    sink.yield(.clearCaption(after: timing.myWordsStay))
     publish()
     startIdle()
   }
@@ -529,9 +585,8 @@ actor Conversation {
     if now < due { return due - now }
     progressSaid += 1
     quietSince = now
-    let line = TalkWords.progress(step: step)
-    await voice(.text(line + " "), reply: reply)
-    await voice(.endOfMessage, reply: reply)
+    // Said like any of Sosia's words, so the transcript has it too.
+    await say(TalkWords.progress(step: step), reply: reply)
     return timing.progressAfter
   }
 

@@ -125,18 +125,17 @@ struct IslandView: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(model.muted ? "Unmute microphone" : "Mute microphone")
+      // A stop icon in a filled circle, the size of Mute (plan 11: the words didn't fit their pill).
       Button(action: model.onStop) {
-        HStack(spacing: 7) {
-          Text("Stop").font(.system(size: 12.5, weight: .semibold))
-          Text("esc esc").font(.system(size: 11, weight: .medium)).opacity(0.55)
-        }
-        .foregroundStyle(theme.window.color)
-        .padding(.horizontal, 11)
-        .frame(height: Tokens.Island.buttonSize)
-        .background(Capsule().fill(theme.ink.color))
-        .contentShape(Capsule())
+        Image(systemName: "stop.fill")
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(theme.window.color)
+          .frame(width: Tokens.Island.buttonSize, height: Tokens.Island.buttonSize)
+          .background(Circle().fill(theme.ink.color))
+          .contentShape(Circle())
       }
       .buttonStyle(.plain)
+      .help("Stop (Esc twice)")
       .accessibilityLabel("Stop")
       .accessibilityHint("Esc twice")
     }

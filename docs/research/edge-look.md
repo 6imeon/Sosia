@@ -70,7 +70,7 @@ The timer beside the label counts whole seconds since wake, `m:ss`.
   - **Caption:** 13.5 pt, line height 1.35, ink, at most 2 lines (max-height 40). Opens over 420 ms drawer (height) and 260 ms (opacity). Your words start with **"You"** in weight 650 at 62 % opacity, 6 pt gap. While you are still speaking, the last two words are provisional at 50 % opacity. Words appear one at a time.
   - **Buttons**, gap 4:
     - **Mute:** 32 × 32 circle, fill ink at 9 %, a 16 pt microphone glyph (the SVG in the mockup: a 4 × 7.5 rounded rect and a cup, 1.5 stroke).
-    - **Stop:** a pill 32 high, padding 0 11, radius 16, gap 7, **12.5 pt semibold**, fill **ink**, text **win** (so dark on light by day, light on dark at night), then `esc esc` at 11 pt medium, 55 % opacity.
+    - **Stop:** a pill 32 high, padding 0 11, radius 16, gap 7, **12.5 pt semibold**, fill **ink**, text **win** (so dark on light by day, light on dark at night), then `esc esc` at 11 pt medium, 55 % opacity. *Changed in plan 11:* the words didn't fit, so Stop is now a 32 pt circle in **ink** with a `stop.fill` symbol in **win**, and "Esc twice" moves to its help and accessibility hint.
 - **Ask row** (confirm only): under the row, 13 pt weight 550, ink, gap 8. Opens from 0 to 44 high over 420 ms drawer; padding becomes 8 6 6 9. Text first (fills), then two keys:
   - **`↩ Send`**: the `.k.pri` key: height 24, padding 0 9, radius 7, 12 pt semibold, fill **orb body**, text white; the glyph at 60 % opacity, medium.
   - **`esc Cancel`**: the same shape, fill current colour at 13 %.

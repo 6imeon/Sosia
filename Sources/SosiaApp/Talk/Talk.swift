@@ -34,12 +34,12 @@ final class Talk {
   private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
 
   /// `store` is read again each time a brain is made. `settingsChanged` makes one again, so a change of brain
-  /// applies from the next wake.
-  init(store: SettingsStore, overlay: Overlay) {
+  /// applies from the next wake. `transcript` shows or hides the transcript box when the model asks.
+  init(store: SettingsStore, overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void) {
     let settings = store.settings
     let playback = Playback()
     self.overlay = overlay
-    let tools = ToolKit(overlay: overlay)
+    let tools = ToolKit(overlay: overlay, transcript: transcript)
     self.tools = tools
     voice = settings.voiceChoice.make()
     brain = LaunchingBrain { [host = tools.host] in

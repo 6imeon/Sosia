@@ -69,15 +69,13 @@ struct DisplayOptions: Equatable {
 enum IslandMetrics {
   static let stateFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
   static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-  static let stopFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
-  static let escFont = NSFont.systemFont(ofSize: 11, weight: .medium)
 
   static func textWidth(_ text: String, _ font: NSFont) -> CGFloat {
     (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
   }
 
-  /// Stop's pill: padding 11, "Stop", a 7 pt gap, "esc esc".
-  static var stopWidth: CGFloat { 22 + textWidth("Stop", stopFont) + 7 + textWidth("esc esc", escFont) }
+  /// Stop: a round icon button, the size of Mute.
+  static var stopWidth: CGFloat { Tokens.Island.buttonSize }
 
   /// Everything on the row but the state label: padding, the orb's column, gaps, the timer and the buttons.
   static var rowChrome: CGFloat {

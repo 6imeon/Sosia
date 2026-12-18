@@ -1,7 +1,9 @@
 import Brain
+import Overlay
 
-// Sosia's twelve tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas"). Every
-// coordinate is in model space: screen points of one display, scaled only on displays over 1,568 points.
+// Sosia's fifteen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// draw, write and transcript from docs/research/draw-write-transcript.md). Every coordinate is in model space: screen
+// points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
   static let id: JSONValue = ["type": "string", "pattern": "^e[0-9]+$"]
@@ -12,6 +14,16 @@ nonisolated enum ToolSchemas {
   ]
   static let display: JSONValue = [
     "type": "integer", "minimum": 1, "description": "Display number; default the one in the latest snapshot",
+  ]
+
+  static let ink: JSONValue = [
+    "type": "string", "enum": .array(Ink.allCases.map { .string($0.rawValue) }), "default": "blue",
+  ]
+  /// The longest label on a drawing.
+  static let labelLimit = 60
+  static let pair: JSONValue = ["type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2]
+  static let rect: JSONValue = [
+    "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4, "description": "[x,y,w,h]",
   ]
 
   static func object(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
@@ -76,15 +88,43 @@ nonisolated enum ToolSchemas {
       description:
         "Draw a box around something on screen for the user. By element id or rect [x,y,w,h]. Fades after 8 s unless sticky.",
       inputSchema: object([
-        "id": id,
-        "rect": [
-          "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4, "description": "[x,y,w,h]",
-        ],
+        "id": id, "rect": rect,
         "display": display, "label": ["type": "string", "maxLength": 60], "sticky": ["type": "boolean"],
       ])),
     ToolSpec(
-      name: "clear_marks", description: "Remove every pointer and highlight from the overlay.", inputSchema: object([:])
+      name: "draw",
+      description:
+        "Draw on the screen for the user, like a pen: an arrow, circle, underline, tick, cross or freehand line. Aim at an element (id), a rect [x,y,w,h] or a point (x,y); a line goes through `points`. An arrow comes from up-left unless `from` [x,y] says where. Fades after 8 s unless sticky.",
+      inputSchema: object(
+        [
+          "shape": ["type": "string", "enum": .array(DrawShape.allCases.map { .string($0.rawValue) })],
+          "id": id, "rect": rect, "x": ["type": "number"], "y": ["type": "number"], "from": pair,
+          "points": ["type": "array", "items": pair, "minItems": 2, "maxItems": 50],
+          "display": display, "color": ink, "label": ["type": "string", "maxLength": .number(Double(labelLimit))],
+          "sticky": ["type": "boolean"],
+        ], required: ["shape"])),
+    ToolSpec(
+      name: "write",
+      description:
+        "Write short text on the screen for the user: under an element (id), or with its top left at x,y. Fades after 15 s unless sticky. Never passwords, codes or card details.",
+      inputSchema: object(
+        [
+          "text": ["type": "string", "maxLength": .number(Double(Writing.limit))],
+          "id": id, "x": ["type": "number"], "y": ["type": "number"], "display": display, "color": ink,
+          "size": [
+            "type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) }), "default": "medium",
+          ],
+          "sticky": ["type": "boolean"],
+        ], required: ["text"])),
+    ToolSpec(
+      name: "clear_marks",
+      description: "Remove every pointer, highlight, drawing and writing from the overlay.", inputSchema: object([:])
     ),
+    ToolSpec(
+      name: "transcript",
+      description:
+        "Show or hide the transcript: a box under the island with everything said. Only when the user asks.",
+      inputSchema: object(["show": ["type": "boolean"]], required: ["show"])),
     ToolSpec(
       name: "ask_confirm",
       description:
@@ -155,4 +195,9 @@ nonisolated enum ToolSchemas {
           "amount": ["type": "integer", "minimum": 1, "maximum": 20, "default": 3],
         ], required: ["direction"])),
   ]
+}
+
+/// The shapes `draw` offers.
+nonisolated enum DrawShape: String, CaseIterable, Sendable {
+  case arrow, circle, underline, tick, cross, line
 }

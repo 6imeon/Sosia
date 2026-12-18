@@ -30,12 +30,15 @@ public final class Overlay {
   private var activeScreenFrame: CGRect?
   /// Bumped on every wake and sleep, so an older fade's completion can't act on a newer state.
   private var generation = 0
-  /// A pending `clearCaption`.
-  private var captionClear: Task<Void, Never>?
   private var observers: [NSObjectProtocol] = []
   private var marks: [Mark] = []
   private var markSerial = 0
   private var confirmPanel: ConfirmPanel?
+  /// The transcript box under the island, made when first shown.
+  private var transcriptPanel: OverlayPanel?
+  private let transcriptModel = TranscriptModel()
+  /// Whether the transcript box shows while awake. Off unless the owner asks for it.
+  public private(set) var transcriptShown = false
   /// The target of the confirm on screen (AppKit), ringed while it waits.
   private var confirmTarget: CGRect?
   private var wokeAt: Double?
@@ -53,14 +56,17 @@ public final class Overlay {
     private var elapsedOverride: Int? { nil }
   #endif
 
-  /// How long a mark stays unless it is sticky (eyes-hands-safety.md §9).
+  /// How long a mark or drawing stays unless it is sticky (eyes-hands-safety.md §9).
   static let markLife: Duration = .seconds(8)
+  /// Written text needs reading time (draw-write-transcript.md §4).
+  static let noteLife: Duration = .seconds(15)
 
   public init() {
     model.onStop = { [weak self] in self?.onStop?() }
     model.onMute = { [weak self] in self?.onMuteToggle?() }
     model.onAnswer = { [weak self] yes in self?.confirmPanel?.clicked(yes) }
     model.display = .current
+    transcriptModel.display = model.display
     clock.onFrame = { [weak self] dt, now in self?.frame(dt: dt, now: now) }
     observers.append(
       NotificationCenter.default.addObserver(
@@ -105,6 +111,7 @@ public final class Overlay {
     applyTheme()
     buildStages()
     placeIsland(on: target)
+    placeTranscript()
     for panel in allPanels {
       panel.alphaValue = 1
       panel.orderFrontRegardless()
@@ -130,6 +137,7 @@ public final class Overlay {
     hideConfirm()
     clearMarks()
     hidePointer()
+    transcriptPanel?.orderOut(nil)
     setPhase(.idle)
     model.caption = nil
     model.muted = false
@@ -158,26 +166,36 @@ public final class Overlay {
     layoutIsland()
   }
 
-  /// Shows words under the state, or clears them with nil. New words cancel a pending `clearCaption`.
+  /// Shows words under the state, or clears them with nil. Since plan 11 these are notices: what is said goes to the
+  /// transcript instead.
   public func showCaption(_ caption: Caption?) {
     let caption = caption.flatMap { $0.text.isEmpty ? nil : $0 }
     guard caption != model.caption else { return }
-    captionClear?.cancel()
-    captionClear = nil
     model.caption = caption
     layoutIsland()
   }
 
-  /// Clears the words `delay` from now, unless others replace them first, and the island narrows (edge-look.md
-  /// §1.3: 800 ms after the user stops, 1,100 ms after Sosia finishes a sentence).
-  public func clearCaption(after delay: Duration) {
-    captionClear?.cancel()
-    let shown = model.caption
-    captionClear = Task { [weak self] in
-      try? await Task.sleep(for: delay)
-      guard let self, !Task.isCancelled, self.model.caption == shown else { return }
-      self.showCaption(nil)
+  // MARK: - The transcript
+
+  /// Shows or hides the transcript box. Asleep, it only remembers: the box comes with the next wake.
+  public func setTranscriptShown(_ shown: Bool) {
+    transcriptShown = shown
+    guard isAwake else { return }
+    if shown {
+      placeTranscript()
+    } else {
+      transcriptPanel?.orderOut(nil)
     }
+  }
+
+  /// Adds a line to the transcript, or updates the one with its id.
+  public func putTranscriptLine(_ line: TranscriptLine) {
+    transcriptModel.log.put(line)
+  }
+
+  /// Takes a line away: speech that came to nothing.
+  public func dropTranscriptLine(_ id: Int) {
+    transcriptModel.log.drop(id)
   }
 
   /// Shows whether the microphone is muted. Muted, the light doesn't move with the microphone.
@@ -245,13 +263,98 @@ public final class Overlay {
   public func point(at quartz: CGPoint, label: String?) {
     guard isAwake else { return }
     marks.removeAll { $0.kind == .pointer }
-    _ = add(.pointer, MarkGeometry.dot(at: quartz, primaryHeight: primaryHeight), label: label, sticky: false)
+    add(.pointer, MarkGeometry.dot(at: quartz, primaryHeight: primaryHeight), label: label, sticky: false)
   }
 
   /// Draws a box round an AX rect. It fades after 8 s unless `sticky`.
   public func highlight(_ quartz: CGRect, label: String?, sticky: Bool) {
     guard isAwake else { return }
-    _ = add(.box, MarkGeometry.cocoa(quartz, primaryHeight: primaryHeight), label: label, sticky: sticky)
+    add(.box, MarkGeometry.cocoa(quartz, primaryHeight: primaryHeight), label: label, sticky: sticky)
+  }
+
+  /// Draws a shape that draws itself on, with its label written by it. It fades after 8 s unless sticky.
+  public func draw(_ drawing: Drawing) {
+    guard isAwake else { return }
+    let h = primaryHeight
+    let screen = screenFrame(near: drawing) ?? .zero
+    let seed = markSerial + 1
+    let strokes: [[CGPoint]]
+    var labelAt: (tail: CGPoint, head: CGPoint)?
+    switch drawing.shape {
+    case .arrow(let head, let tail):
+      let target: Drawing.Target
+      switch head {
+      case .point(let point): target = .point(ScreenSpace.appKit(fromAX: point, primaryHeight: h))
+      case .rect(let rect): target = .rect(MarkGeometry.cocoa(rect, primaryHeight: h))
+      }
+      let tail = tail.map { ScreenSpace.appKit(fromAX: $0, primaryHeight: h) }
+      strokes = SketchGeometry.arrow(head: target, tail: tail, screen: screen, seed: seed)
+      if let shaft = strokes.first, let start = shaft.first, let end = shaft.last { labelAt = (start, end) }
+    case .circle(let rect):
+      strokes = SketchGeometry.circle(around: MarkGeometry.cocoa(rect, primaryHeight: h), seed: seed)
+    case .underline(let rect): strokes = SketchGeometry.underline(MarkGeometry.cocoa(rect, primaryHeight: h))
+    case .tick(let rect): strokes = SketchGeometry.tick(in: MarkGeometry.cocoa(rect, primaryHeight: h))
+    case .cross(let rect): strokes = SketchGeometry.cross(in: MarkGeometry.cocoa(rect, primaryHeight: h))
+    case .line(let points):
+      strokes = SketchGeometry.line(through: points.map { ScreenSpace.appKit(fromAX: $0, primaryHeight: h) })
+    }
+    let sketch = Sketch(strokes: strokes, ink: drawing.ink)
+    guard !sketch.bounds.isNull else { return }
+    let room = MarkGeometry.haloWidth
+    add(.sketch(sketch), sketch.bounds.insetBy(dx: -room, dy: -room), label: nil, sticky: drawing.sticky)
+    guard let label = drawing.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return }
+    let size = NoteLayout.size(of: label, .small)
+    let frame =
+      labelAt.map { NoteLayout.frame(size: size, atTail: $0.tail, head: $0.head, screen: screen) }
+      ?? NoteLayout.frame(size: size, under: sketch.bounds, screen: screen)
+    add(
+      .note(Note(text: label, size: .small, ink: drawing.ink)), frame, label: nil, sticky: drawing.sticky,
+      life: Self.markLife)
+  }
+
+  /// Writes text on the screen. It fades after 15 s unless sticky.
+  public func write(_ writing: Writing) {
+    guard isAwake else { return }
+    let text = writing.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return }
+    let h = primaryHeight
+    let size = NoteLayout.size(of: text, writing.size)
+    let frame: CGRect
+    switch writing.place {
+    case .at(let point):
+      let topLeft = ScreenSpace.appKit(fromAX: point, primaryHeight: h)
+      frame = NoteLayout.frame(size: size, at: topLeft, screen: screenFrame(containing: topLeft))
+    case .beside(let rect):
+      let target = MarkGeometry.cocoa(rect, primaryHeight: h)
+      frame = NoteLayout.frame(
+        size: size, beside: target, screen: screenFrame(containing: CGPoint(x: target.midX, y: target.midY)))
+    }
+    add(
+      .note(Note(text: text, size: writing.size, ink: writing.ink)), frame, label: nil, sticky: writing.sticky,
+      life: Self.noteLife)
+  }
+
+  /// The frame of the screen an AppKit point is on, else the active screen's.
+  private func screenFrame(containing point: CGPoint) -> CGRect {
+    // Inclusive of the top and right edges: a point at a screen's top (AX y = 0) belongs to it.
+    let within = { (frame: CGRect) in
+      point.x >= frame.minX && point.x <= frame.maxX && point.y >= frame.minY && point.y <= frame.maxY
+    }
+    return NSScreen.screens.first { within($0.frame) }?.frame ?? activeScreenFrame ?? .zero
+  }
+
+  /// The screen a drawing is mostly on: the one holding its first point.
+  private func screenFrame(near drawing: Drawing) -> CGRect? {
+    let first: CGPoint
+    switch drawing.shape {
+    case .arrow(.point(let point), _): first = point
+    case .arrow(.rect(let rect), _), .circle(let rect), .underline(let rect), .tick(let rect), .cross(let rect):
+      first = CGPoint(x: rect.midX, y: rect.midY)
+    case .line(let points):
+      guard let point = points.first else { return nil }
+      first = point
+    }
+    return screenFrame(containing: ScreenSpace.appKit(fromAX: first, primaryHeight: primaryHeight))
   }
 
   public func clearMarks() {
@@ -261,18 +364,17 @@ public final class Overlay {
 
   private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
-  private func add(_ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool) -> Int {
+  private func add(_ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool, life: Duration = markLife) {
     markSerial += 1
     let serial = markSerial
     marks.append(Mark(serial: serial, kind: kind, rect: rect, label: label, sticky: sticky))
     drawMarks()
     if !sticky {
       Task { [weak self] in
-        try? await Task.sleep(for: Self.markLife)
+        try? await Task.sleep(for: life)
         self?.removeMark(serial)
       }
     }
-    return serial
   }
 
   private func removeMark(_ serial: Int) {
@@ -282,7 +384,10 @@ public final class Overlay {
   }
 
   private func drawMarks() {
-    for stage in stages { stage.view.marks.show(MarkGeometry.local(marks, on: stage.frame)) }
+    for stage in stages {
+      stage.view.marks.reduceMotion = model.display.reduceMotion
+      stage.view.marks.show(MarkGeometry.local(marks, on: stage.frame))
+    }
   }
 
   // MARK: - Confirm
@@ -311,11 +416,16 @@ public final class Overlay {
     model.ask = card
     layoutIsland()
     let islandFrame = island?.frame ?? CGRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
+    // With no target, the card goes under the island, or under the transcript box when it shows.
+    var fallback = CGPoint(x: islandFrame.midX, y: islandFrame.minY + IslandView.margin.bottom)
+    if transcriptShown, let transcript = transcriptPanel?.frame {
+      fallback.y = min(fallback.y, transcript.minY + TranscriptView.margin.bottom)
+    }
     let panel = ConfirmPanel(card: card, theme: model.theme, takesKeys: takesKeys)
     panel.setFrame(
       ConfirmPanel.frame(
         near: target, size: ConfirmPanel.size(for: card), screen: screen.frame, visible: screen.visibleFrame,
-        fallback: CGPoint(x: islandFrame.midX, y: islandFrame.minY + IslandView.margin.bottom)),
+        fallback: fallback),
       display: false)
     panel.onAnswer = { [weak self] yes in
       self?.hideConfirm()
@@ -406,6 +516,7 @@ public final class Overlay {
     let theme = Theme.of(dark: dark)
     guard theme != model.theme || stages.contains(where: { !$0.themed }) else { return }
     model.theme = theme
+    transcriptModel.theme = theme
     for index in stages.indices {
       stages[index].view.apply(theme, contrast: model.display.increaseContrast)
       stages[index].themed = true
@@ -414,6 +525,7 @@ public final class Overlay {
 
   private func displayOptionsChanged() {
     model.display = .current
+    transcriptModel.display = model.display
     for stage in stages { stage.view.apply(model.theme, contrast: model.display.increaseContrast) }
   }
 
@@ -436,7 +548,10 @@ public final class Overlay {
     var themed = false
   }
 
-  private var allPanels: [NSPanel] { stages.map(\.panel) + [island].compactMap { $0 } }
+  /// The panels that show while awake. The transcript box joins them when it is on.
+  private var allPanels: [NSPanel] {
+    stages.map(\.panel) + [island].compactMap { $0 } + (transcriptShown ? [transcriptPanel].compactMap { $0 } : [])
+  }
 
   private var activeScreen: NSScreen? { NSScreen.screens.first { $0.frame == activeScreenFrame } }
   private var activeStage: StagePanel? { stages.first { $0.frame == activeScreenFrame } }
@@ -484,6 +599,7 @@ public final class Overlay {
     guard let island, let screen = activeScreen else { return }
     let target = panelFrame(on: screen)
     let current = island.frame
+    placeTranscript()
     if target.width >= current.width && target.height >= current.height {
       island.setFrame(target, display: true)
       return
@@ -499,11 +615,41 @@ public final class Overlay {
     }
   }
 
-  private func panelFrame(on screen: NSScreen) -> CGRect {
-    let size = CGSize(width: model.width, height: model.height)
-    let frame = IslandPlacement.frame(
+  /// The island's glass on the screen, without its panel's margins.
+  private func islandFrame(on screen: NSScreen) -> CGRect {
+    IslandPlacement.frame(
       screenFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top,
-      menuBarThickness: NSStatusBar.system.thickness, size: size)
+      menuBarThickness: NSStatusBar.system.thickness, size: CGSize(width: model.width, height: model.height))
+  }
+
+  /// Puts the transcript box 8 pt under the island, centred on it, when it is on and Sosia is awake.
+  static let transcriptLevel = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
+
+  private func placeTranscript() {
+    guard isAwake, transcriptShown, let screen = activeScreen else { return }
+    let island = islandFrame(on: screen)
+    let margin = TranscriptView.margin
+    let width = TranscriptView.width + margin.left + margin.right
+    let height = TranscriptView.maxHeight + margin.top + margin.bottom
+    let frame = CGRect(x: island.midX - width / 2, y: island.minY - 8 - height, width: width, height: height)
+    let panel =
+      transcriptPanel
+      ?? {
+        let panel = OverlayPanel(frame: frame, interactive: false)
+        // One level under the other overlay panels: the box never covers the confirm card, the target's ring, the
+        // ghost pointer or a drawing, however they are ordered.
+        panel.level = Self.transcriptLevel
+        panel.contentView = PassThroughHostingView(rootView: TranscriptView(model: transcriptModel))
+        transcriptPanel = panel
+        return panel
+      }()
+    panel.setFrame(frame, display: true)
+    panel.alphaValue = 1
+    panel.orderFrontRegardless()
+  }
+
+  private func panelFrame(on screen: NSScreen) -> CGRect {
+    let frame = islandFrame(on: screen)
     let margin = IslandView.margin
     return CGRect(
       x: frame.minX - margin.left, y: frame.minY - margin.bottom, width: frame.width + margin.left + margin.right,
@@ -536,6 +682,7 @@ public final class Overlay {
     if let screen = same ?? Self.screenUnderMouse() { activeScreenFrame = screen.frame }
     buildStages()
     if let screen = activeScreen { placeIsland(on: screen) }
+    placeTranscript()
     for panel in allPanels {
       panel.alphaValue = 1
       panel.orderFrontRegardless()

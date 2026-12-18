@@ -1,20 +1,38 @@
 import AppKit
 import QuartzCore
 
-/// A point marker or a highlight box on the stage (docs/research/eyes-hands-safety.md §9), in the Edge look
-/// (docs/research/edge-look.md §6.3).
+/// A point marker, a highlight box, a drawing or written text on the stage (docs/research/eyes-hands-safety.md §9,
+/// draw-write-transcript.md §3–4), in the Edge look (docs/research/edge-look.md §6.3).
 struct Mark: Equatable {
   enum Kind: Equatable {
     case pointer
     case box
+    /// Strokes in AppKit global points, like `rect`.
+    case sketch(Sketch)
+    /// Text filling `rect`.
+    case note(Note)
   }
 
   let serial: Int
   let kind: Kind
-  /// AppKit global coordinates (origin bottom left of the primary screen).
+  /// AppKit global coordinates (origin bottom left of the primary screen). A drawing's bounds; a note's frame.
   let rect: CGRect
+  /// A pointer's or box's tag.
   let label: String?
   let sticky: Bool
+
+  func offsetBy(dx: CGFloat, dy: CGFloat) -> Mark {
+    var kind = kind
+    if case .sketch(let sketch) = kind { kind = .sketch(sketch.offsetBy(dx: dx, dy: dy)) }
+    return Mark(serial: serial, kind: kind, rect: rect.offsetBy(dx: dx, dy: dy), label: label, sticky: sticky)
+  }
+}
+
+/// Written text: what it says, its size and colour.
+struct Note: Equatable {
+  var text: String
+  var size: Writing.Size
+  var ink: Ink
 }
 
 /// Converting the tools' Quartz rects to AppKit's, and placing marks on a screen. Pure, so it can be tested without
@@ -28,9 +46,7 @@ enum MarkGeometry {
   static func local(_ marks: [Mark], on screen: CGRect) -> [Mark] {
     marks.compactMap { mark in
       guard mark.rect.insetBy(dx: -1, dy: -1).intersects(screen) else { return nil }
-      return Mark(
-        serial: mark.serial, kind: mark.kind, rect: mark.rect.offsetBy(dx: -screen.minX, dy: -screen.minY),
-        label: mark.label, sticky: mark.sticky)
+      return mark.offsetBy(dx: -screen.minX, dy: -screen.minY)
     }
   }
 
@@ -47,6 +63,24 @@ enum MarkGeometry {
 
   /// A highlight box's corner radius: min(14, height / 2).
   static func boxRadius(for rect: CGRect) -> CGFloat { min(14, rect.height / 2) }
+
+  /// A drawing's stroke, and the halo under it that keeps it readable on any background.
+  static let strokeWidth: CGFloat = 4
+  static let haloWidth: CGFloat = 7
+}
+
+extension Theme {
+  /// The colour an ink draws in: blue follows the orb's body.
+  func color(of ink: Ink) -> RGBA { ink.fixed ?? body }
+
+  /// The halo under a stroke or text: light by day, dark at night, and always the opposite of white or black ink.
+  func halo(for ink: Ink) -> RGBA {
+    switch ink {
+    case .white: RGBA(0x101218, alpha: 0.85)
+    case .black: RGBA(0xFFFFFF, alpha: 0.85)
+    default: isNight ? RGBA(0x101218, alpha: 0.85) : RGBA(0xFFFFFF, alpha: 0.85)
+    }
+  }
 }
 
 /// Draws one screen's marks. Layers only: it never takes a click.
@@ -54,6 +88,8 @@ final class MarksView: NSView {
   private var theme = Theme.day
   private var shown: [Mark] = []
   private var layers: [Int: CALayer] = [:]
+  /// With Reduce Motion, drawings fade in instead of drawing themselves on.
+  var reduceMotion = false
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -72,11 +108,12 @@ final class MarksView: NSView {
     shown = []
     layers.values.forEach { $0.removeFromSuperlayer() }
     layers = [:]
-    show(marks)
+    show(marks, animated: false)
   }
 
-  /// Replaces what is drawn with `marks`, in this view's coordinates. New marks fade in over 200 ms.
-  func show(_ marks: [Mark]) {
+  /// Replaces what is drawn with `marks`, in this view's coordinates. New marks fade in over 200 ms; drawings draw
+  /// themselves on.
+  func show(_ marks: [Mark], animated: Bool = true) {
     guard let layer else { return }
     let keep = Set(marks.map(\.serial))
     for (serial, old) in layers where !keep.contains(serial) {
@@ -87,6 +124,11 @@ final class MarksView: NSView {
       let drawn = draw(mark)
       layers[mark.serial] = drawn
       layer.addSublayer(drawn)
+      guard animated else { continue }
+      if case .sketch = mark.kind, !reduceMotion {
+        drawOn(drawn)
+        continue
+      }
       let fadeIn = CABasicAnimation(keyPath: "opacity")
       fadeIn.fromValue = 0
       fadeIn.toValue = 1
@@ -122,9 +164,88 @@ final class MarksView: NSView {
       box.borderWidth = 2
       box.backgroundColor = theme.glow.opacity(0.12).cgColor
       group.addSublayer(box)
+    case .sketch(let sketch):
+      for stroke in sketch.strokes {
+        let path = Self.path(stroke)
+        let halo = strokeLayer(path, color: theme.halo(for: sketch.ink), width: MarkGeometry.haloWidth)
+        let line = strokeLayer(path, color: theme.color(of: sketch.ink), width: MarkGeometry.strokeWidth)
+        line.shadowColor = theme.color(of: sketch.ink).cgColor
+        line.shadowOpacity = 0.45
+        line.shadowRadius = 6
+        line.shadowOffset = .zero
+        // Each pair draws on together, one stroke after another.
+        let pair = CALayer()
+        pair.frame = bounds
+        pair.setValue(SketchGeometry.duration(of: stroke), forKey: Self.durationKey)
+        pair.addSublayer(halo)
+        pair.addSublayer(line)
+        group.addSublayer(pair)
+      }
+    case .note(let note):
+      group.addSublayer(text(note, in: mark.rect))
     }
     if let label = mark.label, !label.isEmpty { group.addSublayer(tag(label, under: mark.rect)) }
     return group
+  }
+
+  private static let durationKey = "sosia.duration"
+
+  private static func path(_ stroke: [CGPoint]) -> CGPath {
+    let path = CGMutablePath()
+    guard let first = stroke.first else { return path }
+    path.move(to: first)
+    for point in stroke.dropFirst() { path.addLine(to: point) }
+    return path
+  }
+
+  private func strokeLayer(_ path: CGPath, color: RGBA, width: CGFloat) -> CAShapeLayer {
+    let layer = CAShapeLayer()
+    layer.frame = bounds
+    layer.path = path
+    layer.fillColor = nil
+    layer.strokeColor = color.cgColor
+    layer.lineWidth = width
+    layer.lineCap = .round
+    layer.lineJoin = .round
+    return layer
+  }
+
+  /// Draws a sketch's strokes on in turn, each at its own pace, with the ease-out curve. Core Animation runs it in
+  /// the render server: nothing here ticks per frame.
+  private func drawOn(_ group: CALayer) {
+    var start = CACurrentMediaTime()
+    for pair in group.sublayers ?? [] {
+      let duration = pair.value(forKey: Self.durationKey) as? Double ?? 0.3
+      for case let shape as CAShapeLayer in pair.sublayers ?? [] {
+        let draw = CABasicAnimation(keyPath: "strokeEnd")
+        draw.fromValue = 0
+        draw.toValue = 1
+        draw.beginTime = start
+        draw.duration = duration
+        draw.timingFunction = Curves.easeOutTiming
+        // Hidden until its turn comes.
+        draw.fillMode = .backwards
+        shape.add(draw, forKey: "draw")
+      }
+      start += duration
+    }
+  }
+
+  /// Written text: SF Pro Rounded semibold in its ink, wrapped, with a soft halo round each letter.
+  private func text(_ note: Note, in frame: CGRect) -> CALayer {
+    let layer = CATextLayer()
+    layer.frame = frame
+    layer.string = NSAttributedString(
+      string: note.text,
+      attributes: [.font: NoteLayout.font(note.size), .foregroundColor: theme.color(of: note.ink).nsColor])
+    layer.isWrapped = true
+    layer.alignmentMode = .left
+    layer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    layer.shadowColor = theme.halo(for: note.ink).opacity(1).cgColor
+    layer.shadowOpacity = 1
+    layer.shadowRadius = 3
+    layer.shadowOffset = .zero
+    return layer
   }
 
   /// A small glass tag under the mark: padding 7 × 11, radius 13, 12.5 pt semibold.

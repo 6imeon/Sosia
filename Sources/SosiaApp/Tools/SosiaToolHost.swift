@@ -5,6 +5,7 @@ import CoreGraphics
 import Eyes
 import Foundation
 import Hands
+import Overlay
 import Safety
 import Synchronization
 
@@ -27,6 +28,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     var movePointer: @MainActor @Sendable (CGPoint) async -> Void = { _ in }
     /// The ghost pointer's press and ripple, as a click or press lands.
     var click: @MainActor @Sendable () -> Void = {}
+    /// A pen mark: arrow, circle, underline, tick, cross or line, in Quartz.
+    var draw: @MainActor @Sendable (Drawing) -> Void = { _ in }
+    /// Words on the screen, in Quartz.
+    var write: @MainActor @Sendable (Writing) -> Void = { _ in }
+    /// Shows or hides the transcript box.
+    var transcript: @MainActor @Sendable (Bool) -> Void = { _ in }
   }
 
   enum Need: Sendable, Hashable {
@@ -61,9 +68,11 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Tools that only look.
   static let looks: Set<String> = ["ui_snapshot", "screenshot"]
   /// Tools that only draw on Sosia's own overlay.
-  static let marks: Set<String> = ["point", "highlight", "clear_marks"]
+  static let marks: Set<String> = ["point", "highlight", "draw", "write", "clear_marks", "transcript"]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed.
   static let readOnly = looks.union(marks)
+  /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
+  static let unseen: Set<String> = ["clear_marks", "transcript"]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -141,12 +150,22 @@ nonisolated final class SosiaToolHost: ToolHost {
         await parts.log.write(ActionLogEntry(kind: "superseded", tool: call.name, result: "superseded"))
         return .notDone(Self.superseded)
       }
+      // After Stop nothing new appears, and the transcript setting isn't changed.
+      if Self.marks.contains(call.name), call.name != "clear_marks", let halt = parts.stop.halted {
+        return .notDone(halt.words)
+      }
       if TurnTiming.isSeen(call.name) { parts.turnSeen() }
       switch call.name {
       case "ui_snapshot": return try await snapshot(args)
       case "screenshot": return try await screenshot(args)
       case "point": return try await point(args)
       case "highlight": return try await highlight(args)
+      case "draw": return try await draw(args)
+      case "write": return try await write(args)
+      case "transcript":
+        guard let show = try args.bool("show") else { throw Failure("bad_args: show is required") }
+        await parts.screen.transcript(show)
+        return .text(show ? "ok: the transcript is showing" : "ok: the transcript is hidden")
       case "clear_marks":
         await parts.screen.clearMarks()
         return .text("ok")
@@ -177,8 +196,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "type": return "Typing"
     case "key": return "Pressing " + (args["keys"]?.string ?? "a key")
     case "scroll": return "Scrolling"
-    case "point", "highlight": return "Showing you"
+    case "point", "highlight", "draw", "write": return "Showing you"
     case "clear_marks": return "Clearing"
+    case "transcript": return args["show"]?.bool == false ? "Closing the transcript" : "Opening the transcript"
     case "ask_confirm": return "Waiting for you"
     default: return call.name
     }
@@ -298,6 +318,79 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     await parts.screen.highlight(rect, label, sticky)
     return .text(sticky ? "ok: highlighted until cleared" : "ok: highlighted for 8 s")
+  }
+
+  /// How big a tick, cross or circle is round a bare point.
+  static let pointMark: CGFloat = 32
+
+  private func draw(_ args: ToolArgs) async throws -> ToolResult {
+    let name = try args.choice("shape", from: Set(DrawShape.allCases.map(\.rawValue)))
+    guard let kind = name.flatMap(DrawShape.init(rawValue:)) else { throw Failure("bad_args: shape is required") }
+    let ink = try self.ink(args)
+    let label = try args.string("label").map { String($0.prefix(ToolSchemas.labelLimit)) }
+    let sticky = try args.bool("sticky") ?? false
+    let shape: Drawing.Shape
+    if kind == .line {
+      guard let points = try args.pairs("points", count: 2...50) else { throw Failure("bad_args: a line needs points") }
+      shape = .line(try points.map { try quartz($0, args) })
+    } else {
+      let target = try await drawTarget(args)
+      let box: CGRect
+      switch target {
+      case .rect(let rect): box = rect
+      case .point(let point):
+        let half = Self.pointMark / 2
+        box = CGRect(x: point.x - half, y: point.y - half, width: Self.pointMark, height: Self.pointMark)
+      }
+      switch kind {
+      case .arrow: shape = .arrow(head: target, tail: try args.pair("from").map { try quartz($0, args) })
+      case .circle: shape = .circle(box)
+      case .underline: shape = .underline(box)
+      case .tick: shape = .tick(box)
+      case .cross: shape = .cross(box)
+      case .line: throw Failure("bad_args: a line needs points")
+      }
+    }
+    await parts.screen.draw(Drawing(shape, ink: ink, label: label, sticky: sticky))
+    return .text(sticky ? "ok: drawn until cleared" : "ok: drawn for 8 s")
+  }
+
+  /// What a drawing aims at: an element's live frame, a rect, or a point.
+  private func drawTarget(_ args: ToolArgs) async throws -> Drawing.Target {
+    if let id = try args.id() { return .rect(try await liveFrame(id)) }
+    if let rect = try args.rect("rect") { return .rect(Geometry.toQuartz(rect, on: try display(try args.display()))) }
+    if let point = try args.point() { return .point(try quartz(point, args)) }
+    throw Failure("bad_args: give id, rect, or x and y")
+  }
+
+  /// A model-space point on the call's display, in Quartz.
+  private func quartz(_ point: CGPoint, _ args: ToolArgs) throws -> CGPoint {
+    Geometry.toQuartz(point, on: try display(try args.display()))
+  }
+
+  private func write(_ args: ToolArgs) async throws -> ToolResult {
+    let text = try args.requiredString("text").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { throw Failure("bad_args: text is empty") }
+    let place: Writing.Place
+    if let id = try args.id() {
+      place = .beside(try await liveFrame(id))
+    } else if let point = try args.point() {
+      place = .at(try quartz(point, args))
+    } else {
+      throw Failure("bad_args: give id, or x and y")
+    }
+    let size = try args.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue)), default: "medium")
+    let sticky = try args.bool("sticky") ?? false
+    let writing = Writing(
+      text, place: place, ink: try ink(args), size: size.flatMap(Writing.Size.init(rawValue:)) ?? .medium,
+      sticky: sticky)
+    await parts.screen.write(writing)
+    return .text(sticky ? "ok: written until cleared" : "ok: written for 15 s")
+  }
+
+  private func ink(_ args: ToolArgs) throws -> Ink {
+    let name = try args.choice("color", from: Set(Ink.allCases.map(\.rawValue)), default: "blue")
+    return name.flatMap(Ink.init(rawValue:)) ?? .blue
   }
 
   /// An element's frame now (Quartz), which stays right if its window moved since the snapshot.

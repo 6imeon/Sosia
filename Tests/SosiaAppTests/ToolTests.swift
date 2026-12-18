@@ -11,12 +11,12 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwelveToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreFifteenToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
-        "ui_snapshot", "ui_act", "open", "point", "highlight", "clear_marks", "ask_confirm", "screenshot", "click",
-        "type", "key", "scroll",
+        "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "clear_marks", "transcript",
+        "ask_confirm", "screenshot", "click", "type", "key", "scroll",
       ])
     for spec in ToolSchemas.all {
       #expect(spec.inputSchema["additionalProperties"] == false, "\(spec.name)")
@@ -62,6 +62,17 @@ import Testing
     #expect(try ToolArgs(.null, known: []).has("id") == false)
   }
 
+  @Test func pairsAndPointListsRead() throws {
+    let args = try ToolArgs(
+      ["from": [1, 2], "points": [[1, 2], [3, 4.5]], "short": [[1, 2]], "odd": [[1, 2], [3]]],
+      known: ["from", "points", "short", "odd"])
+    #expect(try args.pair("from") == CGPoint(x: 1, y: 2))
+    #expect(try args.pairs("points", count: 2...50) == [CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4.5)])
+    #expect(throws: ToolArgs.Bad.self) { try args.pairs("short", count: 2...50) }
+    #expect(throws: ToolArgs.Bad.self) { try args.pairs("odd", count: 2...50) }
+    #expect(try args.pairs("none", count: 2...50) == nil)
+  }
+
   @Test func rectsNeedFourNumbersAndASize() throws {
     let args = try ToolArgs(["a": [1, 2, 3], "b": [1, 2, 0, 4], "c": [1, "2", 3, 4]], known: ["a", "b", "c"])
     #expect(throws: ToolArgs.Bad.self) { try args.rect("a") }
@@ -72,6 +83,13 @@ import Testing
 
 nonisolated final class Asked: Sendable {
   let list = Mutex<[ConfirmRequest]>([])
+}
+
+/// What the overlay was asked to show.
+nonisolated final class Shown: Sendable {
+  let drawings = Mutex<[Drawing]>([])
+  let writings = Mutex<[Writing]>([])
+  let transcript = Mutex<[Bool]>([])
 }
 
 nonisolated final class Seen: Sendable {
@@ -92,6 +110,7 @@ final class HostRig {
   let stop = StopController()
   /// What the ghost pointer, the gate and the step did, in order.
   let seen = Seen()
+  let shown = Shown()
 
   init(
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
@@ -99,7 +118,7 @@ final class HostRig {
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
-    let (asked, seen, stop) = (asked, seen, stop)
+    let (asked, seen, stop, shown) = (asked, seen, stop, shown)
     let broker = ConfirmBroker(timeout: .seconds(5)) { request in
       guard let request else { return }
       asked.list.withLock { $0.append(request) }
@@ -124,7 +143,10 @@ final class HostRig {
             seen.add("move")
             moving(stop)
           },
-          click: { seen.add("press") }),
+          click: { seen.add("press") },
+          draw: { drawing in shown.drawings.withLock { $0.append(drawing) } },
+          write: { writing in shown.writings.withLock { $0.append(writing) } },
+          transcript: { show in shown.transcript.withLock { $0.append(show) } }),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
@@ -207,6 +229,114 @@ struct ToolHostTests {
         for: ToolCall(id: "1", name: "ui_act", arguments: ["action": "menu", "path": ["File", "Save"]]))
         == "Choosing File → Save")
     #expect(host.summary(for: ToolCall(id: "1", name: "key", arguments: ["keys": "cmd+n"])) == "Pressing cmd+n")
+    #expect(host.summary(for: ToolCall(id: "1", name: "draw", arguments: ["shape": "arrow"])) == "Showing you")
+    #expect(
+      host.summary(for: ToolCall(id: "1", name: "transcript", arguments: ["show": true])) == "Opening the transcript")
+    #expect(
+      host.summary(for: ToolCall(id: "1", name: "transcript", arguments: ["show": false])) == "Closing the transcript")
+  }
+}
+
+/// Drawing, writing and the transcript only touch Sosia's own overlay (draw-write-transcript.md §4).
+@Suite(.timeLimit(.minutes(1)))
+struct DrawWriteToolTests {
+  @Test func theyRunBeforeTheTurnIsConfirmed() async {
+    let rig = HostRig(answer: .confirmed, confirmed: { false })
+    #expect(await rig.call("draw", ["shape": "circle", "x": 100, "y": 100]).isError == false)
+    #expect(await rig.call("write", ["text": "Here", "x": 100, "y": 100]).isError == false)
+    #expect(await rig.call("transcript", ["show": true]).isError == false)
+    #expect(!rig.seen.all.contains("gate"))
+    #expect(SosiaToolHost.readOnly.isSuperset(of: ["draw", "write", "transcript"]))
+  }
+
+  @Test func drawingsKeepTheirShapeInkAndLabel() async {
+    let rig = HostRig(answer: .confirmed)
+    let circle = await rig.call(
+      "draw", ["shape": "circle", "x": 200, "y": 150, "color": "red", "label": "This one", "sticky": true])
+    #expect(circle.firstText == "ok: drawn until cleared")
+    let arrow = await rig.call("draw", ["shape": "arrow", "rect": [10, 10, 50, 20], "from": [300, 300]])
+    #expect(arrow.firstText == "ok: drawn for 8 s")
+    #expect(await rig.call("draw", ["shape": "line", "points": [[0, 0], [40, 40], [80, 0]]]).isError == false)
+
+    let drawings = rig.shown.drawings.withLock { $0 }
+    #expect(drawings.count == 3)
+    guard drawings.count == 3 else { return }
+    #expect(drawings[0].ink == .red)
+    #expect(drawings[0].label == "This one")
+    #expect(drawings[0].sticky)
+    if case .circle(let box) = drawings[0].shape {
+      #expect(box.size == CGSize(width: SosiaToolHost.pointMark, height: SosiaToolHost.pointMark))
+    } else {
+      Issue.record("not a circle")
+    }
+    if case .arrow(.rect(let rect), let tail?) = drawings[1].shape {
+      // Model space may be scaled on a large display: the shape holds, not the size.
+      #expect(abs(rect.width / rect.height - 2.5) < 0.01)
+      #expect(tail.x > rect.maxX && tail.y > rect.maxY)
+    } else {
+      Issue.record("not an arrow at a rect with a tail")
+    }
+    #expect(drawings[1].ink == .blue)
+    if case .line(let points) = drawings[2].shape { #expect(points.count == 3) } else { Issue.record("not a line") }
+  }
+
+  @Test func badDrawingsAreRefused() async {
+    let rig = HostRig(answer: .confirmed)
+    #expect(await rig.call("draw", ["x": 1, "y": 1]).firstText == "bad_args: shape is required")
+    #expect(await rig.call("draw", ["shape": "circle"]).firstText == "bad_args: give id, rect, or x and y")
+    #expect(await rig.call("draw", ["shape": "line", "points": [[1, 1]]]).isError)
+    #expect(await rig.call("draw", ["shape": "tick", "x": 1, "y": 1, "color": "teal"]).isError)
+    #expect(rig.shown.drawings.withLock { $0.isEmpty })
+  }
+
+  @Test func writingIsTrimmedSizedAndNeverEmpty() async {
+    let rig = HostRig(answer: .confirmed)
+    let done = await rig.call("write", ["text": "  Click here \n", "x": 50, "y": 60, "size": "large"])
+    #expect(done.firstText == "ok: written for 15 s")
+    #expect(await rig.call("write", ["text": "   ", "x": 50, "y": 60]).firstText == "bad_args: text is empty")
+    #expect(await rig.call("write", ["text": "Hi"]).firstText == "bad_args: give id, or x and y")
+    let writings = rig.shown.writings.withLock { $0 }
+    #expect(writings.map(\.text) == ["Click here"])
+    #expect(writings.first?.size == .large)
+    #expect(writings.first?.ink == .blue)
+  }
+
+  @Test func afterStopNothingNewIsDrawnOrSwitched() async {
+    let rig = HostRig(answer: .confirmed)
+    rig.host.halt()
+    #expect(await rig.call("draw", ["shape": "tick", "x": 10, "y": 10]).firstText?.hasPrefix("stopped") == true)
+    #expect(await rig.call("transcript", ["show": true]).firstText?.hasPrefix("stopped") == true)
+    #expect(await rig.call("clear_marks", [:]).isError == false)
+    #expect(rig.shown.drawings.withLock { $0.isEmpty })
+    #expect(rig.shown.transcript.withLock { $0.isEmpty })
+  }
+
+  @Test func coordinatesFarOffEveryScreenAreRefused() async {
+    let rig = HostRig(answer: .confirmed)
+    let arrow = await rig.call("draw", ["shape": "arrow", "x": 0, "y": 0, "from": [1e21, 0]])
+    #expect(arrow.firstText == "bad_args: from is far off every screen")
+    #expect(await rig.call("write", ["text": "Hi", "x": 1e9, "y": 0]).isError)
+    #expect(await rig.call("draw", ["shape": "line", "points": [[0, 0], [0, -1e6]]]).isError)
+    #expect(await rig.call("draw", ["shape": "circle", "rect": [0, 0, 1e7, 10]]).isError)
+    #expect(rig.shown.drawings.withLock { $0.isEmpty })
+  }
+
+  @Test func theTranscriptToolShowsAndHides() async {
+    let rig = HostRig(answer: .confirmed)
+    #expect(await rig.call("transcript", ["show": true]).firstText == "ok: the transcript is showing")
+    #expect(await rig.call("transcript", ["show": false]).firstText == "ok: the transcript is hidden")
+    #expect(rig.shown.transcript.withLock { $0 } == [true, false])
+    #expect(await rig.call("transcript", [:]).firstText == "bad_args: show is required")
+    #expect(!TurnTiming.isSeen("transcript"))
+    #expect(TurnTiming.isSeen("draw"))
+  }
+
+  @Test func theInksOfferedAreTheOverlays() {
+    let spec = ToolSchemas.all.first { $0.name == "draw" }
+    let offered = spec?.inputSchema["properties"]?["color"]?["enum"]?.array?.compactMap(\.string) ?? []
+    #expect(offered == Ink.allCases.map(\.rawValue))
+    let shapes = spec?.inputSchema["properties"]?["shape"]?["enum"]?.array?.compactMap(\.string) ?? []
+    #expect(shapes == ["arrow", "circle", "underline", "tick", "cross", "line"])
   }
 }
 
@@ -231,6 +361,11 @@ struct ConfirmConversationTests {
     rig.say("yes")
     // A spoken "yes" only gets the same words again.
     await rig.until("the answer") { rig.voice.text.components(separatedBy: line).count == 3 }
+    // In the transcript the answer goes under the user's "yes", on a line of its own.
+    let yes = rig.lines.last { $0.source == .you && $0.text == "yes" }
+    let answer = rig.lines.last { $0.source == .sosia }
+    #expect((answer?.id ?? 0) > (yes?.id ?? .max))
+    #expect(answer?.text == TalkWords.confirmByKey)
     #expect(rig.brain.inputs.count == 1)
     #expect(rig.brain.interrupts == 0)
     #expect(heard.all == "Reply to Sam")

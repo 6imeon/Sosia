@@ -98,6 +98,31 @@ struct SettingsTests {
     #expect(settings.model == "claude-opus-5-5")
     // Settings saved before plan 10 have no `welcomed`: the welcome is still due.
     #expect(!settings.welcomed)
+    // Nor, before plan 11, `transcript`: the box stays off.
+    #expect(!settings.transcript)
+  }
+
+  @Test func theTranscriptSwitchSavesOnceAndFollowsChangesMadeElsewhere() {
+    let defaults = freshDefaults()
+    var shown: [Bool] = []
+    let model = SettingsModel(
+      store: SettingsStore(defaults: defaults), keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      transcript: { on in
+        shown.append(on)
+        SettingsStore(defaults: defaults).settings.transcript = on
+      })
+    #expect(!model.transcript)
+    model.setTranscript(true)
+    model.setTranscript(true)
+    #expect(shown == [true])
+    #expect(model.transcript)
+    // The menu turns it off while the window is open: the switch follows, and turning it on again counts.
+    SettingsStore(defaults: defaults).settings.transcript = false
+    model.refresh()
+    #expect(!model.transcript)
+    model.setTranscript(true)
+    #expect(shown == [true, true])
   }
 
   @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {

@@ -141,7 +141,13 @@ final class Rig {
     updates.compactMap { if case .phase(let phase, _) = $0 { phase } else { nil } }
   }
 
-  var captions: [String] { updates.compactMap { if case .caption(let caption?) = $0 { caption.text } else { nil } } }
+  /// Every transcript line sent, in order, each update separately.
+  var lines: [TranscriptLine] { updates.compactMap { if case .line(let line) = $0 { line } else { nil } } }
+
+  /// The text of each update to the transcript.
+  var lineTexts: [String] { lines.map(\.text) }
+
+  var dropped: [Int] { updates.compactMap { if case .dropLine(let id) = $0 { id } else { nil } } }
 
   /// Waits until `condition` holds, or fails after 5 s.
   func until(_ what: Comment, _ condition: () -> Bool) async {
@@ -173,8 +179,8 @@ struct ConversationTests {
     await rig.until("the reply to play out") { rig.phases.last == .listening && rig.phases.contains(.speaking) }
 
     #expect(rig.phases == [.listening, .hearing, .working, .speaking, .listening])
-    #expect(rig.captions.first == "What time is it")
-    #expect(rig.captions.last == "It's noon.")
+    #expect(rig.lineTexts.first == "What time is it")
+    #expect(rig.lineTexts.last == "It's noon.")
     let input = rig.brain.inputs.first
     #expect(input?.text == "What time is it")
     #expect(input?.note == TalkWords.voiceNote)
@@ -234,6 +240,12 @@ struct ConversationTests {
     #expect(note.hasPrefix(TalkWords.voiceNote))
     #expect(note.contains("The user cut in. They heard your last reply up to: \"First, here is a sentence"))
     #expect(!note.contains("Third"))
+    // The transcript keeps what was heard of the reply, marked as cut off.
+    let reply = rig.lines.first { $0.source == .sosia }?.id
+    let kept = rig.lines.last { $0.id == reply }?.text ?? ""
+    #expect(kept.hasPrefix("First, here is a sentence"))
+    #expect(kept.hasSuffix("…"))
+    #expect(!kept.contains("Third"))
     #expect(rig.brain.inputs[1].recap?.hasPrefix("User: Tell me something\nYou: First, here is") == true)
     await rig.close()
   }
@@ -369,7 +381,7 @@ struct ConversationTests {
     await rig.until("the failure words") { rig.voice.text == PlanWords.signedOut }
     rig.say("Two")
     await rig.until("the refusal") { rig.voice.text == PlanWords.signedOut + " " + TalkWords.refused }
-    #expect(rig.captions.contains(PlanWords.signedOut))
+    #expect(rig.lineTexts.contains(PlanWords.signedOut))
     await rig.close()
   }
 
@@ -426,7 +438,10 @@ struct ConversationTests {
     // The idle that counts is the one after the reply: under load, the one from the wake can come first.
     await rig.until("idle after the reply") {
       let updates = rig.updates
-      guard let reply = updates.firstIndex(of: .caption(Caption(.sosia, "Hi."))) else { return false }
+      let reply = updates.firstIndex {
+        if case .line(let line) = $0 { line.source == .sosia && line.text == "Hi." } else { false }
+      }
+      guard let reply else { return false }
       return updates[reply...].contains(.idle)
     }
     #expect(rig.phases.last == .listening)
@@ -442,6 +457,38 @@ struct ConversationTests {
     rig.listen.yield(.turnEnded(atMs: 0, text: "  ", reason: .silence))
     await rig.until("two hearing spells") { rig.phases.count == 5 }
     #expect(rig.phases == [.listening, .hearing, .listening, .hearing, .listening])
+    #expect(rig.brain.inputs.isEmpty)
+    await rig.close()
+  }
+
+  @Test func theUsersLineUpdatesInPlaceAndTheReplyHasItsOwn() async {
+    let rig = Rig(script: FakeBrain.replying("It's ", "noon."))
+    await rig.conversation.wake()
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.words(atMs: 0, text: "What time", ms: 1))
+    rig.listen.yield(.words(atMs: 0, text: "What time is it", ms: 1))
+    rig.listen.yield(.turnEnded(atMs: 0, text: "What time is it", reason: .smartTurn))
+    await rig.until("the reply to play out") { rig.phases.last == .listening && rig.phases.contains(.speaking) }
+
+    let mine = rig.lines.filter { $0.source == .you }
+    #expect(Set(mine.map(\.id)).count == 1)
+    #expect(mine.first?.provisionalWords == 2)
+    #expect(mine.last == TranscriptLine(id: mine[0].id, source: .you, text: "What time is it"))
+    let replies = rig.lines.filter { $0.source == .sosia }
+    #expect(Set(replies.map(\.id)).count == 1)
+    #expect(replies.first?.id != mine.first?.id)
+    #expect(replies.last?.text == "It's noon.")
+    await rig.close()
+  }
+
+  @Test func aCoughsLineIsDropped() async {
+    let rig = Rig(script: FakeBrain.replying("Hi."))
+    await rig.conversation.wake()
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.words(atMs: 0, text: "Hm", ms: 1))
+    rig.listen.yield(.speechIgnored(atMs: 0))
+    await rig.until("the line to go") { !rig.dropped.isEmpty }
+    #expect(rig.dropped == rig.lines.map(\.id))
     #expect(rig.brain.inputs.isEmpty)
     await rig.close()
   }

@@ -16,6 +16,8 @@ final class SettingsModel {
   private let shortcut: () -> KeyCombo?
   /// Told after each saved change to the brain's settings, so the next wake makes the brain they choose.
   private let changed: () -> Void
+  /// Shows or hides the transcript box and saves the choice.
+  private let showTranscript: (Bool) -> Void
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
@@ -39,6 +41,9 @@ final class SettingsModel {
     didSet { if voice != oldValue { store.settings.voice = voice.rawValue } }
   }
 
+  /// The transcript box under the island. The menu and the model switch it too, so `refresh` reads it again.
+  private(set) var transcript: Bool
+
   /// What the user is typing or pasting. Cleared as soon as it is saved.
   var keyField = ""
   private(set) var hasKey: Bool
@@ -51,7 +56,8 @@ final class SettingsModel {
   init(
     store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
-    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {}
+    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
+    transcript showTranscript: @escaping (Bool) -> Void = { _ in }
   ) {
     self.store = store
     self.keys = keys
@@ -59,12 +65,14 @@ final class SettingsModel {
     self.checkPermission = checkPermission
     self.shortcut = shortcut
     self.changed = changed
+    self.showTranscript = showTranscript
     let settings = store.settings
     brain = settings.brain
     model = settings.model
     effort = settings.effort
     fast = settings.fast
     voice = settings.voiceChoice
+    transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
     loginState = loginItem.state
@@ -99,10 +107,18 @@ final class SettingsModel {
 
   var startAtLogin: Bool { loginState != .off }
 
-  /// Reads again what can change outside the window: the permissions and the login item.
+  /// Reads again what can change outside the window: the permissions, the login item and the transcript.
   func refresh() {
     permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
     loginState = loginItem.state
+    transcript = store.settings.transcript
+  }
+
+  /// Shows or hides the transcript box now; the callback saves it.
+  func setTranscript(_ shown: Bool) {
+    transcript = shown
+    // Compared with what is saved, not with `transcript`, which the menu or Sosia may have changed meanwhile.
+    if store.settings.transcript != shown { showTranscript(shown) }
   }
 
   func setStartAtLogin(_ on: Bool) {
@@ -220,6 +236,14 @@ struct SettingsView: View {
         Text("Applies when Sosia next starts.").font(.footnote).foregroundStyle(.secondary)
       }
 
+      Section("Transcript") {
+        Toggle(
+          "Show what is said in a box under the island",
+          isOn: Binding(get: { model.transcript }, set: { model.setTranscript($0) }))
+        Text("You can also ask Sosia to show or hide the transcription.")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+
       Section("Start") {
         Toggle(
           "Start Sosia at login",
@@ -281,13 +305,23 @@ final class SettingsWindow {
   private let store: SettingsStore
   private let shortcut: () -> KeyCombo?
   private let changed: () -> Void
+  private let transcript: (Bool) -> Void
   private var window: NSWindow?
   private var model: SettingsModel?
 
-  init(store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void) {
+  init(
+    store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
+    transcript: @escaping (Bool) -> Void
+  ) {
     self.store = store
     self.shortcut = shortcut
     self.changed = changed
+    self.transcript = transcript
+  }
+
+  /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
+  func refresh() {
+    model?.refresh()
   }
 
   func show() {
@@ -300,7 +334,7 @@ final class SettingsWindow {
   }
 
   private func make() -> NSWindow {
-    let model = SettingsModel(store: store, shortcut: shortcut, changed: changed)
+    let model = SettingsModel(store: store, shortcut: shortcut, changed: changed, transcript: transcript)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

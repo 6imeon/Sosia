@@ -112,19 +112,54 @@ nonisolated struct ToolArgs {
     return text
   }
 
+  /// No screen is this far from the origin, in model space: a coordinate past it is a mistake, and too big for the
+  /// geometry that follows.
+  static let coordinateLimit: Double = 100_000
+
+  private func onScreen(_ key: String, _ numbers: [Double]) throws(Bad) {
+    guard numbers.allSatisfy({ abs($0) <= Self.coordinateLimit }) else {
+      throw Bad(words: "bad_args: \(key) is far off every screen")
+    }
+  }
+
   /// A point in model space: x and y together, or neither.
   func point() throws(Bad) -> CGPoint? {
     let (x, y) = (try number("x"), try number("y"))
     switch (x, y) {
-    case (let x?, let y?): return CGPoint(x: x, y: y)
+    case (let x?, let y?):
+      try onScreen("x,y", [x, y])
+      return CGPoint(x: x, y: y)
     case (nil, nil): return nil
     default: throw Bad(words: "bad_args: give both x and y")
     }
   }
 
+  /// An [x, y] pair, as `from` gives it.
+  func pair(_ key: String) throws(Bad) -> CGPoint? {
+    guard let n = try numbers(key, count: 2) else { return nil }
+    try onScreen(key, n)
+    return CGPoint(x: n[0], y: n[1])
+  }
+
+  /// A list of [x, y] pairs, between `range` long.
+  func pairs(_ key: String, count range: ClosedRange<Int>) throws(Bad) -> [CGPoint]? {
+    guard let value = values[key], value != .null else { return nil }
+    let bad = Bad(words: "bad_args: \(key) must be \(range.lowerBound) to \(range.upperBound) [x,y] pairs")
+    guard let items = value.array, range.contains(items.count) else { throw bad }
+    var points: [CGPoint] = []
+    for item in items {
+      let n = item.array?.compactMap { $0.number }.filter(\.isFinite) ?? []
+      guard n.count == 2, item.array?.count == 2 else { throw bad }
+      try onScreen(key, n)
+      points.append(CGPoint(x: n[0], y: n[1]))
+    }
+    return points
+  }
+
   func rect(_ key: String) throws(Bad) -> CGRect? {
     guard let n = try numbers(key, count: 4) else { return nil }
     guard n[2] > 0, n[3] > 0 else { throw Bad(words: "bad_args: \(key) needs a width and height above 0") }
+    try onScreen(key, n)
     return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
   }
 }
