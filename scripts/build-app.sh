@@ -55,7 +55,9 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 
 # Pick the signing identity. A stable identity keeps the permissions across rebuilds; ad hoc loses them.
 identity=""
-identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+# Not `-v`: a self-signed certificate reads CSSMERR_TP_NOT_TRUSTED even when set to Always Trust. Permissions
+# key on the certificate's hash, not its trust, so it still keeps them. Expired or revoked ones are skipped.
+identities="$(security find-identity -p codesigning 2>/dev/null | grep -vE 'EXPIRED|REVOKED' || true)"
 if [ -n "${SOSIA_SIGN_IDENTITY:-}" ]; then
   # An identity asked for by name must exist; never fall back from it.
   if ! grep -qF "\"$SOSIA_SIGN_IDENTITY\"" <<<"$identities"; then
