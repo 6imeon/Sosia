@@ -76,9 +76,12 @@ Three reviewers: Standards (with the smell baseline), Spec and Correctness. Form
   could run a shell command (`MediaControl.swift`, the process arguments). `--` now goes before the arguments;
   `MediaControl.Script.commandLine` builds them, with a test.
 - [x] [Correctness] The first-time "Sosia wants to control Spotify" prompt needs a click, which counted as the
-  user taking over and killed the step and the prompt with it. `AEDeterminePermissionToAutomateTarget` now checks
-  first; when the user hasn't answered, the prompt is shown apart from the step and the model is told to ask the
-  user to allow it, then try again.
+  user taking over and killed the step and the prompt with it. Every request now reads the player first; if the
+  user takes over during that read, it is left to finish (up to 2 minutes) so the prompt stays up. Nothing that
+  changes the player runs until the read is back.
+  - First tried with `AEDeterminePermissionToAutomateTarget`. In use it never returned (a `sample` showed it
+    waiting on a semaphore with the main thread idle), so "Checking the music" hung, the island kept saying
+    "Still checking the music", and every later step waited behind it. Removed.
 - [x] [Correctness, Spec] A Spotify link or playlist name on the screen, which the user didn't say, could play
   without asking. `ActionKind.media` now carries what to play; the risk rule asks first when it is on the screen
   and not in the user's words, and the confirm line names it ("Play “…” in Spotify").

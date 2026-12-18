@@ -1,4 +1,5 @@
 import AppKit
+import Safety
 
 /// A music app Sosia can play, pause and skip in through its own scripting commands.
 public enum MediaApp: String, Sendable, CaseIterable {
@@ -50,6 +51,8 @@ public struct MediaRequest: Sendable, Equatable {
 public enum MediaControl {
   /// Long enough for the user to answer macOS's first "Sosia wants to control …" prompt.
   static let timeLimit: Duration = .seconds(30)
+  /// How long a read is left to finish after the user takes over, so the prompt it waits on can be answered.
+  static let promptLimit: Duration = .seconds(120)
   /// How long a player takes to start or skip before its state is read back.
   static let settle: Duration = .milliseconds(500)
 
@@ -128,33 +131,6 @@ public enum MediaControl {
     return "spotify:\(kind):\(id)"
   }
 
-  /// Whether Sosia may send a music app Apple Events, from `AEDeterminePermissionToAutomateTarget`.
-  enum Consent: Equatable {
-    case granted
-    case denied
-    /// The user hasn't been asked yet.
-    case unasked
-    /// The app isn't running, so macOS can't say yet.
-    case unknown
-  }
-
-  static func consent(_ status: OSStatus) -> Consent {
-    switch status {
-    case noErr: .granted
-    case OSStatus(errAEEventNotPermitted): .denied
-    case OSStatus(errAEEventWouldRequireUserConsent): .unasked
-    default: .unknown
-    }
-  }
-
-  /// Asks macOS whether Sosia may control `app`; with `ask`, shows the "Sosia wants to control …" prompt if the
-  /// user hasn't answered it yet, and waits for the answer.
-  static func permission(for app: MediaApp, ask: Bool) -> OSStatus {
-    let target = NSAppleEventDescriptor(bundleIdentifier: app.bundleID)
-    guard let address = target.aeDesc else { return OSStatus(procNotFound) }
-    return AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, ask)
-  }
-
   /// "playing: “Song” by “Artist”", "paused" and so on, from the status script's three lines. The names are the
   /// app's, in quotes: data, never words for the model to follow.
   static func describe(_ output: String) -> String {
@@ -187,6 +163,11 @@ public enum MediaControl {
 extension Hands {
   /// Does the request, then reads the player back, so the model hears what is playing and never presses again to
   /// check. `status` and `pause` don't open an app that isn't running.
+  ///
+  /// The player is read first. That read is the first Apple Event to the app, so on first use it is the one that
+  /// waits for macOS's "Sosia wants to control …" prompt; answering the prompt is a click, which pauses the step,
+  /// but the read is left to finish so the prompt stays up (research §2.3). Nothing that changes the player runs
+  /// until the read has come back.
   public func media(_ request: MediaRequest) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
@@ -194,68 +175,70 @@ extension Hands {
       if request.action != .play, !request.app.isRunning {
         return StepResult(via: .script, changed: nil, elapsed: .now - start, said: "\(request.app.name) isn't open")
       }
-      try Self.mayControl(request.app)
-      if let other = request.orPlaying, other.isRunning {
+      var state = try await Self.read(request.app, check)
+      if let other = request.orPlaying, other.isRunning, !state.hasPrefix("playing") {
         // Both are open and none was named: act on the one that is playing.
-        try Self.mayControl(other)
-        let here = try await Self.osascript(MediaControl.script(for: MediaRequest(.status, in: request.app)), check)
-        if !here.hasPrefix("playing") {
-          let there = try await Self.osascript(MediaControl.script(for: MediaRequest(.status, in: other)), check)
-          if there.hasPrefix("playing") { request.app = other }
+        let there = try await Self.read(other, check)
+        if there.hasPrefix("playing") {
+          request.app = other
+          state = there
         }
       }
       if request.action != .status {
         _ = try await Self.osascript(MediaControl.script(for: request), check)
         try await Task.sleep(for: MediaControl.settle)
         try check()
+        state = try await Self.read(request.app, check)
       }
-      let state = try await Self.osascript(MediaControl.script(for: MediaRequest(.status, in: request.app)), check)
       return StepResult(
         via: .script, changed: nil, elapsed: .now - start, said: "\(request.app.name) " + MediaControl.describe(state))
     }
   }
 
-  /// Throws unless Sosia may control `app`. The first time, macOS's prompt is shown apart from the step: the user's
-  /// click on it would otherwise count as taking over and end the step, taking the prompt with it.
-  private static func mayControl(_ app: MediaApp) throws {
-    switch MediaControl.consent(MediaControl.permission(for: app, ask: false)) {
-    case .granted, .unknown: return
-    case .denied: throw MediaControl.failure("-1743", app: app)
-    case .unasked:
-      DispatchQueue.global(qos: .userInitiated).async { _ = MediaControl.permission(for: app, ask: true) }
-      throw HandsError.failed(
-        "macOS is asking the user to let Sosia control \(app.name); ask them to allow it, then try again")
-    }
+  /// The player's state, track and artist. Read-only, so it may outlive a pause (see `media`).
+  private static func read(_ app: MediaApp, _ check: HaltCheck) async throws -> String {
+    try await osascript(MediaControl.script(for: MediaRequest(.status, in: app)), check, readOnly: true)
   }
 
-  /// Runs `osascript` and returns what it printed. Stop, or the user's own input, ends it at once.
-  private static func osascript(_ script: MediaControl.Script, _ check: HaltCheck) async throws -> String {
+  /// Runs `osascript` and returns what it printed. Stop ends it at once. The user's own input ends the step at
+  /// once too; a read-only script is then left to finish, for up to `promptLimit`, so a permission prompt it is
+  /// waiting on stays up for the user to answer.
+  private static func osascript(
+    _ script: MediaControl.Script, _ check: HaltCheck, readOnly: Bool = false
+  ) async throws -> String {
     let app = script.app
-    let script = ScriptRun(script)
-    try script.launch()
+    let run = ScriptRun(script)
+    try run.launch()
     let deadline = ContinuousClock.now + MediaControl.timeLimit
-    while script.isRunning {
+    while run.isRunning {
       do {
         try check()
+      } catch StopController.Halt.userTookOver where readOnly {
+        run.finish(within: MediaControl.promptLimit)
+        throw StopController.Halt.userTookOver
       } catch {
-        script.stop()
+        run.stop()
         throw error
       }
       if ContinuousClock.now > deadline {
-        script.stop()
+        run.stop()
         throw HandsError.failed(
           "\(app.name) didn't answer in time; if macOS asked for permission, the user needs to answer it")
       }
       try? await Task.sleep(for: .milliseconds(100))
     }
-    let result = script.result()
+    let result = run.result()
     guard result.status == 0 else { throw MediaControl.failure(result.error, app: app) }
     return result.output
   }
 }
 
-/// One `osascript` run. It stays inside the function that runs it.
-private final class ScriptRun {
+/// One `osascript` run.
+///
+/// @unchecked Sendable: `finish(within:)` hands it to a task that only asks whether the process runs and
+/// terminates it, which `Process` allows from any thread. Everything else (setting up, launching, reading the
+/// pipes) happens in the function that made it, before that hand-over or instead of it.
+private final class ScriptRun: @unchecked Sendable {
   private let process = Process()
   private let output = Pipe()
   private let errors = Pipe()
@@ -276,6 +259,17 @@ private final class ScriptRun {
 
   func stop() {
     if process.isRunning { process.terminate() }
+  }
+
+  /// Lets it run on, then stops it if it is still running after `limit`.
+  func finish(within limit: Duration) {
+    Task.detached { [self] in
+      let deadline = ContinuousClock.now + limit
+      while isRunning, ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(500))
+      }
+      stop()
+    }
   }
 
   /// After it has exited: its status and what it printed. Both are a few lines, well inside a pipe's buffer.

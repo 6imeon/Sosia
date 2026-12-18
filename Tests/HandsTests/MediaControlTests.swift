@@ -1,4 +1,3 @@
-import CoreServices
 import Testing
 
 @testable import Hands
@@ -43,13 +42,6 @@ import Testing
     // Everything after -- is argv.
     #expect(line[line.count - 2] == "--")
     #expect(line.filter { $0 == "-e" }.count == script.lines.count)
-  }
-
-  @Test func consentIsReadFromMacOSsAnswer() {
-    #expect(MediaControl.consent(noErr) == .granted)
-    #expect(MediaControl.consent(OSStatus(errAEEventNotPermitted)) == .denied)
-    #expect(MediaControl.consent(OSStatus(errAEEventWouldRequireUserConsent)) == .unasked)
-    #expect(MediaControl.consent(OSStatus(procNotFound)) == .unknown)
   }
 
   @Test func aStepThatFoundSomethingOutSaysIt() {

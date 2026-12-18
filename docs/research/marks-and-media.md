@@ -124,10 +124,13 @@ something is playing, use `media status`, never a second press.
 - **Permissions.** The hardened runtime needs `com.apple.security.automation.apple-events`, and the app needs
   `NSAppleEventsUsageDescription`. If the user says no, macOS returns error −1743; the tool says how to allow it
   in System Settings → Privacy & Security → Automation.
-- **The first-time prompt.** Answering it takes a click, which is the user's own input and would end the step,
-  and the prompt with it. So before any script runs, `AEDeterminePermissionToAutomateTarget` (without asking)
-  says whether the user has answered. If not, Sosia shows the prompt apart from the step and tells the model to
-  ask the user to allow it and try again.
+- **The first-time prompt.** Answering it takes a click, which is the user's own input and ends the step. If
+  the script waiting on the prompt were killed then, the prompt could go with it. So every request reads the
+  player first: a read-only script, and the first Apple Event, so the one that waits on the prompt. When the user
+  takes over, the step ends at once as usual, but that read is left to finish (up to 2 minutes), so the prompt
+  stays up to be answered. Nothing that changes the player runs until the read is back.
+  `AEDeterminePermissionToAutomateTarget` was tried first and dropped: on macOS 26 it blocked for good, even
+  without asking, and took Sosia's hands with it.
 - **Time limit.** 30 s; then the child is stopped and the tool says so.
 - **Both apps open.** With no app named, the one that is playing is used, else Spotify.
 - **Safety.** It is a normal acting step: the risk rules (a reason from the screen asks first; an excluded app is
