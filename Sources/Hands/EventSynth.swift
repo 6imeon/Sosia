@@ -111,12 +111,14 @@ public final class EventSynth {
     }
   }
 
-  public func key(_ chord: KeyChord, times: Int = 1, check: HaltCheck) async throws {
-    guard let code = KeyCodes.code(for: chord.key) else { return }
-    for _ in 0..<max(1, times) {
+  /// Keys one after another, `gap` apart, such as a game's moves (plan 16). Stop or the user's input ends the
+  /// sequence before the next key.
+  public func keys(_ chords: [KeyChord], gap: Duration, check: HaltCheck) async throws {
+    for (index, chord) in chords.enumerated() {
+      guard let code = KeyCodes.code(for: chord.key) else { continue }
+      if index > 0 { try await pause(gap) }
       try check()
       keyStroke(code: code, flags: KeyMap.flags(chord.modifiers))
-      try await pause(.milliseconds(30))
     }
   }
 

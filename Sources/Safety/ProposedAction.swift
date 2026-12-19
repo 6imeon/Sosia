@@ -21,6 +21,8 @@ public enum ActionKind: Sendable, Equatable {
   case drag(to: TargetFacts)
   case type(String)
   case key(KeyChord)
+  /// Keys pressed one after another in one step, such as a game's moves (plan 16). Judged key by key.
+  case keys([KeyChord])
   case open(app: String?, url: String?)
   case scroll
   /// Play, pause, skip or read a music app's player through its own commands, which never toggle (plan 14).

@@ -31,6 +31,28 @@ import Testing
     }
     #expect(ToolSchemas.argumentNames["scroll"]?.contains("because") == false)
   }
+
+  @Test func keyTakesASequenceOfMoves() {
+    let key = ToolSchemas.all.first { $0.name == "key" }
+    #expect(key?.inputSchema["properties"]?["sequence"]?["maxItems"] == .number(Double(SosiaToolHost.sequenceLimit)))
+    // Either keys or a sequence: neither alone is required.
+    #expect(key?.inputSchema["required"] == ["because"])
+    #expect(throws: Never.self) { try SosiaToolHost.chord("up") }
+    #expect(throws: (any Error).self) { try SosiaToolHost.chord("hyper+up") }
+  }
+}
+
+/// When a look carries a screenshot (plan 16).
+@Suite struct FrameAfterStepTests {
+  @Test func aStepMadeOfEventsAlwaysGetsAFrame() {
+    let events = SosiaToolHost.AfterStep(end: .now, settle: .settled, events: true)
+    let accessibility = SosiaToolHost.AfterStep(end: .now, events: false)
+    #expect(SosiaToolHost.wantsFrame(thin: false, after: events))
+    #expect(!SosiaToolHost.wantsFrame(thin: false, after: accessibility))
+    #expect(SosiaToolHost.wantsFrame(thin: true, after: accessibility))
+    #expect(SosiaToolHost.wantsFrame(thin: true, after: nil))
+    #expect(!SosiaToolHost.wantsFrame(thin: false, after: nil))
+  }
 }
 
 @Suite struct ToolArgsTests {

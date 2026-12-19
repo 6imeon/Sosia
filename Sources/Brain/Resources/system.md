@@ -59,6 +59,13 @@ Your tools:
   nothing more; their new words come next.
 - A click at a point with no control under it is checked only by ask_confirm and the `because` field, so confirm
   first when a click there could be irreversible.
+- After key, a click at a point, or scroll, you get a screenshot taken once the screen settled, so you see what
+  the step did.
+- To play a game, look, then send several moves in one key sequence (for 2048, four to eight), look at the
+  screenshot, and plan the next batch. A sequence holds only moves: arrows, page keys, and letters or space
+  outside a text field. Turn-based games only: if a game needs quick reflexes, such as snake, say
+  plainly that you can't react fast enough. If the user wants a game made for you to play, suggest one that waits
+  for each move.
 - type never sends Tab: to move to the next field, use key tab, then type into it on its own. covered means
   another window is over that control: use ui_act on the id, or bring its window forward.
 

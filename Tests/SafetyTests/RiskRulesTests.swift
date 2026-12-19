@@ -35,6 +35,33 @@ struct RiskRulesTests {
     #expect(verdict(.key(KeyChord("a")), field("Password", secure: true)) == "block")
   }
 
+  @Test func aKeySequenceIsAsStrictAsItsStrictestKey() {
+    let moves = [KeyChord("up"), KeyChord("left"), KeyChord("up")]
+    let canvas = TargetFacts(bundleID: "com.apple.Safari", appName: "Safari", role: "AXGroup")
+    #expect(verdict(.keys(moves), canvas) == "allow")
+    #expect(verdict(.keys(moves), field("Notes")) == "allow")
+    #expect(verdict(.keys([]), canvas) == "block")
+    #expect(verdict(.keys(moves), canvas, because: .screen) == "confirm")
+    // Judged key by key where none moves focus: secure input still blocks a letter.
+    #expect(verdict(.keys([KeyChord("w")]), canvas, context: SafetyContext(secureInputOn: true)) == "block")
+  }
+
+  @Test func aSequenceHoldsOnlyMovesSoFocusCantMoveUnderIt() {
+    let canvas = TargetFacts(bundleID: "com.apple.Safari", appName: "Safari", role: "AXGroup")
+    // Letters, digits and space are moves only outside a text field (wasd, a game's space bar).
+    #expect(
+      verdict(.keys([KeyChord("w"), KeyChord("a"), KeyChord("space"), KeyChord("w", [.shift])]), canvas) == "allow")
+    #expect(verdict(.keys([KeyChord("a")]), field("Notes")) == "block")
+    // Tab then letters would land in whatever field Tab reached, judged against the one before it.
+    #expect(verdict(.keys([KeyChord("tab"), KeyChord("p")]), field("Email")) == "block")
+    #expect(verdict(.keys([KeyChord("tab"), KeyChord("tab"), KeyChord("return")]), canvas) == "block")
+    // Shortcuts could switch app or send.
+    #expect(verdict(.keys([KeyChord("tab", [.cmd]), KeyChord("x")]), canvas) == "block")
+    #expect(verdict(.keys([KeyChord("up"), KeyChord("return", [.cmd])]), field("Message")) == "block")
+    #expect(verdict(.keys([KeyChord("escape")]), canvas) == "block")
+    #expect(RiskRules.notAMove([KeyChord("tab")], in: canvas)?.hasPrefix("one_at_a_time") == true)
+  }
+
   @Test func navigatingOutOfASecureFieldIsAllowed() {
     #expect(verdict(.key(KeyChord("tab")), field("Password", secure: true)) == "allow")
     #expect(verdict(.key(KeyChord("tab", [.shift])), field("Password", secure: true)) == "allow")

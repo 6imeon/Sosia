@@ -5,6 +5,16 @@ import Foundation
 /// stops the action.
 public enum RiskRules {
   public static func evaluate(_ action: ProposedAction, _ context: SafetyContext) -> RiskVerdict {
+    // A sequence is as strict as its strictest key: any block blocks, else the first key that asks.
+    if case .keys(let chords) = action.kind {
+      guard !chords.isEmpty else { return .block(reason: "bad_args: no keys to press") }
+      if let reason = notAMove(chords, in: action.target) { return .block(reason: reason) }
+      let verdicts = chords.map {
+        evaluate(ProposedAction(.key($0), target: action.target, because: action.because), context)
+      }
+      if let blocked = verdicts.first(where: { if case .block = $0 { true } else { false } }) { return blocked }
+      return verdicts.first { $0 != .allow } ?? .allow
+    }
     let target = action.target
     let place = target.appName.map { " in \($0)" } ?? ""
 
@@ -93,6 +103,23 @@ public enum RiskRules {
       break
     }
     return .allow
+  }
+
+  /// Keys a sequence may hold (plan 16's review). A sequence is judged once, against the element in focus before it
+  /// starts, so it may hold only keys that can't move focus, switch app or enter text: arrows and page keys
+  /// anywhere, and single characters or space (with shift at most) outside a text field. Anything else goes on
+  /// its own, so each key is judged where it lands.
+  static func notAMove(_ chords: [KeyChord], in target: TargetFacts) -> String? {
+    let moves: Set<String> = ["up", "down", "left", "right", "pageup", "pagedown", "home", "end"]
+    let typing = target.isTextEntry || target.isSecure
+    for chord in chords {
+      let plain = chord.modifiers.isSubset(of: [.shift])
+      let character = chord.key.count == 1 || chord.key == "space"
+      if plain, moves.contains(chord.key) || (character && !typing) { continue }
+      return "one_at_a_time: \(chord) can't go in a sequence here; a sequence holds only moves (arrows, page keys, "
+        + "and letters or space outside a text field). Send it on its own with keys, or type text with type"
+    }
+    return nil
   }
 
   /// Whether pressing the element would ask first; shown as `risk` on its snapshot line.
@@ -226,7 +253,7 @@ public enum RiskRules {
       return ActionKind.changing.contains(verb) && RiskTables.settingRoles.contains(action.target.role ?? "")
     case .click:
       return RiskTables.settingRoles.contains(action.target.role ?? "")
-    case .setValue, .type, .key, .drag:
+    case .setValue, .type, .key, .keys, .drag:
       return true
     case .menu, .open, .scroll, .media:
       return false
@@ -328,6 +355,7 @@ public enum RiskRules {
       let sends = text.contains("\n") || text.contains("\r")
       return "Type \(text.count) characters\(sends ? " and press Return" : "")"
     case .key(let chord): return "Press \(chord)"
+    case .keys(let chords): return "Press " + chords.map(\.description).joined(separator: ", ")
     case .open(let app, let url): return "Open \(url ?? app ?? "it")"
     case .scroll: return "Scroll"
     case .media(let verb, let start):
@@ -342,6 +370,7 @@ public enum RiskRules {
     case .menu(let path): path.last ?? "Choose"
     case .type, .setValue: "Type"
     case .key(let chord): chord.description
+    case .keys: "Press"
     case .open: "Open"
     case .drag: "Drag"
     case .scroll: "Scroll"

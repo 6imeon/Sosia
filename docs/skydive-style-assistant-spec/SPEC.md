@@ -369,10 +369,12 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
 1. **Accessibility tree first.** For the focused window, walk the tree and emit one line per useful element:
    `id role "label" =value [x,y,w,h]`. Skip hidden, off-screen and empty containers. Cap depth and count. A
    typical window is a few hundred tokens, against 1,000+ for a screenshot, and the ids make actions exact.
-2. **Screen frames second.** Run a ScreenCaptureKit stream continuously at a low rate (2–5 fps is plenty) and
-   keep the latest frame in memory. Nothing is written to disk.
+2. **Screen frames second.** Run a ScreenCaptureKit stream while awake and keep the latest frame in memory.
+   Nothing is written to disk. It runs at up to 15 fps, which costs nothing while the screen is still, so Sosia
+   can tell when the screen has settled after a step and never sends a frame from before it (plan 16).
 3. **Attach, don't ask.** Every tool result carries a fresh snapshot and, when the tree is thin (canvas apps,
-   games, some Electron apps), a fresh frame. The model never has to spend a round trip asking for a
+   games, some Electron apps) or the step was keys, a click at a point, a scroll or a drag, a frame taken after
+   the step once the screen settled (plan 16). The model never has to spend a round trip asking for a
    screenshot.
 4. **Exclusions.** The overlay is excluded from capture. Password managers and anything the user lists are
    excluded from the stream and their trees are not read.

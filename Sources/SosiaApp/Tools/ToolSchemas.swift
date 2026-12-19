@@ -229,13 +229,19 @@ nonisolated enum ToolSchemas {
         ], required: ["text", "because"])),
     ToolSpec(
       name: "key",
-      description: "Press a key or shortcut in the front app, e.g. \"cmd+shift+d\", \"return\", \"down\".",
+      description:
+        "Press a key or shortcut in the front app, e.g. \"cmd+shift+d\", \"return\", \"down\". Or press a sequence of keys in order, such as a game's moves, with one look at the end. Returns a screenshot taken once the screen settled.",
       inputSchema: object(
         [
           "keys": ["type": "string"],
           "repeat": ["type": "integer", "minimum": 1, "maximum": 20, "default": 1],
+          "sequence": [
+            "type": "array", "items": ["type": "string"], "minItems": 1,
+            "maxItems": .number(Double(SosiaToolHost.sequenceLimit)),
+            "description": "Keys pressed one after another, e.g. [\"up\",\"left\",\"up\"]; instead of keys",
+          ],
           "because": because,
-        ], required: ["keys", "because"])),
+        ], required: ["because"])),
     ToolSpec(
       name: "scroll",
       description: "Scroll the view under an element or a point. amount is in notches of about 60 points.",

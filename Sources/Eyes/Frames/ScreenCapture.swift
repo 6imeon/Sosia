@@ -17,7 +17,10 @@ public struct ScreenFrame: Sendable, Equatable {
   public var display: DisplayInfo
   /// The zoomed region in model space, if this is a zoom; its pixels are then not model px.
   public var region: CGRect?
+  /// When the frame arrived from the stream, or was captured: never when it was encoded.
   public var takenAt: ContinuousClock.Instant
+  /// How the screen behaved after the step this frame follows, if it follows one (plan 16).
+  public var settle: SettleRule.Outcome?
 
   /// The text that goes with the image: its size and space.
   public var caption: String {
@@ -29,7 +32,16 @@ public struct ScreenFrame: Sendable, Equatable {
     }
     let space =
       display.scale == 1 ? "model px = screen points" : String(format: "model px = %.2f × screen points", display.scale)
-    return base + " (\(space))"
+    return base + " (\(space))" + (settle.map { ", " + Self.words($0) } ?? "")
+  }
+
+  static func words(_ settle: SettleRule.Outcome) -> String {
+    switch settle {
+    case .settled: "taken after the step, once the screen settled"
+    case .unchanged: "taken after the step; the screen didn't change"
+    case .stillChanging: "taken after the step while the screen was still changing; look again if it matters"
+    case .unwatched: "taken after the step"
+    }
   }
 }
 
@@ -64,6 +76,9 @@ public actor ScreenCapture {
   private static let log = Logger(subsystem: "app.sosia", category: "eyes")
   /// A streamed frame older than this is not trusted; a fresh one is captured instead.
   static let fresh: Duration = .milliseconds(1500)
+  /// The stream's most frames a second: enough to see a screen settle within a frame or two (plan 16).
+  /// ScreenCaptureKit sends nothing while the screen is still, so a still screen costs no more.
+  static let framesPerSecond: Int32 = 15
 
   public init(excluded: @escaping @Sendable () -> Set<String>) {
     self.excluded = excluded
@@ -73,7 +88,7 @@ public actor ScreenCapture {
 
   // MARK: Stream
 
-  /// Starts the stream on `display` at 3 frames a second, or keeps the one running there. Called on wake.
+  /// Starts the stream on `display`, or keeps the one running there. Called on wake.
   public func start(on display: DisplayInfo) async throws(CaptureError) {
     restartsLeft = 1
     try await begin(on: display)
@@ -85,7 +100,7 @@ public actor ScreenCapture {
     await stop()
     filteredApps = excludedRunning()
     let (filter, configuration) = try await setup(display: display, size: display.modelSize)
-    configuration.minimumFrameInterval = CMTime(value: 1, timescale: 3)
+    configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.framesPerSecond)
     configuration.queueDepth = 3
     let stream = SCStream(filter: filter, configuration: configuration, delegate: sink)
     do {
@@ -108,8 +123,33 @@ public actor ScreenCapture {
     try? await stream.stopCapture()
   }
 
-  /// The latest streamed frame of `display` if it is fresh, else a new capture.
-  public func frame(of display: DisplayInfo) async throws(CaptureError) -> ScreenFrame {
+  /// Waits until `display` settles after a step that ended at `stepEnd` (plan 16). When the stream isn't watching
+  /// that display, waits `rule.firstChange` and says so. A cancelled wait ends at once.
+  public func settle(
+    after stepEnd: ContinuousClock.Instant, on display: DisplayInfo, rule: SettleRule = SettleRule()
+  ) async -> SettleRule.Outcome {
+    let watching = sink.generation
+    while true {
+      let sinceStep = ContinuousClock.now - stepEnd
+      // A restarted stream drops its frames, so its silence says nothing about this step.
+      guard stream != nil, streamDisplay?.id == display.id, !sink.stoppedWithError, sink.generation == watching
+      else {
+        if sinceStep < rule.firstChange { try? await Task.sleep(until: stepEnd + rule.firstChange) }
+        return .unwatched
+      }
+      switch rule.verdict(lastFrame: sink.lastArrival.map { $0 - stepEnd }, sinceStep: sinceStep) {
+      case .done(let outcome): return outcome
+      case .wait(let until):
+        do { try await Task.sleep(until: stepEnd + until) } catch { return .unwatched }
+      }
+    }
+  }
+
+  /// The latest streamed frame of `display` if it is fresh (and, given `newerThan`, arrived after it), else a new
+  /// capture.
+  public func frame(of display: DisplayInfo, newerThan: ContinuousClock.Instant? = nil) async throws(CaptureError)
+    -> ScreenFrame
+  {
     if sink.stoppedWithError, let running = streamDisplay {
       await stop()
       if restartsLeft > 0 {
@@ -122,7 +162,9 @@ public actor ScreenCapture {
       await refilter()
       return try await capture(display: display, region: nil)
     }
-    if let latest = sink.latest(for: display, within: Self.fresh), let frame = encode(latest.buffer, display: display) {
+    if let latest = sink.latest(for: display, within: Self.fresh), newerThan.map({ latest.at > $0 }) ?? true,
+      let frame = encode(latest.buffer, display: display, at: latest.at)
+    {
       return frame
     }
     return try await capture(display: display, region: nil)
@@ -206,10 +248,10 @@ public actor ScreenCapture {
     return (filter, configuration)
   }
 
-  private func encode(_ buffer: CVPixelBuffer, display: DisplayInfo) -> ScreenFrame? {
+  private func encode(_ buffer: CVPixelBuffer, display: DisplayInfo, at: ContinuousClock.Instant) -> ScreenFrame? {
     guard let image = ImageEncoder.image(buffer), let jpeg = ImageEncoder.jpeg(image) else { return nil }
     return ScreenFrame(
-      jpeg: jpeg, size: CGSize(width: image.width, height: image.height), display: display, region: nil, takenAt: .now)
+      jpeg: jpeg, size: CGSize(width: image.width, height: image.height), display: display, region: nil, takenAt: at)
   }
 }
 
@@ -236,12 +278,16 @@ private final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, Senda
     var latest: Latest?
     var display: CGDirectDisplayID?
     var stoppedWithError = false
+    /// Counts resets, so a wait can tell that the stream was restarted under it.
+    var generation = 0
   }
 
   private let state = Mutex(State())
 
   func reset(display: DisplayInfo?) {
-    state.withLock { $0 = State(latest: nil, display: display?.id, stoppedWithError: false) }
+    state.withLock {
+      $0 = State(latest: nil, display: display?.id, stoppedWithError: false, generation: $0.generation + 1)
+    }
   }
 
   func latest(for display: DisplayInfo, within age: Duration) -> Latest? {
@@ -252,6 +298,11 @@ private final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, Senda
   }
 
   var stoppedWithError: Bool { state.withLock { $0.stoppedWithError } }
+
+  /// When the newest complete frame arrived from the display the stream watches.
+  var lastArrival: ContinuousClock.Instant? { state.withLock { $0.latest?.at } }
+
+  var generation: Int { state.withLock { $0.generation } }
 
   func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
     guard type == .screen, Self.isComplete(sampleBuffer), let buffer = CMSampleBufferGetImageBuffer(sampleBuffer)

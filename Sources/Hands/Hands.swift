@@ -170,11 +170,17 @@ public actor Hands {
     }
   }
 
+  /// A key or shortcut, pressed `times` times 30 ms apart.
   public func key(_ chord: KeyChord, times: Int, in app: AppInfo) async throws(HandsError) -> StepResult {
+    try await keys(Array(repeating: chord, count: max(1, times)), gap: .milliseconds(30), in: app)
+  }
+
+  /// Keys pressed in order in one step (plan 16).
+  public func keys(_ chords: [KeyChord], gap: Duration, in app: AppInfo) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
       await launcher.bringToFront(app)
-      try await synth.key(chord, times: times, check: check)
+      try await synth.keys(chords, gap: gap, check: check)
       return StepResult(via: .events, changed: nil, elapsed: .now - start)
     }
   }

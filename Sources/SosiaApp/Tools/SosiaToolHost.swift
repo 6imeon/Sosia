@@ -8,6 +8,7 @@ import Hands
 import Overlay
 import Safety
 import Synchronization
+import os
 
 /// Sosia's tools (SPEC §7.4, §8; docs/research/eyes-hands-safety.md §7.1, §12). Every acting tool goes through the
 /// same four steps: the risk rules, then the confirm gate if they ask for it, then Hands, then the action log. Its
@@ -66,6 +67,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// The turn did something the user can see, for its timing line.
     var turnSeen: @Sendable () -> Void = {}
   }
+
+  static let log = Logger(subsystem: "app.sosia", category: "tools")
 
   /// Tools that only look.
   static let looks: Set<String> = ["ui_snapshot", "screenshot"]
@@ -201,7 +204,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "open": return "Opening " + (args["app"]?.string ?? "the link")
     case "click": return "Clicking"
     case "type": return "Typing"
-    case "key": return "Pressing " + (args["keys"]?.string ?? "a key")
+    case "key":
+      return args["sequence"]?.array == nil ? "Pressing " + (args["keys"]?.string ?? "a key") : "Pressing keys"
     case "scroll": return "Scrolling"
     case "point", "highlight", "draw", "write": return "Showing you"
     case "change_marks": return "Changing it"
@@ -285,22 +289,50 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
-  /// Adds a screenshot when the snapshot alone is too thin to act on (SPEC §8.1: attach, don't ask).
-  private func withFrame(_ snapshot: UISnapshot, _ content: [ToolContent]) async -> ToolResult {
-    guard snapshot.isThin, ScreenCapture.allowed, let frame = try? await parts.capture.frame(of: snapshot.display)
+  /// What came after a step, for the look that follows it (plan 16).
+  struct AfterStep: Sendable {
+    /// When the step's last event or action was done: a frame from before this is out of date.
+    var end: ContinuousClock.Instant
+    /// How the screen settled, when Sosia waited for it.
+    var settle: SettleRule.Outcome?
+    /// The step was keys, a click at a point, a scroll or a drag: synthetic events whose effect the accessibility
+    /// tree may not show. Typing is events too, but the tree shows what was typed.
+    var events: Bool
+  }
+
+  /// Whether a look carries a screenshot: when the snapshot is too thin to act on (SPEC §8.1: attach, don't ask),
+  /// and always after a step made of synthetic events, such as a game move (plan 16).
+  static func wantsFrame(thin: Bool, after: AfterStep?) -> Bool { thin || after?.events == true }
+
+  /// Adds a screenshot when `wantsFrame` says so. After a step, only a frame from after it.
+  private func withFrame(_ snapshot: UISnapshot, _ content: [ToolContent], after: AfterStep? = nil) async
+    -> ToolResult
+  {
+    guard Self.wantsFrame(thin: snapshot.isThin, after: after), ScreenCapture.allowed,
+      var frame = try? await parts.capture.frame(of: snapshot.display, newerThan: after?.end)
     else { return ToolResult(content: content) }
+    frame.settle = after?.settle
     return ToolResult(content: content + [.text(frame.caption), .image(frame.jpeg, mimeType: "image/jpeg")])
   }
 
   /// A line about the step, then a fresh look at the front app.
-  private func report(_ line: String, app: AppInfo?) async -> ToolResult {
-    guard let app = Apps.front() ?? app else { return .text(line) }
+  private func report(_ line: String, app: AppInfo?, after: AfterStep? = nil) async -> ToolResult {
+    guard let app = Apps.front() ?? app else { return await withFrameOnly([.text(line)], after: after) }
     do {
       let snapshot = try await look(app)
-      return await withFrame(snapshot, [.text(line), .text(snapshot.render())])
+      return await withFrame(snapshot, [.text(line), .text(snapshot.render())], after: after)
     } catch {
-      return ToolResult(content: [.text(line), .text("snapshot: " + Self.words(error))])
+      return await withFrameOnly([.text(line), .text("snapshot: " + Self.words(error))], after: after)
     }
+  }
+
+  /// No snapshot to go with it, but a step made of events still shows what it did (plan 16).
+  private func withFrameOnly(_ content: [ToolContent], after: AfterStep?) async -> ToolResult {
+    guard Self.wantsFrame(thin: false, after: after), ScreenCapture.allowed, let display = try? display(0),
+      var frame = try? await parts.capture.frame(of: display, newerThan: after?.end)
+    else { return ToolResult(content: content) }
+    frame.settle = after?.settle
+    return ToolResult(content: content + [.text(frame.caption), .image(frame.jpeg, mimeType: "image/jpeg")])
   }
 
   // MARK: - Showing
@@ -658,9 +690,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private func key(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    if let sequence = try args.strings("sequence") { return try await keys(sequence, args, hands) }
     let keys = try args.requiredString("keys")
-    let chord: KeyChord
-    do { chord = try KeyChord.parse(keys) } catch { throw Failure("bad_args: \(keys) isn't a key Sosia knows") }
+    let chord = try Self.chord(keys)
     let times = try args.int("repeat", in: 1...20, default: 1)
     let because = try args.because()
     let app = try frontApp()
@@ -669,6 +701,50 @@ nonisolated final class SosiaToolHost: ToolHost {
       tool: "key", action: chord.description, kind: .key(chord), facts: facts, app: app, because: because,
       hashParts: ["key", app.bundleID ?? app.name, chord.description, String(times)]
     ) { () throws(HandsError) in try await hands.key(chord, times: times, in: app) }
+  }
+
+  /// The most keys in one sequence.
+  static let sequenceLimit = 20
+  /// The gap between a sequence's keys, so a game sees each one (research see-in-time-and-games.md §4.4).
+  static let keyGap: Duration = .milliseconds(120)
+
+  static func chord(_ keys: String) throws -> KeyChord {
+    do { return try KeyChord.parse(keys) } catch { throw Failure("bad_args: \(keys) isn't a key Sosia knows") }
+  }
+
+  /// Keys pressed in order in one step, such as a game's moves (plan 16). A key that would ask first can't hide
+  /// in a sequence: the model sends it on its own, so the confirm row names just that key.
+  private func keys(_ sequence: [String], _ args: ToolArgs, _ hands: Hands) async throws -> Step {
+    guard !args.has("keys"), !args.has("repeat") else {
+      throw Failure("bad_args: give either keys (with repeat) or sequence, not both")
+    }
+    guard (1...Self.sequenceLimit).contains(sequence.count) else {
+      throw Failure("bad_args: a sequence has 1 to \(Self.sequenceLimit) keys")
+    }
+    let chords = try sequence.map(Self.chord)
+    let because = try args.because()
+    let app = try frontApp()
+    let facts = await hands.focusedFacts(in: app)
+    let kind = ActionKind.keys(chords)
+    // Checked here as well as at the gate, so a sequence that would ask is refused rather than asked about: the
+    // confirm row could only name one key of it.
+    switch RiskRules.evaluate(ProposedAction(kind, target: facts, because: because), safetyContext()) {
+    case .allow: break
+    case .block(let reason): throw Failure(reason.hasPrefix("one_at_a_time") ? reason : "blocked: \(reason)")
+    case .confirm:
+      throw Failure(
+        "one_at_a_time: that sequence would ask the user first (a key in it, or because it came from the screen); "
+          + "send its keys one at a time with keys")
+    }
+    let names = chords.map(\.description)
+    return Step(
+      tool: "key", action: names.joined(separator: " "), kind: kind, facts: facts, app: app, because: because,
+      hashParts: ["key", app.bundleID ?? app.name] + names
+    ) { () throws(HandsError) in
+      var result = try await hands.keys(chords, gap: Self.keyGap, in: app)
+      result.said = chords.count == 1 ? "pressed 1 key" : "pressed \(chords.count) keys"
+      return result
+    }
   }
 
   private func open(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
@@ -863,10 +939,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     let start = ContinuousClock.now
     let result: StepResult
+    let end: ContinuousClock.Instant
     do {
       parts.willAct()
       if step.aim != nil, step.presses { await parts.screen.click() }
       result = try await step.run()
+      end = ContinuousClock.now
     } catch {
       let ms = (ContinuousClock.now - start).wholeMilliseconds
       if case .halted(let halt) = error {
@@ -880,11 +958,18 @@ nonisolated final class SosiaToolHost: ToolHost {
       step, verdict, confirm: confirm, result: "ok", via: result.via.rawValue, ms: result.elapsed.wholeMilliseconds)
     // A player's state is the whole answer: no snapshot of the app is needed.
     if step.tool == "media" { return .text(result.words) }
+    var after = AfterStep(end: end, events: result.via == .events && step.tool != "type")
     if step.tool == "open" || result.via == .events {
-      // Let the app catch up before looking again.
-      try? await Task.sleep(for: .milliseconds(step.tool == "open" ? 400 : 150))
+      // Let the app catch up before looking again: an app needs time to launch, and events take effect only when
+      // the app draws, so wait until the screen settles (plan 16).
+      if step.tool == "open" { try? await Task.sleep(for: .milliseconds(400)) }
+      let shown = step.aim.flatMap { aim in Displays.current().first { $0.frame.contains(aim) } } ?? (try? display(0))
+      if let shown { after.settle = await parts.capture.settle(after: end, on: shown) }
+      Self.log.debug(
+        "settled \(String(describing: after.settle), privacy: .public) in \((ContinuousClock.now - end).wholeMilliseconds) ms"
+      )
     }
-    return await report(result.words, app: step.app)
+    return await report(result.words, app: step.app, after: after)
   }
 
   /// The halt since `mark`, logged, as the model's tool result; nil if the step may go on.

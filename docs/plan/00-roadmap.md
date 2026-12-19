@@ -32,7 +32,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 13 | `13-owner-picks.md` | The owner's picks: captions for the transcript, a full-bleed app icon, a colour orb in the menu bar, the logo lockup | 12 | Done: reviewed, committed |
 | 14 | `14-marks-and-media.md` | Change one drawing at a time by id or name; play music with commands that never toggle | 11, 13 | Done: reviewed, committed |
 | 15 | `15-quiet-replies.md` | Commands end with a soft knock instead of words; why music sounds worse while Sosia is awake | 12, 14 | Done: reviewed, committed; music left for later (research §3.5) |
-| 16 | `16-see-in-time.md` | Frames from after the step, once the screen settles; several keys per step; turn-based games playable | 06 | Planned |
+| 16 | `16-see-in-time.md` | Frames from after the step, once the screen settles; several keys per step; turn-based games playable | 06 | Done: reviewed, committed; owner checks a game by hand |
 | 17 | `17-steer-and-checklist.md` | Talking mid-task changes course instead of cancelling; a live checklist on the island | 05, 08 | Planned |
 | 18 | `18-pace.md` | "Go faster" and "slow down": three paces, changed at once | 16, 17 | Planned |
 | 19 | `19-text-replies.md` | An option to show replies on screen instead of speaking them | 15 | Planned |
