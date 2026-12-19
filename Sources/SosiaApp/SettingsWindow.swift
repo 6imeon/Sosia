@@ -41,6 +41,11 @@ final class SettingsModel {
     didSet { if voice != oldValue { store.settings.voice = voice.rawValue } }
   }
 
+  /// The pace at each wake; saved now, used from the next wake or sleep.
+  var pace: Pace {
+    didSet { if pace != oldValue { store.settings.pace = pace } }
+  }
+
   /// The transcript box under the island. The menu and the model switch it too, so `refresh` reads it again.
   private(set) var transcript: Bool
 
@@ -72,6 +77,7 @@ final class SettingsModel {
     effort = settings.effort
     fast = settings.fast
     voice = settings.voiceChoice
+    pace = settings.pace
     transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
@@ -234,6 +240,14 @@ struct SettingsView: View {
           Text("Apple").tag(VoiceChoice.apple)
         }
         Text("Applies when Sosia next starts.").font(.footnote).foregroundStyle(.secondary)
+      }
+
+      Section("Pace") {
+        Picker("Pace", selection: $model.pace) {
+          ForEach(Pace.allCases, id: \.self) { Text($0.name).tag($0) }
+        }
+        Text("How fast Sosia moves and types. Say \"go faster\" or \"slow down\" while it works.")
+          .font(.footnote).foregroundStyle(.secondary)
       }
 
       Section("Transcript") {

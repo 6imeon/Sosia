@@ -49,6 +49,8 @@ public final class Overlay {
   private var lastTick: Double = 0
   /// Which stage the ghost pointer is on.
   private var pointerStage: Int?
+  /// The pointer's travel time as a share of the usual, set by the pace.
+  private var pointerScale = 1.0
 
   #if DEBUG
     /// Debug story only: a fixed level instead of the microphone's and playback's.
@@ -211,6 +213,15 @@ public final class Overlay {
     transcriptModel.log.put(line)
   }
 
+  /// The pace (plan 18): the island's tag, nil at the usual pace, and the pointer's travel time as a share of the
+  /// usual; at 0 the pointer jumps.
+  public func setPace(tag: String?, pointerScale: Double) {
+    self.pointerScale = max(0, pointerScale)
+    guard tag != model.paceTag else { return }
+    model.paceTag = tag
+    layoutIsland()
+  }
+
   /// Shows the task's checklist on the island and in the transcript box, or takes it away with nil (plan 17).
   public func setPlan(_ list: TaskList?) {
     let list = list.flatMap { $0.items.isEmpty ? nil : $0 }
@@ -254,7 +265,7 @@ public final class Overlay {
     pointerStage = index
     let from = pointer.position ?? local
     let distance = hypot(local.x - from.x, local.y - from.y)
-    let duration = pointer.move(to: local, reduceMotion: model.display.reduceMotion)
+    let duration = pointer.move(to: local, reduceMotion: model.display.reduceMotion, scale: pointerScale)
     guard distance >= Tokens.Pointer.nearby else { return }
     try? await Task.sleep(for: .seconds(duration * Tokens.Pointer.returnAt))
   }

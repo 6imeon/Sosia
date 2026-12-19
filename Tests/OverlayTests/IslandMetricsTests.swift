@@ -81,3 +81,30 @@ import Testing
     #expect(TranscriptView.height(plan: Self.list) > TranscriptView.captionsHeight)
   }
 }
+
+/// The pace (plan 18): the pointer's travel scales, and at the fastest it jumps; the island names a pace that
+/// isn't the usual one.
+@MainActor
+@Suite struct PacePointerTests {
+  @Test(arguments: [1.0, 0.5, 0.0])
+  func thePointersTravelFollowsThePace(scale: Double) {
+    let pointer = GhostPointer()
+    pointer.place(at: .zero)
+    let duration = pointer.move(to: CGPoint(x: 400, y: 0), reduceMotion: false, scale: scale)
+    #expect(abs(duration - Tokens.Pointer.duration(distance: 400) * scale) < 0.0001)
+    #expect(pointer.position == CGPoint(x: 400, y: 0))
+  }
+
+  @Test func theIslandNamesAPaceThatIsntTheUsualOne() {
+    let model = IslandModel()
+    model.phase = .working
+    model.step = "Typing"
+    #expect(model.label == "Typing")
+    model.paceTag = "Quick"
+    #expect(model.label == "Quick · Typing")
+    model.phase = .listening
+    #expect(model.label == "Quick · Listening")
+    model.phase = .idle
+    #expect(model.label.isEmpty)
+  }
+}

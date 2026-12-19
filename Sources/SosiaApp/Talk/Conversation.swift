@@ -46,6 +46,8 @@ actor Conversation {
   /// Called as each of the user's turns starts: a halt from the turn before is lifted.
   /// A new turn (not a steer) begins: returns a note for it, if there is one, such as a checklist left open.
   private let onTurn: @Sendable () -> String?
+  /// How fast steps go: a spoken "go faster" changes it at once (plan 18).
+  private let pace: PaceSetting
   /// Called with the user's words so far as they come, to prepare while they talk. Never log them.
   private let onHearing: @Sendable (String) -> Void
   /// Early start: the turn is sent at once, but its acting tools wait until it is confirmed (SPEC §9).
@@ -136,7 +138,8 @@ actor Conversation {
   init(
     brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
     timing: Timing = Timing(), gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil,
-    onTurn: @escaping @Sendable () -> String? = { nil }, onHearing: @escaping @Sendable (String) -> Void = { _ in }
+    pace: PaceSetting = PaceSetting(), onTurn: @escaping @Sendable () -> String? = { nil },
+    onHearing: @escaping @Sendable (String) -> Void = { _ in }
   ) {
     self.onHearing = onHearing
     self.brain = brain
@@ -144,6 +147,7 @@ actor Conversation {
     self.timingLog = timingLog
     self.heard = heard
     self.onTurn = onTurn
+    self.pace = pace
     self.speaker = speaker
     self.playback = playback
     self.timing = timing
@@ -262,6 +266,12 @@ actor Conversation {
         await release()
         return
       }
+      // "Go faster" or "slow down" said alone changes the pace now, and nothing is cut: the model hears of it
+      // with its next step (plan 18).
+      if let change = SteerWords.pace(said) {
+        await changePace(change)
+        return
+      }
       var turnTiming = TurnTiming(speechEnd: speechEnd)
       turnTiming.mark(.turnEnd, at: arrived)
       // Mid-task, words that aren't a stop change the task's course instead of starting over (plan 17).
@@ -343,6 +353,7 @@ actor Conversation {
   private func startTurn(_ text: String, timing turnTiming: TurnTiming) async {
     // A turn while a reply is under way supersedes it, as talking over it would.
     await cutReply(.superseded)
+    pace.turnStarted()
     turns += 1
     let mine = turns
     await brainStop?.value
@@ -412,6 +423,26 @@ actor Conversation {
     publish()
     await release()
     return true
+  }
+
+  /// A spoken change of pace: the pace changes at once, and a turn under way goes on. With nothing under way, a
+  /// knock says it was heard.
+  private func changePace(_ change: Pace.Change) async {
+    let now = pace.change(change)
+    Self.log.info("pace \(now.rawValue, privacy: .public)")
+    gate.speechCameToNothing()
+    quietSince = .now
+    publish()
+    if replyActive {
+      await release()
+      return
+    }
+    let knock = await speaker.beginReply()
+    // Stop, sleep or a new turn may have come while the speaker was asked: then no knock.
+    guard awake, !replyActive else { return }
+    await speaker.cue(.done, reply: knock)
+    await speaker.endOfReply(reply: knock)
+    startIdle()
   }
 
   /// The user talked over Sosia mid-task: the speech stops and the work goes on. What they heard goes with their
@@ -590,6 +621,7 @@ actor Conversation {
   private func cutReply(_ why: TurnTiming.End) async {
     guard replyActive else { return }
     turnTiming?.end = why
+    pace.turnCut()
     markFirstSeen()
     gate.end()
     let (heardWords, unheard) = heardSoFar()
@@ -676,8 +708,9 @@ actor Conversation {
   private func finishTiming() {
     if let interval { signposter.endInterval("turn", interval) }
     interval = nil
-    guard let finished = turnTiming else { return }
+    guard var finished = turnTiming else { return }
     turnTiming = nil
+    finished.pace = pace.current
     if finished.wasted { Self.log.info("wasted start: superseded before any audio") }
     guard let timingLog else { return }
     let line = finished.line(at: Date(), session: session)

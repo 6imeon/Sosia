@@ -132,14 +132,15 @@ final class Rig {
   init(
     timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
     gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, takesSteers: Bool = true,
-    onTurn: @escaping @Sendable () -> String? = { nil }, script: @escaping FakeBrain.Script
+    pace: PaceSetting = PaceSetting(), onTurn: @escaping @Sendable () -> String? = { nil },
+    script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)
     speaker = SpeakQueue(voice: voice, playback: playback)
     self.gate = gate
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
-      timingLog: timingLog, onTurn: onTurn)
+      timingLog: timingLog, pace: pace, onTurn: onTurn)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
@@ -677,6 +678,33 @@ struct SteeringTests {
     await rig.close()
   }
 
+  @Test func goFasterMidTaskChangesThePaceAndCutsNothing() async {
+    let pace = PaceSetting()
+    let rig = Rig(gate: Self.quickGate(), pace: pace, script: Self.task)
+    await Self.working(rig)
+    rig.say("Go faster, please")
+    await rig.until("the pace") { pace.current == .quick }
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rig.brain.interrupts == 0)
+    #expect(rig.brain.inputs.count == 1)
+    #expect(rig.brain.steers.isEmpty)
+    #expect(rig.gate.isConfirmed)
+    #expect(rig.phases.last == .working)
+    await rig.close()
+  }
+
+  @Test func aPacePhraseWithNothingUnderWayKnocks() async {
+    let pace = PaceSetting()
+    let rig = Rig(pace: pace) { _, _ in }
+    await rig.conversation.wake()
+    rig.say("Slow down")
+    rig.say("Fastest")
+    await rig.until("the pace") { pace.current == .fastest }
+    await rig.until("the knock") { rig.playback.queued >= Cue.done.samples.count }
+    #expect(rig.brain.inputs.isEmpty)
+    await rig.close()
+  }
+
   @Test(arguments: ["Stop.", "Stop, please", "never mind", "Hold on!"])
   func aStopMidTaskStillStopsIt(said: String) async {
     let rig = Rig(gate: Self.quickGate(), script: Self.task)
@@ -771,6 +799,22 @@ struct SteeringTests {
   ])
   func anythingElseSteers(said: String) {
     #expect(!SteerWords.isStop(said))
+  }
+
+  @Test(arguments: [
+    ("faster", Pace.Change.up), ("Go faster, please!", .up), ("um speed up", .up), ("Fastest.", .to(.fastest)),
+    ("as fast as you can", .to(.fastest)), ("slow down", .down), ("Slower", .down), ("normal speed", .to(.steady)),
+  ])
+  func pacePhrasesSaidAloneChangeThePace(said: String, change: Pace.Change) {
+    #expect(SteerWords.pace(said) == change)
+  }
+
+  @Test(arguments: [
+    "Can you go faster on the second part?", "faster than that car", "slow down the video", "make it faster",
+    "type faster", "",
+  ])
+  func lookAlikesAreNotPacePhrases(said: String) {
+    #expect(SteerWords.pace(said) == nil)
   }
 }
 

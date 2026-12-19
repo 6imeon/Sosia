@@ -61,6 +61,8 @@ nonisolated struct TurnTiming: Sendable, Equatable {
   private(set) var marks: [Stage: Duration] = [:]
   var tools = 0
   var end: End?
+  /// The pace as the turn ended (plan 18).
+  var pace: Pace?
 
   init(speechEnd: ContinuousClock.Instant) {
     self.speechEnd = speechEnd
@@ -103,6 +105,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     var tools: Int
     var end: String
     var wasted: Bool
+    var pace: String?
   }
 
   func line(at date: Date, session: Int) -> Line {
@@ -111,7 +114,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
       at: Int(date.timeIntervalSince1970), session: session, turnEndMs: ms(.turnEnd), sentMs: ms(.sent),
       firstWordMs: ms(.firstWord),
       firstAudioMs: ms(.firstAudio), firstToolMs: ms(.firstTool), firstActionMs: ms(.firstAction),
-      doneMs: ms(.done), tools: tools, end: (end ?? .completed).rawValue, wasted: wasted)
+      doneMs: ms(.done), tools: tools, end: (end ?? .completed).rawValue, wasted: wasted, pace: pace?.rawValue)
   }
 }
 

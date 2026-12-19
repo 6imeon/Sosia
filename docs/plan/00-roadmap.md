@@ -34,7 +34,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 15 | `15-quiet-replies.md` | Commands end with a soft knock instead of words; why music sounds worse while Sosia is awake | 12, 14 | Done: reviewed, committed; music left for later (research §3.5) |
 | 16 | `16-see-in-time.md` | Frames from after the step, once the screen settles; several keys per step; turn-based games playable | 06 | Done: reviewed, committed; owner checks a game by hand |
 | 17 | `17-steer-and-checklist.md` | Talking mid-task changes course instead of cancelling; a live checklist on the island | 05, 08 | Done: reviewed, committed; owner checks a mid-task change by hand |
-| 18 | `18-pace.md` | "Go faster" and "slow down": three paces, changed at once | 16, 17 | Planned |
+| 18 | `18-pace.md` | "Go faster" and "slow down": three paces, changed at once | 16, 17 | Done: reviewed, committed; owner checks pace in 2048 by hand |
 | 19 | `19-text-replies.md` | An option to show replies on screen instead of speaking them | 15 | Planned |
 | 20 | `20-live-diagrams.md` | Draw a diagram in Excalidraw while the user explains, and change each box on its own | 16, 17 | Planned |
 

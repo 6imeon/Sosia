@@ -2,10 +2,10 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's eighteen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's nineteen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
-// docs/research/marks-and-media.md; plan from docs/research/steering-checklist-pace.md). Every coordinate is in
-// model space: screen points of one display, scaled only on displays over 1,568 points.
+// docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md). Every coordinate
+// is in model space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
   static let id: JSONValue = ["type": "string", "pattern": "^e[0-9]+$"]
@@ -196,6 +196,12 @@ nonisolated enum ToolSchemas {
         ],
         "clear": ["type": "boolean"],
       ])),
+    ToolSpec(
+      name: "pace",
+      description:
+        "Sets how fast you act: steady, quick or fastest. Only when the user asks for a different speed in their own words; Sosia hears \"faster\" and \"slow down\" itself and tells you. Faster means longer batches and fewer looks, never skipping the look before acting on something new.",
+      inputSchema: object(
+        ["pace": ["type": "string", "enum": .array(Pace.allCases.map { .string($0.rawValue) })]], required: ["pace"])),
     ToolSpec(
       name: "ask_confirm",
       description:

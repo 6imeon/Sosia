@@ -23,6 +23,20 @@ nonisolated enum SteerWords {
     return stops.contains(words.joined(separator: " ")) || stops.contains(unique.joined(separator: " "))
   }
 
+  /// Phrases that, said alone, change the pace (plan 18). Anything longer goes to the model, which has a `pace`
+  /// tool for the user's own words.
+  static let paces: [String: Pace.Change] = [
+    "faster": .up, "go faster": .up, "speed up": .up, "quicker": .up, "go quicker": .up, "hurry up": .up,
+    "hurry": .up, "fastest": .to(.fastest), "full speed": .to(.fastest), "as fast as you can": .to(.fastest),
+    "go as fast as you can": .to(.fastest), "slow down": .down, "slower": .down, "go slower": .down,
+    "normal speed": .to(.steady), "normal pace": .to(.steady),
+  ]
+
+  /// The change of pace the utterance, as a whole, asks for.
+  static func pace(_ said: String) -> Pace.Change? {
+    paces[normalised(said).joined(separator: " ")]
+  }
+
   /// Lower case, without punctuation or fillers.
   static func normalised(_ said: String) -> [String] {
     let letters = said.lowercased().map { $0.isLetter || $0.isNumber || $0 == "'" ? $0 : " " }

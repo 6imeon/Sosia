@@ -71,7 +71,7 @@ final class GhostPointer {
   /// Moves the tip to `to` along a gentle arc, ease-in-out. Returns the move's duration. A move mid-flight starts
   /// from where the arrow is now.
   @discardableResult
-  func move(to target: CGPoint, reduceMotion: Bool) -> Double {
+  func move(to target: CGPoint, reduceMotion: Bool, scale: Double = 1) -> Double {
     // Mid-travel, the next move starts where the arrow is drawn now.
     let start = justPlaced ? position ?? target : arrow.presentation()?.position ?? position ?? target
     justPlaced = false
@@ -87,9 +87,14 @@ final class GhostPointer {
       arrow.add(fadeIn, forKey: "arrive")
       return 0.15
     }
-    let duration = Tokens.Pointer.duration(distance: distance)
+    let duration = Tokens.Pointer.duration(distance: distance) * scale
     without { arrow.position = target }
-    guard distance > 0.5 else { return 0 }
+    // At the fastest pace the pointer jumps, ending any travel still drawn; a step that presses still shows the
+    // ripple.
+    guard distance > 0.5, duration > 0 else {
+      arrow.removeAnimation(forKey: "travel")
+      return 0
+    }
     let mid = CGPoint(x: (start.x + target.x) / 2, y: (start.y + target.y) / 2)
     // A quadratic curve peaks at half its control point's lift: twice the lift gives the mockup's arc.
     let control = CGPoint(x: mid.x, y: mid.y + 2 * Tokens.Pointer.lift(distance: distance))

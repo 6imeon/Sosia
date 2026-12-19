@@ -28,6 +28,8 @@ final class IslandModel {
   var step: String?
   /// The task's checklist: while working, the state line names its current item instead of the step (plan 17).
   var plan: TaskList?
+  /// The pace's name when it isn't the usual one, such as "Quick" (plan 18).
+  var paceTag: String?
   var caption: Caption?
   /// The question waiting for Return, shown in the ask row.
   var ask: ConfirmCard?
@@ -44,9 +46,15 @@ final class IslandModel {
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
 
-  /// What the state line says: the plan's current item or the step while working, else the state's word. While
-  /// waiting, the question is in the ask row, so the line says "Waiting for you".
-  var label: String { phase == .working ? plan?.label ?? step ?? phase.word : phase.word }
+  /// What the state line says: the plan's current item or the step while working, after the pace if it isn't the
+  /// usual one; else the state's word. While waiting, the question is in the ask row, so the line says "Waiting for
+  /// you".
+  /// What Sosia is doing, after the pace when it isn't Steady.
+  var label: String {
+    let doing = phase == .working ? plan?.label ?? step ?? phase.word : phase.word
+    guard !doing.isEmpty, let paceTag else { return doing }
+    return "\(paceTag) · \(doing)"
+  }
 
   var width: CGFloat { IslandMetrics.width(label: label, wide: caption != nil || ask != nil) }
   var height: CGFloat { IslandMetrics.height(caption: caption != nil, asking: ask != nil) }

@@ -68,6 +68,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var turnConfirmed: @Sendable () async -> Bool = { true }
     /// The turn did something the user can see, for its timing line.
     var turnSeen: @Sendable () -> Void = {}
+    /// How fast steps go (plan 18): the key gap and the settle cap follow it.
+    var pace = PaceSetting()
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -80,9 +82,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   ]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks and the
   /// checklist.
-  static let readOnly = looks.union(marks).union(["plan"])
+  static let readOnly = looks.union(marks).union(["plan", "pace"])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
-  static let unseen: Set<String> = ["clear_marks", "transcript", "plan"]
+  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace"]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -189,13 +191,18 @@ nonisolated final class SosiaToolHost: ToolHost {
         await parts.screen.clearMarks()
         return .text("ok")
       case "plan": return try await plan(args)
+      case "pace":
+        let name = try args.choice("pace", from: Set(Pace.allCases.map(\.rawValue)))
+        guard let pace = name.flatMap(Pace.init(rawValue:)) else { throw Failure("bad_args: pace is required") }
+        parts.pace.change(.to(pace), tell: false)
+        return .text("ok: \(pace.note)")
       case "ask_confirm": return try await askConfirm(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
-          return withPlanLine(await perform(try await step(call.name, args), approved: false))
+          return withNotes(await perform(try await step(call.name, args), approved: false))
         } catch {
-          return withPlanLine(.error(Self.words(error)))
+          return withNotes(.error(Self.words(error)))
         }
       }
     } catch {
@@ -235,6 +242,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "transcript": return args["show"]?.bool == false ? "Closing the transcript" : "Opening the transcript"
     case "ask_confirm": return "Waiting for you"
     case "plan": return "Planning"
+    case "pace": return "Changing pace"
     default: return call.name
     }
   }
@@ -721,8 +729,6 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// The most keys in one sequence.
   static let sequenceLimit = 20
-  /// The gap between a sequence's keys, so a game sees each one (research see-in-time-and-games.md §4.4).
-  static let keyGap: Duration = .milliseconds(120)
 
   static func chord(_ keys: String) throws -> KeyChord {
     do { return try KeyChord.parse(keys) } catch { throw Failure("bad_args: \(keys) isn't a key Sosia knows") }
@@ -757,7 +763,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       tool: "key", action: names.joined(separator: " "), kind: kind, facts: facts, app: app, because: because,
       hashParts: ["key", app.bundleID ?? app.name] + names
     ) { () throws(HandsError) in
-      var result = try await hands.keys(chords, gap: Self.keyGap, in: app)
+      var result = try await hands.keys(chords, gap: self.parts.pace.current.keyGap, in: app)
       result.said = chords.count == 1 ? "pressed 1 key" : "pressed \(chords.count) keys"
       return result
     }
@@ -980,7 +986,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       // the app draws, so wait until the screen settles (plan 16).
       if step.tool == "open" { try? await Task.sleep(for: .milliseconds(400)) }
       let shown = step.aim.flatMap { aim in Displays.current().first { $0.frame.contains(aim) } } ?? (try? display(0))
-      if let shown { after.settle = await parts.capture.settle(after: end, on: shown) }
+      if let shown {
+        after.settle = await parts.capture.settle(
+          after: end, on: shown, rule: SettleRule(cap: parts.pace.current.settleCap))
+      }
       Self.log.debug(
         "settled \(String(describing: after.settle), privacy: .public) in \((ContinuousClock.now - end).wholeMilliseconds) ms"
       )
@@ -1063,11 +1072,14 @@ nonisolated final class SosiaToolHost: ToolHost {
     return left.carriedNote
   }
 
-  /// An acting step's result, ending with the item the plan is on, so the model keeps its place.
-  func withPlanLine(_ result: ToolResult) -> ToolResult {
-    guard let line = state.withLock({ $0.planCarried ? nil : $0.plan?.progressLine }) else { return result }
+  /// An acting step's result, ending with the item the plan is on, so the model keeps its place, and with a change
+  /// of pace the model hasn't heard of yet (plan 18).
+  func withNotes(_ result: ToolResult) -> ToolResult {
+    let line = state.withLock { $0.planCarried ? nil : $0.plan?.progressLine }
+    let lines = [line, parts.pace.takeNote()].compactMap { $0 }
+    guard !lines.isEmpty else { return result }
     var result = result
-    result.content.append(.text(line))
+    result.content += lines.map { .text($0) }
     return result
   }
 
@@ -1116,7 +1128,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         ActionLogEntry(tool: "ask_confirm", risk: asked.name, confirm: answer.rawValue, result: answer.rawValue))
     }
     guard let step else { return .text("confirmed: the user pressed Return; go ahead with exactly what you described") }
-    return withPlanLine(await perform(step, approved: true))
+    return withNotes(await perform(step, approved: true))
   }
 
   /// The tool and arguments an `ask_confirm` action names. On Path B, `computer` carries one computer action, its

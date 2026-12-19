@@ -17,6 +17,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var welcomed = false
   /// The transcript box under the island shows while awake. Off unless the owner asks for it (plan 11).
   var transcript = false
+  /// How fast Sosia acts at each wake (plan 18). "Go faster" changes it until Sosia sleeps.
+  var pace: Pace = .steady
 
   init() {}
 
@@ -31,7 +33,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript
+    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -47,6 +49,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? defaults.fast
     welcomed = try container.decodeIfPresent(Bool.self, forKey: .welcomed) ?? defaults.welcomed
     transcript = try container.decodeIfPresent(Bool.self, forKey: .transcript) ?? defaults.transcript
+    // A pace this build doesn't know (renamed or from a newer build) falls back to Steady rather than losing every
+    // other setting.
+    pace = (try? container.decodeIfPresent(Pace.self, forKey: .pace)) ?? defaults.pace
   }
 }
 

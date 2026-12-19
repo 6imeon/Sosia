@@ -13,10 +13,18 @@ struct ToolKit {
   let watcher: InputWatcher
   let gate: TurnGate
   let warmer: AppWarmer
+  let pace: PaceSetting
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice.
   init(overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
     let gate = TurnGate()
+    let pace = PaceSetting { [weak overlay] setting in
+      Task { @MainActor in
+        // Read the pace here, not when the change was made, so changes that race show the latest one.
+        let pace = setting.current
+        overlay?.setPace(tag: pace.tag, pointerScale: pace.pointerScale)
+      }
+    }
     let ax = AXService()
     let stop = StopController()
     let excludedApps = Exclusions.all(adding: [])
@@ -64,8 +72,9 @@ struct ToolKit {
             if using { Task { @MainActor in presenter.usingPointer() } }
           }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
-        turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }))
+        turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace))
     self.gate = gate
+    self.pace = pace
     warmer = AppWarmer(snapshotter: snapshotter)
     self.stop = stop
     self.heard = heard

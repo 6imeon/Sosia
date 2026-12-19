@@ -355,6 +355,7 @@ Claude Console.
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
+| `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
@@ -426,6 +427,11 @@ Where Skydive gets speed from the model, we get it from not waiting:
    A stop phrase said alone ("stop", "cancel", "never mind", "wait", "hold on" and a few more) interrupts the turn
    locally, as barge-in did before; the words then go to the model as a new turn. Esc-Esc and the Stop control
    stop it without asking the model at all. Talking over speech mid-task stops the speech, not the work.
+10. **Pace (plan 18).** Three paces, like Skydive's action speed: Steady, Quick and Fastest. "Go faster", "speed
+   up", "fastest" or "slow down" said alone change it at once, without cutting anything; the model hears of it
+   with its next step. Pace sets the pointer's travel (Steady, half, or a jump), the gap between keys (120, 60 or
+   30 ms) and the settle cap (1,500, 1,000 or 700 ms). It never changes the confirm gate, the user's input
+   pausing Sosia, Stop, the risk rules or the settle minimum. It returns to the setting when Sosia sleeps.
 
 Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
 slower, a step every second or two where the model has to look, and near-instant where a batch runs.

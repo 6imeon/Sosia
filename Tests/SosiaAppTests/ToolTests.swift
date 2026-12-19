@@ -11,12 +11,12 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreEighteenToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreNineteenToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "change_marks", "clear_marks",
-        "media", "transcript", "plan", "ask_confirm", "screenshot", "click", "type", "key", "scroll",
+        "media", "transcript", "plan", "pace", "ask_confirm", "screenshot", "click", "type", "key", "scroll",
       ])
     for spec in ToolSchemas.all {
       #expect(spec.inputSchema["additionalProperties"] == false, "\(spec.name)")
@@ -140,7 +140,7 @@ final class HostRig {
 
   init(
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
-    confirmed: @escaping @Sendable () async -> Bool = { true }
+    confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting()
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -181,7 +181,7 @@ final class HostRig {
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
-        }, turnSeen: { seen.add("seen") }))
+        }, turnSeen: { seen.add("seen") }, pace: pace))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {
@@ -747,19 +747,19 @@ struct PlanToolTests {
     #expect(set.firstText?.hasPrefix("plan, on 1/3:") == true)
     #expect(rig.shown.plans.withLock { $0.last??.current } == "Open Mail")
     // Every acting step's result ends with where the plan is.
-    let acted = rig.host.withPlanLine(.text("ok"))
+    let acted = rig.host.withNotes(.text("ok"))
     #expect(acted.content.last == .text("plan 1/3, now: \"Open Mail\""))
 
     let changed = await rig.call(
       "plan",
       ["changes": [["change": "done", "item": 1], ["change": "rewrite", "item": 2, "text": "Subject: Lunch"]]])
     #expect(changed.firstText?.contains("2. [now] Subject: Lunch") == true)
-    #expect(rig.host.withPlanLine(.text("ok")).content.last == .text("plan 2/3, now: \"Subject: Lunch\""))
+    #expect(rig.host.withNotes(.text("ok")).content.last == .text("plan 2/3, now: \"Subject: Lunch\""))
 
     let done = await rig.call("plan", ["changes": [["change": "done", "item": 2], ["change": "done", "item": 3]]])
     #expect(done.firstText?.hasPrefix("plan: every item is done or skipped") == true)
     #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
-    #expect(rig.host.withPlanLine(.text("ok")).content == [.text("ok")])
+    #expect(rig.host.withNotes(.text("ok")).content == [.text("ok")])
   }
 
   @Test func badCallsSayWhy() async {
@@ -783,7 +783,7 @@ struct PlanToolTests {
     #expect(!rig.seen.all.contains("gate"))
     await rig.host.sleep()
     #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
-    #expect(rig.host.withPlanLine(.text("ok")).content == [.text("ok")])
+    #expect(rig.host.withNotes(.text("ok")).content == [.text("ok")])
   }
 
   @Test func anActingStepsResultEndsWithThePlanLine() async {
@@ -802,11 +802,11 @@ struct PlanToolTests {
     // Hidden, and not on results, for a turn that may be about something else.
     try await Task.sleep(for: .milliseconds(50))
     #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
-    #expect(rig.host.withPlanLine(.text("ok")).content == [.text("ok")])
+    #expect(rig.host.withNotes(.text("ok")).content == [.text("ok")])
     // The model carries on with it.
     _ = await rig.call("plan", ["changes": [["change": "done", "item": 1]]])
     #expect(rig.shown.plans.withLock { $0.last??.current } == "B")
-    #expect(rig.host.withPlanLine(.text("ok")).content.last == .text("plan 2/2, now: \"B\""))
+    #expect(rig.host.withNotes(.text("ok")).content.last == .text("plan 2/2, now: \"B\""))
   }
 
   @Test func clearDropsIt() async {
@@ -814,5 +814,111 @@ struct PlanToolTests {
     _ = await rig.call("plan", ["set": ["A"]])
     #expect(await rig.call("plan", ["clear": true]).firstText == "ok: the plan is cleared")
     #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
+  }
+}
+
+// MARK: - Pace (plan 18)
+
+@Suite struct PaceTests {
+  @Test func eachPaceHasItsValues() {
+    #expect(Pace.allCases.map(\.pointerScale) == [1, 0.5, 0])
+    #expect(Pace.allCases.map(\.keyGap) == [.milliseconds(120), .milliseconds(60), .milliseconds(30)])
+    #expect(Pace.allCases.map(\.settleCap) == [.milliseconds(1500), .milliseconds(1000), .milliseconds(700)])
+    // The settle cap is the only settle value pace changes, and Steady's is the rule's own.
+    #expect(Pace.steady.settleCap == SettleRule().cap)
+  }
+
+  @Test func upAndDownStopAtTheEnds() {
+    #expect(Pace.steady.faster == .quick)
+    #expect(Pace.quick.faster == .fastest)
+    #expect(Pace.fastest.faster == .fastest)
+    #expect(Pace.fastest.slower == .quick)
+    #expect(Pace.steady.slower == .steady)
+    #expect(Pace.quick.applying(.to(.steady)) == .steady)
+  }
+
+  @Test func aChangeIsOwedToTheModelOnceAndShownAtOnce() {
+    let shown = Mutex<[Pace]>([])
+    let pace = PaceSetting { setting in shown.withLock { $0.append(setting.current) } }
+    #expect(pace.change(.up) == .quick)
+    #expect(pace.current == .quick)
+    #expect(shown.withLock { $0 } == [.quick])
+    #expect(pace.takeNote() == Pace.quick.note)
+    #expect(pace.takeNote() == nil)
+    // No change, nothing owed or shown.
+    pace.change(.to(.quick))
+    #expect(pace.takeNote() == nil)
+    #expect(shown.withLock { $0 } == [.quick])
+    // The tool says it in its own result.
+    pace.change(.up, tell: false)
+    #expect(pace.takeNote() == nil)
+  }
+
+  @Test func theToolSettlesANoteStillOwed() {
+    let pace = PaceSetting()
+    pace.change(.up)
+    pace.change(.to(.quick), tell: false)
+    #expect(pace.takeNote() == nil)
+  }
+
+  @Test func sleepPutsTheChosenPaceBackWithNothingOwed() {
+    let pace = PaceSetting()
+    pace.change(.to(.fastest))
+    pace.reset(to: .steady)
+    #expect(pace.current == .steady)
+    #expect(pace.takeNote() == nil)
+  }
+
+  @Test func aChosenPaceOtherThanSteadyIsToldToTheModel() {
+    let pace = PaceSetting()
+    pace.reset(to: .quick)
+    #expect(pace.takeNote() == Pace.quick.note)
+    #expect(pace.takeNote() == nil)
+  }
+
+  @Test func aNoteTakenInACutTurnIsOwedAgain() {
+    let pace = PaceSetting()
+    pace.turnStarted()
+    pace.change(.up)
+    #expect(pace.takeNote() == Pace.quick.note)
+    pace.turnCut()
+    #expect(pace.takeNote() == Pace.quick.note)
+    // A turn that went through keeps it told.
+    pace.turnStarted()
+    pace.turnCut()
+    #expect(pace.takeNote() == nil)
+  }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct PaceToolTests {
+  @Test func theToolSetsThePaceBeforeTheTurnIsConfirmed() async {
+    let pace = PaceSetting()
+    let rig = HostRig(answer: .confirmed, confirmed: { false }, pace: pace)
+    let result = await rig.call("pace", ["pace": "fastest"])
+    #expect(result.firstText == "ok: " + Pace.fastest.note)
+    #expect(pace.current == .fastest)
+    #expect(!rig.seen.all.contains("gate"))
+    #expect(await rig.call("pace", ["pace": "warp"]).isError)
+  }
+
+  @Test func aSpokenChangeRidesOnTheNextStepsResult() async {
+    let pace = PaceSetting()
+    let rig = HostRig(answer: .confirmed, pace: pace)
+    pace.change(.up)
+    let result = await rig.call("key", ["keys": "cmd+a"])
+    #expect(result.content.last == .text(Pace.quick.note))
+    let next = await rig.call("key", ["keys": "cmd+a"])
+    #expect(next.content.count == 1)
+  }
+
+  @Test func theConfirmGateStillAsksAtFastest() async {
+    let pace = PaceSetting()
+    pace.change(.to(.fastest))
+    let rig = HostRig(answer: .cancelled, pace: pace)
+    let result = await rig.call("ask_confirm", ["summary": "Send the reply to Sam", "risk": "send"])
+    #expect(rig.asked.list.withLock { $0.count } == 1)
+    #expect(result.firstText?.hasPrefix("confirmed") == false)
   }
 }

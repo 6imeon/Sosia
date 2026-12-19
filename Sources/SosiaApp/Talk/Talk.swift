@@ -27,6 +27,8 @@ final class Talk {
   /// The tools' own wakes and sleeps, in order, so a late wake can't leave the frame stream running while asleep.
   private var toolsLast: Task<Void, Never>?
   private let overlay: Overlay
+  /// The settings, read at each wake and sleep for the chosen pace.
+  private let store: SettingsStore
   /// The user pressed Mute on the island: the listener hears nothing until they press it again or Sosia sleeps.
   private var muted = false
   /// The voices' raw levels for the overlay: the microphone's and Sosia's own.
@@ -37,6 +39,7 @@ final class Talk {
   /// applies from the next wake. `transcript` shows or hides the transcript box when the model asks.
   init(store: SettingsStore, overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void) {
     let settings = store.settings
+    self.store = store
     let playback = Playback()
     self.overlay = overlay
     let tools = ToolKit(overlay: overlay, transcript: transcript)
@@ -49,7 +52,7 @@ final class Talk {
     let stop = tools.stop
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
-      timingLog: TimingLog(folder: ActionLog.standardFolder()),
+      timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
       onTurn: { [host = tools.host] in
         stop.resume()
         return host.newTurn()
@@ -134,6 +137,7 @@ final class Talk {
 
   func wake() {
     wanted = true
+    tools.pace.reset(to: store.settings.pace)
     run { [self] in
       // A sleep may have come while this waited its turn.
       guard wanted else { return }
@@ -165,6 +169,7 @@ final class Talk {
     muted = false
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11).
     tools.host.halt()
+    tools.pace.reset(to: store.settings.pace)
     tools.watcher.stop()
     tools.warmer.sleep()
     let host = tools.host
