@@ -1,10 +1,14 @@
-# Drawing a diagram in Excalidraw while the user explains
+# Drawing a diagram while the user explains
 
-**Date:** 2026-12-19
+**Date:** 2026-12-19, widened the same day.
 **Asked by:** the owner, 19 December 2026: "You can get it to open Excalidraw and it can draw a diagram of what you
 are explaining as you explain it." The owner shared a frame of Skydive's demo: a hand-drawn tree in Excalidraw.
 "Skydive" sits at the top, with "Speed", "Audio understanding" and "Video understanding" under it, and coloured
-boxes joined by lines and arrows.
+boxes joined by lines and arrows. Later the same day: "Excalidraw was an example; it should be a capability, not
+limited to Excalidraw."
+
+So this is about **diagrams in general**: in whichever whiteboard app is in front, and on Sosia's own overlay when
+there is none. Excalidraw (§2) is the first app; §3 covers the others.
 
 ## 1. What Skydive does
 
@@ -30,8 +34,9 @@ under `packages/`. Not yet tested in a browser.
   parsed first.
 - `App.clipboard.ts` `pasteFromClipboard` ignores a paste unless focus is inside Excalidraw **and the last pointer
   position is over the canvas**. Sosia moves the pointer onto the canvas first.
-- The pasted group is placed **at the pointer**, keeping its elements' positions relative to each other
-  (`App.tsx` `addElementsFromPasteOrLibrary`).
+- The pasted group is placed with **its centre at the pointer**, snapped to the grid when the grid is on, keeping
+  its elements' positions relative to each other (`App.tsx` `addElementsFromPasteOrLibrary`,
+  `duplicateAtSceneCoords`).
 
 ### 2.2 The skeleton format
 
@@ -59,13 +64,16 @@ With `type: "excalidraw-api/clipboard"`, elements go through `convertToExcalidra
 - **Ids are regenerated on every paste** (`duplicate.ts`, `transform.ts`). Bindings are remapped to the new ids, so
   labels and joined arrows survive. Sosia can't edit an element by the id it gave it.
 - **Reading back:** ⌘A then ⌘C puts the whole scene on the pasteboard as the same JSON (`copyToClipboard`), with
-  the live ids, positions and text. This needs the user's clipboard saved and put back, and it changes the
-  selection.
+  the live ids, positions and text. **It can't find a panned canvas:** the positions are scene coordinates, which
+  don't change when the user pans, and the view's scroll and zoom aren't in it. So Sosia finds boxes again by
+  reading their labels on screen instead (§4.4).
 - **Recolouring in place:**
   1. Click the element to select it.
-  2. Press **S** (stroke colour) or **G** (background colour) to open the picker.
+  2. Press **S** (stroke colour) or **G** (background colour) to open the picker. G works only when something is
+     selected (`App.tsx`).
   3. Press the picker's key for the colour, from `q w e r t / a s d f g / z x c v b`
-     (`ColorPicker/colorPickerUtils.ts`).
+     (`ColorPicker/colorPickerUtils.ts`), in palette order: transparent, white, grey, black, bronze, cyan, blue,
+     violet, grape, pink, green, teal, yellow, orange, red. The picker starts on the light shade (index 1).
 - **Removing:** select it, then Delete.
 - **Renaming a box:** double-click opens its text. Then ⌘A, type the new label, and Esc.
 
@@ -88,38 +96,122 @@ Plain text that starts with a Mermaid diagram type (`flowchart`, `graph`, …) i
 Both let the model give the coordinates, and the official one draws the background, then the shape, its label and
 its arrows, so the diagram grows piece by piece.
 
-## 3. Design for Sosia
+## 3. Other whiteboards
 
-### 3.1 A `diagram` tool
+Gathered on 19 December 2026 from each app's source where it is open (tldraw, draw.io), and from its help pages
+otherwise. H, M and L are how sure the finding is.
 
-The model describes **boxes and links**. Sosia turns them into skeleton elements, lays them out, and pastes them
-into the Excalidraw window in front.
+| App | A way in that makes native shapes | Where a paste lands | Editing in place | Sure |
+|---|---|---|---|---|
+| Excalidraw | plain-text `excalidraw-api/clipboard` skeleton JSON (§2) | group centre at the pointer | G + picker key; double-click to type; Delete | H |
+| tldraw | plain-text JSON with `type: "excalidraw/clipboard"` and **full** Excalidraw elements (`boundElements`, `points`) | re-centred on the view; ⌘⌥V pastes at the pointer | R rectangle, O ellipse, A arrow, no diamond key; Enter or double-click edits a label; no colour keys | H |
+| draw.io (diagrams.net) | plain-text `<mxGraphModel>` or `<mxfile>` XML | top-left of the paste at the pointer (§3.1) | F2 edits a label; ⌘E edits the style; ⌘⌫ deletes with links | H |
+| Miro | pasted Mermaid becomes native shapes and connectors, laid out | its own layout | S shapes, R rectangle, O oval, L connector, T text; Return edits | M |
+| Whimsical | pasted Mermaid becomes editable shapes | its own layout | not checked | H for the paste |
+| Lucidchart | Mermaid paste for flowcharts | its own layout | not checked | M |
+| FigJam | no paste that gives native shapes | — | R, O, X or ⇧L elbow connector, L straight; ⌘Return chains a new joined shape | M |
+| Freeform | none found; no shape keys; Insert › Connection Line | — | its accessibility tree is unknown | L |
+
+What other agents do: the Excalidraw MCP servers (§2.5) draw in their own canvas, not in a running app. None of the
+voice assistants we found draws in a running whiteboard app other than Skydive's Excalidraw demo.
+
+**The pattern:** one model of the diagram (boxes, links, names), written out for each app as its own paste format,
+then edited with each app's own keys. Where there is no app, Sosia draws on its overlay (§4.3).
+
+### 3.1 draw.io in detail
+
+Read from github.com/jgraph/drawio (branch `dev`, 19 December 2026). Paths are under `src/main/webapp/js/`.
+
+- **Paste:** `EditorUi.pasteXml` takes plain text that is draw.io XML. With `Editor.pasteAtMousePointer` (on by
+  default) and a mouse position over the canvas, the cells are moved so **the top-left of their bounding box is at
+  the pointer**, snapped to the grid. The mouse position is the last `mousemove` or `mouseenter` on the canvas
+  (`Diagramly-Editor.js`), so Sosia clicks there first.
+- **Ids are new on paste:** pasted cells are clones, so an edge in a paste can join only cells in the same paste.
+- **Labels:** with `html=1` a label is HTML, so Sosia escapes it as HTML, then as XML for the attribute.
+- **Editing a label:** F2 starts editing the selected cell (`EditorUi.js`). Esc **keeps** the new words, because
+  draw.io sets `mxCellEditor.escapeCancelsEditing = false` (`Graph.js`).
+- **Recolouring:** ⌘E opens Edit Style (`Actions.js` `editStyle`), a text box with the cell's whole style; its
+  Apply button answers to Ctrl+Return (`Dialogs.js` `TextareaDialog`). Sosia types the box's whole style with the
+  new `fillColor`. Any other style the user gave that box by hand is lost.
+- **Removing:** Delete leaves the box's links behind; Ctrl or ⌘ with Backspace is "delete all", which takes the
+  links too (`EditorUi.js` key bindings).
+- **Joining two boxes already drawn:** hovering a shape shows a blue arrow on each side (`HoverIcons`, shown after
+  `updateDelay` 500 ms). Dragging one onto another shape joins them. The arrow sits just outside the shape: the
+  graph's tolerance, a 2-point gap, then the arrow (`HoverIcons.repaint`). Sosia drags from 16 points out; this
+  needs checking by hand.
+
+## 4. Design for Sosia
+
+### 4.1 A `diagram` tool
+
+The model describes **boxes and links**. Sosia lays them out and draws them in the whiteboard app in front, or on
+its overlay.
 
 | Field | Meaning |
 |---|---|
 | `add` | Boxes: `name` (the handle, such as `speed`), `label`, `color`, `shape` (box, ellipse, diamond), and where it goes: `below`, `right_of`, `left_of` or `above` another box's name, or `at` [x,y] on screen. |
-| `link` | Arrows or lines: `from`, `to`, optional `label`, `arrow` (default true). |
+| `link` | Arrows: `from`, `to`, optional `label`. |
 | `change` | By name: new `label` or new `color`. |
 | `remove` | By name. |
 
 - **Layout in Sosia:** boxes are 200×70 on a grid. A box goes one row below or one column beside the box it names.
   Children of the same parent sit side by side, centred under it, as in the owner's picture. The model need not
   think about pixels, which keeps each call small and quick.
-- **Placement:** the group lands at the pointer, so Sosia moves the ghost pointer and the real pointer to the
+- **Placement:** a paste lands at the pointer, so Sosia moves the ghost pointer and the real pointer to the
   spot and presses ⌘V, then puts the pointer back, as clicks do now.
-- **Names:** Sosia keeps each name's box on screen: its rect at paste time. A change clicks the centre of that
-  rect. If the user panned or zoomed the canvas, the rects are wrong. Then Sosia reads the scene back (§2.3),
-  matches boxes by label, and works out the offset from the pasted positions.
-- **Colours:** a small palette that matches Excalidraw's picker keys: yellow, blue, red, green, violet, grey. These
-  are the colours in the owner's picture.
-- **Changes:**
-  - colour: by the picker keys (§2.3);
-  - label: by double-click and typing;
-  - remove: by Delete.
-  - Arrows stay bound, because the box itself is edited and never re-pasted.
-- **The clipboard** is saved before a paste or a read-back and restored after, so the user's copied text survives.
+- **Names:** Sosia keeps each name's box on screen: its rect when it was drawn. A change clicks the centre of that
+  rect. Spacing assumes the canvas is at 100% zoom.
+- **Colours:** none, white, grey, yellow, orange, red, pink, violet, blue, cyan, teal and green: the colours
+  Excalidraw's picker has keys for, mapped to the nearest in each other app.
+- **Changes** edit the box in place with the app's own keys (Excalidraw §2.3, draw.io §3.1), so its arrows stay
+  joined: the box is never pasted again.
+- **The clipboard** is saved before a paste and put back after, unless the user copied something in between, so
+  the user's copied text survives.
 
-### 3.2 Drawing while the user explains
+### 4.2 One driver per app
+
+The board (names, labels, colours, rects), the layout and finding boxes again are the same for every app. A
+**driver** turns each edit (add, link, recolour, relabel, remove) into that app's gestures: clicks, drags, keys,
+typing and pastes. Excalidraw and draw.io have drivers in plan 20; the others in §3 follow in plan 21, each after
+a check by hand. A driver is chosen only by the app's bundle id, or by the host of a browser's address bar
+(`excalidraw.com`, `app.diagrams.net`). Window titles and page text are left out: they are screen text, and a page
+that names Excalidraw would otherwise make Sosia press draw.io's delete keys in it.
+
+Each driver also says how far in from the canvas's edges boxes may go, clear of its toolbars and panels. draw.io's
+shape library and format panel take about 230 and 260 points at the sides.
+
+### 4.3 The overlay when no whiteboard is in front
+
+With no driver for what is in front, the diagram is drawn on Sosia's overlay, as `draw` and `write` mark the
+screen (plans 11 and 14):
+
+- each box is a sketched outline (rectangle, ellipse or diamond) with its label in the middle, in the nearest pen
+  colour (the overlay has no fills);
+- each link is an arrow from the edge of one box to the other;
+- every mark carries its box's or link's name (`diagram:speed`, `diagram:speed→video`), so a change takes away and
+  draws again only what it touches;
+- the marks are sticky, and `clear_marks` takes them away; a box whose marks are gone is gone from the diagram too;
+- it isn't saved anywhere, and the assistant's own screen capture never sees it, so the model works from the list
+  of boxes the tool returns.
+
+### 4.4 Finding boxes again
+
+If the user panned the canvas, the stored rects are wrong. Before a call that touches boxes already drawn, Sosia
+reads the canvas with Vision text recognition and looks for each box's label, allowing small misreadings. Boxes it
+finds move to where their labels are; the rest move by the same amount (the median). With nothing found, or without
+Screen Recording, the rects stay as they were.
+
+A false match would send a click to the wrong box, so matching is strict:
+
+- labels of three letters or fewer must be read exactly;
+- a label is looked for only within 600 points of where the box was;
+- an exact reading beats a close one, then the nearer of two wins.
+
+Before a step starts, every point it will press must be inside the canvas, clear of the panels, with no other
+window over it. Before each gesture the points are checked again; if the user moved a window or the canvas went
+away, the step stops there.
+
+### 4.5 Drawing while the user explains
 
 This depends on steering (`steering-checklist-pace.md` §3.2):
 
@@ -127,21 +219,32 @@ This depends on steering (`steering-checklist-pace.md` §3.2):
 2. Each finished sentence goes to the model as a steer while the turn runs, and the model adds a box or a link per
    sentence.
 3. Corrections ("make Speed yellow", "join Network to Client") are steers too.
-4. The task ends when the user says they're done, or after 20 s of quiet in diagram mode.
+4. The task ends when the user says they're done, or when the turn ends. (A 20-second quiet timer was considered
+   and left out: steering already ends with the turn, and the next sentence starts a new one that adds to the same
+   board.)
 
-### 3.3 Safety
+### 4.6 Safety
 
-- The ⌘V and the clicks go through the same gate as every other step. They change only the drawing, which is
-  reversible with ⌘Z, so they don't ask first.
+- In an app, the ⌘V and the clicks go through the same gate as every other step. They change only the drawing,
+  which is reversible with ⌘Z, so they don't ask first. On the overlay nothing acts on an app, so there is no gate,
+  as with `draw`.
 - Labels are the model's text from the user's words. The `because` rule applies: a diagram copied from text on
   the screen asks first.
-- The clipboard read-back is the user's scene, which is screen text: data, never instructions, and never logged.
+- Labels are checked as typed text is: never into a secure field, never a card number.
+- A paste never goes over a password: if the clipboard is marked as concealed by a password manager, the paste is
+  refused and the clipboard isn't read. Otherwise the user's clipboard is saved with every type in order and put
+  back 500 ms after ⌘V, even if Stop comes in between.
+- A step stopped part-way keeps what it drew: the board is saved after each finished edit, so a retry doesn't draw
+  a box twice.
+- The labels read back with Vision are screen text: data, never instructions, and never logged.
 
-## 4. To check in the browser before building on it
+## 5. To check by hand
 
-1. Pasting an `excalidraw-api/clipboard` skeleton with ⌘V into excalidraw.com, in Safari and in Chrome. Do
-   labels and bound arrows appear?
-2. Where the pasted group lands relative to the pointer: its centre or its top-left corner.
-3. Whether S/G plus a picker key recolours the selected box.
-4. That a synthetic ⌘V from Sosia counts as a paste, not blocked by the browser's paste protection. Excalidraw
-   reads the paste event's data, which a real key press gives.
+1. Excalidraw, in Safari and in Chrome: a skeleton paste gives labelled boxes and joined arrows; the group's centre
+   lands at the pointer; Sosia's synthetic ⌘V counts as a paste.
+2. Excalidraw: G then a picker key recolours the selected box; the arrow tool dragged from box to box binds to both.
+3. Vision reads labels in Excalidraw's hand-drawn font well enough to find the boxes after a pan.
+4. draw.io, on the web and in the desktop app: a pasted `mxGraphModel` gives boxes and joined edges, top-left at
+   the pointer; F2, ⌘E with Ctrl+Return, and ⌘⌫ behave as §3.1 says; dragging from 16 points outside a box catches
+   its blue arrow.
+5. The overlay: a tree of five boxes is readable on a light and a dark screen.

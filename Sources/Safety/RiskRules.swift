@@ -99,6 +99,10 @@ public enum RiskRules {
       if let found = Provenance.fromScreen(text, context) {
         return .confirm(summary: summary, button: "Type", reason: "\(found) is on the screen but you didn't say it")
       }
+    case .diagram(let labels):
+      if let found = Provenance.fromScreen(labels, context) {
+        return .confirm(summary: summary, button: "Draw", reason: "\(found) is on the screen but you didn't say it")
+      }
     default:
       break
     }
@@ -137,7 +141,7 @@ public enum RiskRules {
   private static func secrets(_ action: ProposedAction, _ context: SafetyContext) -> String? {
     let handOver = "Hand this step to the user."
     switch action.kind {
-    case .type(let text), .setValue(let text):
+    case .type(let text), .setValue(let text), .diagram(let text):
       if action.target.isSecure { return "That is a password field. \(handOver)" }
       if context.secureInputOn { return "A password field has the keyboard. \(handOver)" }
       if looksLikeCard(text) { return "That looks like a card number. \(handOver)" }
@@ -255,7 +259,7 @@ public enum RiskRules {
       return RiskTables.settingRoles.contains(action.target.role ?? "")
     case .setValue, .type, .key, .keys, .drag:
       return true
-    case .menu, .open, .scroll, .media:
+    case .menu, .open, .scroll, .media, .diagram:
       return false
     }
   }
@@ -361,6 +365,7 @@ public enum RiskRules {
     case .media(let verb, let start):
       let what = start.map { " “\(String($0.prefix(60)))”" } ?? ""
       return verb.capitalized + what
+    case .diagram: return "Draw in \(action.target.appName ?? "the whiteboard")"
     }
   }
 
@@ -375,6 +380,7 @@ public enum RiskRules {
     case .drag: "Drag"
     case .scroll: "Scroll"
     case .media(let verb, _): verb.capitalized
+    case .diagram: "Draw"
     }
   }
 

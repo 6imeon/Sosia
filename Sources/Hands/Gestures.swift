@@ -1,0 +1,75 @@
+import AXKit
+import CoreGraphics
+import Foundation
+import Safety
+
+/// One move of a scripted step, such as drawing in a whiteboard: clicks, drags, keys, typing and pastes, run in
+/// order as one step through the gate (plan 20).
+public enum Gesture: Sendable, Equatable {
+  case click(CGPoint, count: Int = 1)
+  case drag(from: CGPoint, to: CGPoint)
+  case keys([KeyChord])
+  case type(String)
+  /// ⌘V with `text` on the pasteboard; the user's own contents go back after it.
+  case paste(String)
+  case pause(Duration)
+}
+
+extension Gesture {
+  /// Every place the gesture presses or drags through on screen.
+  public var points: [CGPoint] {
+    switch self {
+    case .click(let point, _): [point]
+    case .drag(let from, let to): [from, to]
+    case .keys, .type, .paste, .pause: []
+    }
+  }
+}
+
+extension Hands {
+  /// What a gesture's press would land on is no longer the app being drawn in.
+  public static let movedAway = HandsError.failed(
+    "moved: a place Sosia was about to press is no longer on the whiteboard, so it stopped there")
+
+  /// Runs `gestures` in `app`, in order, `gap` apart. Stop or the user's input ends it between gestures. Before each
+  /// click or drag, `lands` must say yes to every point it touches, or the run ends with `movedAway`. `done` hears how
+  /// many gestures have finished, after each one. The pointer goes back where it was at the end; after a halt or a
+  /// failure it stays put, so it never pulls away from the user's own hand.
+  public func perform(
+    _ gestures: [Gesture], in app: AppInfo, gap: Duration, lands: @escaping @Sendable (CGPoint) -> Bool = { _ in true },
+    done: @escaping @Sendable (Int) -> Void = { _ in }
+  ) async throws(HandsError) -> StepResult {
+    try await run { check in
+      let start = ContinuousClock.now
+      let home = EventSynth.pointer()
+      usingPointer(true)
+      defer { usingPointer(false) }
+      await launcher.bringToFront(app)
+      for (index, gesture) in gestures.enumerated() {
+        if index > 0 { try await Task.sleep(for: gap) }
+        try check()
+        guard gesture.points.allSatisfy(lands) else { throw Self.movedAway }
+        switch gesture {
+        case .click(let point, let count):
+          try await synth.click(at: point, count: count, check: check)
+        case .drag(let from, let to):
+          try await synth.drag(from: from, to: to, check: check)
+        case .keys(let chords):
+          try await synth.keys(chords, gap: gap, check: check)
+        case .type(let text):
+          try await synth.type(text, check: check)
+        case .paste(let text):
+          try await PasteGuard.paste(text, on: pasteboard) {
+            try await synth.keys([KeyChord("v", [.cmd])], gap: gap, check: check)
+          }
+        case .pause(let duration):
+          try await Task.sleep(for: duration)
+        }
+        done(index + 1)
+      }
+      try check()
+      synth.move(to: home)
+      return StepResult(via: .events, changed: nil, elapsed: .now - start)
+    }
+  }
+}

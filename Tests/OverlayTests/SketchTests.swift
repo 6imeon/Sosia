@@ -101,6 +101,14 @@ import Testing
     #expect(beside.minY >= target.maxY)
   }
 
+  @Test func aLabelCanSitInTheMiddleOfABox() {
+    let size = CGSize(width: 80, height: 20)
+    let box = CGRect(x: 400, y: 400, width: 200, height: 70)
+    let centred = NoteLayout.frame(size: size, centredIn: box, screen: screen)
+    #expect(abs(centred.midX - box.midX) < 0.01)
+    #expect(abs(centred.midY - box.midY) < 0.01)
+  }
+
   @Test func aHugeArrowDoesntTrap() {
     let strokes = SketchGeometry.arrow(
       head: .point(.zero), tail: CGPoint(x: 1e300, y: 0), screen: screen, seed: 0)

@@ -36,7 +36,8 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 17 | `17-steer-and-checklist.md` | Talking mid-task changes course instead of cancelling; a live checklist on the island | 05, 08 | Done: reviewed, committed; owner checks a mid-task change by hand |
 | 18 | `18-pace.md` | "Go faster" and "slow down": three paces, changed at once | 16, 17 | Done: reviewed, committed; owner checks pace in 2048 by hand |
 | 19 | `19-text-replies.md` | An option to show replies on screen instead of speaking them | 15 | Done: reviewed, committed; owner checks on-screen replies by hand |
-| 20 | `20-live-diagrams.md` | Draw a diagram in Excalidraw while the user explains, and change each box on its own | 16, 17 | Planned |
+| 20 | `20-live-diagrams.md` | Draw a diagram while the user explains, in Excalidraw, draw.io or on the overlay, and change each box on its own | 16, 17 | Done: reviewed, committed; owner checks diagrams by hand |
+| 21 | `21-more-whiteboards.md` | Diagrams in tldraw, Miro, Whimsical, FigJam and Freeform, each after a check by hand | 20 | Planned |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

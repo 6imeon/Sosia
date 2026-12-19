@@ -62,21 +62,24 @@ public struct StepResult: Sendable, Equatable {
 
 public actor Hands {
   let ax: AXService
-  private let synth: EventSynth
+  let synth: EventSynth
   private let stop: StopController
   public nonisolated let launcher: AppLauncher
   /// Called when a synthetic mouse step starts and ends, so the overlay can say it is using your pointer.
-  private let usingPointer: @Sendable (Bool) -> Void
+  let usingPointer: @Sendable (Bool) -> Void
+  /// For pasting a drawing, with the user's own contents put back after (plan 20).
+  let pasteboard: any Pasteboard
 
   public init?(
     ax: AXService, stop: StopController, launcher: AppLauncher = AppLauncher(),
-    usingPointer: @escaping @Sendable (Bool) -> Void = { _ in }
+    pasteboard: any Pasteboard = SystemPasteboard(), usingPointer: @escaping @Sendable (Bool) -> Void = { _ in }
   ) {
     guard let synth = EventSynth() else { return nil }
     self.ax = ax
     self.synth = synth
     self.stop = stop
     self.launcher = launcher
+    self.pasteboard = pasteboard
     self.usingPointer = usingPointer
   }
 

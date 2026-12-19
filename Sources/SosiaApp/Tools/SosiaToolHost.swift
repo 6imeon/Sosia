@@ -104,6 +104,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var plan: TaskPlan?
     /// The checklist is from an earlier turn: it is hidden and kept off results until the model takes it up.
     var planCarried = false
+    /// The diagram being drawn in a whiteboard app (plan 20), until the session ends.
+    var whiteboard: DiagramBoard?
+    /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
+    var overlayDiagram: DiagramBoard?
   }
 
   /// How much screen text the provenance rule keeps.
@@ -204,6 +208,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         parts.pace.change(.to(pace), tell: false)
         return .text("ok: \(pace.note)")
       case "ask_confirm": return try await askConfirm(args)
+      case "diagram": return try await diagram(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
@@ -237,6 +242,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       return args["sequence"]?.array == nil ? "Pressing " + (args["keys"]?.string ?? "a key") : "Pressing keys"
     case "scroll": return "Scrolling"
     case "point", "highlight", "draw", "write": return "Showing you"
+    case "diagram": return "Drawing"
     case "change_marks": return "Changing it"
     case "clear_marks": return "Clearing"
     case "media":
@@ -478,11 +484,15 @@ nonisolated final class SosiaToolHost: ToolHost {
     let name = try args.string("name").map {
       String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ToolSchemas.nameLimit))
     }
+    return nextTag(name.flatMap { $0.isEmpty ? nil : $0 })
+  }
+
+  private func nextTag(_ name: String?) -> MarkTag {
     let id = state.withLock { state in
       state.lastMark += 1
       return state.lastMark
     }
-    return MarkTag(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 })
+    return MarkTag(id: id, name: name)
   }
 
   /// "ok: m4 (clock), drawn until cleared".
@@ -597,6 +607,21 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private func step(_ tool: String, _ args: ToolArgs) async throws -> Step {
+    let hands = try await readyHands()
+    switch tool {
+    case "ui_act": return try await uiAct(args, hands)
+    case "click": return try await click(args, hands)
+    case "type": return try await type(args, hands)
+    case "key": return try await key(args, hands)
+    case "open": return try await open(args, hands)
+    case "scroll": return try await scroll(args, hands)
+    case "media": return try await media(args, hands)
+    default: throw Failure("unknown_tool: \(tool)")
+    }
+  }
+
+  /// Hands, when Sosia may act: it can make input events, has Accessibility, and can notice the user's own input.
+  private func readyHands() async throws -> Hands {
     guard let hands = parts.hands else {
       throw Failure("unavailable: Sosia can't use the mouse or keyboard here; ask the user to do this step")
     }
@@ -610,16 +635,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         "unavailable: Sosia can't notice the user's mouse and keyboard (Input Monitoring is off), so it doesn't "
           + "act; ask the user to do this step, or to turn on Input Monitoring for Sosia")
     }
-    switch tool {
-    case "ui_act": return try await uiAct(args, hands)
-    case "click": return try await click(args, hands)
-    case "type": return try await type(args, hands)
-    case "key": return try await key(args, hands)
-    case "open": return try await open(args, hands)
-    case "scroll": return try await scroll(args, hands)
-    case "media": return try await media(args, hands)
-    default: throw Failure("unknown_tool: \(tool)")
-    }
+    return hands
   }
 
   private static let verbs: Set<String> = [
@@ -887,6 +903,124 @@ nonisolated final class SosiaToolHost: ToolHost {
       tool: "scroll", action: direction, kind: .scroll, facts: target.facts, app: target.app, id: target.id,
       because: .user, hashParts: ["scroll", direction, String(amount)], aim: at
     ) { () throws(HandsError) in try await hands.scroll(at: at, dx: dx, dy: dy) }
+  }
+
+  // MARK: - Diagrams
+
+  /// Draws or changes a diagram, box by box and by name (plan 20): in the whiteboard app in front when Sosia knows
+  /// how to draw in it, else on the overlay over whatever is in front.
+  private func diagram(_ args: ToolArgs) async throws -> ToolResult {
+    let because = try args.because()
+    let request = try DiagramRequest(args)
+    let app = try? frontApp()
+    var snapshot: UISnapshot?
+    if AXIsProcessTrusted(), let app { snapshot = try? await look(app) }
+    do {
+      if let app, let snapshot, let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)) {
+        let step = try await whiteboardStep(request, because, in: app, snapshot, driver, try await readyHands())
+        return withNotes(await perform(step, approved: false))
+      }
+      return withNotes(try await drawOnOverlay(request, on: try snapshot?.display ?? display(0)))
+    } catch {
+      return withNotes(.error(Self.words(error)))
+    }
+  }
+
+  /// The diagram as gestures in a whiteboard app. Boxes drawn before are found on screen by their labels first, in
+  /// case the user panned. Every place Sosia will press is checked before it starts, and again before each gesture:
+  /// it must be on the whiteboard's canvas, clear of its panels, with no other window over it.
+  private func whiteboardStep(
+    _ request: DiagramRequest, _ because: Provenance, in app: AppInfo, _ snapshot: UISnapshot,
+    _ driver: any WhiteboardDriver, _ hands: Hands
+  ) async throws -> Step {
+    guard let canvas = Whiteboards.canvas(in: snapshot) else {
+      throw Failure("not_found: \(driver.name)'s canvas isn't on screen")
+    }
+    let display = snapshot.display
+    let request = request.onScreen(display)
+    let area = Whiteboards.drawable(canvas, driver.insets)
+    var board =
+      state.withLock { $0.whiteboard }.flatMap { $0.isFor(pid: app.pid, surface: driver.name) ? $0 : nil }
+      ?? DiagramBoard(pid: app.pid, surface: driver.name)
+    let existing = request.existing(on: board)
+    // Without Screen Recording, or with nothing readable, the boxes are taken to be where they were drawn.
+    if !existing.isEmpty, let seen = try? await parts.capture.readText(in: canvas, on: display) {
+      board = board.refound(existing, in: seen)
+    }
+    let plan: DiagramPlanner.Plan
+    do {
+      plan = try DiagramPlanner.plan(request, on: board, area: area, driver: driver)
+    } catch {
+      throw Failure(error.words)
+    }
+    guard let aim = plan.aim else { throw Failure("bad_args: there is nothing to draw") }
+    let reach = area.insetBy(dx: -Whiteboards.pressReach, dy: -Whiteboards.pressReach)
+    let points = plan.gestures.flatMap(\.points)
+    guard points.allSatisfy(reach.contains) else {
+      throw Failure(
+        "no_room: a box Sosia would press is off \(driver.name)'s visible canvas or under its panels; ask the user to "
+          + "scroll it into view, or remove it and draw it again")
+    }
+    for point in points {
+      if let owner = WindowOwner.at(point), owner.pid != app.pid {
+        throw Failure("covered: a window of \(owner.name) is over the canvas; bring \(driver.name) to the front first")
+      }
+    }
+    let pid = app.pid
+    let lands: @Sendable (CGPoint) -> Bool = { point in
+      reach.contains(point) && WindowOwner.at(point)?.pid == pid
+    }
+    let facts = await hands.facts(at: aim).facts
+    let labels = request.labels
+    return Step(
+      tool: "diagram", kind: .diagram(labels: labels), facts: facts, app: app, because: because,
+      hashParts: ["diagram", app.bundleID ?? app.name, String(describing: request)],
+      typed: labels.isEmpty ? nil : labels, aim: aim, presses: true
+    ) { () throws(HandsError) in
+      // Each finished edit is kept as it lands, so a run stopped part-way still knows what it drew.
+      var result = try await hands.perform(
+        plan.gestures, in: app, gap: self.parts.pace.current.keyGap, lands: lands,
+        done: { done in
+          guard let board = plan.board(after: done) else { return }
+          self.state.withLock { $0.whiteboard = board }
+        })
+      self.state.withLock { $0.whiteboard = plan.board }
+      result.said = plan.board.render(in: driver.name)
+      return result
+    }
+  }
+
+  /// The diagram on the overlay. It only draws, as `draw` and `write` do, so it doesn't pass the gate. Boxes and
+  /// links whose marks were cleared are gone from the board too.
+  private func drawOnOverlay(_ request: DiagramRequest, on display: DisplayInfo) async throws -> ToolResult {
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    let shown = Set(await parts.screen.changeMarks([]).marks.compactMap(\.name))
+    let board = DiagramSketch.stillShown(state.withLock { $0.overlayDiagram } ?? DiagramBoard(), shown)
+    let after: DiagramBoard
+    do {
+      after =
+        try DiagramPlanner.apply(
+          request.onScreen(display), on: board, area: Whiteboards.drawable(display.frame),
+          in: DiagramSketch.whereDrawn
+        ).last?.board ?? board
+    } catch {
+      throw Failure(error.words)
+    }
+    let redraw = DiagramSketch.redraw(from: board, to: after)
+    let gone = redraw.remove.filter(shown.contains).map { MarkChange(.name($0), remove: true) }
+    if !gone.isEmpty { _ = await parts.screen.changeMarks(gone) }
+    for mark in redraw.draw {
+      switch mark {
+      case .drawing(var drawing):
+        drawing.tag = nextTag(drawing.tag?.name)
+        await parts.screen.draw(drawing)
+      case .writing(var writing):
+        writing.tag = nextTag(writing.tag?.name)
+        await parts.screen.write(writing)
+      }
+    }
+    state.withLock { $0.overlayDiagram = after }
+    return .text("ok: " + after.render(in: DiagramSketch.whereDrawn))
   }
 
   /// Where a click or scroll goes: an element's middle, or a model-space point.

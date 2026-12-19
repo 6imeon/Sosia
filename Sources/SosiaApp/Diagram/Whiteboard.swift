@@ -1,0 +1,120 @@
+import AXKit
+import CoreGraphics
+import Eyes
+import Foundation
+import Hands
+import Safety
+
+/// How Sosia draws in one whiteboard app (plan 20). The board, the layout and finding boxes again are the same for
+/// every app; a driver only turns each change into that app's own gestures: a paste, its tool keys, clicks and
+/// typing. Every gesture is undone by the app's ⌘Z. With no driver for what is in front, the diagram is drawn on
+/// Sosia's overlay instead (`DiagramSketch`).
+nonisolated protocol WhiteboardDriver: Sendable {
+  /// The app's name, as the model is told it.
+  var name: String { get }
+  /// Where boxes may go on its canvas.
+  var insets: CanvasInsets { get }
+  /// Draws `boxes` (already laid out) and `links`, which join only boxes among them.
+  func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture]
+  /// Joins two boxes already drawn.
+  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox) -> [Gesture]
+  func recolour(_ box: DiagramBox, to color: BoxColor) -> [Gesture]
+  func relabel(_ box: DiagramBox, to label: String) -> [Gesture]
+  /// Takes a box away; its links are taken away first, each by `removeLink`.
+  func remove(_ box: DiagramBox) -> [Gesture]
+  /// Takes away a link, found by its middle; nothing in an app whose `remove` takes a box's links with it.
+  func removeLink(at middle: CGPoint) -> [Gesture]
+}
+
+nonisolated extension WhiteboardDriver {
+  /// One edit as this app's gestures.
+  func gestures(for edit: DiagramEdit) -> [Gesture] {
+    switch edit {
+    case .removeLink(let middle): removeLink(at: middle)
+    case .remove(let box): remove(box)
+    case .recolour(let box, let color): recolour(box, to: color)
+    case .relabel(let box, let label): relabel(box, to: label)
+    case .add(let boxes, let links): add(boxes, links: links)
+    case .link(let link, let from, let to): self.link(link, from: from, to: to)
+    }
+  }
+}
+
+/// What is in front, as the drivers recognise it: the app, and in a browser the address bar's host. Nothing else on
+/// the page counts, as page text could name any app (SPEC §11: screen text is data).
+nonisolated struct WhiteboardWindow: Equatable, Sendable {
+  var bundleID: String?
+  /// The hosts of the addresses shown in the window's text fields: a browser's address bar.
+  var hosts: [String]
+
+  func shows(_ wanted: Set<String>) -> Bool { hosts.contains(where: wanted.contains) }
+}
+
+/// How far in from each edge of the canvas boxes may go, clear of an app's toolbars and panels.
+nonisolated struct CanvasInsets: Equatable, Sendable {
+  var top: CGFloat
+  var left: CGFloat
+  var bottom: CGFloat
+  var right: CGFloat
+
+  /// Excalidraw's toolbar along the top and its zoom and help buttons along the bottom; also the overlay's margin.
+  static let standard = CanvasInsets(top: 80, left: 70, bottom: 80, right: 70)
+}
+
+nonisolated enum Whiteboards {
+  /// The driver for the window in front, or nil if Sosia can't draw in it: the diagram then goes on the overlay.
+  static func driver(for window: WhiteboardWindow) -> (any WhiteboardDriver)? {
+    if window.shows(excalidrawHosts) { return ExcalidrawDriver() }
+    if window.bundleID == drawioApp || window.shows(drawioHosts) { return DrawioDriver() }
+    return nil
+  }
+
+  static let excalidrawHosts: Set<String> = ["excalidraw.com", "www.excalidraw.com", "app.excalidraw.com"]
+  static let drawioHosts: Set<String> = ["app.diagrams.net", "draw.io", "www.draw.io", "embed.diagrams.net"]
+  /// draw.io's desktop app.
+  static let drawioApp = "com.jgraph.drawio.desktop"
+
+  /// The window in front as a snapshot shows it.
+  static func window(in snapshot: UISnapshot) -> WhiteboardWindow {
+    WhiteboardWindow(
+      bundleID: snapshot.app.bundleID,
+      hosts: snapshot.nodes.filter { $0.axRole == "AXTextField" }.compactMap { host(of: $0.value) })
+  }
+
+  /// The host of a text field that holds only a web address, as an address bar does ("excalidraw.com",
+  /// "https://app.diagrams.net/#new"); nil for anything else, such as words typed in a search box.
+  static func host(of text: String?) -> String? {
+    guard let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty,
+      !text.contains(where: \.isWhitespace)
+    else { return nil }
+    let address = text.contains("://") ? text : "https://" + text
+    guard let parts = URLComponents(string: address), parts.scheme == "https" || parts.scheme == "http",
+      let host = parts.host?.lowercased(), host.contains(".")
+    else { return nil }
+    return host
+  }
+
+  /// The canvas: a browser's page, or else the window.
+  static func canvas(in snapshot: UISnapshot) -> CGRect? {
+    snapshot.nodes.first { $0.axRole == "AXWebArea" }?.frame ?? snapshot.nodes.first { $0.axRole == "AXWindow" }?.frame
+  }
+
+  /// The part of the canvas boxes go in.
+  static func drawable(_ canvas: CGRect, _ insets: CanvasInsets = .standard) -> CGRect {
+    CGRect(
+      x: canvas.minX + insets.left, y: canvas.minY + insets.top, width: canvas.width - insets.left - insets.right,
+      height: canvas.height - insets.top - insets.bottom)
+  }
+
+  /// How far outside the drawable part a gesture may still press: a connection arrow beside a box.
+  static let pressReach: CGFloat = 24
+
+  /// The id Sosia gives a box in an app's paste, from its name.
+  static func elementID(_ name: String) -> String { "sosia-" + name }
+
+  static let escape = KeyChord("escape")
+  static let delete = KeyChord("delete")
+  static let selectAll = KeyChord("a", [.cmd])
+  /// Time for a popup or a text editor to open after a key or click.
+  static let openDelay: Duration = .milliseconds(150)
+}

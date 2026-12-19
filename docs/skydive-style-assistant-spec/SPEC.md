@@ -357,6 +357,7 @@ Claude Console.
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown on the island, when the user asks; saved to the setting (plan 19) |
+| `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
@@ -437,6 +438,9 @@ Where Skydive gets speed from the model, we get it from not waiting:
    as a caption on the island as they stream, and stay for their reading time (4 s and 60 ms a character, at most
    15 s) or until the user speaks. No text-to-speech runs; the done knock still plays. A single word said
    while an answer shows ("ok") is let go, as it is over the voice.
+12. **Diagrams as you explain (plan 20).** Each sentence adds a box or two to the drawing while the task runs.
+   New boxes go in with one paste in a whiteboard app, or straight onto the overlay; a change touches only its
+   box.
 
 Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
 slower, a step every second or two where the model has to look, and near-instant where a batch runs.

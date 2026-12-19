@@ -75,6 +75,8 @@ nonisolated public struct Writing: Sendable, Equatable {
     case at(CGPoint)
     /// Under the rect, left-aligned, or over it when there is no room below.
     case beside(CGRect)
+    /// In the middle of the rect: a diagram box's label (plan 20).
+    case centred(in: CGRect)
   }
 
   public enum Size: String, Sendable, CaseIterable {
@@ -346,6 +348,13 @@ nonisolated enum NoteLayout {
       x: target.minX, y: target.minY - gap - size.height, width: size.width, height: size.height)
     if frame.minY < screen.minY + gap { frame.origin.y = target.maxY + gap }
     return keep(frame, on: screen)
+  }
+
+  /// In the middle of `target`.
+  static func frame(size: CGSize, centredIn target: CGRect, screen: CGRect) -> CGRect {
+    keep(
+      CGRect(x: target.midX - size.width / 2, y: target.midY - size.height / 2, width: size.width, height: size.height),
+      on: screen)
   }
 
   /// Text under a drawing, centred on it.

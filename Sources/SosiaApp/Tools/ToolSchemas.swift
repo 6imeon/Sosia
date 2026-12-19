@@ -2,11 +2,11 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's twenty tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's twenty-one tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
 // docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
-// docs/research/text-replies.md). Every coordinate is in model space: screen points of one display, scaled only on
-// displays over 1,568 points.
+// docs/research/text-replies.md; diagram from docs/research/live-diagrams.md). Every coordinate is in model
+// space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
   static let id: JSONValue = ["type": "string", "pattern": "^e[0-9]+$"]
@@ -38,6 +38,11 @@ nonisolated enum ToolSchemas {
     "type": "string", "maxLength": .number(Double(nameLimit)),
     "description": "Name of the picture this is part of, such as clock; give every part of one picture the same name",
   ]
+  static let diagramName: JSONValue = [
+    "type": "string", "maxLength": .number(Double(DiagramRequest.nameLimit)),
+    "description": "A box's short lower-case name, such as speed",
+  ]
+  static let diagramLabel: JSONValue = ["type": "string", "maxLength": .number(Double(DiagramRequest.labelLimit))]
   static let markID: JSONValue = ["type": "string", "pattern": "^m[0-9]+$"]
   /// The most changes in one call: enough for a clock's twelve numbers and its hands.
   static let changeLimit = 50
@@ -215,6 +220,45 @@ nonisolated enum ToolSchemas {
         "Whether your replies are spoken or shown on screen as a caption. Only when the user asks, such as \"stop talking\", \"just show me\" or \"talk to me again\". It is saved and lasts until changed.",
       inputSchema: object(
         ["mode": oneOf(ReplyMode.self)], required: ["mode"])),
+    ToolSpec(
+      name: "diagram",
+      description:
+        "Draw a diagram of boxes and arrows a little at a time as the user explains, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. Never redraw what is there. Returns every box by name.",
+      inputSchema: object(
+        [
+          "add": [
+            "type": "array", "minItems": 1, "maxItems": .number(Double(DiagramRequest.addLimit)),
+            "items": object(
+              [
+                "name": diagramName,
+                "label": diagramLabel,
+                "color": oneOf(BoxColor.self), "shape": oneOf(BoxShape.self), "below": diagramName,
+                "above": diagramName, "right_of": diagramName, "left_of": diagramName, "at": pair,
+              ], required: ["name", "label"]),
+          ],
+          "link": [
+            "type": "array", "minItems": 1, "maxItems": .number(Double(DiagramRequest.linkLimit)),
+            "items": object(
+              [
+                "from": diagramName, "to": diagramName,
+                "label": diagramLabel,
+              ], required: ["from", "to"]),
+          ],
+          "change": [
+            "type": "array", "minItems": 1, "maxItems": .number(Double(DiagramRequest.changeLimit)),
+            "items": object(
+              [
+                "name": diagramName,
+                "label": diagramLabel,
+                "color": oneOf(BoxColor.self),
+              ], required: ["name"]),
+          ],
+          "remove": [
+            "type": "array", "minItems": 1, "maxItems": .number(Double(DiagramRequest.changeLimit)),
+            "items": diagramName,
+          ],
+          "because": because,
+        ], required: ["because"])),
     ToolSpec(
       name: "ask_confirm",
       description:

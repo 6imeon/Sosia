@@ -1,4 +1,5 @@
 import AXKit
+import ApplicationServices
 import Brain
 import Eyes
 import Foundation
@@ -11,12 +12,13 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentyToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentyOneToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "change_marks", "clear_marks",
-        "media", "transcript", "plan", "pace", "replies", "ask_confirm", "screenshot", "click", "type", "key",
+        "media", "transcript", "plan", "pace", "replies", "diagram", "ask_confirm", "screenshot", "click", "type",
+        "key",
         "scroll",
       ])
     for spec in ToolSchemas.all {
@@ -280,6 +282,35 @@ struct DrawWriteToolTests {
     #expect(await rig.call("transcript", ["show": true]).isError == false)
     #expect(!rig.seen.all.contains("gate"))
     #expect(SosiaToolHost.readOnly.isSuperset(of: ["draw", "write", "transcript"]))
+  }
+
+  /// With Accessibility on, the window in front decides where a diagram goes; without it, the overlay.
+  @Test(.enabled(if: !AXIsProcessTrusted()))
+  func withNoWhiteboardInFrontADiagramIsDrawnOnTheOverlay() async {
+    let rig = HostRig(answer: .confirmed)
+    let first = await rig.call(
+      "diagram",
+      [
+        "add": [["name": "top", "label": "Top"], ["name": "child", "label": "Child", "below": "top"]],
+        "link": [["from": "top", "to": "child"]], "because": "user",
+      ])
+    #expect(first.firstText?.hasPrefix("ok: Diagram in \(DiagramSketch.whereDrawn)") == true)
+    #expect(rig.shown.drawings.withLock { $0.count } == 3)
+    #expect(rig.shown.writings.withLock { $0.map(\.text) } == ["Top", "Child"])
+    #expect(rig.shown.writings.withLock { $0.allSatisfy { $0.tag?.id ?? 0 > 0 } })
+
+    // Only the box that changed is taken away and drawn again.
+    rig.shown.report.withLock {
+      $0 = MarkReport(
+        marks: ["diagram:top", "diagram:child", "diagram:top→child"].enumerated().map {
+          MarkSummary(id: $0.offset + 1, name: $0.element, made: "line", text: nil, ink: .blue, sticky: true)
+        })
+    }
+    let change = await rig.call("diagram", ["change": [["name": "child", "color": "red"]], "because": "user"])
+    #expect(change.isError == false)
+    #expect(rig.shown.changes.withLock { $0.last } == [MarkChange(.name("diagram:child"), remove: true)])
+    #expect(rig.shown.drawings.withLock { $0.last?.ink } == .red)
+    #expect(rig.shown.drawings.withLock { $0.count } == 4)
   }
 
   @Test func drawingsKeepTheirShapeInkAndLabel() async {

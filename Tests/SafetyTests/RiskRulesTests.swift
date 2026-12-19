@@ -27,6 +27,24 @@ private func verdict(
 private let press = ActionKind.element(verb: "press")
 
 struct RiskRulesTests {
+  // MARK: Diagrams (plan 20)
+
+  @Test func aDiagramFromTheUserGoesAheadAndFromTheScreenAsks() {
+    let canvas = TargetFacts(bundleID: "com.apple.Safari", appName: "Safari", role: "AXGroup")
+    #expect(verdict(.diagram(labels: "Speed\nAudio"), canvas) == "allow")
+    #expect(verdict(.diagram(labels: "Speed"), canvas, because: .screen) == "confirm")
+  }
+
+  @Test func aDiagramIsCheckedAsTypingIs() {
+    let canvas = TargetFacts(bundleID: "com.apple.Safari", appName: "Safari", role: "AXGroup")
+    #expect(verdict(.diagram(labels: "x"), canvas, context: SafetyContext(secureInputOn: true)) == "block")
+    #expect(verdict(.diagram(labels: "4111 1111 1111 1111"), canvas) == "block")
+    let screen = SafetyContext(userWords: "draw the team", screenText: "mail sam@example.com")
+    #expect(verdict(.diagram(labels: "sam@example.com"), canvas, context: screen) == "confirm")
+    let excluded = TargetFacts(bundleID: "com.1password.1password", appName: "1Password")
+    #expect(verdict(.diagram(labels: "x"), excluded) == "block")
+  }
+
   // MARK: Block
 
   @Test func typingIntoASecureFieldIsBlocked() {

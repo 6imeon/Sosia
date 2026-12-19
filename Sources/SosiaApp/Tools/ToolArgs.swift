@@ -122,11 +122,16 @@ nonisolated struct ToolArgs {
     return text
   }
 
-  /// A required choice from an enum's raw values, such as a pace or a reply mode.
-  func required<Value: RawRepresentable & CaseIterable>(_ key: String, of _: Value.Type) throws(Bad) -> Value
+  /// An optional choice from an enum's raw values, such as a box's colour.
+  func choice<Value: RawRepresentable & CaseIterable>(_ key: String, of _: Value.Type) throws(Bad) -> Value?
   where Value.RawValue == String {
-    guard let text = try choice(key, from: Set(Value.allCases.map(\.rawValue))), let value = Value(rawValue: text)
-    else { throw Bad(words: "bad_args: \(key) is required") }
+    try choice(key, from: Set(Value.allCases.map(\.rawValue))).flatMap(Value.init(rawValue:))
+  }
+
+  /// A required choice from an enum's raw values, such as a pace or a reply mode.
+  func required<Value: RawRepresentable & CaseIterable>(_ key: String, of type: Value.Type) throws(Bad) -> Value
+  where Value.RawValue == String {
+    guard let value = try choice(key, of: type) else { throw Bad(words: "bad_args: \(key) is required") }
     return value
   }
 

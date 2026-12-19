@@ -28,6 +28,9 @@ public enum ActionKind: Sendable, Equatable {
   /// Play, pause, skip or read a music app's player through its own commands, which never toggle (plan 14).
   /// `start` is what to play: a Spotify URI or a Music playlist's name.
   case media(action: String, start: String? = nil)
+  /// Boxes, labels and arrows drawn in a whiteboard app (Excalidraw, draw.io) by paste, clicks and keys, all undone
+  /// with ⌘Z (plan 20). `labels` is every label the step writes, checked as typed text is.
+  case diagram(labels: String)
 
   /// Verbs that set something off, as a click does. `show_menu`, `expand` and `collapse` fall back to a press when
   /// the element doesn't take them, so they count too.

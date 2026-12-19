@@ -227,7 +227,7 @@ public actor ScreenCapture {
     }
   }
 
-  private func setup(display: DisplayInfo, size: CGSize) async throws(CaptureError) -> (
+  func setup(display: DisplayInfo, size: CGSize) async throws(CaptureError) -> (
     SCContentFilter, SCStreamConfiguration
   ) {
     let content: SCShareableContent

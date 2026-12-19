@@ -373,6 +373,10 @@ public final class Overlay {
       let target = MarkGeometry.cocoa(rect, primaryHeight: h)
       frame = NoteLayout.frame(
         size: size, beside: target, screen: screenFrame(containing: CGPoint(x: target.midX, y: target.midY)))
+    case .centred(let rect):
+      let target = MarkGeometry.cocoa(rect, primaryHeight: h)
+      frame = NoteLayout.frame(
+        size: size, centredIn: target, screen: screenFrame(containing: CGPoint(x: target.midX, y: target.midY)))
     }
     add(
       .note(Note(text: text, size: writing.size, ink: writing.ink)), frame, label: nil, sticky: writing.sticky,
