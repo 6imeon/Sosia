@@ -425,10 +425,13 @@ public final class Overlay {
     guard isAwake, !text.isEmpty else { return nil }
     let notes = screenNotes.sorted { $0.serial < $1.serial }
     for old in notes.prefix(max(0, notes.count - Self.noteCap + 1)) { dropMark(old.serial) }
+    var note = ScreenNote(text: text, tone: nil, anchor: request.anchor, size: request.size, line: request.line)
     let spot = placeNote(
-      size: NoteMetrics.size(of: text), anchor: request.anchor, display: request.display, busy: request.busy)
+      size: NoteMetrics.size(of: note), anchor: request.anchor, line: note.line, display: request.display,
+      busy: request.busy)
+    note.tone = spot.tone
     add(
-      .screenNote(ScreenNote(text: text, tone: spot.tone, anchor: request.anchor)),
+      .screenNote(note),
       MarkGeometry.cocoa(spot.frame, primaryHeight: primaryHeight), label: nil, sticky: request.sticky,
       tag: request.tag, made: "note", life: NoteMetrics.life(of: text))
     return NotePlaced(frame: spot.frame, besideAnchor: spot.besideAnchor)
@@ -438,7 +441,8 @@ public final class Overlay {
   /// one; clear of its anchor, the island, the transcript box, the confirm row and its target, and the other notes.
   /// `stay` is where a rewritten note is now, AppKit points; that note is left out of the others.
   private func placeNote(
-    size: CGSize, anchor: CGRect?, display: CGRect?, busy: BusyMap?, stay: (serial: Int, rect: CGRect)? = nil
+    size: CGSize, anchor: CGRect?, line: Bool = false, display: CGRect?, busy: BusyMap?,
+    stay: (serial: Int, rect: CGRect)? = nil, leaving serial: Int? = nil
   ) -> NotePlacer.Spot {
     let h = primaryHeight
     let centre = (anchor ?? display).map {
@@ -449,7 +453,7 @@ public final class Overlay {
     let visible = ScreenSpace.ax(
       fromAppKit: (screen?.visibleFrame ?? screenFrame).insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap),
       primaryHeight: h)
-    var keepOut: [CGRect] = screenNotes.filter { $0.serial != stay?.serial }.map(\.rect)
+    var keepOut: [CGRect] = screenNotes.filter { $0.serial != stay?.serial && $0.serial != serial }.map(\.rect)
     var home = CGPoint(x: visible.midX, y: visible.minY)
     if let active = activeScreen {
       // The whole island and its card, orb included, though only the pill and the card take clicks.
@@ -463,12 +467,15 @@ public final class Overlay {
     if let panel = confirmPanel { keepOut.append(panel.frame) }
     if let confirmTarget { keepOut.append(confirmTarget) }
     return NotePlacer.place(
-      size: size, anchor: anchor, home: home, visible: visible,
+      size: size, anchor: anchor, line: line, home: home, visible: visible,
       keepOut: keepOut.map { ScreenSpace.ax(fromAppKit: $0, primaryHeight: h) }, busy: busy,
       stay: stay.map { ScreenSpace.ax(fromAppKit: $0.rect, primaryHeight: h) })
   }
 
   private var screenNotes: [Mark] { marks.filter(\.isScreenNote) }
+  /// Marks Sosia just changed, with the timer that takes their frame away (plan 25).
+  /// The dashed frames' timers, and whether each frame shows yet (plan 25).
+  private var frameTimers: [Int: (task: Task<Void, Never>, shown: Bool)] = [:]
 
   /// The frame of the screen an AppKit point is on, else the active screen's.
   private func screenFrame(containing point: CGPoint) -> CGRect {
@@ -497,21 +504,31 @@ public final class Overlay {
     marks = []
     fades.values.forEach { $0.cancel() }
     fades = [:]
+    frameTimers.values.forEach { $0.task.cancel() }
+    frameTimers = [:]
     drawMarks()
   }
 
   /// Changes marks the tools made, by id or name, all or nothing (plan 14). Only what is named changes; the rest
-  /// stays as it is.
-  public func changeMarks(_ changes: [MarkChange]) -> MarkReport {
-    let outcome = MarkEditor.apply(changes, to: marks, screens: NSScreen.screens.map(\.frame))
+  /// stays as it is. `busy` are maps of the screens notes may be moved onto, for placing them in quiet space.
+  public func changeMarks(_ changes: [MarkChange], busy: [BusyMap] = []) -> MarkReport {
+    let outcome = MarkEditor.apply(
+      changes, to: marks, screens: NSScreen.screens.map(\.frame), primaryHeight: primaryHeight)
     guard outcome.report.missing.isEmpty else { return outcome.report }
     let left = Set(outcome.marks.map(\.serial))
     for (serial, timer) in fades where !left.contains(serial) {
       timer.cancel()
       fades[serial] = nil
     }
+    for (serial, timer) in frameTimers where !left.contains(serial) {
+      timer.task.cancel()
+      frameTimers[serial] = nil
+    }
     marks = outcome.marks
-    replaceRewrittenNotes(outcome.touched)
+    var report = outcome.report
+    let crowded = replaceRewrittenNotes(outcome.touched, retargeted: Set(outcome.retargeted), busy: busy)
+    report.notes += crowded.map { "\(MarkTag.word($0)) found no room near its new target; it has a long line to it" }
+    outcome.reshaped.forEach(showFrame)
     drawMarks()
     // A changed mark that fades gets its full time again, so the change is seen; a pinned one stops fading.
     for serial in outcome.touched {
@@ -522,20 +539,51 @@ public final class Overlay {
         fade(serial, after: Self.life(of: mark))
       }
     }
-    return outcome.report
+    return report
   }
 
   /// A rewritten note grew or shrank from its top-left: it stays there if that is still clear of its anchor and of
-  /// Sosia's own things, else it is placed again.
-  private func replaceRewrittenNotes(_ touched: [Int]) {
+  /// Sosia's own things, else it is placed again. A note with a new target is placed again near it (plan 25).
+  /// Returns the ids of moved notes that found no room near their new target.
+  private func replaceRewrittenNotes(_ touched: [Int], retargeted: Set<Int>, busy: [BusyMap]) -> [Int] {
+    var crowded: [Int] = []
     for index in marks.indices where touched.contains(marks[index].serial) {
-      guard case .screenNote(let note) = marks[index].kind else { continue }
+      guard case .screenNote(var note) = marks[index].kind else { continue }
+      let serial = marks[index].serial
       let rect = marks[index].rect
+      let moving = retargeted.contains(serial)
+      // A moved note looks for quiet space by its new target, and takes the tone of what is behind it there.
+      let map = note.anchor.flatMap { anchor in
+        busy.first { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }
+      }
       let spot = placeNote(
-        size: rect.size, anchor: note.anchor, display: ScreenSpace.ax(fromAppKit: rect, primaryHeight: primaryHeight),
-        busy: nil, stay: (marks[index].serial, rect))
+        size: rect.size, anchor: note.anchor, line: note.line,
+        display: ScreenSpace.ax(fromAppKit: rect, primaryHeight: primaryHeight), busy: moving ? map : nil,
+        stay: moving ? nil : (serial, rect), leaving: serial)
       marks[index].rect = MarkGeometry.cocoa(spot.frame, primaryHeight: primaryHeight)
+      if moving, let tone = spot.tone {
+        note.tone = tone
+        marks[index].kind = .screenNote(note)
+      }
+      if moving, !spot.besideAnchor, let id = marks[index].tag?.id { crowded.append(id) }
     }
+    return crowded
+  }
+
+  /// Shows the dashed frame round a mark Sosia just moved, resized or rewrote, once it has glided there, for 900 ms
+  /// (plan 25). The frame shows while its entry holds `true`.
+  private func showFrame(_ serial: Int) {
+    frameTimers[serial]?.task.cancel()
+    let glide = model.display.reduceMotion ? Duration.zero : .seconds(Tokens.Time.glide)
+    let task = Task { [weak self] in
+      guard (try? await Task.sleep(for: glide)) != nil, let self else { return }
+      self.frameTimers[serial]?.shown = true
+      self.drawMarks()
+      guard (try? await Task.sleep(for: Tokens.Callout.frameShown)) != nil else { return }
+      self.frameTimers[serial] = nil
+      self.drawMarks()
+    }
+    frameTimers[serial] = (task, false)
   }
 
   /// How long a mark stays when it isn't sticky: words longer, for reading.
@@ -589,12 +637,35 @@ public final class Overlay {
 
   private func drawMarks() {
     let staged = marks.filter { !$0.isScreenNote }
+    // Callouts' lines, note to target, and the frames round marks just changed: AppKit points.
+    let callouts: [(serial: Int, note: CGRect, target: CGRect, tone: NoteTone)] = screenNotes.compactMap { mark in
+      guard case .screenNote(let note) = mark.kind, note.line, let anchor = note.anchor else { return nil }
+      return (mark.serial, mark.rect, MarkGeometry.cocoa(anchor, primaryHeight: primaryHeight), tone(of: note))
+    }
+    let changed = marks.filter { frameTimers[$0.serial]?.shown == true }
     for stage in stages {
-      stage.view.marks.reduceMotion = model.display.reduceMotion
-      stage.view.marks.show(MarkGeometry.local(staged, on: stage.frame))
+      let view = stage.view.marks
+      view.reduceMotion = model.display.reduceMotion
+      view.show(MarkGeometry.local(staged, on: stage.frame))
+      let (dx, dy) = (-stage.frame.minX, -stage.frame.minY)
+      var lines: [Int: CalloutLine.Drawn] = [:]
+      for callout in callouts where stage.frame.intersects(callout.note.union(callout.target)) {
+        let path = CalloutLine.path(
+          from: callout.note.offsetBy(dx: dx, dy: dy), to: callout.target.offsetBy(dx: dx, dy: dy))
+        if let path { lines[callout.serial] = CalloutLine.Drawn(path: path, tone: callout.tone) }
+      }
+      view.showLines(lines)
+      var frames: [Int: CGRect] = [:]
+      for mark in changed where mark.rect.intersects(stage.frame) {
+        frames[mark.serial] = mark.rect.offsetBy(dx: dx, dy: dy)
+      }
+      view.showFrames(frames)
     }
     syncNotes()
   }
+
+  /// A note's tone: from the screen behind it, or the theme's when Sosia couldn't see the screen.
+  private func tone(of note: ScreenNote) -> NoteTone { note.tone ?? (model.theme.isNight ? .dark : .light) }
 
   /// Keeps one panel per note mark: new notes fade in, changed ones follow, gone ones fade out.
   private func syncNotes() {
@@ -607,7 +678,7 @@ public final class Overlay {
     var shown: [ShownNote] = []
     for mark in notes {
       guard case .screenNote(let note) = mark.kind else { continue }
-      let tone = note.tone ?? (model.theme.isNight ? .dark : .light)
+      let tone = tone(of: note)
       if let panel = notePanels[mark.serial] {
         panel.update(note, box: mark.rect, tone: tone, display: model.display)
       } else {

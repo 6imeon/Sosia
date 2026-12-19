@@ -17,6 +17,8 @@
     private var last = CACurrentMediaTime()
     private var confirming = false
     private var shownPhase: (OverlayPhase, String?)?
+    /// The quiet story's move of its callout, cancelled when the overlay sleeps.
+    private var quietMove: Task<Void, Never>?
 
     public init(overlay: Overlay, at: Double?, pause: Bool, quiet: Bool = false) {
       self.overlay = overlay
@@ -123,17 +125,26 @@
         overlay.wake(on: screen)
         if quiet {
           overlay.setQuiet(true)
-          let box = Self.replyBox
+          // A callout to a small control, then moved on to the next one (plans 24 and 25).
           let scale = CGSize(width: screen.frame.width / 1440, height: screen.frame.height / 900)
+          let control = { (x: CGFloat, y: CGFloat) in
+            CGRect(x: x * scale.width, y: y * scale.height, width: 36 * scale.width, height: 24 * scale.height)
+          }
           overlay.note(
             NoteRequest(
-              "Before you send:\n- the invoice is Q3-114\n- Dana asked for the PDF too",
-              anchor: CGRect(
-                x: box.minX * scale.width, y: box.minY * scale.height, width: box.width * scale.width,
-                height: box.height * scale.height), tag: MarkTag(id: 1, name: "check")))
+              "Click Record, then say a short phrase.", anchor: control(420, 300), tag: MarkTag(id: 1, name: "step"),
+              size: .small, line: true))
+          quietMove?.cancel()
+          quietMove = Task { [weak overlay] in
+            guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            _ = overlay?.changeMarks([
+              MarkChange(.id(1), text: "Play it back and check the sound.", to: control(900, 520))
+            ])
+          }
         }
       } else if !on && overlay.isAwake {
         confirming = false
+        quietMove?.cancel()
         overlay.sleep()
       }
       guard overlay.isAwake else { return }

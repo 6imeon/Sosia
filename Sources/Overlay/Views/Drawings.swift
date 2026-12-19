@@ -30,6 +30,29 @@ nonisolated struct Mark: Equatable {
   /// Whether it draws the same as `other`: pinning or naming a mark doesn't change how it looks.
   func looksLike(_ other: Mark) -> Bool { kind == other.kind && rect == other.rect && label == other.label }
 
+  /// How far `other` is this mark moved, when that is all that changed (plan 25): it slides there.
+  func shift(to other: Mark) -> CGVector? {
+    let dx = other.rect.minX - rect.minX
+    let dy = other.rect.minY - rect.minY
+    guard dx != 0 || dy != 0, label == other.label else { return nil }
+    let moved = offsetBy(dx: dx, dy: dy)
+    guard abs(moved.rect.width - other.rect.width) < 0.01, abs(moved.rect.height - other.rect.height) < 0.01 else {
+      return nil
+    }
+    switch (moved.kind, other.kind) {
+    case (.sketch(let a), .sketch(let b)):
+      guard a.ink == b.ink, a.strokes.count == b.strokes.count else { return nil }
+      for (one, two) in zip(a.strokes, b.strokes) {
+        guard one.count == two.count, zip(one, two).allSatisfy({ hypot($0.x - $1.x, $0.y - $1.y) < 0.01 }) else {
+          return nil
+        }
+      }
+    default:
+      guard moved.kind == other.kind else { return nil }
+    }
+    return CGVector(dx: dx, dy: dy)
+  }
+
   /// A note in its own panel, which the stage views leave out.
   var isScreenNote: Bool {
     if case .screenNote = kind { true } else { false }
@@ -103,7 +126,12 @@ final class MarksView: NSView {
   private var theme = Theme.day
   private var shown: [Mark] = []
   private var layers: [Int: CALayer] = [:]
-  /// With Reduce Motion, drawings fade in instead of drawing themselves on.
+  /// Callout lines and the frames round just-changed marks, by mark serial (plan 25).
+  private var lineLayers: [Int: CALayer] = [:]
+  private var lines: [Int: CalloutLine.Drawn] = [:]
+  private var frameLayers: [Int: CALayer] = [:]
+  private var frames: [Int: CGRect] = [:]
+  /// With Reduce Motion, drawings fade in instead of drawing themselves on, and nothing slides.
   var reduceMotion = false
 
   override init(frame: NSRect) {
@@ -127,6 +155,11 @@ final class MarksView: NSView {
     layers.values.forEach { $0.removeFromSuperlayer() }
     layers = [:]
     show(marks, animated: false)
+    let (lines, frames) = (self.lines, self.frames)
+    (Array(lineLayers.values) + Array(frameLayers.values)).forEach { $0.removeFromSuperlayer() }
+    (self.lines, lineLayers, self.frames, frameLayers) = ([:], [:], [:], [:])
+    showLines(lines, animated: false)
+    showFrames(frames, animated: false)
   }
 
   /// Replaces what is drawn with `marks`, in this view's coordinates. New marks fade in over 200 ms; drawings draw
@@ -141,29 +174,163 @@ final class MarksView: NSView {
     }
     let before = Dictionary(shown.map { ($0.serial, $0) }, uniquingKeysWith: { first, _ in first })
     var changed: Set<Int> = []
+    var slides: [Int: CGVector] = [:]
     for mark in marks {
       guard let old = layers[mark.serial], let was = before[mark.serial], !was.looksLike(mark) else { continue }
       layers[mark.serial] = nil
       changed.insert(mark.serial)
+      // A mark that only moved slides from its old place (plan 25); with Reduce Motion it jumps.
+      if let shift = was.shift(to: mark) {
+        old.removeFromSuperlayer()
+        if animated, !reduceMotion { slides[mark.serial] = shift }
+        continue
+      }
       fadeOut(old, animated: animated)
     }
     for mark in marks where layers[mark.serial] == nil {
       let drawn = draw(mark)
       layers[mark.serial] = drawn
       layer.addSublayer(drawn)
-      guard animated else { continue }
+      if let shift = slides[mark.serial] {
+        slide(drawn, from: shift)
+        continue
+      }
+      guard animated, before[mark.serial].map({ $0.shift(to: mark) == nil }) ?? true else { continue }
       if case .sketch = mark.kind, !reduceMotion, !changed.contains(mark.serial) {
         drawOn(drawn)
         continue
       }
-      let fadeIn = CABasicAnimation(keyPath: "opacity")
-      fadeIn.fromValue = 0
-      fadeIn.toValue = 1
-      fadeIn.duration = Tokens.Time.markFade
-      fadeIn.timingFunction = Curves.easeOutTiming
-      drawn.add(fadeIn, forKey: "fade")
+      fadeIn(drawn)
     }
     shown = marks
+  }
+
+  /// Slides a layer drawn at its new place in from `shift` back, over 250 ms.
+  private func slide(_ drawn: CALayer, from shift: CGVector) {
+    let move = CABasicAnimation(keyPath: "transform.translation")
+    move.fromValue = NSValue(size: CGSize(width: -shift.dx, height: -shift.dy))
+    move.toValue = NSValue(size: .zero)
+    move.duration = Tokens.Time.glide
+    move.timingFunction = Curves.easeOutTiming
+    drawn.add(move, forKey: "slide")
+  }
+
+  // MARK: Callout lines and frames (plan 25)
+
+  /// Draws a line for each callout, in this view's coordinates. A line that moved animates to its new path with the
+  /// note's glide; a new one fades in; a gone one fades out.
+  func showLines(_ new: [Int: CalloutLine.Drawn], animated: Bool = true) {
+    guard let layer else { return }
+    for (serial, old) in lineLayers where new[serial] == nil || new[serial]?.tone != lines[serial]?.tone {
+      lineLayers[serial] = nil
+      fadeOut(old, animated: animated && !reduceMotion)
+    }
+    for (serial, line) in new {
+      if let drawn = lineLayers[serial] {
+        guard lines[serial] != line else { continue }
+        reshape(drawn, to: line.path, animated: animated && !reduceMotion)
+      } else {
+        let drawn = lineLayer(line)
+        lineLayers[serial] = drawn
+        layer.addSublayer(drawn)
+        if animated { fadeIn(drawn) }
+      }
+    }
+    lines = new
+  }
+
+  /// A dashed frame with eight handles round each mark just changed, in this view's coordinates.
+  func showFrames(_ new: [Int: CGRect], animated: Bool = true) {
+    guard let layer else { return }
+    for (serial, old) in frameLayers where new[serial] != frames[serial] {
+      frameLayers[serial] = nil
+      fadeOut(old, animated: animated && !reduceMotion)
+    }
+    for (serial, rect) in new where frameLayers[serial] == nil {
+      let drawn = frameLayer(round: rect)
+      frameLayers[serial] = drawn
+      layer.addSublayer(drawn)
+    }
+    frames = new
+  }
+
+  /// The line in the note's fill, edged in its ink, so it reads where the note does.
+  private func lineLayer(_ drawn: CalloutLine.Drawn) -> CALayer {
+    let group = CALayer()
+    group.frame = bounds
+    let curve = CalloutLine.cgPath(drawn.path)
+    let dark = drawn.tone == .dark
+    let fill = dark ? Tokens.ScreenNote.darkFill : Tokens.ScreenNote.lightFill
+    let edge = (dark ? Tokens.ScreenNote.darkInk : Tokens.ScreenNote.lightInk).opacity(Tokens.Callout.haloAlpha)
+    let halo = strokeLayer(curve, color: edge, width: Tokens.Callout.haloWidth)
+    let line = strokeLayer(curve, color: fill, width: Tokens.Callout.lineWidth)
+    let dot = CAShapeLayer()
+    dot.frame = bounds
+    dot.path = Self.dot(at: drawn.path.start)
+    dot.fillColor = fill.cgColor
+    dot.strokeColor = edge.cgColor
+    dot.lineWidth = 1
+    [halo, line, dot].forEach(group.addSublayer)
+    return group
+  }
+
+  private static func dot(at point: CGPoint) -> CGPath {
+    let radius = Tokens.Callout.dot / 2
+    return CGPath(
+      ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius),
+      transform: nil)
+  }
+
+  private func reshape(_ group: CALayer, to path: CalloutLine.Path, animated: Bool) {
+    let shapes = (group.sublayers ?? []).compactMap { $0 as? CAShapeLayer }
+    for (index, shape) in shapes.enumerated() {
+      let next = index == shapes.count - 1 ? Self.dot(at: path.start) : CalloutLine.cgPath(path)
+      if animated {
+        let change = CABasicAnimation(keyPath: "path")
+        change.fromValue = shape.presentation()?.path ?? shape.path
+        change.toValue = next
+        change.duration = Tokens.Time.glide
+        change.timingFunction = Curves.easeOutTiming
+        shape.add(change, forKey: "path")
+      }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      shape.path = next
+      CATransaction.commit()
+    }
+  }
+
+  private func frameLayer(round rect: CGRect) -> CALayer {
+    let group = CALayer()
+    group.frame = bounds
+    let frame = rect.insetBy(dx: -Tokens.Callout.frameInset, dy: -Tokens.Callout.frameInset)
+    let dashed = strokeLayer(CGPath(rect: frame, transform: nil), color: theme.body, width: 1)
+    dashed.lineDashPattern = Tokens.Callout.frameDash.map { NSNumber(value: Double($0)) }
+    dashed.lineCap = .butt
+    group.addSublayer(dashed)
+    let size = Tokens.Callout.handle
+    let xs = [frame.minX, frame.midX, frame.maxX]
+    let ys = [frame.minY, frame.midY, frame.maxY]
+    for x in xs {
+      for y in ys where !(x == frame.midX && y == frame.midY) {
+        let handle = CALayer()
+        handle.frame = CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)
+        handle.backgroundColor = CGColor(gray: 1, alpha: 1)
+        handle.borderColor = theme.body.cgColor
+        handle.borderWidth = 1
+        group.addSublayer(handle)
+      }
+    }
+    return group
+  }
+
+  private func fadeIn(_ drawn: CALayer) {
+    let fadeIn = CABasicAnimation(keyPath: "opacity")
+    fadeIn.fromValue = 0
+    fadeIn.toValue = 1
+    fadeIn.duration = Tokens.Time.markFade
+    fadeIn.timingFunction = Curves.easeOutTiming
+    drawn.add(fadeIn, forKey: "fade")
   }
 
   /// The old look of a changed mark goes as its new look comes, so the change reads as one.

@@ -42,12 +42,40 @@ import Testing
     #expect(request.tag == MarkTag(id: 1, name: "plan"))
   }
 
-  @Test func aNoteWithARectGoesBesideIt() async throws {
+  @Test func aNoteWithARectIsACalloutWithALine() async throws {
     let rig = HostRig(answer: .confirmed)
     let result = await rig.call("note", ["text": "Yes", "rect": [10, 10, 100, 50], "sticky": false])
-    #expect(result.firstText == "ok: m1, a note beside what it is about, for a while")
+    #expect(result.firstText == "ok: m1, a callout with a line to what it is about, for a while")
     let request = try #require(rig.shown.notes.withLock { $0.first })
-    #expect(request.anchor != nil && !request.sticky)
+    #expect(request.anchor != nil && !request.sticky && request.line && request.size == .medium)
+  }
+
+  @Test func aNoteCanGoWithoutALineAndInAnotherSize() async throws {
+    let rig = HostRig(answer: .confirmed)
+    let result = await rig.call(
+      "note", ["text": "Yes", "rect": [10, 10, 100, 50], "line": false, "size": "small"])
+    #expect(result.firstText == "ok: m1, a note beside what it is about, until removed")
+    let request = try #require(rig.shown.notes.withLock { $0.first })
+    #expect(!request.line && request.size == .small)
+  }
+
+  @Test func aCalloutWithNoRoomNearSaysSo() async {
+    let rig = HostRig(answer: .confirmed)
+    rig.shown.roomNear.withLock { $0 = false }
+    #expect(
+      await rig.call("note", ["text": "Yes", "rect": [10, 10, 100, 50]]).firstText
+        == "ok: m1, a callout in empty space with a long line to what it is about; there was no room near it, until removed"
+    )
+    #expect(
+      await rig.call("note", ["text": "Yes", "rect": [10, 10, 100, 50], "line": false]).firstText
+        == "ok: m2, a note in empty space; there was no room beside it, until removed")
+  }
+
+  @Test func aNoteInEmptySpaceHasNoLine() async throws {
+    let rig = HostRig(answer: .confirmed)
+    _ = await rig.call("note", ["text": "Plan", "line": true])
+    #expect(rig.shown.notes.withLock { $0.first }?.line == false)
+    #expect(await rig.call("note", ["text": "Plan", "size": "huge"]).firstText?.hasPrefix("bad_args") == true)
   }
 
   @Test func aNoteNeedsWordsAndOneAnchor() async {

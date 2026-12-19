@@ -140,6 +140,9 @@ nonisolated enum Tokens {
   /// A note on the screen (plan 24, mockup D).
   enum ScreenNote {
     static let fontSize: CGFloat = 17
+    /// The other sizes a note comes in (plan 25).
+    static let smallFontSize: CGFloat = 14
+    static let largeFontSize: CGFloat = 22
     static let lineSpacing: CGFloat = 3
     /// 14 across, 12 down.
     static let padding = CGSize(width: 14, height: 12)
@@ -161,6 +164,20 @@ nonisolated enum Tokens {
     static let closeIcon: CGFloat = 9
   }
 
+  /// Callout lines and the frame round a mark Sosia just changed (plan 25, docs/research/guided-steps.md §3.3, §4).
+  enum Callout {
+    static let lineWidth: CGFloat = 2
+    static let haloWidth: CGFloat = 4
+    /// The line's edge: the note's ink, faint.
+    static let haloAlpha: Double = 0.5
+    static let dot: CGFloat = 5
+    static let frameInset: CGFloat = 3
+    static let frameDash: [CGFloat] = [4, 3]
+    static let handle: CGFloat = 7
+    /// How long the frame shows after a change.
+    static let frameShown: Duration = .milliseconds(900)
+  }
+
   enum Edge {
     /// Each strip's depth: more than the widest band (16 pt) plus a pixel.
     static let strip: CGFloat = 20
@@ -180,6 +197,8 @@ nonisolated enum Tokens {
     static let press = 0.14
     static let ripple = 0.52
     static let markFade = 0.2
+    /// A mark Sosia moves glides to its new place (plan 25).
+    static let glide = 0.25
   }
 
   enum Pointer {

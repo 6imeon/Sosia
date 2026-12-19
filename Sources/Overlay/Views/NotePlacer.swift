@@ -12,6 +12,12 @@ nonisolated enum NotePlacer {
 
   /// Between a note and its anchor.
   static let gap: CGFloat = 12
+  /// Between a callout and its anchor, so a small control and its neighbours stay clear (plan 25).
+  static let lineGap: CGFloat = 40
+  /// The furthest a callout goes from its anchor's edge.
+  static let lineReach: CGFloat = 160
+  /// What a scan spot pays beside a callout's sides: less than for a note, so quiet space a little away wins.
+  static let lineScanPenalty = 2.0
   /// Clear space round whatever a note must not cover.
   static let room: CGFloat = 8
   /// The scan's step across the screen.
@@ -25,8 +31,8 @@ nonisolated enum NotePlacer {
   /// with no anchor would rather be (under the island); `keepOut` are Sosia's own things and other notes. `stay` is
   /// where a rewritten note is now: it stays there if that is still free.
   static func place(
-    size: CGSize, anchor: CGRect?, home: CGPoint, visible: CGRect, keepOut: [CGRect], busy: BusyMap?,
-    stay: CGRect? = nil
+    size: CGSize, anchor: CGRect?, line: Bool = false, home: CGPoint, visible: CGRect, keepOut: [CGRect],
+    busy: BusyMap?, stay: CGRect? = nil
   ) -> Spot {
     let blocked = (keepOut + [anchor].compactMap { $0 }).map { $0.insetBy(dx: -room, dy: -room) }
     var best: (frame: CGRect, cost: Double, beside: Bool)?
@@ -46,7 +52,7 @@ nonisolated enum NotePlacer {
         penalty: -.infinity)
     }
     if let anchor {
-      for (index, frame) in sides(of: anchor, size: size).enumerated() {
+      for (index, frame) in sides(of: anchor, size: size, gap: line ? lineGap : gap).enumerated() {
         consider(keep(frame, in: visible), beside: true, penalty: Double(index) * 0.5)
       }
     }
@@ -54,8 +60,16 @@ nonisolated enum NotePlacer {
     while y + size.height <= visible.maxY {
       var x = visible.minX
       while x + size.width <= visible.maxX {
-        consider(
-          CGRect(origin: CGPoint(x: x, y: y), size: size), beside: false, penalty: anchor == nil ? 0 : scanPenalty)
+        let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+        if line, let anchor {
+          // A callout stands off far enough for its line to show, and near enough for it to read; the line, not
+          // nearness, says what it is about.
+          if (lineGap...lineReach).contains(distance(between: frame, and: anchor)) {
+            consider(frame, beside: true, penalty: lineScanPenalty)
+          }
+        } else {
+          consider(frame, beside: false, penalty: anchor == nil ? 0 : scanPenalty)
+        }
         x += step
       }
       y += step
@@ -74,7 +88,7 @@ nonisolated enum NotePlacer {
   }
 
   /// Right of the anchor, left, below, then above, each `gap` away and lined up with its top or left edge.
-  static func sides(of anchor: CGRect, size: CGSize) -> [CGRect] {
+  static func sides(of anchor: CGRect, size: CGSize, gap: CGFloat = gap) -> [CGRect] {
     [
       CGRect(x: anchor.maxX + gap, y: anchor.minY, width: size.width, height: size.height),
       CGRect(x: anchor.minX - gap - size.width, y: anchor.minY, width: size.width, height: size.height),

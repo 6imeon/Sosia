@@ -91,7 +91,7 @@ import UniformTypeIdentifiers
   // MARK: Placing
 
   /// A map of `width` × `height` points, busy wherever `busy` says, at one brightness.
-  private static func map(
+  static func map(
     width: Int = 1600, height: Int = 1000, brightness: UInt8 = 240, busy: (CGRect) -> Bool = { _ in false }
   ) -> BusyMap {
     let columns = width / 16
@@ -231,14 +231,11 @@ import UniformTypeIdentifiers
     #expect(try #require(outcome.marks.first).label?.count == Writing.limit)
   }
 
-  @Test func notesKeepTheirColourAndSizeToTheirWords() {
+  @Test func notesKeepTheirColour() {
     let mark = note("Hi", at: CGRect(x: 0, y: 0, width: 60, height: 44))
-    let outcome = MarkEditor.apply([MarkChange(.id(7), ink: .red, size: .large)], to: [mark])
+    let outcome = MarkEditor.apply([MarkChange(.id(7), ink: .red)], to: [mark])
     #expect(outcome.marks == [mark])
-    #expect(
-      outcome.report.notes == [
-        "m7 keeps its colour (highlights and notes do)", "m7 is a note, whose size follows its words",
-      ])
+    #expect(outcome.report.notes == ["m7 keeps its colour (highlights and notes do)"])
   }
 
   @Test func notesAreListedAndRemovedLikeOtherMarks() {

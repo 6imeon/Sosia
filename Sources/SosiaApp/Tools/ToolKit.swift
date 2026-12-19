@@ -66,7 +66,7 @@ struct ToolKit {
       draw: { [weak overlay] drawing in overlay?.draw(drawing) },
       write: { [weak overlay] writing in overlay?.write(writing) },
       transcript: transcript,
-      changeMarks: { [weak overlay] changes in overlay?.changeMarks(changes) ?? MarkReport() },
+      changeMarks: { [weak overlay] changes, busy in overlay?.changeMarks(changes, busy: busy) ?? MarkReport() },
       showPlan: { [weak overlay] list in overlay?.setPlan(list) },
       note: { [weak overlay] request in overlay?.note(request) })
     let notes = NotesShown()

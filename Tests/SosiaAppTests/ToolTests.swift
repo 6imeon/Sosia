@@ -120,6 +120,8 @@ nonisolated final class Shown: Sendable {
   let report = Mutex(MarkReport())
   let plans = Mutex<[TaskList?]>([])
   let notes = Mutex<[NoteRequest]>([])
+  /// Whether a note with an anchor finds room near it.
+  let roomNear = Mutex(true)
 }
 
 nonisolated final class Seen: Sendable {
@@ -179,14 +181,16 @@ final class HostRig {
           draw: { drawing in shown.drawings.withLock { $0.append(drawing) } },
           write: { writing in shown.writings.withLock { $0.append(writing) } },
           transcript: { show in shown.transcript.withLock { $0.append(show) } },
-          changeMarks: { changes in
+          changeMarks: { changes, _ in
             shown.changes.withLock { $0.append(changes) }
             return shown.report.withLock { $0 }
           },
           showPlan: { list in shown.plans.withLock { $0.append(list) } },
           note: { request in
             shown.notes.withLock { $0.append(request) }
-            return NotePlaced(frame: CGRect(x: 0, y: 0, width: 100, height: 40), besideAnchor: request.anchor != nil)
+            return NotePlaced(
+              frame: CGRect(x: 0, y: 0, width: 100, height: 40),
+              besideAnchor: request.anchor != nil && shown.roomNear.withLock { $0 })
           }),
         turnConfirmed: {
           seen.add("gate")
@@ -481,6 +485,47 @@ struct ChangeMarksToolTests {
     #expect(changes[4] == MarkChange(.id(6), remove: true))
   }
 
+  @Test func aMarkCanBeMovedOntoANewTarget() async throws {
+    let rig = HostRig(answer: .confirmed)
+    let result = await rig.call("change_marks", ["changes": [["id": "m3", "to_rect": [100, 100, 50, 20]]]])
+    #expect(result.isError == false)
+    let change = try #require(rig.shown.changes.withLock { $0.first?.first })
+    #expect(change.target == .id(3) && change.move == nil)
+    let to = try #require(change.to)
+    #expect(to.width > 0 && to.height > 0)
+  }
+
+  @Test func aMoveIsOnlySaidForAMarkStillThere() async {
+    let rig = HostRig(answer: .confirmed)
+    rig.shown.report.withLock {
+      $0 = MarkReport(marks: [MarkSummary(id: 3, name: nil, made: "note", text: "Hi", ink: nil, sticky: true)])
+    }
+    let kept = await rig.call("change_marks", ["changes": [["id": "m3", "to_rect": [100, 100, 50, 20]]]])
+    #expect(kept.firstText?.contains("m3 moved.") == true)
+    rig.shown.report.withLock { $0 = MarkReport() }
+    let gone = await rig.call(
+      "change_marks", ["changes": [["id": "m3", "to_rect": [100, 100, 50, 20]], ["id": "m3", "remove": true]]])
+    #expect(gone.firstText?.contains("moved") == false)
+  }
+
+  @Test func aMoveOntoAnElementNeedsOneThatIsThere() async {
+    let rig = HostRig(answer: .confirmed)
+    let result = await rig.call("change_marks", ["changes": [["id": "m3", "to": "e99"]]])
+    #expect(result.isError)
+    #expect(rig.shown.changes.withLock { $0.isEmpty })
+  }
+
+  @Test func aNewTargetIsOneTargetAndNotAMove() async {
+    let rig = HostRig(answer: .confirmed)
+    #expect(
+      await rig.call("change_marks", ["changes": [["id": "m3", "to": "e1", "to_rect": [0, 0, 10, 10]]]]).firstText
+        == "bad_args: give to or to_rect, not both")
+    #expect(
+      await rig.call("change_marks", ["changes": [["id": "m3", "move": [5, 5], "to_rect": [0, 0, 10, 10]]]])
+        .firstText == "bad_args: give move or to, not both")
+    #expect(rig.shown.changes.withLock { $0.isEmpty })
+  }
+
   @Test func badChangesAreRefusedBeforeAnythingMoves() async {
     let rig = HostRig(answer: .confirmed)
     let cases: [(JSONValue, String)] = [
@@ -490,7 +535,10 @@ struct ChangeMarksToolTests {
         "bad_args: each change needs an id or a name, not both"
       ),
       (["changes": [["id": "4", "color": "red"]]], "bad_args: a mark's id looks like m4"),
-      (["changes": [["id": "m1"]]], "bad_args: say what to change about m1: color, text, size, move, sticky or remove"),
+      (
+        ["changes": [["id": "m1"]]],
+        "bad_args: say what to change about m1: color, text, size, move, to, sticky or remove"
+      ),
       (["changes": [["id": "m1", "text": "  "]]], "bad_args: text is empty; to take words away, remove the mark"),
     ]
     for (arguments, words) in cases {

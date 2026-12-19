@@ -36,7 +36,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Shows or hides the transcript box.
     var transcript: @MainActor @Sendable (Bool) -> Void = { _ in }
     /// Changes marks already on screen by id or name, all or nothing, and says what is there now (plan 14).
-    var changeMarks: @MainActor @Sendable ([MarkChange]) -> MarkReport = { _ in MarkReport() }
+    /// The changes, and busy maps of the screens notes are moved onto.
+    var changeMarks: @MainActor @Sendable ([MarkChange], [BusyMap]) -> MarkReport = { _, _ in MarkReport() }
     /// Shows the task's checklist, or takes it away with nil (plan 17).
     var showPlan: @MainActor @Sendable (TaskList?) -> Void = { _ in }
     /// A note the overlay places itself (plan 24); nil when it isn't shown.
@@ -518,16 +519,25 @@ nonisolated final class SosiaToolHost: ToolHost {
       anchor = rect.map { Geometry.toQuartz($0, on: display) }
     }
     let sticky = try args.bool("sticky") ?? true
+    let size = try args.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue))).flatMap(Writing.Size.init)
     let tag = try newTag(args)
     let busy = await (parts.busyMap ?? screenBusyMap)(display)
-    let request = NoteRequest(text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag)
+    let request = NoteRequest(
+      text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag, size: size ?? .medium,
+      line: try args.bool("line") ?? true)
     guard let placed = await parts.screen.note(request) else {
       return .notDone("not_shown: the overlay isn't showing")
     }
     let place =
-      placed.besideAnchor
-      ? "beside what it is about" : anchor == nil ? "in empty space" : "in empty space; there was no room beside it"
-    return .text(Self.made(tag, "a note \(place), " + (sticky ? "until removed" : "for a while")))
+      switch (anchor != nil, placed.besideAnchor, request.line) {
+      case (false, _, _): "a note in empty space"
+      case (true, true, true): "a callout with a line to what it is about"
+      case (true, true, false): "a note beside what it is about"
+      case (true, false, true):
+        "a callout in empty space with a long line to what it is about; there was no room near it"
+      case (true, false, false): "a note in empty space; there was no room beside it"
+      }
+    return .text(Self.made(tag, "\(place), " + (sticky ? "until removed" : "for a while")))
   }
 
   /// The busy map from the latest screenshot of `display`, when Sosia may see the screen.
@@ -559,11 +569,14 @@ nonisolated final class SosiaToolHost: ToolHost {
     "ok: \(MarkTag.word(tag.id))" + (tag.name.map { " (\($0))" } ?? "") + ", " + words
   }
 
-  private static let changeKeys: Set<String> = ["id", "name", "color", "text", "size", "move", "sticky", "remove"]
+  private static let changeKeys: Set<String> = [
+    "id", "name", "color", "text", "size", "move", "to", "to_rect", "sticky", "remove",
+  ]
 
   private func changeMarks(_ args: ToolArgs) async throws -> ToolResult {
     let items = try args.objects("changes", limit: ToolSchemas.changeLimit) ?? []
     var changes: [MarkChange] = []
+    var moveWords: [(target: MarkChange.Target, words: String)] = []
     for item in items {
       let change = try ToolArgs(item, known: Self.changeKeys)
       let target: MarkChange.Target
@@ -589,17 +602,49 @@ nonisolated final class SosiaToolHost: ToolHost {
         // Model space to Quartz points: the same scale as a point on the display.
         let display = try display(try args.display())
         let origin = Geometry.toQuartz(CGPoint.zero, on: display)
-        let moved = Geometry.toQuartz(CGPoint(x: n[0], y: n[1]), on: display)
-        move = CGVector(dx: moved.x - origin.x, dy: moved.y - origin.y)
+        let end = Geometry.toQuartz(CGPoint(x: n[0], y: n[1]), on: display)
+        move = CGVector(dx: end.x - origin.x, dy: end.y - origin.y)
       }
+      // A new target (plan 25): an element's live frame, or a rect on the display.
+      var to: CGRect?
+      var toWords: String?
+      switch (try change.id("to"), try change.rect("to_rect")) {
+      case (nil, nil): break
+      case (let id?, nil):
+        to = try await liveFrame(id)
+        toWords = "\(target) moved to \(id)"
+      case (nil, let rect?):
+        to = Geometry.toQuartz(rect, on: try display(try args.display()))
+        toWords = "\(target) moved"
+      default: throw Failure("bad_args: give to or to_rect, not both")
+      }
+      if to != nil, move != nil { throw Failure("bad_args: give move or to, not both") }
       let sticky = try change.bool("sticky")
       let remove = try change.bool("remove") ?? false
-      guard ink != nil || text != nil || size != nil || move != nil || sticky != nil || remove else {
-        throw Failure("bad_args: say what to change about \(target): color, text, size, move, sticky or remove")
+      guard ink != nil || text != nil || size != nil || move != nil || to != nil || sticky != nil || remove else {
+        throw Failure("bad_args: say what to change about \(target): color, text, size, move, to, sticky or remove")
       }
-      changes.append(MarkChange(target, ink: ink, text: text, size: size, move: move, sticky: sticky, remove: remove))
+      changes.append(
+        MarkChange(target, ink: ink, text: text, size: size, move: move, to: to, sticky: sticky, remove: remove))
+      if let toWords { moveWords.append((target, toWords)) }
     }
-    let report = await parts.screen.changeMarks(changes)
+    // Quiet space by each new target, for a note moved there.
+    var maps: [BusyMap] = []
+    let displays = changes.contains { $0.to != nil } ? Displays.current() : []
+    for target in changes.compactMap(\.to) {
+      let centre = CGPoint(x: target.midX, y: target.midY)
+      guard let display = displays.first(where: { $0.frame.contains(centre) }),
+        !maps.contains(where: { $0.frame == display.frame })
+      else { continue }
+      if let map = await (parts.busyMap ?? screenBusyMap)(display) { maps.append(map) }
+    }
+    let busy = maps
+    var report = await parts.screen.changeMarks(changes, busy)
+    if report.missing.isEmpty {
+      // Only for marks still there: one removed later in the same change wasn't moved.
+      let stillThere = moveWords.filter { move in report.marks.contains { move.target.names($0) } }
+      report.notes = stillThere.map { $0.words + "." } + report.notes
+    }
     return Self.words(report, changed: !changes.isEmpty)
   }
 
@@ -1053,7 +1098,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// links whose marks were cleared are gone from the board too.
   private func drawOnOverlay(_ request: DiagramRequest, on display: DisplayInfo) async throws -> ToolResult {
     if let halt = parts.stop.halted { return .notDone(halt.words) }
-    let shown = Set(await parts.screen.changeMarks([]).marks.compactMap(\.name))
+    let shown = Set(await parts.screen.changeMarks([], []).marks.compactMap(\.name))
     let board = DiagramSketch.stillShown(state.withLock { $0.overlayDiagram } ?? DiagramBoard(), shown)
     let after: DiagramBoard
     do {
@@ -1067,7 +1112,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     let redraw = DiagramSketch.redraw(from: board, to: after)
     let gone = redraw.remove.filter(shown.contains).map { MarkChange(.name($0), remove: true) }
-    if !gone.isEmpty { _ = await parts.screen.changeMarks(gone) }
+    if !gone.isEmpty { _ = await parts.screen.changeMarks(gone, []) }
     for mark in redraw.draw {
       switch mark {
       case .drawing(var drawing):

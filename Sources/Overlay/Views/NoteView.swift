@@ -34,7 +34,7 @@ struct NoteView: View {
     let shape = RoundedRectangle(cornerRadius: Look.radius, style: .continuous)
     Text(NoteMetrics.shown(model.note.text))
       // The font `NoteMetrics` measures with, so the box fits the words.
-      .font(Font(NoteMetrics.font as CTFont))
+      .font(Font(NoteMetrics.font(model.note.size) as CTFont))
       .foregroundStyle(ink.color)
       .lineSpacing(Look.lineSpacing)
       .frame(width: model.size.width - 2 * Look.padding.width, alignment: .leading)
@@ -112,9 +112,22 @@ final class NotePanel {
     if model.tone != tone { model.tone = tone }
     if model.display != display { model.display = display }
     guard box != self.box else { return }
+    let resized = box.size != self.box.size
     self.box = box
     model.size = box.size
-    panel.setFrame(Self.frame(of: box), display: true)
+    // Sosia moving a note: it glides there (plan 25). A resized note changes in place, so its box never draws at one
+    // size in a frame of another; with Reduce Motion it jumps too.
+    guard !resized, !display.reduceMotion, panel.isVisible else {
+      panel.setFrame(Self.frame(of: box), display: true)
+      return
+    }
+    let panel = panel
+    let frame = Self.frame(of: box)
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = Tokens.Time.glide
+      context.timingFunction = Curves.easeOutTiming
+      panel.animator().setFrame(frame, display: true)
+    }
   }
 
   /// Takes clicks, and shows its close button, only when `open`.

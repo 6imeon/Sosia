@@ -28,6 +28,14 @@ nonisolated public struct MarkChange: Sendable, Equatable {
       case .name(let name): "“\(name)”"
       }
     }
+
+    /// Whether a listed mark is one this target names.
+    public func names(_ mark: MarkSummary) -> Bool {
+      switch self {
+      case .id(let id): mark.id == id
+      case .name(let name): mark.name.map { $0.caseInsensitiveCompare(name) == .orderedSame } ?? false
+      }
+    }
   }
 
   public var target: Target
@@ -37,13 +45,17 @@ nonisolated public struct MarkChange: Sendable, Equatable {
   public var size: Writing.Size?
   /// How far to move it, in Quartz points: x to the right, y down.
   public var move: CGVector?
+  /// A new target, in Quartz points (plan 25): a note is placed again near it, a writing centred on it, a
+  /// highlight takes it, anything else moves its centre there.
+  public var to: CGRect?
   public var sticky: Bool?
   public var remove: Bool
 
   public init(
     _ target: Target, ink: Ink? = nil, text: String? = nil, size: Writing.Size? = nil, move: CGVector? = nil,
-    sticky: Bool? = nil, remove: Bool = false
+    to: CGRect? = nil, sticky: Bool? = nil, remove: Bool = false
   ) {
+    self.to = to
     self.target = target
     self.ink = ink
     self.text = text.map { String($0.prefix(ScreenNote.limit)) }
@@ -98,11 +110,17 @@ nonisolated enum MarkEditor {
     var report: MarkReport
     /// Marks that changed and are still there: their fade timers start again, or stop if they are now sticky.
     var touched: [Int] = []
+    /// Notes with a new anchor, to be placed again near it.
+    var retargeted: [Int] = []
+    /// Marks moved, resized or rewritten, which show the dashed frame; not those only recoloured or pinned.
+    var reshaped: [Int] = []
   }
 
   /// Every change, in order; or none at all if any change aims at nothing. `screens` (AppKit) keep re-sized words
-  /// on the screen they were on.
-  static func apply(_ changes: [MarkChange], to marks: [Mark], screens: [CGRect] = []) -> Outcome {
+  /// on the screen they were on; `primaryHeight` turns a change's `to` into AppKit points.
+  static func apply(
+    _ changes: [MarkChange], to marks: [Mark], screens: [CGRect] = [], primaryHeight: CGFloat = 0
+  ) -> Outcome {
     let missing = changes.map(\.target).filter { target in !marks.contains { matches($0, target) } }
     guard missing.isEmpty else {
       return Outcome(marks: marks, report: MarkReport(missing: missing, marks: list(marks)))
@@ -110,6 +128,8 @@ nonisolated enum MarkEditor {
     var marks = marks
     var notes: [String] = []
     var touched: [Int] = []
+    var retargeted: [Int] = []
+    var reshaped: [Int] = []
     for change in changes {
       guard marks.contains(where: { matches($0, change.target) }) else {
         notes.append("\(change.target) was removed earlier in this change")
@@ -122,30 +142,50 @@ nonisolated enum MarkEditor {
       var wrote = false
       var recoloured = false
       var kept = false
-      var resized = false
+      // Several marks under one id or name, such as a drawing and its label, move onto a target together: by the
+      // offset that centres them all on it.
+      let group = marks.filter { matches($0, change.target) && !$0.isScreenNote }
+      let together: CGVector? = change.to.flatMap { to in
+        guard group.count > 1, let first = group.first else { return nil }
+        let bounds = group.dropFirst().reduce(first.rect) { $0.union($1.rect) }
+        let target = ScreenSpace.appKit(fromAX: to, primaryHeight: primaryHeight)
+        return CGVector(dx: target.midX - bounds.midX, dy: target.midY - bounds.midY)
+      }
       for index in marks.indices where matches(marks[index], change.target) {
         var mark = marks[index]
-        if change.size != nil, mark.isScreenNote { resized = true }
+        var rewritten = false
         if let ink = change.ink {
           if mark.recoloured(ink) { recoloured = true } else { kept = true }
         }
         if change.text != nil || change.size != nil, mark.rewritten(change.text, size: change.size, screens: screens) {
           wrote = true
+          rewritten = true
         }
         if let move = change.move { mark = mark.offsetBy(dx: move.dx, dy: -move.dy) }
+        if let to = change.to {
+          if let together, !mark.isScreenNote {
+            mark = mark.offsetBy(dx: together.dx, dy: together.dy)
+          } else {
+            mark = mark.moved(to: to, primaryHeight: primaryHeight, screens: screens)
+          }
+          if mark.isScreenNote { retargeted.append(mark.serial) }
+        }
         if let sticky = change.sticky { mark.sticky = sticky }
         if mark != marks[index] { touched.append(mark.serial) }
+        if rewritten || mark.rect != marks[index].rect || mark.isScreenNote && change.to != nil {
+          reshaped.append(mark.serial)
+        }
         marks[index] = mark
       }
-      if change.text != nil || change.size != nil, !wrote, !resized {
+      if change.text != nil || change.size != nil, !wrote {
         notes.append("\(change.target) has no words to change; write them as a new mark with the same name")
       }
       if kept, !recoloured { notes.append("\(change.target) keeps its colour (highlights and notes do)") }
-      if resized { notes.append("\(change.target) is a note, whose size follows its words") }
     }
     let left = Set(marks.map(\.serial))
     return Outcome(
-      marks: marks, report: MarkReport(notes: notes, marks: list(marks)), touched: touched.filter(left.contains))
+      marks: marks, report: MarkReport(notes: notes, marks: list(marks)), touched: touched.filter(left.contains),
+      retargeted: retargeted.filter(left.contains), reshaped: reshaped.filter(left.contains))
   }
 
   /// The marks the tools made, one per id, in the order they were made.
@@ -212,7 +252,7 @@ nonisolated extension Mark {
 
   /// New words or a new size. Written text keeps its centre, so "3" becoming "III" stays round its spot, and stays
   /// on the screen it was on. A note keeps its top left and grows down. A highlight or pointer takes new words as its
-  /// tag. False if it has no words, or for a note given only a size.
+  /// tag. False if it has no words.
   mutating func rewritten(_ text: String?, size: Writing.Size?, screens: [CGRect]) -> Bool {
     let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     switch kind {
@@ -232,16 +272,41 @@ nonisolated extension Mark {
       label = String(text.prefix(Writing.limit))
       return true
     case .screenNote(var note):
-      guard let text else { return false }
-      note.text = text
+      guard text != nil || size != nil else { return false }
+      if let text { note.text = text }
+      if let size { note.size = size }
       kind = .screenNote(note)
-      let fits = NoteMetrics.size(of: text)
+      let fits = NoteMetrics.size(of: note)
       let frame = CGRect(x: rect.minX, y: rect.maxY - fits.height, width: fits.width, height: fits.height)
       let screen = screens.first { $0.contains(CGPoint(x: rect.minX, y: rect.maxY - 1)) }
       rect = screen.map { NoteLayout.keep(frame, on: $0) } ?? frame
       return true
     case .sketch: return false
     }
+  }
+
+  /// Moved onto a new target, given in Quartz points (plan 25). A note only takes the target as its anchor: the
+  /// overlay places it again, clear of everything.
+  func moved(to quartz: CGRect, primaryHeight: CGFloat, screens: [CGRect]) -> Mark {
+    let target = ScreenSpace.appKit(fromAX: quartz, primaryHeight: primaryHeight)
+    var mark = self
+    switch kind {
+    case .screenNote(var note):
+      // A note given a target becomes a callout, with a line to it.
+      note.anchor = quartz
+      note.line = true
+      mark.kind = .screenNote(note)
+    case .note:
+      let frame = CGRect(
+        x: target.midX - rect.width / 2, y: target.midY - rect.height / 2, width: rect.width, height: rect.height)
+      let centre = CGPoint(x: target.midX, y: target.midY)
+      mark.rect = screens.first { $0.contains(centre) }.map { NoteLayout.keep(frame, on: $0) } ?? frame
+    case .box:
+      mark.rect = target
+    case .pointer, .sketch:
+      mark = offsetBy(dx: target.midX - rect.midX, dy: target.midY - rect.midY)
+    }
+    return mark
   }
 }
 

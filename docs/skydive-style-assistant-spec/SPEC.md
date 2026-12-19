@@ -353,9 +353,9 @@ Claude Console.
 | `open(app or url)` | Launch or switch |
 | `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something |
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`) |
-| `note(text, id or rect?, display?, sticky?, name?)` | A box of up to 600 characters that Sosia places beside what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
+| `note(text, id or rect?, display?, sticky?, line?, size?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large. It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
-| `change_marks(changes[{id or name, color?, text?, size?, move?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14) |
+| `change_marks(changes[{id or name, color?, text?, size?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25) |
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
@@ -478,6 +478,9 @@ Shared rules, whichever look:
   comes later is never hidden. Notes take clicks, and show their ×, only while Sosia listens or rests, so none of
   Sosia's own clicks can land on one. Reaching for a note while Sosia acts moves the pointer, which pauses Sosia as
   any real input does.
+- **Callouts and changes (plan 25)**: a note about a control is a callout, a little away from it with a curved line
+  in the note's own colours that ends just short of it. When Sosia moves a mark it glides there; when it moves,
+  resizes or rewrites one, a dashed frame with eight handles then shows round it for a moment. With Reduce Motion, marks jump.
 - **Orb colour (plan 22)**: eight choices in Settings → Look (Blue by default). The orb, the edge light, the
   pointer, the Return key and the menu bar icon follow it; the app's icon stays blue.
 - **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching

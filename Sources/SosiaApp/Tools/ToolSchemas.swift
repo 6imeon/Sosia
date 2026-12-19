@@ -164,17 +164,19 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "note",
       description:
-        "Put a note on the screen for the user to read: an answer, a plan, a list or sources, up to 600 characters; lines starting \"- \" become bullets. Sosia places it beside the element (id) or rect it is about, never over it, or else in the emptiest spot near the top, light or dark to suit what is behind. The user can close it. It stays until removed unless sticky is false. At most four show; a fifth replaces the oldest. Returns its id (m4): remove it with change_marks once it stops being useful. Never passwords, codes or card details.",
+        "Put a note on the screen for the user to read: an answer, a plan, a list or sources, up to 600 characters; lines starting \"- \" become bullets. Sosia places it near the element (id) or rect it is about, never over it, or else in the emptiest spot near the top, light or dark to suit what is behind. With an id or rect it is a callout: it stands a little away, in quiet space, with a line to the thing (line false puts it right beside, with no line). size is small, medium or large. The user can close it. It stays until removed unless sticky is false. At most four show; a fifth replaces the oldest. Returns its id (m4): move it to the next thing with change_marks to, rewrite it, or remove it once it stops being useful. Never passwords, codes or card details.",
       inputSchema: object(
         [
           "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
           "id": id, "rect": rect, "display": display, "sticky": ["type": "boolean", "default": true],
+          "line": ["type": "boolean", "default": true],
+          "size": ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
           "name": markName,
         ], required: ["text"])),
     ToolSpec(
       name: "change_marks",
       description:
-        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize the words, move by [dx,dy], make sticky or not, or remove. Notes keep their colours and size to their words. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
+        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize the words (small, medium, large), move by [dx,dy], move to an element (to: e14) or a rect (to_rect), make sticky or not, or remove. With to, a note is placed again near its new target, with its line; writing is centred on it; a highlight takes its place. The user sees each change happen. Notes keep their colours. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
       inputSchema: object(
         [
           "changes": [
@@ -184,7 +186,7 @@ nonisolated enum ToolSchemas {
               "color": ["type": "string", "enum": .array(Ink.allCases.map { .string($0.rawValue) })],
               "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
               "size": ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
-              "move": pair,
+              "move": pair, "to": id, "to_rect": rect,
               "sticky": ["type": "boolean"], "remove": ["type": "boolean"],
             ]),
           ],

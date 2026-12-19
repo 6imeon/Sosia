@@ -149,6 +149,10 @@ places the note itself, because the model can't see where the overlay is.
 
 ## 10. Moving and resizing
 
+> **Corrected (2026-12-19).** The owner meant that Sosia moves and resizes its own marks, not that the owner drags
+> them. The dashed frame is Skydive editing its own caption. See `guided-steps.md`; the hand-dragging below is
+> dropped.
+
 The owner sent a seventh screenshot: a Skydive caption ("Yes — I can use either monitor") with a dashed frame and
 eight square handles, the pointer resting inside it. The owner asked whether Sosia should do the same, "if it's
 better".
@@ -199,8 +203,7 @@ Yes, for text the owner reads. No, for marks that point at something.
 | Dragging a note while Sosia acts | Only Sosia's own panel moves; no events go to other apps. Sosia doesn't pause. |
 | Screen capture | Notes stay invisible to capture (`sharingType .none`), moved or not. |
 
-**Recommendation:** do this for notes, the reply card and `write` text. It became plan 25, so plan 24 stays a size
-that can be reviewed.
+**Recommendation (dropped, see the note at the top of §10):** do this for notes, the reply card and `write` text.
 
 [mp]: https://www.mediapost.com/publications/article/420110/openai-voice-vision-app-can-run-a-marketers-mac.html
 [aim]: https://analyticsindiamag.com/ai-news/openai-unveils-skydive-to-control-computers-through-voice-in-real-time
