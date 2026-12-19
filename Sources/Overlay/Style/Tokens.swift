@@ -26,6 +26,18 @@ nonisolated struct RGBA: Sendable, Equatable {
   var cgColor: CGColor { CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
   /// For the shaders: gamma-space sRGB, as Spark's WebGL used.
   var simd: SIMD3<Float> { SIMD3(Float(red), Float(green), Float(blue)) }
+
+  /// Relative luminance, as WCAG 2 defines it.
+  var luminance: Double {
+    func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+  }
+
+  /// WCAG 2's contrast ratio, 1 to 21.
+  func contrast(with other: RGBA) -> Double {
+    let (a, b) = (luminance, other.luminance)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+  }
 }
 
 /// The Edge look's colours, day or night (docs/research/edge-look.md §1.1).
@@ -55,6 +67,13 @@ nonisolated struct Theme: Sendable, Equatable {
   static func of(dark: Bool) -> Theme { dark ? night : day }
 
   var orbPalette: OrbPalette { OrbPalette(deep: deep.simd, body: body.simd, light: light.simd, glow: glow.simd) }
+
+  /// Text on a fill of `body`, such as the Return key and the question badge: white while it reads (contrast 3 or
+  /// more, as for large or bold text), else the day's dark ink (plan 22's review).
+  var onBody: RGBA {
+    let white = RGBA(0xFFFFFF)
+    return body.contrast(with: white) >= 3 ? white : Theme.day.ink
+  }
 }
 
 /// Sizes and timings from the mockup (edge-look.md §1.3–1.8), in points and seconds.
@@ -68,6 +87,8 @@ nonisolated enum Tokens {
     /// Padding: top 4, right 6, bottom 4, left 5.
     static let padding = NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 6)
     static let orbCell: CGFloat = 36
+    /// The orb's column in the row: its cell plus room for the drawable's spill.
+    static let orbColumn: CGFloat = 40
     static let orbSize: CGFloat = 32
     static let orbHalo: CGFloat = 1.6
     /// The orb's drawable: 32 × 1.6. It spills over the cell and the glass.
@@ -77,9 +98,25 @@ nonisolated enum Tokens {
     static let buttonGap: CGFloat = 4
     static let captionLineHeight: CGFloat = 13.5 * 1.35
     static let askHeight: CGFloat = 44
+    /// Between the quiet island and the card under it (plan 22).
+    static let cardGap: CGFloat = 8
     /// Hidden: up 14 and scaled to 0.7.
     static let hiddenLift: CGFloat = 14
     static let hiddenScale: CGFloat = 0.7
+  }
+
+  /// The card under the quiet island (docs/research/quiet-island.md §3).
+  enum Card {
+    static let maxWidth: CGFloat = 380
+    static let maxLines = 8
+    static let fontSize: CGFloat = 15
+    static let lineSpacing: CGFloat = 3
+    /// 16 across, 12 down.
+    static let padding = CGSize(width: 16, height: 12)
+    static let radius: CGFloat = 16
+    static let badge: CGFloat = 20
+    /// Between the badge and the words.
+    static let badgeGap: CGFloat = 10
   }
 
   enum Edge {

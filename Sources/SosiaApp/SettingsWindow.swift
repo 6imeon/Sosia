@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import Overlay
 import Speaker
 import SwiftUI
 
@@ -18,6 +19,8 @@ final class SettingsModel {
   private let changed: () -> Void
   /// Shows or hides the transcript box and saves the choice.
   private let showTranscript: (Bool) -> Void
+  /// Shows the orb in its new colour at once.
+  private let showColour: (OrbColour) -> Void
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
@@ -51,6 +54,15 @@ final class SettingsModel {
     didSet { if replies != oldValue, store.settings.replies != replies { store.settings.replies = replies } }
   }
 
+  /// The orb's colour: saved and shown at once (plan 22).
+  var orbColour: OrbColour {
+    didSet {
+      guard orbColour != oldValue else { return }
+      store.settings.orbColour = orbColour
+      showColour(orbColour)
+    }
+  }
+
   /// The transcript box under the island. The menu and the model switch it too, so `refresh` reads it again.
   private(set) var transcript: Bool
 
@@ -67,7 +79,8 @@ final class SettingsModel {
     store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
-    transcript showTranscript: @escaping (Bool) -> Void = { _ in }
+    transcript showTranscript: @escaping (Bool) -> Void = { _ in },
+    colour showColour: @escaping (OrbColour) -> Void = { _ in }
   ) {
     self.store = store
     self.keys = keys
@@ -76,6 +89,7 @@ final class SettingsModel {
     self.shortcut = shortcut
     self.changed = changed
     self.showTranscript = showTranscript
+    self.showColour = showColour
     let settings = store.settings
     brain = settings.brain
     model = settings.model
@@ -84,6 +98,7 @@ final class SettingsModel {
     voice = settings.voiceChoice
     pace = settings.pace
     replies = settings.replies
+    orbColour = settings.orbColour
     transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
@@ -260,6 +275,33 @@ struct SettingsView: View {
         .font(.footnote).foregroundStyle(.secondary)
       }
 
+      Section("Look") {
+        LabeledContent("Orb colour") {
+          HStack(spacing: 6) {
+            ForEach(OrbColour.allCases, id: \.self) { colour in
+              Button {
+                model.orbColour = colour
+              } label: {
+                Circle()
+                  .fill(colour.swatch)
+                  .frame(width: 18, height: 18)
+                  .padding(3)
+                  .overlay(
+                    Circle().strokeBorder(Color.primary.opacity(model.orbColour == colour ? 0.7 : 0), lineWidth: 2)
+                  )
+                  .contentShape(Circle())
+              }
+              .buttonStyle(.plain)
+              .help(colour.name)
+              .accessibilityLabel(colour.name)
+              .accessibilityAddTraits(model.orbColour == colour ? .isSelected : [])
+            }
+          }
+        }
+        Text("The orb, the light round the screen and Sosia's pointer take this colour.")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+
       Section("Pace") {
         Picker("Pace", selection: $model.pace) {
           ForEach(Pace.allCases, id: \.self) { Text($0.name).tag($0) }
@@ -338,17 +380,19 @@ final class SettingsWindow {
   private let shortcut: () -> KeyCombo?
   private let changed: () -> Void
   private let transcript: (Bool) -> Void
+  private let colour: (OrbColour) -> Void
   private var window: NSWindow?
   private var model: SettingsModel?
 
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
-    transcript: @escaping (Bool) -> Void
+    transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void
   ) {
     self.store = store
     self.shortcut = shortcut
     self.changed = changed
     self.transcript = transcript
+    self.colour = colour
   }
 
   /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
@@ -366,7 +410,8 @@ final class SettingsWindow {
   }
 
   private func make() -> NSWindow {
-    let model = SettingsModel(store: store, shortcut: shortcut, changed: changed, transcript: transcript)
+    let model = SettingsModel(
+      store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

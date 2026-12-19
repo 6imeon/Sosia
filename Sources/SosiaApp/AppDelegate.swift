@@ -21,7 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var settingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
     changed: { [weak self] in self?.talk.settingsChanged() },
-    transcript: { [weak self] shown in self?.setTranscript(shown) })
+    transcript: { [weak self] shown in self?.setTranscript(shown) },
+    colour: { [weak self] colour in self?.setOrbColour(colour) })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -30,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // Before the menu bar orb is drawn, so it is drawn in the owner's colour.
+    overlay.setOrbColour(settingsStore.settings.orbColour)
     buildStatusItem()
     overlay.onStop = { [weak self] in self?.session.sleep() }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
@@ -88,6 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     overlay.setTranscriptShown(shown)
     transcriptItem?.state = shown ? .on : .off
     settingsWindow.refresh()
+  }
+
+  /// Shows a new orb colour from Settings at once, and draws the menu bar orb again in it (plan 22).
+  private func setOrbColour(_ colour: OrbColour) {
+    overlay.setOrbColour(colour)
+    Task { [weak self] in
+      guard let self, let orb = await self.overlay.menuBarOrb(points: Self.menuBarOrbPoints) else { return }
+      self.statusItem?.button?.image = orb
+    }
   }
 
   @objc private func openSettings() {

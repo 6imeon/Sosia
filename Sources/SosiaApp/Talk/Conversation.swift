@@ -17,6 +17,9 @@ actor Conversation {
     /// Quiet while working before a progress line, and the most of them a turn (Spark's voice design).
     var progressAfter: Duration = .seconds(12)
     var progressLimit = 3
+    /// A running tool keeps progress lines away for this long; past it, a slow step that shows nothing gets its line
+    /// (plan 22's review).
+    var toolQuiet: Duration = .seconds(30)
     /// Retries with nothing said before the slow words (docs/research/claude-code-brain.md §5.2).
     var slowAfter: Duration = .seconds(4)
     /// Nothing said by either side after the last reply: the session ends.
@@ -103,6 +106,9 @@ actor Conversation {
   private var narration = Narration()
   private var saidAnything = false
   private var progressSaid = 0
+  /// The tools running now, by call id, with when each started. The user can see them work, so no progress line is
+  /// said while one runs, up to `timing.toolQuiet` (plan 22).
+  private var runningTools: [String: ContinuousClock.Instant] = [:]
   /// The turn's last step was done: it finished and wasn't declined, blocked or halted. A look before a declined
   /// step doesn't count; a retry that worked does.
   private var lastStepDone = false
@@ -148,6 +154,9 @@ actor Conversation {
   private var lastNotice: String?
   /// The reply's current message as shown on the island: from the last tool, or from Sosia's own line.
   private var replyCaption: String?
+  /// A question the user's speech took off the island. If that speech comes to nothing, the question comes back
+  /// (plan 22's review); a turn or sleep drops it.
+  private var questionAnswering: String?
   /// Where in `replyWords` the caption's message starts.
   private var captionFrom = 0
   /// Sosia's own line (a progress or confirm line) is the caption: the brain's next words start a new one.
@@ -213,6 +222,7 @@ actor Conversation {
     noticeOver?.cancel()
     noticeOver = nil
     replyCaption = nil
+    questionAnswering = nil
     await cutReply(.stopped)
     // A turn still waiting for the brain to stop belongs to this session, not the next.
     turns += 1
@@ -269,7 +279,10 @@ actor Conversation {
       publish()
     case .words(_, let text, _):
       // The island clears its caption as the user's words come: a finished reply's caption is done with.
-      if !replyActive { forgetCaption() }
+      if !replyActive, let caption = replyCaption {
+        if Caption.looksLikeQuestion(caption) { questionAnswering = caption }
+        forgetCaption()
+      }
       userWords = userWords.isEmpty ? text : userWords + " " + text
       onHearing(userWords)
       putUserLine(userWords, provisionalWords: 2)
@@ -335,6 +348,12 @@ actor Conversation {
       userSpeaking = false
       userWords = ""
       finishUserLine("")
+      // Noise, not an answer: the question goes back up.
+      if !replyActive, let question = questionAnswering {
+        replyCaption = question
+        notify(question)
+      }
+      questionAnswering = nil
       publish()
       if !replyActive { startIdle() }
       await release()
@@ -400,6 +419,7 @@ actor Conversation {
     let left = onTurn()
     let note = [replies.current.note, cutOffNote, left].compactMap { $0 }.joined(separator: "\n")
     cutOffNote = nil
+    questionAnswering = nil
     let recap = transcript.recap
     transcript.user(text)
     heard.add(text)
@@ -417,6 +437,7 @@ actor Conversation {
     narration = Narration()
     saidAnything = false
     progressSaid = 0
+    runningTools = [:]
     lastStepDone = false
     knocked = false
     brainSpoke = false
@@ -547,20 +568,25 @@ actor Conversation {
     case .words(let text):
       guard let now = narration.words(text, after: replyWords) else { return }
       await sayWords(now, reply: reply)
-    case .toolStarted(_, let summary):
+    case .toolStarted(let call, let summary):
       turnTiming?.tools += 1
       acting = true
       mark(.firstTool)
       // Words before the first tool are said now, while it runs (SPEC §9.5); words between tools are not.
       narration.toolStarted()
+      runningTools[call.id] = .now
       newCaptionMessage()
       await voice(.endOfMessage, reply: reply)
       step = summary
       talking = false
       begun = true
       publish()
-    case .toolFinished(_, let ok):
+    case .toolFinished(let id, let ok):
       lastStepDone = ok
+      // A call cancelled before it started finishes without a start: it changes nothing that runs.
+      runningTools[id] = nil
+      // The quiet that counts towards a progress line starts when the step is over (plan 22).
+      quietSince = .now
     case .usage(let usage):
       guard usage.status == .warning else { return }
       let window = "\(usage.window ?? "")@\(usage.resetsAt?.timeIntervalSince1970 ?? 0)"
@@ -684,6 +710,8 @@ actor Conversation {
     guard let text = replyCaption, lastNotice == text else { return }
     sink.yield(.announce(text))
     captionHold?.cancel()
+    // A question waits for the answer: it goes when the user speaks or Sosia sleeps (plan 22).
+    if Caption.looksLikeQuestion(text) { return }
     let wait = timing.readingTime(text)
     captionHold = Task {
       try? await Task.sleep(for: wait)
@@ -879,11 +907,14 @@ actor Conversation {
   }
 
   /// Says a progress line if the turn has been quiet for `progressAfter`. Returns how long to wait before looking
-  /// again, or nil once the turn is over or has had its lines.
+  /// again, or nil once the turn is over or has had its lines. Only with replies spoken, and not while a tool runs:
+  /// then the user can see Sosia working (docs/research/quiet-island.md §1). With replies on screen it waits, so a
+  /// switch back to speech mid-turn brings the lines back.
   private func progressTick(reply: Int) async -> Duration? {
     guard reply == self.reply, replyActive, !brainDone, progressSaid < timing.progressLimit else { return nil }
     let now = ContinuousClock.now
-    if playback.isPlaying || userSpeaking || confirming != nil {
+    let toolShowing = runningTools.values.contains { now - $0 < timing.toolQuiet }
+    if replies.current != .spoken || playback.isPlaying || userSpeaking || confirming != nil || toolShowing {
       quietSince = now
       return .milliseconds(500)
     }

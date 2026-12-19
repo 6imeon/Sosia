@@ -44,9 +44,12 @@ final class Talk {
     self.store = store
     let playback = Playback()
     self.overlay = overlay
-    // The model's `replies` tool saves its change, as the transcript tool does.
+    // The model's `replies` tool saves its change, as the transcript tool does, and the island follows it (plan 22).
     let replies = ReplyModeSetting(settings.replies) { mode in
-      Task { @MainActor in store.settings.replies = mode }
+      Task { @MainActor in
+        store.settings.replies = mode
+        overlay.setQuiet(mode == .onScreen)
+      }
     }
     let tools = ToolKit(overlay: overlay, transcript: transcript, replies: replies)
     self.tools = tools
@@ -147,6 +150,7 @@ final class Talk {
     wanted = true
     tools.pace.reset(to: store.settings.pace)
     replies.reset(to: store.settings.replies)
+    overlay.setQuiet(store.settings.replies == .onScreen)
     run { [self] in
       // A sleep may have come while this waited its turn.
       guard wanted else { return }

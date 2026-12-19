@@ -1,6 +1,7 @@
 import Brain
 import Carbon.HIToolbox
 import Foundation
+import Overlay
 import Testing
 
 @testable import SosiaApp
@@ -102,6 +103,18 @@ struct SettingsTests {
     #expect(!settings.transcript)
     // Nor, before plan 19, `replies`: Sosia speaks.
     #expect(settings.replies == .spoken)
+    // Nor, before plan 22, `orbColour`: the orb stays blue.
+    #expect(settings.orbColour == .blue)
+  }
+
+  @Test func anOrbColourThisBuildDoesntKnowFallsBackAndKeepsTheRest() {
+    let defaults = freshDefaults()
+    defaults.set(Data(#"{"effort":"high","orbColour":"ultraviolet"}"#.utf8), forKey: SettingsStore.key)
+    let settings = SettingsStore(defaults: defaults).settings
+    #expect(settings.orbColour == .blue)
+    #expect(settings.effort == "high")
+    defaults.set(Data(#"{"orbColour":"teal"}"#.utf8), forKey: SettingsStore.key)
+    #expect(SettingsStore(defaults: defaults).settings.orbColour == .teal)
   }
 
   @Test func aReplyModeThisBuildDoesntKnowFallsBackAndKeepsTheRest() {
@@ -135,6 +148,20 @@ struct SettingsTests {
     #expect(!model.transcript)
     model.setTranscript(true)
     #expect(shown == [true, true])
+  }
+
+  /// A swatch saves the colour and shows it at once; picking the same one again does nothing (plan 22).
+  @Test func anOrbColourSavesOnceAndShowsAtOnce() {
+    let defaults = freshDefaults()
+    var shown: [OrbColour] = []
+    let model = SettingsModel(
+      store: SettingsStore(defaults: defaults), keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, colour: { shown.append($0) })
+    #expect(model.orbColour == .blue)
+    model.orbColour = .teal
+    model.orbColour = .teal
+    #expect(shown == [.teal])
+    #expect(SettingsStore(defaults: defaults).settings.orbColour == .teal)
   }
 
   @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {

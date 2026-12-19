@@ -11,13 +11,14 @@ nonisolated enum TalkWords {
     + "explaining and say only a few words when done; give details only if asked. Answer questions in a few short "
     + "spoken sentences.</voice>"
 
-  /// The same note when replies are shown on screen, not spoken (plan 19). The caption shows about two lines, so
-  /// answers stay as short as spoken ones, and markdown would show as symbols. It keeps the `voice` tag: the tag
-  /// marks the harness's note on how replies reach the user, whatever the mode.
+  /// The same note when replies are shown on screen, not spoken (plans 19 and 22). The card under the island shows
+  /// a few lines, and markdown would show as symbols. A question stays in the card until the user answers. It keeps
+  /// the `voice` tag: the tag marks the harness's note on how replies reach the user, whatever the mode.
   static let screenNote =
-    "<voice trust=\"harness\">Shown on screen, not spoken: the user reads your words in a small caption of about "
-    + "two lines. For a task, act without explaining and write only a few words when done; give details only if "
-    + "asked. Answer questions in one or two short sentences, with no markdown.</voice>"
+    "<voice trust=\"harness\">Shown on screen, not spoken: the user reads your words in a small card of a few "
+    + "lines. For a task, act without explaining and write only a few words when done; give details only if asked. "
+    + "Answer questions in one to three short sentences, with no markdown. If you need the user to choose, ask one "
+    + "short question.</voice>"
 
   /// On words the user says while Sosia works on a task, read at the next tool boundary (plan 17).
   static let steerNote =

@@ -394,6 +394,8 @@ struct ConversationTests {
     let rig = Rig(timing: timing) { _, continuation in
       let call = ToolCall(id: "1", name: "open", arguments: [:])
       continuation.yield(.toolStarted(call, summary: "Opening Mail"))
+      // The step is over and the brain thinks, with nothing to see.
+      continuation.yield(.toolFinished(id: "1", ok: true))
     }
     await rig.conversation.wake()
     rig.say("Open my mail")
@@ -401,6 +403,68 @@ struct ConversationTests {
     try? await Task.sleep(for: .milliseconds(200))
     #expect(rig.voice.all == Array(repeating: "Still opening Mail.", count: 3))
     #expect(rig.updates.contains(.phase(.working, step: "Opening Mail")))
+    await rig.close()
+  }
+
+  /// A step under way can be seen working: no "Still pressing keys" over it (plan 22).
+  @Test func noProgressLineWhileAToolRuns() async {
+    var timing = Conversation.Timing()
+    timing.progressAfter = .milliseconds(30)
+    let rig = Rig(timing: timing) { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "keys", arguments: [:]), summary: "Pressing keys"))
+    }
+    await rig.conversation.wake()
+    rig.say("Play the game")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Pressing keys")) }
+    try? await Task.sleep(for: .milliseconds(250))
+    #expect(rig.voice.all.isEmpty)
+    await rig.close()
+  }
+
+  /// A step that runs past `toolQuiet` gets its progress line after all: it may show nothing (plan 22's review).
+  @Test func aLongStepStillGetsAProgressLine() async {
+    var timing = Conversation.Timing()
+    timing.progressAfter = .milliseconds(30)
+    timing.toolQuiet = .milliseconds(60)
+    let rig = Rig(timing: timing) { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "look", arguments: [:]), summary: "Looking"))
+    }
+    await rig.conversation.wake()
+    rig.say("Read the page")
+    await rig.until("a progress line") { !rig.voice.all.isEmpty }
+    await rig.close()
+  }
+
+  /// A call cancelled before it ran finishes without a start; the step still running keeps the quiet.
+  @Test func aCancelledCallDoesntEndAnotherStepsQuiet() async {
+    var timing = Conversation.Timing()
+    timing.progressAfter = .milliseconds(30)
+    let rig = Rig(timing: timing) { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "keys", arguments: [:]), summary: "Pressing keys"))
+      continuation.yield(.toolFinished(id: "2", ok: false))
+    }
+    await rig.conversation.wake()
+    rig.say("Play the game")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Pressing keys")) }
+    try? await Task.sleep(for: .milliseconds(250))
+    #expect(rig.voice.all.isEmpty)
+    await rig.close()
+  }
+
+  /// With replies on screen, the orb shows Sosia at work: no progress lines at all (plan 22).
+  @Test func noProgressLineWithRepliesOnScreen() async {
+    var timing = Conversation.Timing()
+    timing.progressAfter = .milliseconds(30)
+    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen)) { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "open", arguments: [:]), summary: "Opening Mail"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+    }
+    await rig.conversation.wake()
+    rig.say("Open my mail")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Opening Mail")) }
+    try? await Task.sleep(for: .milliseconds(250))
+    #expect(rig.notices.allSatisfy { !($0 ?? "").hasPrefix("Still") })
+    #expect(rig.lineTexts.allSatisfy { !$0.hasPrefix("Still") })
     await rig.close()
   }
 
@@ -974,6 +1038,35 @@ struct OnScreenReplyTests {
     await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
     #expect(rig.notices.last == "Noon.")
     await rig.until("the caption to go") { rig.notices.last == .some(nil) }
+    await rig.close()
+  }
+
+  /// A question waits in the card for the answer: it isn't timed out (plan 22).
+  @Test func aQuestionStaysUntilTheUserSpeaks() async {
+    var timing = Conversation.Timing()
+    timing.readingTime = { _ in .milliseconds(50) }
+    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Start a new one?"))
+    await rig.conversation.wake()
+    rig.say("Is the game over")
+    await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
+    try? await Task.sleep(for: .milliseconds(250))
+    #expect(rig.notices.last == "Start a new one?")
+    await rig.close()
+  }
+
+  /// Noise that cut in over a question doesn't answer it: the question comes back (plan 22's review).
+  @Test func aQuestionComesBackWhenTheSpeechCameToNothing() async {
+    let rig = Rig(replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Start a new one?"))
+    await rig.conversation.wake()
+    rig.say("Is the game over")
+    await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
+    await rig.until("the question") { rig.notices.last == "Start a new one?" }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.words(atMs: 0, text: "um", ms: 1))
+    rig.listen.yield(.speechIgnored(atMs: 0))
+    await rig.until("the question again") {
+      rig.notices.filter { $0 == "Start a new one?" }.count >= 2
+    }
     await rig.close()
   }
 

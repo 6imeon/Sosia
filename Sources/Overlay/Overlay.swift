@@ -18,6 +18,8 @@ public final class Overlay {
   static let log = Logger(subsystem: "app.sosia", category: "overlay")
 
   let model = IslandModel()
+  /// The owner's orb colour, applied to whichever theme the system's appearance picks.
+  private var orbColour = OrbColour.blue
   private let orbSurface = OrbSurface(
     frame: CGRect(origin: .zero, size: CGSize(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)))
   private var renderer: OverlayRenderer?
@@ -28,6 +30,8 @@ public final class Overlay {
   private var edge = EdgeAnimator()
   private var stages: [StagePanel] = []
   private var island: OverlayPanel?
+  /// Pointer watchers while awake: the island's panel takes clicks only with the pointer over the island or its card.
+  private var pointerMonitors: [Any] = []
   /// The screen the island and the edge light are on, kept for the whole session (§5.1: don't follow the mouse).
   private var activeScreenFrame: CGRect?
   /// Bumped on every wake and sleep, so an older fade's completion can't act on a newer state.
@@ -100,7 +104,7 @@ public final class Overlay {
   /// it stays sharp on any display. Nil when Metal can't draw it; the caller keeps its plain icon.
   public func menuBarOrb(points: CGFloat) async -> NSImage? {
     guard let renderer = await rendererLoading?.value,
-      let orb = OrbStill.render(renderer, pixels: Int(points * 4))
+      let orb = OrbStill.render(renderer, pixels: Int(points * 4), palette: Theme.day.tinted(orbColour).orbPalette)
     else { return nil }
     let image = NSImage(cgImage: orb, size: NSSize(width: points, height: points))
     image.accessibilityDescription = "Sosia"
@@ -130,6 +134,7 @@ public final class Overlay {
     buildStages()
     placeIsland(on: target)
     placeTranscript()
+    watchPointer()
     for panel in allPanels {
       panel.alphaValue = 1
       panel.orderFrontRegardless()
@@ -152,6 +157,7 @@ public final class Overlay {
     isAwake = false
     generation += 1
     let current = generation
+    stopWatchingPointer()
     hideConfirm()
     clearMarks()
     hidePointer()
@@ -184,6 +190,21 @@ public final class Overlay {
     // Waiting is announced with its question, by `showConfirm`.
     if changed, isAwake, phase != .idle, phase != .waiting { announce(model.label) }
     layoutIsland()
+  }
+
+  /// Replies are shown, not spoken: the island becomes the orb, Mute and Stop, and its words go in a card under it
+  /// (plan 22).
+  public func setQuiet(_ quiet: Bool) {
+    guard quiet != model.quiet else { return }
+    model.quiet = quiet
+    layoutIsland()
+  }
+
+  /// The orb's colour (plan 22): the orb, the edge light, the ghost pointer and the keys follow at once.
+  public func setOrbColour(_ colour: OrbColour) {
+    guard colour != orbColour else { return }
+    orbColour = colour
+    applyTheme()
   }
 
   /// Shows words under the state, or clears them with nil. Since plan 11 these are notices: what is said goes to the
@@ -599,7 +620,7 @@ public final class Overlay {
 
   private func applyTheme() {
     let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    let theme = Theme.of(dark: dark)
+    let theme = Theme.of(dark: dark).tinted(orbColour)
     guard theme != model.theme || stages.contains(where: { !$0.themed }) else { return }
     model.theme = theme
     transcriptModel.theme = theme
@@ -687,6 +708,7 @@ public final class Overlay {
     let target = panelFrame(on: screen)
     let current = island.frame
     placeTranscript()
+    if isAwake { pointerMoved() }
     if target.width >= current.width && target.height >= current.height {
       island.setFrame(target, display: true)
       return
@@ -706,7 +728,7 @@ public final class Overlay {
   private func islandFrame(on screen: NSScreen) -> CGRect {
     IslandPlacement.frame(
       screenFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top,
-      menuBarThickness: NSStatusBar.system.thickness, size: CGSize(width: model.width, height: model.height))
+      menuBarThickness: NSStatusBar.system.thickness, size: model.groupSize)
   }
 
   /// Puts the transcript box 8 pt under the island, centred on it, when it is on and Sosia is awake.
@@ -743,6 +765,41 @@ public final class Overlay {
     return CGRect(
       x: frame.minX - margin.left, y: frame.minY - margin.bottom, width: frame.width + margin.left + margin.right,
       height: frame.height + margin.top + margin.bottom)
+  }
+
+  /// Follows the pointer so the island's panel takes clicks only over the island and its card. A panel that takes
+  /// mouse events takes them over its whole frame, transparent or not, so it switches as the pointer comes and goes
+  /// (plan 22's review). The handlers run on the main thread.
+  private func watchPointer() {
+    guard pointerMonitors.isEmpty else { return }
+    let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+    if let global = NSEvent.addGlobalMonitorForEvents(
+      matching: moves, handler: { [weak self] _ in MainActor.assumeIsolated { self?.pointerMoved() } })
+    {
+      pointerMonitors.append(global)
+    }
+    if let local = NSEvent.addLocalMonitorForEvents(
+      matching: moves,
+      handler: { [weak self] event in
+        MainActor.assumeIsolated { self?.pointerMoved() }
+        return event
+      })
+    {
+      pointerMonitors.append(local)
+    }
+    pointerMoved()
+  }
+
+  private func stopWatchingPointer() {
+    pointerMonitors.forEach(NSEvent.removeMonitor)
+    pointerMonitors = []
+    island?.ignoresMouseEvents = true
+  }
+
+  private func pointerMoved() {
+    guard let island, let screen = activeScreen else { return }
+    let over = model.hitRects(in: islandFrame(on: screen)).contains { $0.contains(NSEvent.mouseLocation) }
+    if island.ignoresMouseEvents == over { island.ignoresMouseEvents = !over }
   }
 
   private func placeIsland(on screen: NSScreen) {

@@ -18,6 +18,16 @@ nonisolated public struct Caption: Sendable, Equatable {
     self.text = text
     self.provisionalWords = provisionalWords
   }
+
+  /// Sosia's words that ask something (plan 22).
+  public var isQuestion: Bool { source == .sosia && Self.looksLikeQuestion(text) }
+
+  /// Whether the text ends with a question mark, past closing quotes and brackets: `Ready?"` asks, `"?" is` doesn't.
+  public static func looksLikeQuestion(_ text: String) -> Bool {
+    let closers: Set<Character> = ["\"", "'", "”", "’", ")", "]", "»"]
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.reversed().first { !closers.contains($0) } == "?"
+  }
 }
 
 /// The island's state, owned by `Overlay` and read by the SwiftUI view. It changes on events, and the timer once a
@@ -40,6 +50,9 @@ final class IslandModel {
   var shown = false
   var theme = Theme.day
   var display = DisplayOptions()
+  /// Replies are shown, not spoken: the island is the orb, Mute and Stop, and its words go in a card under it
+  /// (plan 22).
+  var quiet = false
 
   var onStop: () -> Void = {}
   var onMute: () -> Void = {}
@@ -56,8 +69,39 @@ final class IslandModel {
     return "\(paceTag) · \(doing)"
   }
 
-  var width: CGFloat { IslandMetrics.width(label: label, wide: caption != nil || ask != nil) }
-  var height: CGFloat { IslandMetrics.height(caption: caption != nil, asking: ask != nil) }
+  /// The words in the card under the island: only when quiet.
+  var card: Caption? { quiet ? caption : nil }
+  /// The island is wide for its words or a question waiting for Return.
+  var wide: Bool { captionRow || ask != nil }
+  /// The caption shows in the island's row; quiet, it moves to the card.
+  private var captionRow: Bool { caption != nil && !quiet }
+
+  /// The island's own width and height, without the card.
+  var width: CGFloat {
+    quiet && ask == nil ? IslandMetrics.quietWidth : IslandMetrics.width(label: label, wide: wide)
+  }
+  var height: CGFloat { IslandMetrics.height(caption: captionRow, asking: ask != nil) }
+
+  /// The card's size, when it shows.
+  var cardSize: CGSize? { card.map { IslandMetrics.card($0.text, question: $0.isQuestion) } }
+
+  /// The island and its card together, as placed on the screen: the card hangs under the island, both centred.
+  var groupSize: CGSize {
+    guard let cardSize else { return CGSize(width: width, height: height) }
+    return CGSize(
+      width: max(width, cardSize.width), height: height + Tokens.Island.cardGap + cardSize.height)
+  }
+
+  /// What can take a click inside the group's frame on screen (AppKit, origin bottom left): the island, and the card
+  /// under it. The space round them lets clicks through (plan 22's review).
+  func hitRects(in group: CGRect) -> [CGRect] {
+    let island = CGRect(x: group.midX - width / 2, y: group.maxY - height, width: width, height: height)
+    guard let cardSize else { return [island] }
+    let card = CGRect(
+      x: group.midX - cardSize.width / 2, y: island.minY - Tokens.Island.cardGap - cardSize.height,
+      width: cardSize.width, height: cardSize.height)
+    return [island, card]
+  }
 }
 
 /// The accessibility display settings the overlay follows (docs/research/edge-look.md §7).
@@ -88,10 +132,14 @@ enum IslandMetrics {
   static var stopWidth: CGFloat { Tokens.Island.buttonSize }
 
   /// Everything on the row but the state label: padding, the orb's column, gaps, the timer and the buttons.
+  private static var rowPadding: CGFloat { Tokens.Island.padding.left + Tokens.Island.padding.right }
+  /// Mute and Stop with the gap between them.
+  private static var buttonsWidth: CGFloat { Tokens.Island.buttonSize + Tokens.Island.buttonGap + stopWidth }
+  /// Room the card gives its "?" badge.
+  static func badgeRoom(question: Bool) -> CGFloat { question ? Tokens.Card.badge + Tokens.Card.badgeGap : 0 }
+
   static var rowChrome: CGFloat {
-    let padding = Tokens.Island.padding.left + Tokens.Island.padding.right
-    let buttons = Tokens.Island.buttonSize + Tokens.Island.buttonGap + stopWidth
-    return padding + 40 + 2 * Tokens.Island.gap + 8 + textWidth("0:00", timerFont) + buttons
+    rowPadding + Tokens.Island.orbColumn + 2 * Tokens.Island.gap + 8 + textWidth("0:00", timerFont) + buttonsWidth
   }
 
   /// 268 narrow, growing to fit a long step label, up to 500; 500 with words or a question (the mockup clips long
@@ -108,6 +156,36 @@ enum IslandMetrics {
     let row =
       caption ? max(Tokens.Island.rowHeight, 15 + 1 + 2 * Tokens.Island.captionLineHeight) : Tokens.Island.rowHeight
     return (padding + row + (asking ? Tokens.Island.askHeight : 0)).rounded(.up)
+  }
+
+  /// The quiet island: padding, the orb's column, one gap, and Mute and Stop.
+  static var quietWidth: CGFloat {
+    rowPadding + Tokens.Island.orbColumn + Tokens.Island.gap + buttonsWidth
+  }
+
+  static let cardFont = NSFont.systemFont(ofSize: Tokens.Card.fontSize, weight: .medium)
+
+  /// The card's text width: the words' own width up to the card's widest, less the padding and a question's badge.
+  static func cardTextWidth(_ text: String, question: Bool) -> CGFloat {
+    let room = Tokens.Card.maxWidth - 2 * Tokens.Card.padding.width - badgeRoom(question: question)
+    let longest = text.split(separator: "\n").map { textWidth(String($0), cardFont) }.max() ?? 0
+    return min(longest + 1, room).rounded(.up)
+  }
+
+  /// The card's size: its text wrapped at `cardTextWidth`, at most `Tokens.Card.maxLines` lines, plus padding.
+  static func card(_ text: String, question: Bool) -> CGSize {
+    let width = cardTextWidth(text, question: question)
+    let style = NSMutableParagraphStyle()
+    style.lineSpacing = Tokens.Card.lineSpacing
+    let bounds = (text as NSString).boundingRect(
+      with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
+      attributes: [.font: cardFont, .paragraphStyle: style])
+    let line = (cardFont.ascender - cardFont.descender + cardFont.leading).rounded(.up)
+    let most = CGFloat(Tokens.Card.maxLines) * (line + Tokens.Card.lineSpacing)
+    let textHeight = max(min(bounds.height.rounded(.up), most), question ? Tokens.Card.badge : 0)
+    return CGSize(
+      width: width + 2 * Tokens.Card.padding.width + badgeRoom(question: question),
+      height: textHeight + 2 * Tokens.Card.padding.height)
   }
 
   static func corner(wide: Bool) -> CGFloat { wide ? Tokens.Island.wideRadius : Tokens.Island.narrowRadius }

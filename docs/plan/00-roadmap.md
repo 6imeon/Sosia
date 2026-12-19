@@ -38,6 +38,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 19 | `19-text-replies.md` | An option to show replies on screen instead of speaking them | 15 | Done: reviewed, committed; owner checks on-screen replies by hand |
 | 20 | `20-live-diagrams.md` | Draw a diagram while the user explains, in Excalidraw, draw.io or on the overlay, and change each box on its own | 16, 17 | Done: reviewed, committed; owner checks diagrams by hand |
 | 21 | `21-more-whiteboards.md` | Diagrams in tldraw, Miro, Whimsical, FigJam and Freeform, each after a check by hand | 20 | Planned |
+| 22 | `22-quiet-island.md` | With replies on screen: only the orb, Mute and Stop, replies in a card under it, questions that wait; no progress lines while a step shows; the orb's colour in Settings | 19 | Done: reviewed, committed; owner checks by hand |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

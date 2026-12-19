@@ -240,7 +240,7 @@ These are the gaps speechy measured. Being one process with direct audio access 
 | Barge-in 1.4 s | With echo gone, allow interrupt on the first recognised word while speaking. Run recognition on partial audio during assistant speech. |
 | LLM not started early | Start the request when Smart Turn first says "probably finished"; cancel it if you carry on. See 9. |
 | Assistant "remembers" saying things it was cut off from | On interrupt, trim its last message in history to the words actually played. |
-| Silence during long work | After 12 s without speech, say a short progress line. |
+| Silence during long work | After 12 s without speech, say a short progress line. Not while a step runs, for up to 30 s, since the user can see it work; never with replies on screen (plan 22). |
 
 ### 6.4 Rules carried over from Spark's voice design
 
@@ -356,7 +356,7 @@ Claude Console.
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
-| `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown on the island, when the user asks; saved to the setting (plan 19) |
+| `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
 | `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
@@ -434,10 +434,12 @@ Where Skydive gets speed from the model, we get it from not waiting:
    with its next step. Pace sets the pointer's travel (Steady, half, or a jump), the gap between keys (120, 60 or
    30 ms) and the settle cap (1,500, 1,000 or 700 ms). It never changes the confirm gate, the user's input
    pausing Sosia, Stop, the risk rules or the settle minimum. It returns to the setting when Sosia sleeps.
-11. **Replies on screen (plan 19).** An option, in Settings or by voice, for Sosia not to speak. Its replies show
-   as a caption on the island as they stream, and stay for their reading time (4 s and 60 ms a character, at most
-   15 s) or until the user speaks. No text-to-speech runs; the done knock still plays. A single word said
-   while an answer shows ("ok") is let go, as it is over the voice.
+11. **Replies on screen (plans 19 and 22).** An option, in Settings or by voice, for Sosia not to speak. The
+   island shrinks to the orb, Mute and Stop. Replies show in a card under it as they stream (up to 8 lines and
+   380 pt wide), and stay for their reading time (4 s and 60 ms a character, at most 15 s) or until the user
+   speaks. A reply that asks something has a "?" badge and stays until the user answers or Sosia sleeps. No
+   text-to-speech runs; the done knock still plays. A single word said while an answer shows ("ok") is let go,
+   as it is over the voice.
 12. **Diagrams as you explain (plan 20).** Each sentence adds a box or two to the drawing while the task runs.
    New boxes go in with one paste in a whiteboard app, or straight onto the overlay; a change touches only its
    box.
@@ -465,7 +467,10 @@ tag are worth borrowing into Edge.
 Shared rules, whichever look:
 
 - **States**: idle (nothing visible), listening, hearing you, working, speaking, waiting for you. Each has one
-  word and one motion.
+  word and one motion. With replies on screen, the island drops the word and the orb's motion carries the state
+  (plan 22).
+- **Orb colour (plan 22)**: eight choices in Settings → Look (Blue by default). The orb, the edge light, the
+  pointer, the Return key and the menu bar icon follow it; the app's icon stays blue.
 - **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching
   for some people).
 - **Stop**: a Stop control always visible while awake; Esc twice within a second stops everything.

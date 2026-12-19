@@ -16,22 +16,31 @@ struct IslandView: View {
     // The mockup's curves: opacity eases out over 300 ms, the scale and lift take the 520 ms drawer, from the
     // centre. With Reduce Motion the island only fades. The animation nearest a modifier wins, so opacity's comes
     // first.
-    island
-      .frame(width: model.width)
-      .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
-      .opacity(model.shown ? 1 : 0)
-      .animation(Curves.easeOut(Tokens.Time.fade), value: model.shown)
-      .scaleEffect(model.shown || !motion ? 1 : Tokens.Island.hiddenScale)
-      .offset(y: model.shown || !motion ? 0 : -Tokens.Island.hiddenLift)
-      .animation(Curves.drawer(Tokens.Time.drawer), value: model.shown)
-      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.caption != nil)
-      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.ask != nil)
-      .padding(.top, Self.margin.top)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .environment(\.colorScheme, model.theme.isNight ? .dark : .light)
+    VStack(spacing: Tokens.Island.cardGap) {
+      island
+        .frame(width: model.width)
+        .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
+      if let card = model.card, let size = model.cardSize {
+        // Drops in from under the island as it fades in; with Reduce Motion it only fades.
+        cardView(card, size: size)
+          .transition(
+            .opacity.combined(with: .offset(y: motion ? -6 : 0)).animation(Curves.easeOut(Tokens.Time.captionFade)))
+      }
+    }
+    .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.card)
+    .opacity(model.shown ? 1 : 0)
+    .animation(Curves.easeOut(Tokens.Time.fade), value: model.shown)
+    .scaleEffect(model.shown || !motion ? 1 : Tokens.Island.hiddenScale)
+    .offset(y: model.shown || !motion ? 0 : -Tokens.Island.hiddenLift)
+    .animation(Curves.drawer(Tokens.Time.drawer), value: model.shown)
+    .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.caption != nil)
+    .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.ask != nil)
+    .padding(.top, Self.margin.top)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .environment(\.colorScheme, model.theme.isNight ? .dark : .light)
   }
 
-  private var wide: Bool { model.caption != nil || model.ask != nil }
+  private var wide: Bool { model.wide }
   private var theme: Theme { model.theme }
 
   private var island: some View {
@@ -57,16 +66,20 @@ struct IslandView: View {
         .overlay {
           OrbView(surface: orb).frame(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)
         }
-        .frame(width: 40)
+        .frame(width: Tokens.Island.orbColumn)
         .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 1) {
-        stateLine
-        if let caption = model.caption {
-          // The row opens over 420 ms; the words fade in over 260 ms.
-          captionText(caption).transition(.opacity.animation(Curves.easeOut(Tokens.Time.captionFade)))
+      // Quiet (plan 22), the row is only the orb and the buttons: the orb's motion says what Sosia is doing, and
+      // VoiceOver still hears each change. No spacer: the stack's gap would count twice around it.
+      if !model.quiet {
+        VStack(alignment: .leading, spacing: 1) {
+          stateLine
+          if let caption = model.caption {
+            // The row opens over 420 ms; the words fade in over 260 ms.
+            captionText(caption).transition(.opacity.animation(Curves.easeOut(Tokens.Time.captionFade)))
+          }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
       buttons
     }
     .frame(minHeight: Tokens.Island.rowHeight)
@@ -156,8 +169,38 @@ struct IslandView: View {
     .frame(height: Tokens.Island.askHeight)
   }
 
-  private var glass: some View {
-    let shape = RoundedRectangle(cornerRadius: IslandMetrics.corner(wide: wide), style: .continuous)
+  /// The card under the quiet island: Sosia's words, with a badge when they ask something (plan 22).
+  private func cardView(_ card: Caption, size: CGSize) -> some View {
+    HStack(alignment: .top, spacing: Tokens.Card.badgeGap) {
+      if card.isQuestion {
+        Text("?")
+          .font(.system(size: 13, weight: .bold))
+          .foregroundStyle(theme.onBody.color)
+          .frame(width: Tokens.Card.badge, height: Tokens.Card.badge)
+          .background(Circle().fill(theme.body.color))
+          .accessibilityHidden(true)
+      }
+      Text(card.text)
+        .font(.system(size: Tokens.Card.fontSize, weight: .medium))
+        .foregroundStyle(theme.ink.color)
+        .lineSpacing(Tokens.Card.lineSpacing)
+        .lineLimit(Tokens.Card.maxLines)
+        .truncationMode(.tail)
+        .frame(width: IslandMetrics.cardTextWidth(card.text, question: card.isQuestion), alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .padding(.horizontal, Tokens.Card.padding.width)
+    .padding(.vertical, Tokens.Card.padding.height)
+    .frame(width: size.width, alignment: .leading)
+    .background(glass(radius: Tokens.Card.radius))
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(card.isQuestion ? "Sosia asks: \(card.text)" : card.text)
+  }
+
+  private var glass: some View { glass(radius: IslandMetrics.corner(wide: wide)) }
+
+  private func glass(radius: CGFloat) -> some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
     let solid = model.display.reduceTransparency || model.display.increaseContrast
     return ZStack {
       if !solid { GlassEffect().clipShape(shape) }
@@ -196,7 +239,7 @@ struct KeyCap: View {
         Text(glyph).font(.system(size: 12, weight: .medium)).opacity(0.6)
         Text(title).font(.system(size: 12, weight: .semibold))
       }
-      .foregroundStyle(primary ? Color.white : theme.ink.color)
+      .foregroundStyle(primary ? theme.onBody.color : theme.ink.color)
       .padding(.horizontal, 9)
       .frame(height: 24)
       .background(

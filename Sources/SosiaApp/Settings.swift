@@ -1,5 +1,6 @@
 import Brain
 import Foundation
+import Overlay
 import Speaker
 
 /// The owner's settings. Defaults live here and only here.
@@ -21,6 +22,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var pace: Pace = .steady
   /// ReplyMode spoken, or shown on the island without a voice (plan 19). The model's `replies` tool saves it too.
   var replies: ReplyMode = .spoken
+  /// The orb's colour (plan 22). The edge light, pointer and menu bar icon follow it.
+  var orbColour: OrbColour = .blue
 
   init() {}
 
@@ -35,7 +38,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies
+    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -56,6 +59,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     pace = (try? container.decodeIfPresent(Pace.self, forKey: .pace)) ?? defaults.pace
     // As with the pace, a mode this build doesn't know falls back to the default.
     replies = (try? container.decodeIfPresent(ReplyMode.self, forKey: .replies)) ?? defaults.replies
+    orbColour = (try? container.decodeIfPresent(OrbColour.self, forKey: .orbColour)) ?? defaults.orbColour
   }
 }
 
