@@ -211,6 +211,18 @@ public final class Overlay {
     transcriptModel.log.put(line)
   }
 
+  /// Shows the task's checklist on the island and in the transcript box, or takes it away with nil (plan 17).
+  public func setPlan(_ list: TaskList?) {
+    let list = list.flatMap { $0.items.isEmpty ? nil : $0 }
+    guard list != model.plan else { return }
+    model.plan = list
+    transcriptModel.plan = list
+    // The box grows or shrinks to hold the list.
+    if transcriptShown { placeTranscript() }
+    if isAwake, model.phase == .working { announce(model.label) }
+    layoutIsland()
+  }
+
   /// Takes a line away: speech that came to nothing.
   public func dropTranscriptLine(_ id: Int) {
     transcriptModel.log.drop(id)
@@ -689,7 +701,7 @@ public final class Overlay {
     let island = islandFrame(on: screen)
     let margin = TranscriptView.margin
     let width = TranscriptView.width + margin.left + margin.right
-    let height = TranscriptView.height + margin.top + margin.bottom
+    let height = TranscriptView.height(plan: transcriptModel.plan) + margin.top + margin.bottom
     let frame = CGRect(x: island.midX - width / 2, y: island.minY - 8 - height, width: width, height: height)
     let panel =
       transcriptPanel

@@ -52,3 +52,32 @@ import Testing
     #expect(IslandMetrics.runs(Caption(.you, "Hi", provisionalWords: 5)).provisional == "Hi")
   }
 }
+
+@MainActor
+@Suite struct TaskListTests {
+  static let list = TaskList(
+    items: [
+      TaskList.Item(text: "Open Mail", mark: .done),
+      TaskList.Item(text: "Write the subject", mark: .now),
+      TaskList.Item(text: "Send", mark: .todo),
+    ], progress: "2/3")
+
+  @Test func theIslandNamesTheCurrentItemWhileWorking() {
+    let model = IslandModel()
+    model.phase = .working
+    model.step = "Typing"
+    #expect(model.label == "Typing")
+    model.plan = Self.list
+    #expect(Self.list.current == "Write the subject")
+    #expect(model.label == "2/3 · Write the subject")
+    model.phase = .listening
+    #expect(model.label == OverlayPhase.listening.word)
+  }
+
+  @Test func aFinishedListHasNoLabelAndTheBoxGrowsForAList() {
+    let finished = TaskList(items: [TaskList.Item(text: "Send", mark: .done)], progress: nil)
+    #expect(finished.label == nil)
+    #expect(TranscriptView.height(plan: nil) == TranscriptView.captionsHeight)
+    #expect(TranscriptView.height(plan: Self.list) > TranscriptView.captionsHeight)
+  }
+}

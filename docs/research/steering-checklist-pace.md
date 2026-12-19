@@ -59,7 +59,20 @@ This is exactly the "steer" the owner asks for. A correction goes in as an ordin
 `priority: "next"`, and the model reads it between two tool calls **without losing its place**. `interrupt` stays
 for Stop.
 
-**Not yet seen working:** the docs describe these fields through the SDK. That the CLI takes them on raw stdin, and
+**Read in the CLI's own code (19 December 2026, plan 17).** The 2.1.286 bundle was searched for the fields, which
+spends no usage:
+
+- its stdin schema for user messages has `priority: "now" | "next" | "later"`, and the message queue sets
+  `priority ?? "next"`;
+- queued messages are folded in "mid-turn" as `queued_command` attachments between tool calls;
+- `result.user_message_uuids` is described as "client uuids of every user message whose prompt this turn has
+  consumed … then any user message folded into the turn", at most 64, present whenever `user_message_uuid` is.
+
+Sosia's design works whether or not a steer is folded in: one that isn't read starts the CLI's next turn, and the
+brain keeps the stream open for it. So a live run is only a check of timing, and the by-hand test in plan 17 is
+that check.
+
+**Before this reading:** the docs describe these fields through the SDK. That the CLI takes them on raw stdin, and
 how `user_message_uuids` looks, must be measured once on the owner's plan before the build relies on it, as plan
 02 did with the tool channel.
 

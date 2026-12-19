@@ -7,12 +7,16 @@ import Synchronization
 /// A turn is confirmed once `settle` has passed since it was sent and the user is quiet. Speech that starts after
 /// it holds it: if the speech comes to nothing, the turn stands (confirmed, once the settle is over too); if it
 /// becomes a turn, that one supersedes it. A superseded turn, or one whose reply was cut, never acts.
-/// Once confirmed it stays confirmed: the user talking later is an interruption, handled as one.
+/// Once confirmed it stays confirmed: the user talking later is an interruption, or steers the task (plan 17). While
+/// they talk, its acting steps still wait, for up to `hold`, so none lands under their words; a stop then ends the
+/// turn before the next step.
 nonisolated final class TurnGate: Sendable {
   struct Timing: Sendable {
     var settle: Duration = .milliseconds(500)
     /// How often a waiting tool looks again, so it notices a new turn or speech at once.
     var poll: Duration = .milliseconds(25)
+    /// The longest a confirmed turn's steps wait for the user to finish speaking, in case the end is never heard.
+    var hold: Duration = .seconds(8)
   }
 
   private struct State {
@@ -20,6 +24,7 @@ nonisolated final class TurnGate: Sendable {
     var open = false
     var sentAt = ContinuousClock.now
     var speaking = false
+    var speechAt = ContinuousClock.now
     var confirmed = false
     /// When the turn first did something the user can see, for its timing line.
     var seenAt: ContinuousClock.Instant?
@@ -58,6 +63,7 @@ nonisolated final class TurnGate: Sendable {
     state.withLock {
       // A turn whose settle passed with the user quiet was confirmed then, whether or not a tool asked.
       if $0.open, !$0.speaking, .now >= $0.sentAt + timing.settle { $0.confirmed = true }
+      if !$0.speaking { $0.speechAt = .now }
       $0.speaking = true
     }
   }
@@ -80,7 +86,10 @@ nonisolated final class TurnGate: Sendable {
     while true {
       let wait = state.withLock { state -> Duration? in
         guard state.open, state.turn == mine else { return .zero }
-        if state.confirmed { return nil }
+        if state.confirmed {
+          let held = state.speaking && .now < state.speechAt + timing.hold
+          return held ? timing.poll : nil
+        }
         if state.speaking { return timing.poll }
         let left = state.sentAt + timing.settle - .now
         guard left > .zero else {

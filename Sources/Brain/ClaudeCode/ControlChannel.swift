@@ -36,6 +36,9 @@ enum ControlChannel {
     var isError = false
     /// The API's HTTP status, when an API call failed.
     var apiStatus: Int?
+    /// The uuids of the user messages the turn read, its own and any folded in at a tool boundary
+    /// (`user_message_uuids`). Nil from a CLI that doesn't say.
+    var consumed: [String]?
   }
 
   static func classify(_ line: String) -> Incoming? {
@@ -72,7 +75,8 @@ enum ControlChannel {
         TurnResult(
           aborted: json["terminal_reason"]?.string == "aborted_streaming",
           refused: json["stop_reason"]?.string == "refusal", isError: json["is_error"]?.bool == true,
-          apiStatus: json["api_error_status"]?.number.map { Int($0) }))
+          apiStatus: json["api_error_status"]?.number.map { Int($0) },
+          consumed: json["user_message_uuids"]?.array?.compactMap { $0.string?.lowercased() }))
     default:
       return .other
     }
@@ -100,9 +104,15 @@ enum ControlChannel {
     ]).line
   }
 
+  /// A user message's uuid as the CLI writes it, and lists it in `user_message_uuids`.
+  static func wireID(_ id: UUID) -> String {
+    id.uuidString.lowercased()
+  }
+
   /// A user turn. A note goes first, in brackets, so the model can tell Sosia's words from the user's; images go
-  /// before the text.
-  static func userFrame(_ input: TurnInput) -> String {
+  /// before the text. A steer is `priority: "next"`: written while a turn runs, the CLI folds it into that turn at
+  /// its next tool boundary (docs/research/steering-checklist-pace.md §2.2).
+  static func userFrame(_ input: TurnInput, steer: Bool = false) -> String {
     let text = input.note.map { "[\($0)]\n\n\(input.text)" } ?? input.text
     let content: JSONValue
     if input.images.isEmpty {
@@ -119,14 +129,16 @@ enum ControlChannel {
       }
       content = .array(images + [["type": "text", "text": .string(text)]])
     }
-    return JSONValue.object([
+    var frame: [String: JSONValue] = [
       "type": "user",
-      "uuid": .string(input.id.uuidString.lowercased()),
+      "uuid": .string(wireID(input.id)),
       "session_id": "default",
       "parent_tool_use_id": .null,
       // No `/` or `@` expansion: what the user said is never read as a command or a file path (research §2.1).
       "client_composed": true,
       "message": ["role": "user", "content": content],
-    ]).line
+    ]
+    if steer { frame["priority"] = "next" }
+    return JSONValue.object(frame).line
   }
 }

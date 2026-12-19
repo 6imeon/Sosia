@@ -15,16 +15,19 @@ public actor ClaudeCodeBrain: Brain {
     public var startTimeout: Duration
     /// How long an interrupt may take before the process group is killed.
     public var interruptGrace: Duration
+    /// How long a turn kept open for an unread steer waits for the CLI to say anything before it ends.
+    public var steerWait: Duration
 
     public init(
       model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 25,
-      startTimeout: Duration = .seconds(20), interruptGrace: Duration = .seconds(1)
+      startTimeout: Duration = .seconds(20), interruptGrace: Duration = .seconds(1), steerWait: Duration = .seconds(30)
     ) {
       self.model = model
       self.effort = effort
       self.maxTurns = maxTurns
       self.startTimeout = startTimeout
       self.interruptGrace = interruptGrace
+      self.steerWait = steerWait
     }
   }
 
@@ -89,9 +92,16 @@ public actor ClaudeCodeBrain: Brain {
     let continuation: AsyncStream<BrainEvent>.Continuation
     var interrupting = false
     var errorCode: String?
+    /// Steers written to the CLI and not yet read: a `result` that doesn't list one means it will start the CLI's
+    /// next turn, which carries on this one's stream.
+    var steers: Set<String> = []
+    /// The unread steers the turn was last kept open for. A second `result` that leaves one unread ends the turn.
+    var carried: Set<String> = []
   }
 
   private var turn: Turn?
+  /// Lines read from the CLI, so a turn kept open for a steer can tell whether the CLI has said anything since.
+  private var linesRead = 0
   private var turnEndWaiters: [CheckedContinuation<Void, Never>] = []
   private var lastUsage: PlanUsage?
 
@@ -150,6 +160,14 @@ public actor ClaudeCodeBrain: Brain {
     }
     Task { await self.begin(input, sequence: sequence, continuation: continuation) }
     return stream
+  }
+
+  public func steer(_ input: TurnInput) async -> Bool {
+    guard !closed, ready, let current = turn, !current.interrupting else { return false }
+    guard write(ControlChannel.userFrame(input, steer: true)) else { return false }
+    turn?.steers.insert(ControlChannel.wireID(input.id))
+    Self.log.info("steer")
+    return true
   }
 
   public func interrupt() async {
@@ -346,7 +364,9 @@ public actor ClaudeCodeBrain: Brain {
   // MARK: - Reading
 
   private func receive(_ line: String, generation: Int) {
-    guard generation == self.generation, let incoming = ControlChannel.classify(line) else { return }
+    guard generation == self.generation else { return }
+    linesRead += 1
+    guard let incoming = ControlChannel.classify(line) else { return }
     switch incoming {
     case .response(let id, let success, let payload):
       guard let waiter = pending.removeValue(forKey: id) else { return }
@@ -435,7 +455,33 @@ public actor ClaudeCodeBrain: Brain {
   }
 
   private func finishTurn(_ result: ControlChannel.TurnResult) {
-    guard let current = turn else { return }
+    guard var current = turn else { return }
+    // A CLI that doesn't list what it read is taken to have read everything: better to end the stream than to
+    // wait for a turn that never comes.
+    if let consumed = result.consumed { current.steers.subtract(consumed) } else { current.steers = [] }
+    let unread = current.steers
+    if !unread.isEmpty {
+      let ending =
+        result.aborted || current.interrupting || result.refused || result.isError
+        || !unread.isDisjoint(with: current.carried)
+      if !ending {
+        // A steer came after the model's last tool call: the CLI starts its next turn with it, and that turn's
+        // events carry on this stream. Its own result decides how the turn ends.
+        Self.log.info("a steer starts the next turn")
+        turn?.steers = unread
+        turn?.carried = unread
+        turn?.errorCode = nil
+        let (sequence, seen, wait) = (current.sequence, linesRead, configuration.steerWait)
+        Task { [weak self] in
+          try? await Task.sleep(for: wait)
+          await self?.steerTimedOut(sequence: sequence, linesRead: seen)
+        }
+        return
+      }
+      // The turn ends with steers unread (a refusal, a failure, a stop, or a steer already carried once): the CLI
+      // drops them, so none starts a turn no one is listening to.
+      dropSteers(unread)
+    }
     if result.aborted || current.interrupting {
       endTurn(.interrupted)
     } else if result.refused {
@@ -447,6 +493,24 @@ public actor ClaudeCodeBrain: Brain {
     } else {
       endTurn(.completed)
     }
+  }
+
+  /// The CLI said nothing after a turn was kept open for a steer: it isn't coming, so the turn ends.
+  private func steerTimedOut(sequence: Int, linesRead seen: Int) {
+    guard let current = turn, current.sequence == sequence, !current.steers.isEmpty, linesRead == seen else { return }
+    Self.log.error("a steer was never read")
+    dropSteers(current.steers)
+    endTurn(.completed)
+  }
+
+  /// Asks the CLI to drop steers it hasn't read; the turn stops waiting for them.
+  private func dropSteers(_ uuids: Set<String>) {
+    for uuid in uuids.sorted() {
+      write(
+        ControlChannel.request(
+          id: newRequestID(), subtype: "cancel_async_message", fields: ["message_uuid": .string(uuid)]))
+    }
+    turn?.steers = []
   }
 
   // MARK: - Process end

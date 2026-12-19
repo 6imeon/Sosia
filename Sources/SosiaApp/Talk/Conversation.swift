@@ -44,7 +44,8 @@ actor Conversation {
   private let timing: Timing
   private let heard: SpokenWords
   /// Called as each of the user's turns starts: a halt from the turn before is lifted.
-  private let onTurn: @Sendable () -> Void
+  /// A new turn (not a steer) begins: returns a note for it, if there is one, such as a checklist left open.
+  private let onTurn: @Sendable () -> String?
   /// Called with the user's words so far as they come, to prepare while they talk. Never log them.
   private let onHearing: @Sendable (String) -> Void
   /// Early start: the turn is sent at once, but its acting tools wait until it is confirmed (SPEC §9).
@@ -69,9 +70,10 @@ actor Conversation {
   private var turnTiming: TurnTiming?
   private var interval: OSSignpostIntervalState?
 
-  /// Bumped by every turn and every stop, so work begun for an older one can tell.
+  /// Bumped by every turn and every stop, so work begun for an older one can tell. The brain's events carry it.
   private var turns = 0
-  /// The speaker's reply for the current turn; its brain events and speaker events carry it.
+  /// The speaker's reply for the current turn; its speaker events carry it. Talking over Sosia mid-task starts a
+  /// new one for the same turn (plan 17).
   private var reply = 0
   /// A reply is under way: the brain is working on it or its audio hasn't all played.
   private var replyActive = false
@@ -80,6 +82,8 @@ actor Conversation {
   private var talking = false
   /// The reply's audio has started or a tool has run: from then on, only an interruption or a new turn stops it.
   private var begun = false
+  /// A tool has run this turn: the brain is at work on a task, so the user's words steer it (plan 17).
+  private var acting = false
   /// What the reply would have said while it's held: the user spoke again before hearing any of it. A turn with
   /// words drops it; speech that comes to nothing lets it go on.
   private var held: [Voiced]?
@@ -132,7 +136,7 @@ actor Conversation {
   init(
     brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
     timing: Timing = Timing(), gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil,
-    onTurn: @escaping @Sendable () -> Void = {}, onHearing: @escaping @Sendable (String) -> Void = { _ in }
+    onTurn: @escaping @Sendable () -> String? = { nil }, onHearing: @escaping @Sendable (String) -> Void = { _ in }
   ) {
     self.onHearing = onHearing
     self.brain = brain
@@ -260,12 +264,19 @@ actor Conversation {
       }
       var turnTiming = TurnTiming(speechEnd: speechEnd)
       turnTiming.mark(.turnEnd, at: arrived)
+      // Mid-task, words that aren't a stop change the task's course instead of starting over (plan 17).
+      if steerable, !SteerWords.isStop(said), await steer(said) { return }
       await startTurn(said, timing: turnTiming)
     case .interrupted:
       // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
       if confirming != nil { return }
-      // Stop speaking now; the user's turn goes on and ends as usual.
-      await cutReply(.cutIn)
+      // Stop speaking now; the user's turn goes on and ends as usual. Mid-task the work goes on too: what they say
+      // may only change its course.
+      if steerable {
+        await cutSpeech()
+      } else {
+        await cutReply(.cutIn)
+      }
       userSpeaking = true
       if !userWords.isEmpty { putUserLine(userWords, provisionalWords: 2) }
       publish()
@@ -336,12 +347,12 @@ actor Conversation {
     let mine = turns
     await brainStop?.value
     guard mine == turns, awake else { return }
-    let note = [TalkWords.voiceNote, cutOffNote].compactMap { $0 }.joined(separator: "\n")
+    let left = onTurn()
+    let note = [TalkWords.voiceNote, cutOffNote, left].compactMap { $0 }.joined(separator: "\n")
     cutOffNote = nil
     let recap = transcript.recap
     transcript.user(text)
     heard.add(text)
-    onTurn()
     let reply = await speaker.beginReply()
     guard mine == turns, awake else { return }
     self.reply = reply
@@ -349,6 +360,7 @@ actor Conversation {
     brainDone = false
     talking = false
     begun = false
+    acting = false
     step = nil
     chunks = HeardReply()
     replyWords = ""
@@ -370,18 +382,96 @@ actor Conversation {
     mark(.sent)
     interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
     let events = brain.send(TurnInput(text: text, note: note, recap: recap))
-    turnTask = Task { for await event in events { await self.brainSaid(event, reply: reply) } }
+    turnTask = Task { for await event in events { await self.brainSaid(event, turn: mine) } }
     startProgress(reply: reply)
   }
 
-  private func brainSaid(_ event: BrainEvent, reply: Int) async {
-    guard reply == self.reply, replyActive else { return }
+  // MARK: - Steering
+
+  /// Words now would steer the task under way rather than start a new turn: a tool has run, the brain isn't done,
+  /// and the turn was confirmed before the user spoke (plan 17). Before that, new words still supersede it, as early
+  /// start needs.
+  private var steerable: Bool { replyActive && !brainDone && acting && gate.isConfirmed }
+
+  /// Sends the user's words to the brain for its next tool boundary, without stopping the turn. Returns false if
+  /// the turn ended meanwhile: the words then start a new one.
+  private func steer(_ text: String) async -> Bool {
+    let mine = turns
+    let note = [TalkWords.voiceNote, TalkWords.steerNote, cutOffNote].compactMap { $0 }.joined(separator: "\n")
+    // A takeover's pause isn't lifted here: a step on its way stays checked against it (SPEC §11). The user's next
+    // turn lifts it, as before.
+    guard await brain.steer(TurnInput(text: text, note: note)), mine == turns, awake, replyActive else { return false }
+    Self.log.info("steered")
+    cutOffNote = nil
+    narration.steered()
+    transcript.user(text)
+    heard.add(text)
+    // The turn stands: its waiting tools go on, and a reply held while the user spoke goes on too.
+    gate.speechCameToNothing()
+    quietSince = .now
+    publish()
+    await release()
+    return true
+  }
+
+  /// The user talked over Sosia mid-task: the speech stops and the work goes on. What they heard goes with their
+  /// words, and what Sosia says next is a new reply for the speaker (plan 17).
+  private func cutSpeech() async {
+    let (heardWords, unheard) = heardSoFar()
+    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
+    transcript.sosia(heardWords)
+    keepHeardLine(heardWords, unheard: unheard)
+    let reply = await speaker.beginReply()
+    guard replyActive else { return }
+    self.reply = reply
+    chunks = HeardReply()
+    replyWords = ""
+    replyLine = nil
+    replyLineFrom = 0
+    replyLineShown = 0
+    talking = false
+    knocked = false
+    held = nil
+    // The brain finished while the speaker turned over: its end went to the old reply, so the new one ends here.
+    if brainDone {
+      await voice(.endOfReply, reply: reply)
+    } else {
+      startProgress(reply: reply)
+    }
+  }
+
+  /// What of the reply the user has heard, and whether any of it went unsaid. Words still held were never said
+  /// either; a knock still playing is not words, so a silent turn wasn't cut off.
+  private func heardSoFar() -> (heard: String, unheard: Bool) {
+    let played = playback.played
+    let heardWords = chunks.heard(played: played)
+    let onlyTheKnockLeft = knocked && heardWords == chunks.all
+    let unheard = (chunks.unheard(played: played) && !onlyTheKnockLeft) || !narration.held.isEmpty
+    return (heardWords, unheard)
+  }
+
+  /// The box keeps what the user heard of the reply, not what was never said.
+  private func keepHeardLine(_ heardWords: String, unheard: Bool) {
+    guard let replyLine else { return }
+    if heardWords.isEmpty {
+      sink.yield(.dropLine(replyLine))
+    } else {
+      putReplyLine(heardWords + (unheard ? "…" : ""), inPlace: true)
+    }
+  }
+
+  // MARK: - The brain's events
+
+  private func brainSaid(_ event: BrainEvent, turn: Int) async {
+    guard turn == turns, replyActive else { return }
+    let reply = self.reply
     switch event {
     case .words(let text):
       guard let now = narration.words(text, after: replyWords) else { return }
       await sayWords(now, reply: reply)
     case .toolStarted(_, let summary):
       turnTiming?.tools += 1
+      acting = true
       mark(.firstTool)
       // Words before the first tool are said now, while it runs (SPEC §9.5); words between tools are not.
       narration.toolStarted()
@@ -502,21 +592,11 @@ actor Conversation {
     turnTiming?.end = why
     markFirstSeen()
     gate.end()
-    let played = playback.played
-    let heardWords = chunks.heard(played: played)
-    // Words still held were never said either. A knock still playing is not words: a silent turn wasn't cut off.
-    let onlyTheKnockLeft = knocked && heardWords == chunks.all
-    let unheard = (chunks.unheard(played: played) && !onlyTheKnockLeft) || !narration.held.isEmpty
-    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard)
+    let (heardWords, unheard) = heardSoFar()
+    // A note from talking over the speech earlier in this turn stands if nothing more was cut.
+    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
     transcript.sosia(heardWords)
-    // The box keeps what the user heard of the reply, not what was never said.
-    if let replyLine {
-      if heardWords.isEmpty {
-        sink.yield(.dropLine(replyLine))
-      } else {
-        putReplyLine(heardWords + (unheard ? "…" : ""), inPlace: true)
-      }
-    }
+    keepHeardLine(heardWords, unheard: unheard)
     let brainWasDone = brainDone
     endReply()
     turns += 1

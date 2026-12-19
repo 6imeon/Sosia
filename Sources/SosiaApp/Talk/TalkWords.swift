@@ -11,6 +11,11 @@ nonisolated enum TalkWords {
     + "explaining and say only a few words when done; give details only if asked. Answer questions in a few short "
     + "spoken sentences.</voice>"
 
+  /// On words the user says while Sosia works on a task, read at the next tool boundary (plan 17).
+  static let steerNote =
+    "The user said this while you were working on the task. If it changes the task, change your plan and carry on; "
+    + "if it is a question, answer in a few words and carry on; if it wasn't meant for you, ignore it."
+
   /// Said when the user speaks while a step waits for Return (SPEC §11: never approved by voice).
   static let confirmByKey = "Press Return to confirm, or Esc to cancel."
 

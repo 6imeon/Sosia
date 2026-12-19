@@ -26,6 +26,8 @@ nonisolated public struct Caption: Sendable, Equatable {
 final class IslandModel {
   var phase: OverlayPhase = .idle
   var step: String?
+  /// The task's checklist: while working, the state line names its current item instead of the step (plan 17).
+  var plan: TaskList?
   var caption: Caption?
   /// The question waiting for Return, shown in the ask row.
   var ask: ConfirmCard?
@@ -42,9 +44,9 @@ final class IslandModel {
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
 
-  /// What the state line says: the step while working, else the state's word. While waiting, the question is in
-  /// the ask row, so the line says "Waiting for you".
-  var label: String { phase == .working ? step ?? phase.word : phase.word }
+  /// What the state line says: the plan's current item or the step while working, else the state's word. While
+  /// waiting, the question is in the ask row, so the line says "Waiting for you".
+  var label: String { phase == .working ? plan?.label ?? step ?? phase.word : phase.word }
 
   var width: CGFloat { IslandMetrics.width(label: label, wide: caption != nil || ask != nil) }
   var height: CGFloat { IslandMetrics.height(caption: caption != nil, asking: ask != nil) }

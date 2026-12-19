@@ -64,6 +64,8 @@ public actor ClaudeAPIBrain: Brain {
   }
 
   private var turn: Turn?
+  /// The user's words while the turn works, for the next request (plan 17).
+  private var steers: [TurnInput] = []
   /// The turn's last words didn't end in a space, so the next response's first words need one.
   private var wordsNeedSpace = false
 
@@ -119,6 +121,15 @@ public actor ClaudeAPIBrain: Brain {
     }
     Task { await self.begin(input, sequence: sequence, continuation: continuation) }
     return stream
+  }
+
+  /// Queued for the next request: after the tool results if the model is acting, or as the next user message if it
+  /// has just finished (research §2.3).
+  public func steer(_ input: TurnInput) async -> Bool {
+    guard !closed, turn != nil else { return false }
+    steers.append(input)
+    Self.log.info("steer")
+    return true
   }
 
   public func interrupt() async {
@@ -185,6 +196,9 @@ public actor ClaudeAPIBrain: Brain {
     guard let current = turn else { return }
     turn = nil
     batch = nil
+    // Steers still queued here go with the turn: it ended on Stop, a refusal, a failure or the step limit, and the
+    // user hears which.
+    steers = []
     current.continuation.yield(.done(end))
     current.continuation.finish()
     sends.withLock { _ = $0.abandoned.remove(current.sequence) }
@@ -221,24 +235,41 @@ public actor ClaudeAPIBrain: Brain {
         history.appendAssistant(response.content)
         let uses = ToolUse.all(in: History.echoed(response.content))
         // Nothing to run: asking again would end the request on an assistant message, which the API refuses.
-        guard !uses.isEmpty else { return endTurn(.completed) }
+        guard !uses.isEmpty else {
+          guard !steers.isEmpty else { return endTurn(.completed) }
+          history.appendUser(takeSteers())
+          continue
+        }
         guard rounds < configuration.maxRounds else {
           owed = uses.map { $0.notRun(APIWords.notRunLimit) }
           return endTurn(.failed(APIWords.tooManySteps))
         }
         let results = await runBatch(uses, invalid: response.invalidInputs, sequence: sequence)
         guard isCurrent(sequence), let results else { return }
-        history.appendUser(results)
+        // What the user said meanwhile goes after the results, so the model reads it before its next step.
+        history.appendUser(results + takeSteers())
       case "pause_turn":
         history.appendAssistant(response.content)
         guard rounds < configuration.maxRounds else { return endTurn(.failed(APIWords.tooManySteps)) }
       default:
         // `end_turn`, `max_tokens`, `stop_sequence` and anything new. A tool call cut short is answered next turn.
         history.appendAssistant(response.content)
-        owed = ToolUse.all(in: History.echoed(response.content)).map { $0.notRun(APIWords.notRunCut) }
-        return endTurn(.completed)
+        let cut = ToolUse.all(in: History.echoed(response.content)).map { $0.notRun(APIWords.notRunCut) }
+        // The user spoke as the model finished: their words are its next message, in the same turn, even at the step
+        // limit, so they are never dropped unread. Only the user's speech adds a round this way, so it can't run on.
+        guard !steers.isEmpty else {
+          owed = cut
+          return endTurn(.completed)
+        }
+        history.appendUser(cut + takeSteers())
       }
     }
+  }
+
+  /// The queued steers as user content, oldest first; the queue is left empty.
+  private func takeSteers() -> [JSONValue] {
+    defer { steers = [] }
+    return steers.flatMap { History.userTurn($0, owed: []) }
   }
 
   private enum Outcome {

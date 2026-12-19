@@ -150,6 +150,11 @@ public protocol Brain: AnyObject, Sendable {
   /// Starts a turn. The stream always ends with `.done`; a turn still running is interrupted first, and only the
   /// newest of several sends runs.
   func send(_ input: TurnInput) -> AsyncStream<BrainEvent>
+  /// More words from the user while the running turn works: the model reads them at its next tool boundary and
+  /// carries on, without the turn stopping (plan 17). If the model has finished by then, they start its next
+  /// response inside the same turn: the stream still ends with one `.done`. Returns false if no turn is running,
+  /// and the caller sends a turn instead.
+  func steer(_ input: TurnInput) async -> Bool
   /// Barge-in or Esc-Esc: stops the running turn and any turn sent but not yet started. Returns once they have
   /// stopped.
   func interrupt() async

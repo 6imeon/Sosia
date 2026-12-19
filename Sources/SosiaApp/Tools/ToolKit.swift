@@ -53,7 +53,8 @@ struct ToolKit {
       draw: { [weak overlay] drawing in overlay?.draw(drawing) },
       write: { [weak overlay] writing in overlay?.write(writing) },
       transcript: transcript,
-      changeMarks: { [weak overlay] changes in overlay?.changeMarks(changes) ?? MarkReport() })
+      changeMarks: { [weak overlay] changes in overlay?.changeMarks(changes) ?? MarkReport() },
+      showPlan: { [weak overlay] list in overlay?.setPlan(list) })
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),

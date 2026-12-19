@@ -16,16 +16,31 @@ nonisolated final class FakeBrain: Brain {
   typealias Script = @Sendable (TurnInput, AsyncStream<BrainEvent>.Continuation) -> Void
   private struct State {
     var inputs: [TurnInput] = []
+    var steers: [TurnInput] = []
     var interrupts = 0
     var current: AsyncStream<BrainEvent>.Continuation?
   }
   private let state = Mutex(State())
   private let script: Script
+  /// Whether a running turn takes steers; false plays a turn that ended just as the user spoke.
+  private let takesSteers: Bool
 
-  init(script: @escaping Script) { self.script = script }
+  init(takesSteers: Bool = true, script: @escaping Script) {
+    self.takesSteers = takesSteers
+    self.script = script
+  }
 
   var inputs: [TurnInput] { state.withLock { $0.inputs } }
+  var steers: [TurnInput] { state.withLock { $0.steers } }
   var interrupts: Int { state.withLock { $0.interrupts } }
+
+  func steer(_ input: TurnInput) async -> Bool {
+    state.withLock { state in
+      guard takesSteers, state.current != nil else { return false }
+      state.steers.append(input)
+      return true
+    }
+  }
 
   func prepare() async throws {}
 
@@ -116,14 +131,15 @@ final class Rig {
 
   init(
     timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
-    gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, script: @escaping FakeBrain.Script
+    gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, takesSteers: Bool = true,
+    onTurn: @escaping @Sendable () -> String? = { nil }, script: @escaping FakeBrain.Script
   ) {
-    brain = FakeBrain(script: script)
+    brain = FakeBrain(takesSteers: takesSteers, script: script)
     speaker = SpeakQueue(voice: voice, playback: playback)
     self.gate = gate
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
-      timingLog: timingLog)
+      timingLog: timingLog, onTurn: onTurn)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
@@ -190,6 +206,15 @@ struct ConversationTests {
     #expect(input?.note == TalkWords.voiceNote)
     #expect(input?.recap == nil)
     #expect(rig.voice.all == ["It's noon."])
+    await rig.close()
+  }
+
+  @Test func aNoteForTheNewTurnGoesWithIt() async {
+    let rig = Rig(onTurn: { "A plan is still open." }, script: FakeBrain.replying("Done."))
+    await rig.conversation.wake()
+    rig.say("Carry on")
+    await rig.until("the turn to be sent") { !rig.brain.inputs.isEmpty }
+    #expect(rig.brain.inputs.first?.note == TalkWords.voiceNote + "\nA plan is still open.")
     await rig.close()
   }
 
@@ -617,6 +642,138 @@ struct ConversationTests {
   }
 }
 
+// MARK: - Steering (plan 17)
+
+@Suite(.timeLimit(.minutes(1)))
+struct SteeringTests {
+  /// A gate that confirms a turn at once, so speech after a step is mid-task.
+  static func quickGate() -> TurnGate { TurnGate(timing: TurnGate.Timing(settle: .zero, poll: .milliseconds(5))) }
+
+  /// A task that runs a step and never finishes.
+  static let task: FakeBrain.Script = { input, continuation in
+    guard input.text == "Write an email" else { return }
+    continuation.yield(.toolStarted(ToolCall(id: "1", name: "type", arguments: [:]), summary: "Typing"))
+  }
+
+  static func working(_ rig: Rig) async {
+    await rig.conversation.wake()
+    rig.say("Write an email")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Typing")) }
+  }
+
+  @Test func wordsMidTaskSteerItWithoutStoppingIt() async {
+    let rig = Rig(gate: Self.quickGate(), script: Self.task)
+    await Self.working(rig)
+    rig.say("Actually make the subject Lunch")
+    await rig.until("the steer") { rig.brain.steers.count == 1 }
+    #expect(rig.brain.steers.first?.text == "Actually make the subject Lunch")
+    #expect(rig.brain.steers.first?.note?.contains(TalkWords.steerNote) == true)
+    #expect(rig.brain.interrupts == 0)
+    #expect(rig.brain.inputs.count == 1)
+    await rig.until("back to work") { rig.phases.last == .working }
+    #expect(rig.lineTexts.contains("Actually make the subject Lunch"))
+    // The turn still stands: its tools may act.
+    #expect(rig.gate.isConfirmed)
+    await rig.close()
+  }
+
+  @Test(arguments: ["Stop.", "Stop, please", "never mind", "Hold on!"])
+  func aStopMidTaskStillStopsIt(said: String) async {
+    let rig = Rig(gate: Self.quickGate(), script: Self.task)
+    await Self.working(rig)
+    rig.say(said)
+    await rig.until("the interrupt") { rig.brain.interrupts == 1 }
+    await rig.until("the new turn") { rig.brain.inputs.count == 2 }
+    #expect(rig.brain.steers.isEmpty)
+    await rig.close()
+  }
+
+  @Test func wordsBeforeTheTurnIsConfirmedStillSupersedeIt() async {
+    let rig = Rig(gate: ConversationTests.slowGate(), script: Self.task)
+    await Self.working(rig)
+    rig.say("and copy Sam")
+    await rig.until("the new turn") { rig.brain.inputs.count == 2 }
+    #expect(rig.brain.steers.isEmpty)
+    await rig.close()
+  }
+
+  @Test func wordsBeforeAnyStepStillSupersede() async {
+    let rig = Rig(gate: Self.quickGate()) { _, _ in }
+    await rig.conversation.wake()
+    rig.say("Write an email")
+    await rig.until("working") { rig.phases.last == .working }
+    try? await Task.sleep(for: .milliseconds(20))
+    rig.say("to Sam")
+    await rig.until("the new turn") { rig.brain.inputs.count == 2 }
+    #expect(rig.brain.steers.isEmpty)
+    await rig.close()
+  }
+
+  @Test func aSteerTheBrainCantTakeStartsATurn() async {
+    let rig = Rig(gate: Self.quickGate(), takesSteers: false, script: Self.task)
+    await Self.working(rig)
+    rig.say("Make it blue")
+    await rig.until("the new turn") { rig.brain.inputs.count == 2 }
+    #expect(rig.brain.inputs.last?.text == "Make it blue")
+    await rig.close()
+  }
+
+  @Test func speechWhileAConfirmWaitsIsStillNotAnAnswerOrASteer() async {
+    let rig = Rig(gate: Self.quickGate(), script: Self.task)
+    await Self.working(rig)
+    await rig.conversation.confirm(pending: "Send the email")
+    rig.say("Yes, send it")
+    await rig.until("the reminder") { rig.voice.text.contains("Press Return") }
+    #expect(rig.brain.steers.isEmpty)
+    #expect(rig.brain.inputs.count == 1)
+    #expect(rig.brain.interrupts == 0)
+    await rig.close()
+  }
+
+  @Test func talkingOverSpeechMidTaskStopsTheSpeechButNotTheWork() async {
+    let long =
+      "First, here is a sentence you will hear. Second, here is another one that goes on for a while longer. "
+      + "Third, this one is never heard at all because you cut in."
+    let rig = Rig(gate: Self.quickGate()) { input, continuation in
+      guard input.text == "Write an email" else { return }
+      continuation.yield(.words(long))
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "type", arguments: [:]), summary: "Typing"))
+    }
+    await rig.conversation.wake()
+    rig.say("Write an email")
+    await rig.until("the first chunk to play") { rig.voice.all.count >= 2 && rig.playback.played > 2_400 * 9 }
+    rig.listen.yield(.speechStarted(atMs: 0))
+    rig.listen.yield(.interrupted(atMs: 0))
+    await rig.until("the speech to stop") { !rig.playback.isPlaying }
+    #expect(rig.brain.interrupts == 0)
+    rig.listen.yield(.turnEnded(atMs: 0, text: "Make the subject Lunch", reason: .smartTurn))
+    await rig.until("the steer") { rig.brain.steers.count == 1 }
+    let note = rig.brain.steers.first?.note ?? ""
+    #expect(note.contains("The user cut in. They heard your last reply up to: \"First, here is a sentence"))
+    #expect(!note.contains("Third"))
+    #expect(rig.brain.interrupts == 0)
+    #expect(rig.brain.inputs.count == 1)
+    await rig.close()
+  }
+}
+
+@Suite struct SteerWordsTests {
+  @Test(arguments: [
+    "stop", "Stop!", "Stop, please.", "um, stop", "no, stop", "Stop stop", "Never mind", "Wait.", "hold on",
+    "Cancel that",
+  ])
+  func stopsAreStops(said: String) {
+    #expect(SteerWords.isStop(said))
+  }
+
+  @Test(arguments: [
+    "", "Actually make it blue", "wait, make it blue", "stop at the second one", "don't stop", "please",
+  ])
+  func anythingElseSteers(said: String) {
+    #expect(!SteerWords.isStop(said))
+  }
+}
+
 @Suite struct TalkWordsTests {
   @Test func progressKeepsNamesAndAcronyms() {
     #expect(TalkWords.progress(step: "Opening Mail") == "Still opening Mail.")
@@ -671,6 +828,17 @@ struct NarrationTests {
     #expect(narration.words("Done.", after: "Opening.") == nil)
     #expect(narration.end() == " Done.")
     #expect(narration.end().isEmpty)
+  }
+
+  @Test func afterASteerTheAnswerIsSaidAndTheNextToolHoldsAgain() {
+    var narration = Narration()
+    narration.toolStarted()
+    #expect(narration.words("Typing the body.", after: "") == nil)
+    narration.steered()
+    #expect(narration.held.isEmpty)
+    #expect(narration.words("It's three o'clock.", after: "") == "It's three o'clock.")
+    narration.toolStarted()
+    #expect(narration.words("Now the subject.", after: "") == nil)
   }
 
   @Test func heldWordsPastTheLimitGoOutAndTheRestFollowsAtOnce() {

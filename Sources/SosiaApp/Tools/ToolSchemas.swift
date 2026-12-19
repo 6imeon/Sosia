@@ -2,10 +2,10 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's seventeen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's eighteen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
-// docs/research/marks-and-media.md). Every coordinate is in model space: screen
-// points of one display, scaled only on displays over 1,568 points.
+// docs/research/marks-and-media.md; plan from docs/research/steering-checklist-pace.md). Every coordinate is in
+// model space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
   static let id: JSONValue = ["type": "string", "pattern": "^e[0-9]+$"]
@@ -176,6 +176,26 @@ nonisolated enum ToolSchemas {
       description:
         "Show or hide the transcript: captions of what is said, under the island. Only when the user asks.",
       inputSchema: object(["show": ["type": "boolean"]], required: ["show"])),
+    ToolSpec(
+      name: "plan",
+      description:
+        "Your checklist for a task of three or more steps, shown to the user. set writes a new list, replacing any old one. changes edits it by item number as last shown: done, skip, rewrite (with text), remove, or add (with text, after item or at the end). clear drops it. Every acting tool's result ends with the item you are on.",
+      inputSchema: object([
+        "set": [
+          "type": "array", "minItems": 1, "maxItems": .number(Double(TaskPlan.itemLimit)),
+          "items": ["type": "string", "maxLength": .number(Double(TaskPlan.textLimit))],
+        ],
+        "changes": [
+          "type": "array", "minItems": 1, "maxItems": .number(Double(TaskPlan.itemLimit)),
+          "items": object(
+            [
+              "change": ["type": "string", "enum": .array(TaskPlan.Change.Kind.allCases.map { .string($0.rawValue) })],
+              "item": ["type": "integer", "minimum": 1],
+              "text": ["type": "string", "maxLength": .number(Double(TaskPlan.textLimit))],
+            ], required: ["change"]),
+        ],
+        "clear": ["type": "boolean"],
+      ])),
     ToolSpec(
       name: "ask_confirm",
       description:

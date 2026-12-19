@@ -314,8 +314,8 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   - plan-limit messages in plain words, with the reset time.
 - **No `computer_toolset`** on this path. Screenshot, click, type, key and scroll are Sosia's own tools (7.4).
 - **Interrupt.** Barge-in and Esc-Esc cancel Sosia's own tool calls at once and send an `interrupt` control
-  request. If the CLI doesn't answer within 1 s, kill the process group; the next turn starts a fresh process
-  (there is no transcript to `--resume`, because of `--no-session-persistence`).
+  request. Mid-task, barge-in stops only the speech, and the words steer the task (§9 point 9). If the CLI
+  doesn't answer within 1 s, kill the process group; the next turn starts a fresh process (there is no transcript to `--resume`, because of `--no-session-persistence`).
 - **Heard words.** Claude Code owns the history, so it can't be trimmed after an interrupt (6.3). Instead, the
   next user frame says where the user cut in.
 - **Unknowns**, measured in Phase 0: time to first token through the CLI; whether images from MCP tools reach
@@ -354,6 +354,7 @@ Claude Console.
 | `change_marks(changes[{id or name, color?, text?, size?, move?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14) |
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
+| `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
@@ -418,6 +419,13 @@ Where Skydive gets speed from the model, we get it from not waiting:
    shortcut press.
 8. **Prepare while you talk.** From partial words, do harmless prep: bring the named app's tree into memory,
    pre-open the connection.
+9. **Steer, don't restart (plan 17).** Once a task's turn is confirmed and a tool has run, new words don't
+   cancel it. They reach the model at its next tool boundary: on Path A as a user message with
+   `priority: "next"`, on Path B after the tool results. The model changes its checklist (the `plan` tool) and
+   carries on. While the user speaks, the task's next step waits (up to 8 s), so none lands under their words.
+   A stop phrase said alone ("stop", "cancel", "never mind", "wait", "hold on" and a few more) interrupts the turn
+   locally, as barge-in did before; the words then go to the model as a new turn. Esc-Esc and the Stop control
+   stop it without asking the model at all. Talking over speech mid-task stops the speech, not the work.
 
 Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
 slower, a step every second or two where the model has to look, and near-instant where a batch runs.

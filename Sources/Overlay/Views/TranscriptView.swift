@@ -58,6 +58,8 @@ final class TranscriptModel {
   var reveals = 0
   /// Someone is talking or Sosia is at work: the captions stay up however long it takes.
   var busy = false
+  /// The task's checklist, shown above the captions while there is one (plan 17).
+  var plan: TaskList?
 }
 
 /// How one speaker's caption looks.
@@ -102,7 +104,16 @@ struct TranscriptView: View {
   /// The panel's room for the captions: the widest pill, and the two tallest with the gap between them.
   static let width: CGFloat = CaptionStyle.sosia.maxWidth + 40
   static let spacing: CGFloat = 6
-  static let height: CGFloat = (CaptionStyle.sosia.tallest + spacing + CaptionStyle.you.tallest).rounded(.up)
+  static let captionsHeight: CGFloat = (CaptionStyle.sosia.tallest + spacing + CaptionStyle.you.tallest).rounded(.up)
+  /// The list pill's padding round its rows.
+  static let planPadding = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 16)
+
+  /// The panel's room: the captions, and the plan above them when there is one.
+  static func height(plan: TaskList?) -> CGFloat {
+    guard let plan else { return captionsHeight }
+    let pill = TaskListView.height(items: plan.items.count) + planPadding.top + planPadding.bottom
+    return (pill + spacing + captionsHeight).rounded(.up)
+  }
   /// Room round the captions inside their panel, for the shadow.
   static let margin = NSEdgeInsets(top: 0, left: 30, bottom: 40, right: 30)
   /// After this long with nothing new and nobody busy, the captions fade away.
@@ -117,6 +128,7 @@ struct TranscriptView: View {
     let log: TranscriptLog
     let reveals: Int
     let busy: Bool
+    let plan: TaskList?
   }
 
   private var theme: Theme { model.theme }
@@ -136,6 +148,13 @@ struct TranscriptView: View {
   var body: some View {
     let captions = model.log.captions
     VStack(spacing: Self.spacing) {
+      if let plan = model.plan {
+        TaskListView(list: plan, theme: theme)
+          .padding(Self.planPadding)
+          .background(glass(radius: 14))
+          .frame(maxWidth: CaptionStyle.sosia.maxWidth)
+          .transition(.opacity)
+      }
       if captions.isEmpty {
         pill(.you) {
           Text("Nothing said yet.")
@@ -150,10 +169,11 @@ struct TranscriptView: View {
       }
     }
     .animation(motion, value: captions.map(\.id))
+    .animation(motion, value: model.plan)
     .frame(width: Self.width)
     .opacity(quiet ? 0 : 1)
     .animation(.easeInOut(duration: 0.5), value: quiet)
-    .task(id: Activity(log: model.log, reveals: model.reveals, busy: model.busy)) {
+    .task(id: Activity(log: model.log, reveals: model.reveals, busy: model.busy, plan: model.plan)) {
       quiet = false
       guard !model.busy else { return }
       try? await Task.sleep(for: Self.quietAfter)

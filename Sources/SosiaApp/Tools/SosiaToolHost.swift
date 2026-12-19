@@ -37,6 +37,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var transcript: @MainActor @Sendable (Bool) -> Void = { _ in }
     /// Changes marks already on screen by id or name, all or nothing, and says what is there now (plan 14).
     var changeMarks: @MainActor @Sendable ([MarkChange]) -> MarkReport = { _ in MarkReport() }
+    /// Shows the task's checklist, or takes it away with nil (plan 17).
+    var showPlan: @MainActor @Sendable (TaskList?) -> Void = { _ in }
   }
 
   enum Need: Sendable, Hashable {
@@ -76,10 +78,11 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let marks: Set<String> = [
     "point", "highlight", "draw", "write", "change_marks", "clear_marks", "transcript",
   ]
-  /// Tools that change nothing in any app, so they may run before the turn is confirmed.
-  static let readOnly = looks.union(marks)
+  /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks and the
+  /// checklist.
+  static let readOnly = looks.union(marks).union(["plan"])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
-  static let unseen: Set<String> = ["clear_marks", "transcript"]
+  static let unseen: Set<String> = ["clear_marks", "transcript", "plan"]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -92,6 +95,11 @@ nonisolated final class SosiaToolHost: ToolHost {
     var asked: Set<Need> = []
     /// The last mark id given out; ids count up for the session, so one is never reused.
     var lastMark = 0
+    /// The task's checklist. It outlives a cut turn, and goes once every item is done or skipped, or with the
+    /// session.
+    var plan: TaskPlan?
+    /// The checklist is from an earlier turn: it is hidden and kept off results until the model takes it up.
+    var planCarried = false
   }
 
   /// How much screen text the provenance rule keeps.
@@ -131,6 +139,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   func sleep() async {
     halt()
     state.withLock { $0 = State() }
+    await showPlan()
     await parts.capture.stop()
     await parts.ax.reset()
     await parts.snapshotter.restoreTrees()
@@ -179,9 +188,15 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "clear_marks":
         await parts.screen.clearMarks()
         return .text("ok")
+      case "plan": return try await plan(args)
       case "ask_confirm": return try await askConfirm(args)
       default:
-        return await perform(try await step(call.name, args), approved: false)
+        // A step that couldn't be built still says where the plan is, so the model keeps its place.
+        do {
+          return withPlanLine(await perform(try await step(call.name, args), approved: false))
+        } catch {
+          return withPlanLine(.error(Self.words(error)))
+        }
       }
     } catch {
       return .error(Self.words(error))
@@ -219,6 +234,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       }
     case "transcript": return args["show"]?.bool == false ? "Closing the transcript" : "Opening the transcript"
     case "ask_confirm": return "Waiting for you"
+    case "plan": return "Planning"
     default: return call.name
     }
   }
@@ -985,6 +1001,76 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
+  // MARK: - The checklist
+
+  /// Sets, changes or clears the checklist, all or nothing, and shows it (plan 17).
+  private func plan(_ args: ToolArgs) async throws -> ToolResult {
+    let set = try args.strings("set")
+    let changes = try args.objects("changes", limit: TaskPlan.itemLimit)
+    let clear = try args.bool("clear") ?? false
+    guard [set != nil, changes != nil, clear].filter({ $0 }).count == 1 else {
+      throw Failure("bad_args: give exactly one of set, changes or clear")
+    }
+    var updated: TaskPlan?
+    if let set {
+      updated = try TaskPlan(set: set)
+    } else if let changes {
+      let parsed = try changes.map { try Self.planChange($0) }
+      guard var current = state.withLock({ $0.plan }) else {
+        throw Failure("no_plan: there is no plan to change; set one first")
+      }
+      try current.apply(parsed)
+      updated = current
+    }
+    // A finished list is said once, then goes.
+    let kept = updated.flatMap { $0.isFinished ? nil : $0 }
+    state.withLock {
+      $0.plan = kept
+      $0.planCarried = false
+    }
+    await showPlan()
+    return .text(updated?.render() ?? "ok: the plan is cleared")
+  }
+
+  private static let planChangeKeys: Set<String> = ["change", "item", "text"]
+
+  private static func planChange(_ value: JSONValue) throws -> TaskPlan.Change {
+    let args = try ToolArgs(value, known: planChangeKeys)
+    guard
+      let kind = try args.choice("change", from: Set(TaskPlan.Change.Kind.allCases.map(\.rawValue))).flatMap({
+        TaskPlan.Change.Kind(rawValue: $0)
+      })
+    else { throw Failure("bad_args: each change needs change") }
+    let item = try args.has("item") ? args.int("item", in: 1...TaskPlan.itemLimit, default: 1) : nil
+    return try TaskPlan.Change(kind, item: item, text: try args.string("text"))
+  }
+
+  /// Shows the checklist as it stands, read on the main actor so a sleep that cleared it can't be overtaken.
+  private func showPlan() async {
+    await MainActor.run { parts.screen.showPlan(state.withLock { $0.planCarried ? nil : $0.plan?.overlayList }) }
+  }
+
+  /// A new turn that isn't a steer (plan 17): a checklist left from an earlier one is hidden and kept off results
+  /// until the model takes it up again. Returns the note that tells the model it is there.
+  func newTurn() -> String? {
+    let left = state.withLock { state -> TaskPlan? in
+      guard let plan = state.plan else { return nil }
+      state.planCarried = true
+      return plan
+    }
+    guard let left else { return nil }
+    Task { await showPlan() }
+    return left.carriedNote
+  }
+
+  /// An acting step's result, ending with the item the plan is on, so the model keeps its place.
+  func withPlanLine(_ result: ToolResult) -> ToolResult {
+    guard let line = state.withLock({ $0.planCarried ? nil : $0.plan?.progressLine }) else { return result }
+    var result = result
+    result.content.append(.text(line))
+    return result
+  }
+
   /// The model's own confirm (research §7.3). With an action, Return runs exactly that action and nothing else.
   private func askConfirm(_ args: ToolArgs) async throws -> ToolResult {
     let summary = try args.requiredString("summary")
@@ -1030,7 +1116,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         ActionLogEntry(tool: "ask_confirm", risk: asked.name, confirm: answer.rawValue, result: answer.rawValue))
     }
     guard let step else { return .text("confirmed: the user pressed Return; go ahead with exactly what you described") }
-    return await perform(step, approved: true)
+    return withPlanLine(await perform(step, approved: true))
   }
 
   /// The tool and arguments an `ask_confirm` action names. On Path B, `computer` carries one computer action, its
@@ -1127,6 +1213,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     switch error {
     case let error as Failure: error.words
     case let error as ToolArgs.Bad: error.words
+    case let error as TaskPlan.Bad: error.words
     case let error as SnapshotError: error.words
     case let error as HandsError: error.words
     case let error as CaptureError: error.words

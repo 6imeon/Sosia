@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Brain
@@ -432,5 +433,138 @@ struct ClaudeCodeBrainTests {
     let second = await collect(brain.send(TurnInput(text: "Second")))
     #expect(await iterator.next() == .done(.interrupted))
     #expect(second.last == .done(.completed))
+  }
+
+  // MARK: - Steering (plan 17)
+
+  /// A fake CLI whose turn calls `get_time`. Once the tool is answered and the steer has come, it ends the turn with
+  /// `end`; a steer that isn't read then starts the CLI's next turn, which `followOn` plays.
+  static func steering(
+    end: @escaping @Sendable () -> JSONValue, followOn: @escaping @Sendable (FakeClaude) -> Void = { _ in }
+  ) -> Launches {
+    let seen = Mutex((answered: false, steered: false, ended: false))
+    return Launches { frame, fake in
+      if FakeClaude.answersInitialize(frame, fake) { return }
+      if FakeClaude.isUserFrame(frame), frame["priority"] == nil {
+        fake.emit(FakeClaude.toolCall(requestID: "cli-1", name: "get_time"))
+        return
+      }
+      let ready = seen.withLock { seen -> Bool in
+        if FakeClaude.isUserFrame(frame) {
+          seen.steered = true
+        } else if frame["response"]?["request_id"]?.string == "cli-1" {
+          seen.answered = true
+        } else {
+          return false
+        }
+        guard seen.answered, seen.steered, !seen.ended else { return false }
+        seen.ended = true
+        return true
+      }
+      guard ready else { return }
+      fake.emit(end())
+      followOn(fake)
+    }
+  }
+
+  /// Sends "Write it", and steers with "Make it blue" once its tool has started.
+  static func steer(_ brain: ClaudeCodeBrain, first: UUID, steer: UUID) async -> (events: [BrainEvent], took: Bool) {
+    var events: [BrainEvent] = []
+    var took = false
+    for await event in brain.send(TurnInput(id: first, text: "Write it")) {
+      events.append(event)
+      if case .toolStarted = event {
+        took = await brain.steer(TurnInput(id: steer, text: "Make it blue", note: "Changed course."))
+      }
+    }
+    return (events, took)
+  }
+
+  @Test func aSteerIsWrittenAsNextAndReadInTheSameTurn() async throws {
+    let first = UUID()
+    let steer = UUID()
+    let launches = Self.steering { FakeClaude.result(consumed: [first, steer]) }
+    let (events, took) = await Self.steer(launches.brain(), first: first, steer: steer)
+    #expect(took)
+    #expect(events.filter { if case .done = $0 { true } else { false } } == [.done(.completed)])
+    let frames = launches.fakes.first?.written.filter(FakeClaude.isUserFrame) ?? []
+    #expect(frames.count == 2)
+    #expect(frames.first?["priority"] == nil)
+    #expect(frames.last?["priority"] == "next")
+    #expect(frames.last?["uuid"]?.string == steer.uuidString.lowercased())
+    #expect(frames.last?["message"]?["content"]?.string == "[Changed course.]\n\nMake it blue")
+  }
+
+  @Test func aSteerTheTurnDidntReadCarriesTheStreamIntoTheNextTurn() async throws {
+    let first = UUID()
+    let steer = UUID()
+    let launches = Self.steering(end: { FakeClaude.result(consumed: [first]) }) { fake in
+      fake.emit(FakeClaude.messageStart())
+      fake.emit(FakeClaude.words("Blue now."))
+      fake.emit(FakeClaude.result(consumed: [steer]))
+    }
+    let (events, took) = await Self.steer(launches.brain(), first: first, steer: steer)
+    #expect(took)
+    #expect(words(events) == "Blue now.")
+    #expect(events.filter { if case .done = $0 { true } else { false } } == [.done(.completed)])
+    #expect(events.last == .done(.completed))
+  }
+
+  /// The uuids Sosia asked the CLI to drop with `cancel_async_message`.
+  static func dropped(_ launches: Launches) -> [String] {
+    (launches.fakes.first?.written ?? []).compactMap { frame in
+      frame["request"]?["subtype"]?.string == "cancel_async_message" ? frame["request"]?["message_uuid"]?.string : nil
+    }
+  }
+
+  @Test func aSteerStillUnreadAfterTheNextTurnEndsTheTurnAndIsDropped() async throws {
+    let first = UUID()
+    let steer = UUID()
+    let launches = Self.steering(end: { FakeClaude.result(consumed: [first]) }) { fake in
+      fake.emit(FakeClaude.result(consumed: []))
+    }
+    let (events, took) = await Self.steer(launches.brain(), first: first, steer: steer)
+    #expect(took)
+    #expect(events.last == .done(.completed))
+    #expect(Self.dropped(launches) == [steer.uuidString.lowercased()])
+  }
+
+  @Test func aRefusalWithASteerUnreadEndsTheTurnAndDropsIt() async throws {
+    let first = UUID()
+    let steer = UUID()
+    let launches = Self.steering {
+      guard case .object(var result) = FakeClaude.result(consumed: [first]) else { return [:] }
+      result["stop_reason"] = "refusal"
+      return .object(result)
+    }
+    let (events, _) = await Self.steer(launches.brain(), first: first, steer: steer)
+    #expect(events.last == .done(.refused))
+    #expect(Self.dropped(launches) == [steer.uuidString.lowercased()])
+  }
+
+  @Test func aSteerTheCliNeverTakesUpEndsTheTurnAfterAWait() async throws {
+    let first = UUID()
+    let steer = UUID()
+    let launches = Self.steering { FakeClaude.result(consumed: [first]) }
+    let (events, _) = await Self.steer(
+      launches.brain(steerWait: .milliseconds(200)), first: first, steer: steer)
+    #expect(events.last == .done(.completed))
+    #expect(Self.dropped(launches) == [steer.uuidString.lowercased()])
+  }
+
+  @Test func aCliThatDoesntSayWhatItReadEndsTheTurn() async throws {
+    let launches = Self.steering { FakeClaude.result() }
+    let (events, took) = await Self.steer(launches.brain(), first: UUID(), steer: UUID())
+    #expect(took)
+    #expect(events.last == .done(.completed))
+  }
+
+  @Test func thereIsNothingToSteerBetweenTurns() async throws {
+    let launches = Launches { frame, fake in _ = FakeClaude.answersInitialize(frame, fake) }
+    let brain = launches.brain()
+    #expect(await brain.steer(TurnInput(text: "Make it blue")) == false)
+    try await brain.prepare()
+    #expect(await brain.steer(TurnInput(text: "Make it blue")) == false)
+    #expect(launches.fakes.first?.written.contains(where: FakeClaude.isUserFrame) == false)
   }
 }

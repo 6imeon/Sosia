@@ -394,6 +394,76 @@ struct ClaudeAPIBrainTests {
     #expect(!transport.messages(1).description.contains("late"))
   }
 
+  // MARK: - Steering (plan 17)
+
+  @Test func aSteerDuringAToolGoesAfterItsResult() async throws {
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_act", input: ["id": "e1"]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Blue.")),
+    ])
+    let steered = Mutex(false)
+    // The tool runs until the test has steered.
+    let host = APITestHost { _ in
+      while !steered.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(2)) }
+      return .text("done")
+    }
+    let brain = brain(transport, host: host)
+    var events: [BrainEvent] = []
+    var took = false
+    for await event in brain.send(TurnInput(text: "Write it")) {
+      events.append(event)
+      if case .toolStarted = event {
+        took = await brain.steer(TurnInput(text: "Make it blue", note: "Changed course."))
+        steered.withLock { $0 = true }
+      }
+    }
+    #expect(took)
+    #expect(events.last == .done(.completed))
+    #expect(transport.bodies.count == 2)
+    let next = lastUser(transport, 1)
+    #expect(next.map { $0["type"]?.string } == ["tool_result", "text", "text"])
+    #expect(next[1]["text"] == "[Changed course.]")
+    #expect(next[2]["text"] == "Make it blue")
+  }
+
+  @Test func aSteerAsTheModelFinishesIsItsNextMessageInTheSameTurn() async throws {
+    let gate = GatedMessages(FakeMessages([.ok(SSE.reply("Done.")), .ok(SSE.reply("Blue now."))]))
+    let brain = ClaudeAPIBrain(
+      configuration: .init(retryDelays: [.zero]), host: APITestHost(), systemPrompt: "Be brief.", key: { "k" },
+      transport: gate)
+    let stream = brain.send(TurnInput(text: "Write it"))
+    await gate.waitForPost()
+    #expect(await brain.steer(TurnInput(text: "Make it blue")))
+    gate.open()
+    let events = await collect(stream)
+    #expect(words(events) == "Done. Blue now.")
+    #expect(events.filter { if case .done = $0 { true } else { false } } == [.done(.completed)])
+    let messages = gate.inner.messages(1)
+    #expect(messages.map { $0["role"]?.string } == ["user", "assistant", "user"])
+    #expect(messages.last?["content"]?.array?.last?["text"] == "Make it blue")
+    // Nothing is left over for the next turn.
+    #expect(await brain.steer(TurnInput(text: "Late")) == false)
+  }
+
+  @Test func aSteerAsTheModelFinishesIsAnsweredEvenAtTheStepLimit() async throws {
+    let gate = GatedMessages(FakeMessages([.ok(SSE.reply("Done.")), .ok(SSE.reply("Blue now."))]))
+    let brain = ClaudeAPIBrain(
+      configuration: .init(maxRounds: 1, retryDelays: [.zero]), host: APITestHost(), systemPrompt: "Be brief.",
+      key: { "k" }, transport: gate)
+    let stream = brain.send(TurnInput(text: "Write it"))
+    await gate.waitForPost()
+    #expect(await brain.steer(TurnInput(text: "Make it blue")))
+    gate.open()
+    let events = await collect(stream)
+    #expect(words(events) == "Done. Blue now.")
+    #expect(events.last == .done(.completed))
+  }
+
+  @Test func thereIsNothingToSteerBetweenTurns() async {
+    let brain = brain(FakeMessages([]))
+    #expect(await brain.steer(TurnInput(text: "Make it blue")) == false)
+  }
+
   @Test func onlyTheNewestSendRuns() async throws {
     let transport = FakeMessages([.hang(SSE.start()), .ok(SSE.reply("Second."))])
     let brain = brain(transport)
@@ -437,4 +507,24 @@ private func collectActing(
     }
   }
   return events
+}
+
+/// A transport that holds its first post until `open`, so a test can act while the first request is out.
+final class GatedMessages: MessagesTransport {
+  let inner: FakeMessages
+  private let state = Mutex((posted: false, open: false))
+
+  init(_ inner: FakeMessages) { self.inner = inner }
+
+  func waitForPost() async {
+    while !state.withLock({ $0.posted }) { try? await Task.sleep(for: .milliseconds(2)) }
+  }
+
+  func open() { state.withLock { $0.open = true } }
+
+  func post(_ body: Data, key: String) async throws -> MessagesReply {
+    state.withLock { $0.posted = true }
+    while !state.withLock({ $0.open }) { try await Task.sleep(for: .milliseconds(2)) }
+    return try await inner.post(body, key: key)
+  }
 }

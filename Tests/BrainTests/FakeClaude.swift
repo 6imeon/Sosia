@@ -67,12 +67,20 @@ final class FakeClaude: ClaudeTransport {
     ["type": "stream_event", "event": ["type": "message_start", "message": ["id": "msg_1"]]]
   }
 
-  static func result(error: Bool = false, terminal: String = "completed", status: Int? = nil) -> JSONValue {
+  /// A turn's end. `consumed` lists the user messages it read (`user_message_uuids`), as the CLI does for messages
+  /// sent with a uuid.
+  static func result(
+    error: Bool = false, terminal: String = "completed", status: Int? = nil, consumed: [UUID]? = nil
+  ) -> JSONValue {
     var result: [String: JSONValue] = [
       "type": "result", "subtype": error ? "error_during_execution" : "success", "is_error": .bool(error),
       "terminal_reason": .string(terminal),
     ]
     if let status { result["api_error_status"] = .number(Double(status)) }
+    if let consumed {
+      result["user_message_uuids"] = .array(consumed.map { .string($0.uuidString.lowercased()) })
+      result["user_message_uuid"] = consumed.last.map { .string($0.uuidString.lowercased()) } ?? .null
+    }
     return .object(result)
   }
 
@@ -178,10 +186,10 @@ final class Launches: Sendable {
 
   func brain(
     host: any ToolHost = TestHost(), model: String = "claude-opus-5-5", startTimeout: Duration = .seconds(5),
-    grace: Duration = .milliseconds(200)
+    grace: Duration = .milliseconds(200), steerWait: Duration = .seconds(5)
   ) -> ClaudeCodeBrain {
     let configuration = ClaudeCodeBrain.Configuration(
-      model: model, startTimeout: startTimeout, interruptGrace: grace)
+      model: model, startTimeout: startTimeout, interruptGrace: grace, steerWait: steerWait)
     return ClaudeCodeBrain(configuration: configuration, host: host, systemPromptFile: "/tmp/system.md") {
       [self] arguments in
       let fake = FakeClaude(script: script)

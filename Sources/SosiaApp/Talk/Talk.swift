@@ -49,7 +49,11 @@ final class Talk {
     let stop = tools.stop
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
-      timingLog: TimingLog(folder: ActionLog.standardFolder()), onTurn: { stop.resume() },
+      timingLog: TimingLog(folder: ActionLog.standardFolder()),
+      onTurn: { [host = tools.host] in
+        stop.resume()
+        return host.newTurn()
+      },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) })
     tools.presenter.conversation = conversation
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)

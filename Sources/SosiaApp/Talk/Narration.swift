@@ -19,6 +19,13 @@ nonisolated struct Narration: Equatable {
     spaceNeeded = true
   }
 
+  /// The user spoke mid-task (plan 17): what the brain says next answers them, so it is said, not held. Talk held
+  /// from before is dropped; the next tool starts holding again.
+  mutating func steered() {
+    held = ""
+    afterTool = false
+  }
+
   /// Sosia said words of its own, such as a progress line: the brain's next words need a space after them.
   mutating func sosiaSpoke() {
     spaceNeeded = true

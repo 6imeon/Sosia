@@ -65,6 +65,12 @@ nonisolated final class LaunchingBrain: Brain {
     return stream
   }
 
+  /// Only a brain already made can have a turn to steer.
+  func steer(_ input: TurnInput) async -> Bool {
+    guard let ready = state.withLock({ $0.ready }) else { return false }
+    return await ready.steer(input)
+  }
+
   func interrupt() async {
     let ready = state.withLock { state in
       state.stops += 1

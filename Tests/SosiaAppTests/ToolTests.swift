@@ -11,12 +11,12 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreSeventeenToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreEighteenToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "change_marks", "clear_marks",
-        "media", "transcript", "ask_confirm", "screenshot", "click", "type", "key", "scroll",
+        "media", "transcript", "plan", "ask_confirm", "screenshot", "click", "type", "key", "scroll",
       ])
     for spec in ToolSchemas.all {
       #expect(spec.inputSchema["additionalProperties"] == false, "\(spec.name)")
@@ -115,6 +115,7 @@ nonisolated final class Shown: Sendable {
   let changes = Mutex<[[MarkChange]]>([])
   /// What the overlay answers to a change.
   let report = Mutex(MarkReport())
+  let plans = Mutex<[TaskList?]>([])
 }
 
 nonisolated final class Seen: Sendable {
@@ -175,7 +176,8 @@ final class HostRig {
           changeMarks: { changes in
             shown.changes.withLock { $0.append(changes) }
             return shown.report.withLock { $0 }
-          }),
+          },
+          showPlan: { list in shown.plans.withLock { $0.append(list) } }),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
@@ -653,5 +655,164 @@ struct EarlyStartTests {
     _ = await rig.call("ask_confirm", ["summary": "Send it"])
     // Past the gate, the step is the turn's first visible action.
     #expect(rig.seen.all == ["gate", "seen", "ask"])
+  }
+}
+
+// MARK: - The checklist (plan 17)
+
+@Suite struct TaskPlanTests {
+  @Test func aNewListStartsAtItsFirstItem() throws {
+    let plan = try TaskPlan(set: ["Open Mail", "  Write   the subject ", "Send"])
+    #expect(plan.items.map(\.text) == ["Open Mail", "Write the subject", "Send"])
+    #expect(plan.progress == "1/3")
+    #expect(plan.current?.text == "Open Mail")
+    #expect(plan.progressLine == "plan 1/3, now: \"Open Mail\"")
+    #expect(plan.render() == "plan, on 1/3:\n1. [now] Open Mail\n2. [ ] Write the subject\n3. [ ] Send")
+  }
+
+  @Test func changesUseTheNumbersFromBeforeTheCall() throws {
+    var plan = try TaskPlan(set: ["A", "B", "C", "D"])
+    try plan.apply([
+      .done(1), .remove(2), .add("B2", after: 2), .add("B3", after: 2), .rewrite(3, "C!"), .add("E", after: nil),
+    ])
+    #expect(plan.items.map(\.text) == ["A", "B2", "B3", "C!", "D", "E"])
+    #expect(plan.items.map(\.state) == [.done, .todo, .todo, .todo, .todo, .todo])
+    #expect(plan.current?.text == "B2")
+    #expect(plan.progress == "2/6")
+  }
+
+  @Test func oneBadChangeChangesNothing() throws {
+    var plan = try TaskPlan(set: ["A", "B"])
+    #expect(throws: TaskPlan.Bad.self) { try plan.apply([.done(1), .done(9)]) }
+    #expect(throws: TaskPlan.Bad.self) { try plan.apply([.remove(1), .done(1)]) }
+    #expect(throws: TaskPlan.Bad.self) { try plan.apply([.rewrite(1, "   ")]) }
+    #expect(throws: TaskPlan.Bad.self) { try plan.apply([]) }
+    #expect(plan.items.map(\.state) == [.todo, .todo])
+  }
+
+  @Test func itHoldsTwelveShortItems() throws {
+    #expect(throws: TaskPlan.Bad.self) { try TaskPlan(set: (1...13).map { "Step \($0)" }) }
+    #expect(throws: TaskPlan.Bad.self) { try TaskPlan(set: [String(repeating: "a", count: 81)]) }
+    #expect(throws: TaskPlan.Bad.self) { try TaskPlan(set: []) }
+    var plan = try TaskPlan(set: (1...12).map { "Step \($0)" })
+    #expect(throws: TaskPlan.Bad.self) { try plan.apply([.add("One more", after: nil)]) }
+    try plan.apply([.remove(12), .add("Last", after: nil)])
+    #expect(plan.items.last?.text == "Last")
+  }
+
+  @Test func theTagCountsToTheCurrentItemWhenItemsAreTickedOutOfOrder() throws {
+    var plan = try TaskPlan(set: ["A", "B", "C", "D"])
+    try plan.apply([.done(2), .skip(3)])
+    #expect(plan.current?.text == "A")
+    #expect(plan.progress == "1/3")
+    try plan.apply([.done(1)])
+    #expect(plan.current?.text == "D")
+    #expect(plan.progress == "3/3")
+  }
+
+  @Test func anAddAfterAnItemGoesBeforeOnesAddedAtTheEnd() throws {
+    var plan = try TaskPlan(set: ["A", "B"])
+    try plan.apply([.add("X", after: nil), .add("Y", after: 2)])
+    #expect(plan.items.map(\.text) == ["A", "B", "Y", "X"])
+  }
+
+  @Test func aChangeIsBuiltFromTheToolsParts() throws {
+    #expect(try TaskPlan.Change(.done, item: 2, text: nil) == .done(2))
+    #expect(try TaskPlan.Change(.add, item: nil, text: "E") == .add("E", after: nil))
+    #expect(throws: TaskPlan.Bad.self) { try TaskPlan.Change(.rewrite, item: 1, text: nil) }
+    #expect(throws: TaskPlan.Bad.self) { try TaskPlan.Change(.skip, item: nil, text: nil) }
+  }
+
+  @Test func skippedItemsDontCountAndAllDoneIsFinished() throws {
+    var plan = try TaskPlan(set: ["A", "B", "C"])
+    try plan.apply([.done(1), .skip(2)])
+    #expect(plan.progress == "2/2")
+    #expect(plan.current?.text == "C")
+    #expect(plan.overlayList.items.map(\.mark) == [.done, .skipped, .now])
+    try plan.apply([.done(3)])
+    #expect(plan.isFinished)
+    #expect(plan.progress == nil)
+    #expect(plan.progressLine == nil)
+    #expect(plan.render().hasPrefix("plan: every item is done or skipped"))
+  }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct PlanToolTests {
+  @Test func setChangeAndFinishAPlan() async {
+    let rig = HostRig(answer: .confirmed)
+    let set = await rig.call("plan", ["set": ["Open Mail", "Write the subject", "Send"]])
+    #expect(set.isError == false)
+    #expect(set.firstText?.hasPrefix("plan, on 1/3:") == true)
+    #expect(rig.shown.plans.withLock { $0.last??.current } == "Open Mail")
+    // Every acting step's result ends with where the plan is.
+    let acted = rig.host.withPlanLine(.text("ok"))
+    #expect(acted.content.last == .text("plan 1/3, now: \"Open Mail\""))
+
+    let changed = await rig.call(
+      "plan",
+      ["changes": [["change": "done", "item": 1], ["change": "rewrite", "item": 2, "text": "Subject: Lunch"]]])
+    #expect(changed.firstText?.contains("2. [now] Subject: Lunch") == true)
+    #expect(rig.host.withPlanLine(.text("ok")).content.last == .text("plan 2/3, now: \"Subject: Lunch\""))
+
+    let done = await rig.call("plan", ["changes": [["change": "done", "item": 2], ["change": "done", "item": 3]]])
+    #expect(done.firstText?.hasPrefix("plan: every item is done or skipped") == true)
+    #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
+    #expect(rig.host.withPlanLine(.text("ok")).content == [.text("ok")])
+  }
+
+  @Test func badCallsSayWhy() async {
+    let rig = HostRig(answer: .confirmed)
+    let none = await rig.call("plan", ["changes": [["change": "done", "item": 1]]])
+    #expect(none.isError)
+    #expect(none.firstText?.hasPrefix("no_plan") == true)
+    #expect(await rig.call("plan", [:]).isError)
+    #expect(await rig.call("plan", ["set": ["A"], "clear": true]).isError)
+    _ = await rig.call("plan", ["set": ["A", "B"]])
+    #expect(await rig.call("plan", ["changes": [["change": "rewrite", "item": 1]]]).isError)
+    #expect(await rig.call("plan", ["changes": [["change": "add"]]]).isError)
+    #expect(await rig.call("plan", ["changes": [["item": 1]]]).isError)
+    // The list is as it was.
+    #expect(rig.shown.plans.withLock { $0.last??.items.count } == 2)
+  }
+
+  @Test func itRunsBeforeTheTurnIsConfirmedAndGoesWithTheSession() async {
+    let rig = HostRig(answer: .confirmed, confirmed: { false })
+    #expect(await rig.call("plan", ["set": ["A"]]).isError == false)
+    #expect(!rig.seen.all.contains("gate"))
+    await rig.host.sleep()
+    #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
+    #expect(rig.host.withPlanLine(.text("ok")).content == [.text("ok")])
+  }
+
+  @Test func anActingStepsResultEndsWithThePlanLine() async {
+    let rig = HostRig(answer: .confirmed)
+    _ = await rig.call("plan", ["set": ["Select all", "Copy"]])
+    let result = await rig.call("key", ["keys": "cmd+a"])
+    #expect(result.content.last == .text("plan 1/2, now: \"Select all\""))
+  }
+
+  @Test func aListLeftFromAnEarlierTurnIsHiddenUntilTheModelTakesItUp() async throws {
+    let rig = HostRig(answer: .confirmed)
+    #expect(rig.host.newTurn() == nil)
+    _ = await rig.call("plan", ["set": ["A", "B"]])
+    let note = try #require(rig.host.newTurn())
+    #expect(note.contains("1. [now] A"))
+    // Hidden, and not on results, for a turn that may be about something else.
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
+    #expect(rig.host.withPlanLine(.text("ok")).content == [.text("ok")])
+    // The model carries on with it.
+    _ = await rig.call("plan", ["changes": [["change": "done", "item": 1]]])
+    #expect(rig.shown.plans.withLock { $0.last??.current } == "B")
+    #expect(rig.host.withPlanLine(.text("ok")).content.last == .text("plan 2/2, now: \"B\""))
+  }
+
+  @Test func clearDropsIt() async {
+    let rig = HostRig(answer: .confirmed)
+    _ = await rig.call("plan", ["set": ["A"]])
+    #expect(await rig.call("plan", ["clear": true]).firstText == "ok: the plan is cleared")
+    #expect(rig.shown.plans.withLock { $0.last } == .some(nil))
   }
 }
