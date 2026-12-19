@@ -144,7 +144,7 @@ final class HostRig {
   init(
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
     confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting(),
-    replies: ReplyModeSetting = ReplyModeSetting()
+    replies: ReplyModeSetting = ReplyModeSetting(), approvals: Approvals = .strict, recentWords: String = ""
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -185,7 +185,8 @@ final class HostRig {
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
-        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies))
+        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
+        recentWords: { recentWords }))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {
@@ -213,6 +214,40 @@ struct ToolHostTests {
     let no = HostRig(answer: .cancelled)
     let cancelled = await no.call("ask_confirm", ["summary": "Delete the file", "risk": "delete"])
     #expect(cancelled.firstText?.hasPrefix("cancelled_by_user") == true)
+  }
+
+  /// Without an action, the model's own label can't be checked, so the row always shows (plan 23's review).
+  @Test func askConfirmWithoutAnActionAlwaysAsks() async {
+    var all = Approvals.standard
+    all[.messages] = .justDoIt
+    let rig = HostRig(answer: .cancelled, approvals: all, recentWords: "send Sam a message saying hi")
+    let sent = await rig.call("ask_confirm", ["summary": "Send the reply to Sam", "risk": "send"])
+    #expect(sent.firstText?.hasPrefix("cancelled_by_user") == true)
+    let paid = await rig.call("ask_confirm", ["summary": "Pay £5", "risk": "pay"])
+    #expect(paid.firstText?.hasPrefix("cancelled_by_user") == true)
+    let ran = await rig.call("ask_confirm", ["summary": "Run the tests", "risk": "command"])
+    #expect(ran.firstText?.hasPrefix("cancelled_by_user") == true)
+    #expect(rig.asked.list.withLock { $0.map(\.button) } == ["Send", "Pay", "Run"])
+  }
+
+  @Test func theTurnsNoteNamesTheKindsLetThroughAndAsksForTheAction() {
+    #expect(SosiaToolHost.approvalsNote(.strict) == nil)
+    let note = SosiaToolHost.approvalsNote(.standard) ?? ""
+    #expect(note.contains("sending messages and email (when they asked for it"))
+    #expect(note.contains("always with the exact action"))
+    #expect(!note.contains("posting"))
+    #expect(!note.contains("terminal"))
+    var all = Approvals.standard
+    all[.deleting] = .justDoIt
+    #expect(SosiaToolHost.approvalsNote(all)?.contains("deleting and clearing (always)") == true)
+    #expect(HostRig(answer: .confirmed, approvals: .standard).host.newTurn()?.hasPrefix("Approvals:") == true)
+    #expect(HostRig(answer: .confirmed).host.newTurn() == nil)
+  }
+
+  @Test func theSchemaListsTheRisksTheHostKnows() {
+    let spec = ToolSchemas.all.first { $0.name == "ask_confirm" }
+    let listed = spec?.inputSchema["properties"]?["risk"]?["enum"]?.array?.compactMap(\.string)
+    #expect(listed == SosiaToolHost.confirmRisks.map(\.key))
   }
 
   @Test func nothingIsAskedAfterStopUntilTheNextTurn() async {
@@ -588,6 +623,36 @@ struct ConfirmConversationTests {
     await rig.conversation.confirm(pending: nil)
     await rig.until("back to work") { rig.phases.last != .waiting }
     await rig.close()
+  }
+
+  @Test func recentWordsAreThisTurnAndTheOneBefore() {
+    let heard = SpokenWords()
+    heard.add("open Mail")
+    heard.add("text Sam")
+    heard.add("and say hi", newTurn: false)
+    #expect(heard.recent == "open Mail\ntext Sam\nand say hi")
+    heard.add("now quit it")
+    #expect(heard.recent == "text Sam\nand say hi\nnow quit it")
+    #expect(heard.all == "open Mail\ntext Sam\nand say hi\nnow quit it")
+    heard.clear()
+    #expect(heard.recent.isEmpty)
+  }
+
+  /// From what was heard to the rules: two turns back counts, three doesn't (plan 23's review).
+  @Test func theTwoTurnWindowReachesTheRules() {
+    let heard = SpokenWords()
+    let send = ProposedAction(
+      .element(verb: "press"),
+      target: TargetFacts(bundleID: "com.apple.mail", appName: "Mail", role: "AXButton", label: "Send"),
+      because: .user)
+    func verdict() -> RiskVerdict {
+      RiskRules.evaluate(send, SafetyContext(approvals: .standard, recentWords: heard.recent))
+    }
+    heard.add("email Sam")
+    heard.add("say I'm running late")
+    #expect(verdict() == .allow)
+    heard.add("and what's the weather")
+    #expect(verdict() != .allow)
   }
 
   @Test func sleepForgetsWhatWasSaid() async {

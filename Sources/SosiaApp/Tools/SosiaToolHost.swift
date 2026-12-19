@@ -72,6 +72,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var pace = PaceSetting()
     /// Spoken or on-screen replies (plan 19): the `replies` tool sets it when the user asks.
     var replies = ReplyModeSetting()
+    /// Which kinds of step the owner lets through (plan 23). Every kind asks unless the caller says otherwise.
+    var approvals = ApprovalsSetting()
+    /// What the user said in this turn and the one before, for "Ask when risky".
+    var recentWords: @Sendable () -> String = { "" }
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -1060,14 +1064,17 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
   /// exact step (ask_confirm with an action), so a confirm verdict doesn't ask again; a block still blocks.
   func perform(_ step: Step, approved: Bool) async -> ToolResult {
-    let verdict = RiskRules.evaluate(
-      ProposedAction(step.kind, target: step.facts, because: step.because), safetyContext())
+    let action = ProposedAction(step.kind, target: step.facts, because: step.because)
+    let context = safetyContext()
+    let verdict = RiskRules.evaluate(action, context)
     // Stopped, or the user took over: nothing more until their next turn.
     if let halt = parts.stop.halted {
       await log(step, verdict, confirm: nil, result: halt == .stopped ? "stopped" : "pause_by_user")
       return .notDone(halt.words)
     }
-    var confirm: String?
+    // The log says when only the owner's settings let a step through, so a step that went without asking can be
+    // traced to them.
+    var confirm: String? = RiskRules.allowedOnlyBySettings(action, verdict, context) ? Self.bySettings : nil
     // Stop or a takeover while the pointer moves or the question waits ends the step, even if a new turn or wake
     // has lifted the halt by then.
     let mark = parts.stop.mark()
@@ -1209,9 +1216,28 @@ nonisolated final class SosiaToolHost: ToolHost {
       state.planCarried = true
       return plan
     }
-    guard let left else { return nil }
-    Task { await showPlan() }
-    return left.carriedNote
+    if left != nil { Task { await showPlan() } }
+    let notes = [left?.carriedNote, Self.approvalsNote(parts.approvals.current)].compactMap { $0 }
+    return notes.isEmpty ? nil : notes.joined(separator: "\n")
+  }
+
+  /// What the log's `confirm` says when the owner's settings let a step through.
+  static let bySettings = "allowed_by_settings"
+
+  /// The turn's note on approvals (plan 23): which kinds go without a question, and how. Nil when every kind
+  /// asks, as system.md already says.
+  nonisolated static func approvalsNote(_ approvals: Approvals) -> String? {
+    let relaxed = approvals.relaxed
+    guard !relaxed.isEmpty else { return nil }
+    let kinds = relaxed.map { kind, level in
+      kind.title.lowercased()
+        + (level == .justDoIt ? " (always)" : " (when they asked for it in this turn or the last)")
+    }
+    return "Approvals: the user lets these kinds of step go without a question: " + kinds.joined(separator: "; ")
+      + ". For these, still call ask_confirm, always with the exact action: Sosia checks the real step and, when "
+      + "the settings allow it, runs it at once without asking. Without an action, ask_confirm always asks. Money, "
+      + "installs, permissions, settings, opening files and links, and steps whose reason came from the screen "
+      + "always ask."
   }
 
   /// An acting step's result, ending with the item the plan is on, so the model keeps its place, and with a change
@@ -1225,24 +1251,42 @@ nonisolated final class SosiaToolHost: ToolHost {
     return result
   }
 
+  /// The `risk` values `ask_confirm` takes, with the kind of step each names (plan 23). The rest always ask. The
+  /// tool's schema lists them from here.
+  nonisolated static let confirmRisks: KeyValuePairs<String, ApprovalKind?> = [
+    "send": .messages, "post": .posting, "submit": .posting, "delete": .deleting, "agree": .agreeing,
+    "quit": .closing, "command": .terminal, "pay": nil, "install": nil, "settings": nil, "other": nil,
+  ]
+
   /// The model's own confirm (research §7.3). With an action, Return runs exactly that action and nothing else.
+  /// No row shows only when the owner's settings let the named kind through and the rules, judging the real step,
+  /// see a risk that the settings alone let through (plan 23). Without an action, it always asks: the model's own
+  /// label can't be checked.
   private func askConfirm(_ args: ToolArgs) async throws -> ToolResult {
     let summary = try args.requiredString("summary")
-    let risk =
-      try args.choice("risk", from: ["send", "delete", "pay", "submit", "install", "settings", "other"]) ?? "other"
-    var button = risk == "other" ? "Go ahead" : risk.capitalized
+    let risk = try args.choice("risk", from: Set(Self.confirmRisks.map(\.key))) ?? "other"
+    let kind = Self.confirmRisks.first { $0.key == risk }?.value ?? nil
+    var button = risk == "other" ? "Go ahead" : risk == "command" ? "Run" : risk.capitalized
     var shown = String(summary.prefix(120))
     var step: Step?
+    let context = safetyContext()
+    let labelLetThrough = kind.map { !context.asks($0) } ?? false
     if let action = try args.object("action") {
       let (tool, arguments) = try Self.confirmable(action)
       guard let names = ToolSchemas.argumentNames[tool] else { throw Failure("bad_args: unknown action.tool") }
       let inner = try await self.step(tool, try ToolArgs(arguments, known: names))
       // A step the rules block is never offered.
       let verdict = RiskRules.evaluate(
-        ProposedAction(inner.kind, target: inner.facts, because: inner.because), safetyContext())
+        ProposedAction(inner.kind, target: inner.facts, because: inner.because), context)
       if case .block(let reason) = verdict {
         await log(inner, verdict, confirm: nil, result: "blocked")
         return .error("blocked: \(reason)")
+      }
+      // The settings let this kind through, and the rules see the real step as a kind they let through too. The
+      // step's own log line says the settings allowed it.
+      let action = ProposedAction(inner.kind, target: inner.facts, because: inner.because)
+      if labelLetThrough, RiskRules.allowedOnlyBySettings(action, verdict, context) {
+        return withNotes(await perform(inner, approved: false))
       }
       if case .confirm(_, let ruleButton, _) = verdict { button = ruleButton }
       // The row says what Return will really do, not what the model says it will.
@@ -1299,7 +1343,8 @@ nonisolated final class SosiaToolHost: ToolHost {
   private func safetyContext() -> SafetyContext {
     SafetyContext(
       secureInputOn: IsSecureEventInputEnabled(), excluded: parts.excluded(), userWords: parts.userWords(),
-      screenText: state.withLock { $0.screenText }, turnConfirmed: true)
+      screenText: state.withLock { $0.screenText }, turnConfirmed: true, approvals: parts.approvals.current,
+      recentWords: parts.recentWords())
   }
 
   private func log(

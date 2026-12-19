@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import Overlay
+import Safety
 import Speaker
 import SwiftUI
 
@@ -21,6 +22,8 @@ final class SettingsModel {
   private let showTranscript: (Bool) -> Void
   /// Shows the orb in its new colour at once.
   private let showColour: (OrbColour) -> Void
+  /// Hands the new approval choices to the tools at once.
+  private let useApprovals: (Approvals) -> Void
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
@@ -63,6 +66,15 @@ final class SettingsModel {
     }
   }
 
+  /// Which kinds of step ask first (plan 23): saved and used from the next step.
+  var approvals: Approvals {
+    didSet {
+      guard approvals != oldValue else { return }
+      store.settings.approvals = approvals
+      useApprovals(approvals)
+    }
+  }
+
   /// The transcript box under the island. The menu and the model switch it too, so `refresh` reads it again.
   private(set) var transcript: Bool
 
@@ -80,7 +92,8 @@ final class SettingsModel {
     checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
     transcript showTranscript: @escaping (Bool) -> Void = { _ in },
-    colour showColour: @escaping (OrbColour) -> Void = { _ in }
+    colour showColour: @escaping (OrbColour) -> Void = { _ in },
+    approvals useApprovals: @escaping (Approvals) -> Void = { _ in }
   ) {
     self.store = store
     self.keys = keys
@@ -90,6 +103,7 @@ final class SettingsModel {
     self.changed = changed
     self.showTranscript = showTranscript
     self.showColour = showColour
+    self.useApprovals = useApprovals
     let settings = store.settings
     brain = settings.brain
     model = settings.model
@@ -99,6 +113,7 @@ final class SettingsModel {
     pace = settings.pace
     replies = settings.replies
     orbColour = settings.orbColour
+    approvals = settings.approvals
     transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
@@ -302,6 +317,18 @@ struct SettingsView: View {
           .font(.footnote).foregroundStyle(.secondary)
       }
 
+      Section("Approvals") {
+        ForEach(ApprovalKind.allCases, id: \.self) { kind in
+          Picker(kind.title, selection: $model.approvals[kind]) {
+            ForEach(kind.levels, id: \.self) { Text($0.title).tag($0) }
+          }
+        }
+        Text(
+          "Ask when risky goes ahead when you asked for that kind of step in what you just said. It can't tell a new recipient, a group chat or an attachment. Paying and booking, installing, permissions, System Settings, opening files and links, anything suggested by the screen, and addresses or amounts you didn't say always ask. You approve with Return or a click, never by voice."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
+      }
+
       Section("Pace") {
         Picker("Pace", selection: $model.pace) {
           ForEach(Pace.allCases, id: \.self) { Text($0.name).tag($0) }
@@ -381,18 +408,21 @@ final class SettingsWindow {
   private let changed: () -> Void
   private let transcript: (Bool) -> Void
   private let colour: (OrbColour) -> Void
+  private let approvals: (Approvals) -> Void
   private var window: NSWindow?
   private var model: SettingsModel?
 
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
-    transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void
+    transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
+    approvals: @escaping (Approvals) -> Void
   ) {
     self.store = store
     self.shortcut = shortcut
     self.changed = changed
     self.transcript = transcript
     self.colour = colour
+    self.approvals = approvals
   }
 
   /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
@@ -411,7 +441,8 @@ final class SettingsWindow {
 
   private func make() -> NSWindow {
     let model = SettingsModel(
-      store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour)
+      store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
+      approvals: approvals)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

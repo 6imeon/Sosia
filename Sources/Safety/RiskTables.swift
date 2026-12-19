@@ -2,38 +2,51 @@
 // and extend. Words are matched whole and case-insensitively against every name a target has.
 
 public enum RiskTables {
-  /// One-word labels that mean an irreversible step.
-  public static let words: Set<String> = [
-    // Sending and posting.
-    "send", "post", "publish", "tweet", "share", "submit", "comment",
-    // Deleting.
-    "delete", "remove", "erase", "trash", "discard", "overwrite", "replace", "reset", "revoke",
-    // Money.
-    "pay", "buy", "purchase", "checkout", "subscribe", "donate", "transfer", "tip", "book",
-    // Agreeing.
-    "confirm", "approve", "accept", "agree", "allow", "grant",
-    // The system.
-    "install", "uninstall", "restart", "deactivate", "unsubscribe",
+  /// Labels that mean an irreversible step the owner's settings may let through, by kind (plan 23). Words, and
+  /// phrases as lower-case words with spaces.
+  public static let byKind: [ApprovalKind: Set<String>] = [
+    .messages: ["send"],
+    .posting: ["post", "publish", "tweet", "share", "submit", "comment"],
+    .deleting: [
+      "delete", "remove", "erase", "trash", "discard", "overwrite", "replace", "reset", "move to bin",
+      "move to trash", "empty bin", "empty trash", "dont save", "clear all",
+    ],
+    .agreeing: ["confirm", "approve", "accept", "agree", "turn on", "turn off"],
+    .closing: ["log out", "sign out", "force quit"],
   ]
 
-  /// Several-word labels, as lower-case word sequences.
-  public static let phrases: [[String]] = [
-    ["move", "to", "bin"], ["move", "to", "trash"], ["empty", "bin"], ["empty", "trash"], ["dont", "save"],
-    ["clear", "all"], ["place", "order"], ["order", "now"], ["check", "out"], ["send", "money"],
-    ["update", "now"], ["shut", "down"], ["log", "out"], ["sign", "out"], ["force", "quit"],
-    ["cancel", "subscription"], ["close", "account"], ["always", "allow"], ["turn", "on"], ["turn", "off"],
+  /// Labels that mean an irreversible step that always asks: money, installs, permissions and the whole Mac.
+  public static let alwaysAsk: Set<String> = [
+    "pay", "buy", "purchase", "checkout", "subscribe", "donate", "transfer", "tip", "book", "place order",
+    "order now", "check out", "send money", "cancel subscription", "close account", "unsubscribe", "deactivate",
+    "install", "uninstall", "update now", "allow", "grant", "always allow", "revoke", "restart", "shut down",
   ]
 
-  /// Shortcuts that send, delete or quit.
-  public static let keys: [KeyChord: String] = [
-    KeyChord("return", [.cmd]): "Send",
-    KeyChord("d", [.cmd, .shift]): "Send",
-    KeyChord("delete", [.cmd]): "Delete",
-    KeyChord("delete", [.cmd, .shift]): "Empty Bin",
-    KeyChord("delete", [.cmd, .alt, .shift]): "Empty Bin",
-    KeyChord("q", [.cmd]): "Quit",
-    KeyChord("q", [.cmd, .shift]): "Log Out",
-    KeyChord("escape", [.cmd, .alt]): "Force Quit",
+  /// One-word risky labels.
+  public static let words: Set<String> = allLabels.filter { !$0.contains(" ") }
+
+  /// Several-word risky labels, as lower-case word sequences.
+  public static let phrases: [[String]] = allLabels.filter { $0.contains(" ") }.sorted()
+    .map { $0.split(separator: " ").map(String.init) }
+
+  private static let allLabels: Set<String> = alwaysAsk.union(byKind.values.joined())
+
+  /// The kind of step a risky label is; nil when it always asks.
+  public static func kind(of label: String) -> ApprovalKind? {
+    byKind.first { $0.value.contains(label) }?.key
+  }
+
+  /// Shortcuts that send, delete or quit: the confirm row's button, and the kind (nil: always asks).
+  public static let keys: [KeyChord: (button: String, kind: ApprovalKind?)] = [
+    KeyChord("return", [.cmd]): ("Send", .messages),
+    KeyChord("d", [.cmd, .shift]): ("Send", .messages),
+    KeyChord("delete", [.cmd]): ("Delete", .deleting),
+    KeyChord("delete", [.cmd, .shift]): ("Empty Bin", .deleting),
+    KeyChord("delete", [.cmd, .alt, .shift]): ("Empty Bin", .deleting),
+    KeyChord("q", [.cmd]): ("Quit", .closing),
+    // Logs out of the Mac, not one app.
+    KeyChord("q", [.cmd, .shift]): ("Log Out", nil),
+    KeyChord("escape", [.cmd, .alt]): ("Force Quit", .closing),
   ]
 
   /// Apps where Return in the message field sends.

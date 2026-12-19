@@ -60,41 +60,55 @@ public enum RiskRules {
     if let bundle = target.bundleID, RiskTables.settingsApps.contains(bundle), changesSetting(action) {
       return .confirm(summary: summary, button: button(action), reason: "it changes a setting")
     }
-    if action.kind.activates, let word = riskyWord(in: target) {
+    // From here on, each rule names its kinds of step, and the owner's settings may let those kinds through
+    // (plan 23). The rules above always ask, and so does every risky step in System Settings (SPEC §11).
+    var context = context
+    if touched.contains(where: { RiskTables.settingsApps.contains($0.bundleID ?? "") }) {
+      context.approvals = .strict
+    }
+    if action.kind.activates, let word = riskyWord(in: target), asks(about: riskyWords(in: target.names), context) {
       return .confirm(summary: summary, button: buttonTitle(target, word), reason: "\(word) can't be undone")
     }
 
     switch action.kind {
     case .element("confirm") where target.isTextEntry:
       // AXConfirm on a field is Return.
-      if let reason = returnRisk(target) {
-        return .confirm(summary: "Press Return\(place)", button: returnButton(target), reason: reason)
+      if let risk = returnRisk(target), context.asks(risk.kinds) {
+        return .confirm(summary: "Press Return\(place)", button: returnButton(target), reason: risk.reason)
       }
     case .menu(let path):
-      if let last = path.last, let word = riskyWord(in: [last]) {
+      if let last = path.last, let word = riskyWord(in: [last]), asks(about: riskyWords(in: [last]), context) {
         return .confirm(summary: summary, button: last, reason: "\(word) can't be undone")
       }
     case .drag(let to):
-      if let word = riskyWord(in: target) ?? riskyWord(in: to) {
+      let found = riskyWords(in: target.names + to.names)
+      if let word = found.first, asks(about: found, context) {
         return .confirm(summary: summary, button: "Drag", reason: "\(word) can't be undone")
       }
     case .key(let chord):
-      if let name = RiskTables.keys[chord] {
-        return .confirm(summary: "Press \(chord)\(place)", button: name, reason: "that shortcut can't be undone")
-      }
-      if chord.isReturn, !chord.modifiers.isDisjoint(with: [.cmd, .ctrl, .alt]) {
-        return .confirm(
-          summary: "Press \(chord)\(place)", button: "Send", reason: "Return with a modifier often sends or submits")
-      }
-      if ["delete", "forwarddelete"].contains(chord.key), chord.modifiers.contains(.cmd) {
-        return .confirm(summary: "Press \(chord)\(place)", button: "Delete", reason: "that shortcut deletes")
-      }
-      if chord.isReturn, let reason = returnRisk(target) {
-        return .confirm(summary: "Press Return\(place)", button: returnButton(target), reason: reason)
+      // Each risky key is judged by one rule. Return is judged by what it does where it lands (a command in a
+      // terminal), whatever its modifiers.
+      let landing = chord.isReturn ? returnRisk(target) : nil
+      if let key = RiskTables.keys[chord] {
+        if context.asks(landing?.kinds ?? [key.kind]) {
+          return .confirm(
+            summary: "Press \(chord)\(place)", button: key.button, reason: "that shortcut can't be undone")
+        }
+      } else if chord.isReturn, !chord.modifiers.isDisjoint(with: [.cmd, .ctrl, .alt]) {
+        if context.asks(landing?.kinds ?? [.messages]) {
+          return .confirm(
+            summary: "Press \(chord)\(place)", button: "Send", reason: "Return with a modifier often sends or submits")
+        }
+      } else if ["delete", "forwarddelete"].contains(chord.key), chord.modifiers.contains(.cmd) {
+        if context.asks(.deleting) {
+          return .confirm(summary: "Press \(chord)\(place)", button: "Delete", reason: "that shortcut deletes")
+        }
+      } else if let landing, context.asks(landing.kinds) {
+        return .confirm(summary: "Press Return\(place)", button: returnButton(target), reason: landing.reason)
       }
     case .type(let text), .setValue(let text):
-      if text.contains("\n") || text.contains("\r"), let reason = returnRisk(target) {
-        return .confirm(summary: summary, button: returnButton(target), reason: reason)
+      if text.contains("\n") || text.contains("\r"), let risk = returnRisk(target), context.asks(risk.kinds) {
+        return .confirm(summary: summary, button: returnButton(target), reason: risk.reason)
       }
       if let found = Provenance.fromScreen(text, context) {
         return .confirm(summary: summary, button: "Type", reason: "\(found) is on the screen but you didn't say it")
@@ -264,22 +278,32 @@ public enum RiskRules {
     }
   }
 
-  /// Why Return would do something irreversible here, if it would.
-  private static func returnRisk(_ target: TargetFacts) -> String? {
+  /// Why Return would do something irreversible here, if it would, and every kind of step it could be: what the
+  /// field does, and the default button it would press. A default button whose word has no kind ("Buy") always
+  /// asks.
+  private static func returnRisk(_ target: TargetFacts) -> (reason: String, kinds: [ApprovalKind?])? {
     let bundle = target.bundleID ?? ""
-    if RiskTables.terminals.contains(bundle) { return "Return runs a command" }
-    if RiskTables.terminalPanels.contains(bundle), words(target.label).contains("terminal") {
-      return "Return runs a command"
+    var found: (reason: String, kind: ApprovalKind)?
+    if RiskTables.terminals.contains(bundle) {
+      found = ("Return runs a command", .terminal)
+    } else if RiskTables.terminalPanels.contains(bundle), words(target.label).contains("terminal") {
+      found = ("Return runs a command", .terminal)
+    } else if target.isTextEntry {
+      if RiskTables.returnSends.contains(bundle) {
+        found = ("Return sends the message", .messages)
+      } else if words(target.label).contains("message") {
+        found = ("Return may send the message", .messages)
+      } else if RiskTables.browsers.contains(bundle), !isSearchOrAddress(target) {
+        // A web form's field: Return submits it. Search and address fields only go somewhere.
+        found = ("Return may submit the form", .posting)
+      }
     }
-    if target.isTextEntry {
-      if RiskTables.returnSends.contains(bundle) { return "Return sends the message" }
-      if words(target.label).contains("message") { return "Return may send the message" }
-      // A web form's field: Return submits it. Search and address fields only go somewhere.
-      if RiskTables.browsers.contains(bundle), !isSearchOrAddress(target) { return "Return may submit the form" }
-    }
-    if let label = target.defaultButtonLabel, let word = riskyWord(in: [label]) {
-      return "Return presses \(label) (\(word))"
-    }
+    let label = target.defaultButtonLabel
+    let pressed = label.map { riskyWords(in: [$0]) } ?? []
+    var kinds: [ApprovalKind?] = found.map { [$0.kind] } ?? []
+    kinds += pressed.map(RiskTables.kind(of:))
+    if let found { return (found.reason, kinds) }
+    if let label, let word = pressed.first { return ("Return presses \(label) (\(word))", kinds) }
     return nil
   }
 
@@ -299,12 +323,35 @@ public enum RiskRules {
   }
 
   static func riskyWord(in texts: [String]) -> String? {
+    riskyWords(in: texts).first
+  }
+
+  /// Every risky word and phrase in the texts, phrases first in each: "Confirm & Pay" is both agreeing and money.
+  static func riskyWords(in texts: [String]) -> [String] {
+    var found: [String] = []
     for text in texts {
       let tokens = words(text)
-      for phrase in RiskTables.phrases where contains(tokens, phrase) { return phrase.joined(separator: " ") }
-      if let word = tokens.first(where: RiskTables.words.contains) { return word }
+      for phrase in RiskTables.phrases where contains(tokens, phrase) { found.append(phrase.joined(separator: " ")) }
+      found += tokens.filter(RiskTables.words.contains)
     }
-    return nil
+    return found
+  }
+
+  /// Whether the rules let a step through only because of the owner's settings: with every kind asking, it would
+  /// have asked. The log marks such steps, and `ask_confirm` skips its row only for them.
+  public static func allowedOnlyBySettings(
+    _ action: ProposedAction, _ verdict: RiskVerdict, _ context: SafetyContext
+  ) -> Bool {
+    guard verdict == .allow, context.approvals != .strict else { return false }
+    var strict = context
+    strict.approvals = .strict
+    return evaluate(action, strict) != .allow
+  }
+
+  /// Whether a step whose labels hold these risky words asks: it does if any word always asks, or any word's kind
+  /// isn't let through.
+  private static func asks(about found: [String], _ context: SafetyContext) -> Bool {
+    context.asks(found.map(RiskTables.kind(of:)))
   }
 
   private static func contains(_ tokens: [String], _ phrase: [String]) -> Bool {

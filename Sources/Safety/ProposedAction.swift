@@ -117,16 +117,34 @@ public struct SafetyContext: Sendable, Equatable {
   public var screenText: String
   /// False while early start is still guessing at the turn (SPEC §9.1): only looking is allowed.
   public var turnConfirmed: Bool
+  /// Which kinds of step the owner lets through (plan 23). Strict unless the caller knows the owner's choice.
+  public var approvals: Approvals
+  /// What the user said in this turn and the one before: "Ask when risky" lets a kind through when these ask for
+  /// it.
+  public var recentWords: String
 
   public init(
     secureInputOn: Bool = false, excluded: Set<String> = Exclusions.defaults, userWords: String = "",
-    screenText: String = "", turnConfirmed: Bool = true
+    screenText: String = "", turnConfirmed: Bool = true, approvals: Approvals = .strict, recentWords: String = ""
   ) {
     self.secureInputOn = secureInputOn
     self.excluded = excluded
     self.userWords = userWords
     self.screenText = screenText
     self.turnConfirmed = turnConfirmed
+    self.approvals = approvals
+    self.recentWords = recentWords
+  }
+
+  /// Whether a step of this kind asks first. A step with no kind always does.
+  public func asks(_ kind: ApprovalKind?) -> Bool {
+    guard let kind else { return true }
+    return !approvals.letsThrough(kind, words: recentWords)
+  }
+
+  /// Whether a step that is several kinds at once asks: it does if any one of them would.
+  public func asks(_ kinds: [ApprovalKind?]) -> Bool {
+    kinds.contains { asks($0) }
   }
 }
 

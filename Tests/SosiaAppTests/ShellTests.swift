@@ -2,6 +2,7 @@ import Brain
 import Carbon.HIToolbox
 import Foundation
 import Overlay
+import Safety
 import Testing
 
 @testable import SosiaApp
@@ -162,6 +163,23 @@ struct SettingsTests {
     model.orbColour = .teal
     #expect(shown == [.teal])
     #expect(SettingsStore(defaults: defaults).settings.orbColour == .teal)
+  }
+
+  /// Approvals save, reach the tools at once, and fall back to the defaults when missing or unreadable (plan 23).
+  @Test func approvalsSaveAndFallBack() {
+    let defaults = freshDefaults()
+    #expect(SettingsStore(defaults: defaults).settings.approvals == .standard)
+    var used: [Approvals] = []
+    let model = SettingsModel(
+      store: SettingsStore(defaults: defaults), keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, approvals: { used.append($0) })
+    model.approvals[.messages] = .justDoIt
+    #expect(used.count == 1)
+    #expect(SettingsStore(defaults: defaults).settings.approvals[.messages] == .justDoIt)
+    defaults.set(Data(#"{"effort":"high","approvals":"everything"}"#.utf8), forKey: SettingsStore.key)
+    let settings = SettingsStore(defaults: defaults).settings
+    #expect(settings.effort == "high")
+    #expect(settings.approvals == .standard)
   }
 
   @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {

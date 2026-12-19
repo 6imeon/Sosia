@@ -244,8 +244,10 @@ These are the gaps speechy measured. Being one process with direct audio access 
 
 ### 6.4 Rules carried over from Spark's voice design
 
-- Approvals are never given by voice. A recogniser error must not send an email. Use a key press (Return) or a
-  click.
+- Approvals are never given by voice. Use a key press (Return) or a click. A recogniser error must not approve
+  anything. With "Ask when risky" (plan 23), the owner's words decide whether a step of a kind they let through
+  asks at all, so a mis-heard request word can let such a step go. That is the owner's choice in Settings; every
+  kind can be set back to Always ask.
 - Only one voice speaks. If a sub-task reports, the main voice reads its result.
 - The note that tells the model it is in a voice conversation goes on the user message, not in the system
   prompt, so the prompt cache stays warm.
@@ -358,7 +360,7 @@ Claude Console.
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
 | `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
-| `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step |
+| `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
 ### 7.5 Not doing: speech-to-speech
@@ -489,10 +491,20 @@ Shared rules, whichever look:
 
 This thing can click anything you can. Treat that as the main design problem, not an afterthought.
 
-- **Confirm gate.** Before send, delete, pay, submit, post, install, or changing settings: stop, show a
-  one-line summary beside the control, wait for Return. Two independent triggers: deterministic rules on the
-  target element's role and label ("Send", "Delete", "Pay", "Submit"…), and the model's own `ask_confirm`.
-  Either one stops the action.
+- **Confirm gate.** Before an irreversible step the owner hasn't let through: stop, show a one-line summary
+  beside the control, wait for Return. Two triggers: deterministic rules on the target element's role and labels
+  ("Send", "Delete", "Pay", "Submit"…), and the model's own `ask_confirm`. Either one stops the action. Both
+  follow the owner's settings below; `ask_confirm` skips its question only when it carries the exact action and
+  the rules see that real step as a kind the settings let through.
+- **The owner chooses which steps ask (plan 23).** Settings → Approvals has six kinds: messages, posting,
+  deleting, agreeing, quitting apps and terminal commands. Each is Always ask, Ask when risky (goes ahead when the
+  owner's own words in this turn or the one before asked for that kind of step) or Just do it (not for terminal
+  commands). Posting and terminal commands default to Always ask; the rest to Ask when risky. These always ask,
+  whatever the settings: money (including booking), installs, permissions, restarting or logging out of the Mac,
+  anything in System Settings, opening files and other apps' links, steps whose reason came from the screen, and
+  addresses or amounts that are on the screen but were never said. A step that is two kinds at once asks if
+  either would. The settings decide only *whether* a step asks; when it asks, only Return or a click approves
+  it.
 - **Never by voice.** See 6.4.
 - **Stop is local.** Esc-Esc and the Stop control cut audio, cancel the request and halt the action queue
   without asking the model.

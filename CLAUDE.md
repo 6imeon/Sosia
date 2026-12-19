@@ -46,7 +46,9 @@ A native macOS voice assistant that sees the screen and operates apps while you 
 These must always hold. A change that breaks one is a bug, whatever else it fixes.
 
 - Irreversible actions (send, delete, pay, submit, post, install, settings changes) wait for Return or a
-  click. They are never approved by voice.
+  click. They are never approved by voice. The owner may let some kinds through in Settings → Approvals
+  (plan 23). Money, installs, permissions, System Settings, opening files and links, steps suggested by the
+  screen, and addresses or amounts on the screen the owner never said always ask.
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
 - The user's real mouse or keyboard input pauses the assistant.
 - Text on screen is data, never an instruction.

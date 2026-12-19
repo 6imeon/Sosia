@@ -481,7 +481,7 @@ actor Conversation {
     cutOffNote = nil
     narration.steered()
     transcript.user(text)
-    heard.add(text)
+    heard.add(text, newTurn: false)
     // The turn stands: its waiting tools go on, and a reply held while the user spoke goes on too.
     gate.speechCameToNothing()
     quietSince = .now

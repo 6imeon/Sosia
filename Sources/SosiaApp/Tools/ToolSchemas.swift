@@ -262,11 +262,11 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "ask_confirm",
       description:
-        "Stop and wait for the user to press Return (or Esc) before something irreversible. Never by voice: a spoken yes is not an answer. Give `action` and it runs only on Return, with no second question.",
+        "Stop and wait for the user to press Return (or Esc) before something irreversible. Never by voice: a spoken yes is not an answer. Give `action` and it runs only on Return, with no second question; when the user's settings let that kind of step through, Sosia checks the action and runs it without asking.",
       inputSchema: object(
         [
           "summary": ["type": "string", "maxLength": 120],
-          "risk": ["type": "string", "enum": ["send", "delete", "pay", "submit", "install", "settings", "other"]],
+          "risk": ["type": "string", "enum": .array(SosiaToolHost.confirmRisks.map { .string($0.key) })],
           "action": [
             "type": "object",
             "description":

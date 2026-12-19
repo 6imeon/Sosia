@@ -1,6 +1,7 @@
 import Brain
 import Foundation
 import Overlay
+import Safety
 import Speaker
 
 /// The owner's settings. Defaults live here and only here.
@@ -24,6 +25,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var replies: ReplyMode = .spoken
   /// The orb's colour (plan 22). The edge light, pointer and menu bar icon follow it.
   var orbColour: OrbColour = .blue
+  /// Which kinds of irreversible step ask first (plan 23). Money, installs and the like always ask.
+  var approvals: Approvals = .standard
 
   init() {}
 
@@ -38,7 +41,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour
+    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -60,6 +63,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // As with the pace, a mode this build doesn't know falls back to the default.
     replies = (try? container.decodeIfPresent(ReplyMode.self, forKey: .replies)) ?? defaults.replies
     orbColour = (try? container.decodeIfPresent(OrbColour.self, forKey: .orbColour)) ?? defaults.orbColour
+    // Unknown kinds and levels inside are skipped by `Approvals` itself; a value that isn't a table at all falls
+    // back here.
+    approvals = (try? container.decodeIfPresent(Approvals.self, forKey: .approvals)) ?? defaults.approvals
   }
 }
 

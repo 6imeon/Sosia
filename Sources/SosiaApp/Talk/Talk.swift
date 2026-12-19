@@ -51,7 +51,8 @@ final class Talk {
         overlay.setQuiet(mode == .onScreen)
       }
     }
-    let tools = ToolKit(overlay: overlay, transcript: transcript, replies: replies)
+    let tools = ToolKit(
+      overlay: overlay, transcript: transcript, replies: replies, approvals: ApprovalsSetting(settings.approvals))
     self.tools = tools
     self.replies = replies
     voice = settings.voiceChoice.make()
@@ -92,6 +93,11 @@ final class Talk {
         configuration: configuration, host: host, systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(),
         key: { APIKeyStore.standard.read() })
     }
+  }
+
+  /// The owner changed which steps ask first: it applies from the next step, even mid-task.
+  func setApprovals(_ approvals: Approvals) {
+    tools.approvals.set(approvals)
   }
 
   /// A setting was saved. Asleep, the brain is made again now, warm for the next wake. Awake, the conversation

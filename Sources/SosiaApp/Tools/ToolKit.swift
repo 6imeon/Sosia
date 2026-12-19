@@ -14,12 +14,13 @@ struct ToolKit {
   let gate: TurnGate
   let warmer: AppWarmer
   let pace: PaceSetting
+  let approvals: ApprovalsSetting
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets.
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
-    replies: ReplyModeSetting = ReplyModeSetting()
+    replies: ReplyModeSetting = ReplyModeSetting(), approvals: ApprovalsSetting = ApprovalsSetting()
   ) {
     let gate = TurnGate()
     let pace = PaceSetting { [weak overlay] setting in
@@ -76,9 +77,11 @@ struct ToolKit {
             if using { Task { @MainActor in presenter.usingPointer() } }
           }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
-        turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies))
+        turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
+        approvals: approvals, recentWords: { heard.recent }))
     self.gate = gate
     self.pace = pace
+    self.approvals = approvals
     warmer = AppWarmer(snapshotter: snapshotter)
     self.stop = stop
     self.heard = heard
