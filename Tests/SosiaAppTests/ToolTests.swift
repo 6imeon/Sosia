@@ -11,12 +11,13 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreNineteenToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentyToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "change_marks", "clear_marks",
-        "media", "transcript", "plan", "pace", "ask_confirm", "screenshot", "click", "type", "key", "scroll",
+        "media", "transcript", "plan", "pace", "replies", "ask_confirm", "screenshot", "click", "type", "key",
+        "scroll",
       ])
     for spec in ToolSchemas.all {
       #expect(spec.inputSchema["additionalProperties"] == false, "\(spec.name)")
@@ -140,7 +141,8 @@ final class HostRig {
 
   init(
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
-    confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting()
+    confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting(),
+    replies: ReplyModeSetting = ReplyModeSetting()
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -181,7 +183,7 @@ final class HostRig {
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
-        }, turnSeen: { seen.add("seen") }, pace: pace))
+        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {
@@ -920,5 +922,29 @@ struct PaceToolTests {
     let result = await rig.call("ask_confirm", ["summary": "Send the reply to Sam", "risk": "send"])
     #expect(rig.asked.list.withLock { $0.count } == 1)
     #expect(result.firstText?.hasPrefix("confirmed") == false)
+  }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct ReplyModeToolTests {
+  @Test func theToolSwitchesTheModeAndSavesIt() async {
+    let saved = Mutex<[ReplyMode]>([])
+    let replies = ReplyModeSetting { mode in saved.withLock { $0.append(mode) } }
+    let rig = HostRig(answer: .confirmed, replies: replies)
+    let result = await rig.call("replies", ["mode": "on_screen"])
+    #expect(result.firstText == ReplyMode.onScreen.toolResult)
+    #expect(replies.current == .onScreen)
+    #expect(saved.withLock { $0 } == [.onScreen])
+    #expect(await rig.call("replies", ["mode": "loud"]).isError)
+    #expect(await rig.call("replies", [:]).isError)
+  }
+
+  @Test func aTurnNeverConfirmedLeavesTheModeAlone() async {
+    let replies = ReplyModeSetting()
+    let rig = HostRig(answer: .confirmed, confirmed: { false }, replies: replies)
+    let result = await rig.call("replies", ["mode": "on_screen"])
+    #expect(result.firstText?.hasPrefix("superseded") == true)
+    #expect(replies.current == .spoken)
   }
 }

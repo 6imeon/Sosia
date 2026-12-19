@@ -2,13 +2,20 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's nineteen tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's twenty tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
-// docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md). Every coordinate
-// is in model space: screen points of one display, scaled only on displays over 1,568 points.
+// docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
+// docs/research/text-replies.md). Every coordinate is in model space: screen points of one display, scaled only on
+// displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
   static let id: JSONValue = ["type": "string", "pattern": "^e[0-9]+$"]
+
+  /// A string that must be one of an enum's raw values.
+  static func oneOf<Value: RawRepresentable & CaseIterable>(_: Value.Type) -> JSONValue
+  where Value.RawValue == String {
+    ["type": "string", "enum": .array(Value.allCases.map { .string($0.rawValue) })]
+  }
   static let because: JSONValue = [
     "type": "string", "enum": ["user", "screen"],
     "description":
@@ -201,7 +208,13 @@ nonisolated enum ToolSchemas {
       description:
         "Sets how fast you act: steady, quick or fastest. Only when the user asks for a different speed in their own words; Sosia hears \"faster\" and \"slow down\" itself and tells you. Faster means longer batches and fewer looks, never skipping the look before acting on something new.",
       inputSchema: object(
-        ["pace": ["type": "string", "enum": .array(Pace.allCases.map { .string($0.rawValue) })]], required: ["pace"])),
+        ["pace": oneOf(Pace.self)], required: ["pace"])),
+    ToolSpec(
+      name: "replies",
+      description:
+        "Whether your replies are spoken or shown on screen as a caption. Only when the user asks, such as \"stop talking\", \"just show me\" or \"talk to me again\". It is saved and lasts until changed.",
+      inputSchema: object(
+        ["mode": oneOf(ReplyMode.self)], required: ["mode"])),
     ToolSpec(
       name: "ask_confirm",
       description:

@@ -100,6 +100,18 @@ struct SettingsTests {
     #expect(!settings.welcomed)
     // Nor, before plan 11, `transcript`: the box stays off.
     #expect(!settings.transcript)
+    // Nor, before plan 19, `replies`: Sosia speaks.
+    #expect(settings.replies == .spoken)
+  }
+
+  @Test func aReplyModeThisBuildDoesntKnowFallsBackAndKeepsTheRest() {
+    let defaults = freshDefaults()
+    defaults.set(Data(#"{"effort":"high","replies":"telepathy"}"#.utf8), forKey: SettingsStore.key)
+    let settings = SettingsStore(defaults: defaults).settings
+    #expect(settings.replies == .spoken)
+    #expect(settings.effort == "high")
+    defaults.set(Data(#"{"replies":"on_screen"}"#.utf8), forKey: SettingsStore.key)
+    #expect(SettingsStore(defaults: defaults).settings.replies == .onScreen)
   }
 
   @Test func theTranscriptSwitchSavesOnceAndFollowsChangesMadeElsewhere() {

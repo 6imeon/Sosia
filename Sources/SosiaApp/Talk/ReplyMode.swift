@@ -1,0 +1,72 @@
+import Synchronization
+
+/// How Sosia replies: spoken, or shown on the island without a voice, as Skydive's are (docs/plan/19-text-replies.md;
+/// research text-replies.md §4).
+nonisolated enum ReplyMode: String, CaseIterable, Codable, Sendable {
+  case spoken
+  case onScreen = "on_screen"
+
+  var name: String {
+    switch self {
+    case .spoken: "Spoken"
+    case .onScreen: "On screen"
+    }
+  }
+
+  /// The note on each turn, so the model writes for how its words reach the user.
+  var note: String {
+    switch self {
+    case .spoken: TalkWords.voiceNote
+    case .onScreen: TalkWords.screenNote
+    }
+  }
+
+  /// What the `replies` tool tells the model.
+  var toolResult: String {
+    switch self {
+    case .spoken: "ok: from now on your replies are spoken"
+    case .onScreen: "ok: from now on your replies are shown on screen, not spoken"
+    }
+  }
+
+  /// The island's step while the tool runs.
+  var stepSummary: String {
+    switch self {
+    case .spoken: "Talking again"
+    case .onScreen: "Going quiet"
+    }
+  }
+
+  /// How long a reply shown on screen stays once it is complete, so it can be read: 4 s and 60 ms a character, at
+  /// most 15 s (research §4).
+  static func readingTime(_ text: String) -> Duration {
+    min(.seconds(4) + .milliseconds(60 * text.count), .seconds(15))
+  }
+}
+
+/// The reply mode now, shared by the conversation (the voice, the island's caption, the note) and the `replies` tool.
+/// The tool's change is saved to the settings; a change in the settings window applies from the next wake.
+nonisolated final class ReplyModeSetting: Sendable {
+  private let mode: Mutex<ReplyMode>
+  /// Saves the mode the user asked for (named like `PaceSetting.shown`: what is done with each change).
+  private let saved: @Sendable (ReplyMode) -> Void
+
+  init(_ mode: ReplyMode = .spoken, saved: @escaping @Sendable (ReplyMode) -> Void = { _ in }) {
+    self.mode = Mutex(mode)
+    self.saved = saved
+  }
+
+  var current: ReplyMode { mode.withLock { $0 } }
+
+  /// The user asked for a mode: it applies from the next words, and is saved even if this session already had it,
+  /// since the settings window may have saved another meanwhile.
+  func set(_ new: ReplyMode) {
+    mode.withLock { $0 = new }
+    saved(new)
+  }
+
+  /// Back to the saved mode, on wake, without saving it again.
+  func reset(to new: ReplyMode) {
+    mode.withLock { $0 = new }
+  }
+}

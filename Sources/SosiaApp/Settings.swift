@@ -19,6 +19,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var transcript = false
   /// How fast Sosia acts at each wake (plan 18). "Go faster" changes it until Sosia sleeps.
   var pace: Pace = .steady
+  /// ReplyMode spoken, or shown on the island without a voice (plan 19). The model's `replies` tool saves it too.
+  var replies: ReplyMode = .spoken
 
   init() {}
 
@@ -33,7 +35,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace
+    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -52,6 +54,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // A pace this build doesn't know (renamed or from a newer build) falls back to Steady rather than losing every
     // other setting.
     pace = (try? container.decodeIfPresent(Pace.self, forKey: .pace)) ?? defaults.pace
+    // As with the pace, a mode this build doesn't know falls back to the default.
+    replies = (try? container.decodeIfPresent(ReplyMode.self, forKey: .replies)) ?? defaults.replies
   }
 }
 

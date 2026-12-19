@@ -46,6 +46,11 @@ final class SettingsModel {
     didSet { if pace != oldValue { store.settings.pace = pace } }
   }
 
+  /// Spoken or on-screen replies at each wake. The model's `replies` tool saves it too, so `refresh` reads it again.
+  var replies: ReplyMode {
+    didSet { if replies != oldValue, store.settings.replies != replies { store.settings.replies = replies } }
+  }
+
   /// The transcript box under the island. The menu and the model switch it too, so `refresh` reads it again.
   private(set) var transcript: Bool
 
@@ -78,6 +83,7 @@ final class SettingsModel {
     fast = settings.fast
     voice = settings.voiceChoice
     pace = settings.pace
+    replies = settings.replies
     transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
@@ -113,11 +119,13 @@ final class SettingsModel {
 
   var startAtLogin: Bool { loginState != .off }
 
-  /// Reads again what can change outside the window: the permissions, the login item and the transcript.
+  /// Reads again what can change outside the window: the permissions, the login item, the transcript and the
+  /// reply mode.
   func refresh() {
     permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
     loginState = loginItem.state
     transcript = store.settings.transcript
+    replies = store.settings.replies
   }
 
   /// Shows or hides the transcript box now; the callback saves it.
@@ -240,6 +248,16 @@ struct SettingsView: View {
           Text("Apple").tag(VoiceChoice.apple)
         }
         Text("Applies when Sosia next starts.").font(.footnote).foregroundStyle(.secondary)
+      }
+
+      Section("Replies") {
+        Picker("Replies", selection: $model.replies) {
+          ForEach(ReplyMode.allCases, id: \.self) { Text($0.name).tag($0) }
+        }
+        Text(
+          "On screen, Sosia shows its answers on the island and doesn't speak. Applies from the next wake; say \"stop talking\" or \"talk to me again\" to switch at once."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
       }
 
       Section("Pace") {

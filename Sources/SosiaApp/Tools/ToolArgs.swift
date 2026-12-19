@@ -122,6 +122,14 @@ nonisolated struct ToolArgs {
     return text
   }
 
+  /// A required choice from an enum's raw values, such as a pace or a reply mode.
+  func required<Value: RawRepresentable & CaseIterable>(_ key: String, of _: Value.Type) throws(Bad) -> Value
+  where Value.RawValue == String {
+    guard let text = try choice(key, from: Set(Value.allCases.map(\.rawValue))), let value = Value(rawValue: text)
+    else { throw Bad(words: "bad_args: \(key) is required") }
+    return value
+  }
+
   /// No screen is this far from the origin, in model space: a coordinate past it is a mistake, and too big for the
   /// geometry that follows.
   static let coordinateLimit: Double = 100_000

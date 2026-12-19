@@ -27,8 +27,10 @@ final class Talk {
   /// The tools' own wakes and sleeps, in order, so a late wake can't leave the frame stream running while asleep.
   private var toolsLast: Task<Void, Never>?
   private let overlay: Overlay
-  /// The settings, read at each wake and sleep for the chosen pace.
+  /// The settings, read at each wake and sleep for the chosen pace, and at each wake for the reply mode.
   private let store: SettingsStore
+  /// Spoken or on-screen replies: the conversation and the `replies` tool share it.
+  private let replies: ReplyModeSetting
   /// The user pressed Mute on the island: the listener hears nothing until they press it again or Sosia sleeps.
   private var muted = false
   /// The voices' raw levels for the overlay: the microphone's and Sosia's own.
@@ -42,8 +44,13 @@ final class Talk {
     self.store = store
     let playback = Playback()
     self.overlay = overlay
-    let tools = ToolKit(overlay: overlay, transcript: transcript)
+    // The model's `replies` tool saves its change, as the transcript tool does.
+    let replies = ReplyModeSetting(settings.replies) { mode in
+      Task { @MainActor in store.settings.replies = mode }
+    }
+    let tools = ToolKit(overlay: overlay, transcript: transcript, replies: replies)
     self.tools = tools
+    self.replies = replies
     voice = settings.voiceChoice.make()
     brain = LaunchingBrain { [host = tools.host] in
       try await Self.makeBrain(settings: await store.settings, host: host)
@@ -53,6 +60,7 @@ final class Talk {
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
       timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
+      replies: replies,
       onTurn: { [host = tools.host] in
         stop.resume()
         return host.newTurn()
@@ -138,6 +146,7 @@ final class Talk {
   func wake() {
     wanted = true
     tools.pace.reset(to: store.settings.pace)
+    replies.reset(to: store.settings.replies)
     run { [self] in
       // A sleep may have come while this waited its turn.
       guard wanted else { return }

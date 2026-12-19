@@ -612,7 +612,8 @@ public final class Overlay {
   }
 
   /// VoiceOver hears state changes and questions; not captions, which Sosia is already saying.
-  private func announce(_ text: String) {
+  /// Has VoiceOver say `text`. Also for a reply shown on the island rather than spoken (plan 19).
+  public func announce(_ text: String) {
     guard !text.isEmpty, let view = island?.contentView else { return }
     NSAccessibility.post(
       element: view, notification: .announcementRequested,

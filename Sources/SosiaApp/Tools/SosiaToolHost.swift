@@ -70,6 +70,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var turnSeen: @Sendable () -> Void = {}
     /// How fast steps go (plan 18): the key gap and the settle cap follow it.
     var pace = PaceSetting()
+    /// Spoken or on-screen replies (plan 19): the `replies` tool sets it when the user asks.
+    var replies = ReplyModeSetting()
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -80,11 +82,11 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let marks: Set<String> = [
     "point", "highlight", "draw", "write", "change_marks", "clear_marks", "transcript",
   ]
-  /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks and the
-  /// checklist.
+  /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
+  /// checklist and the pace. The reply mode is saved, so it waits for the turn like a step.
   static let readOnly = looks.union(marks).union(["plan", "pace"])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
-  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace"]
+  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies"]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -191,9 +193,14 @@ nonisolated final class SosiaToolHost: ToolHost {
         await parts.screen.clearMarks()
         return .text("ok")
       case "plan": return try await plan(args)
+      case "replies":
+        let mode = try args.required("mode", of: ReplyMode.self)
+        // After Stop, the setting isn't changed.
+        if let halt = parts.stop.halted { return .notDone(halt.words) }
+        parts.replies.set(mode)
+        return .text(mode.toolResult)
       case "pace":
-        let name = try args.choice("pace", from: Set(Pace.allCases.map(\.rawValue)))
-        guard let pace = name.flatMap(Pace.init(rawValue:)) else { throw Failure("bad_args: pace is required") }
+        let pace = try args.required("pace", of: Pace.self)
         parts.pace.change(.to(pace), tell: false)
         return .text("ok: \(pace.note)")
       case "ask_confirm": return try await askConfirm(args)
@@ -243,6 +250,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "ask_confirm": return "Waiting for you"
     case "plan": return "Planning"
     case "pace": return "Changing pace"
+    case "replies": return args["mode"]?.string.flatMap(ReplyMode.init(rawValue:))?.stepSummary ?? "Changing replies"
     default: return call.name
     }
   }

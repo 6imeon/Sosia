@@ -34,6 +34,8 @@ public actor SpeakQueue {
     }
     let reply: Int
     let part: Part
+    /// Whether its words are said: the mode when the chunk was queued, not when the worker reaches it.
+    var spoken = true
   }
 
   public nonisolated let events: AsyncStream<Event>
@@ -52,6 +54,8 @@ public actor SpeakQueue {
   /// The reply whose `firstAudio` has been sent.
   private var announcedReply = 0
   private var speaking: Task<Bool, Never>?
+  /// False when replies are shown, not spoken (plan 19): words go by without the voice, and sounds still play.
+  private var speaksWords = true
   private var worker: Task<Void, Never>?
 
   public init(voice: any TextToSpeech, playback: Playback) {
@@ -97,6 +101,12 @@ public actor SpeakQueue {
     send(Chunk(reply: reply, part: .sound(cue.samples)))
   }
 
+  /// Whether words are said from here on. Without the voice, each chunk still sends `chunkQueued`, marked where the
+  /// audio queued so far ends, so a reply's words count as heard once any sound before them has played.
+  public func speakWords(_ on: Bool) {
+    speaksWords = on
+  }
+
   /// Stops speaking at once: the chunk being made is cancelled, the rest of the reply is skipped and what's playing
   /// fades out. Text for the interrupted reply is ignored from here on.
   public func interrupt() {
@@ -125,6 +135,8 @@ public actor SpeakQueue {
 
   private func send(_ chunk: Chunk) {
     if worker == nil { worker = Task { await self.run() } }
+    var chunk = chunk
+    chunk.spoken = speaksWords
     chunkSink.yield(chunk)
   }
 
@@ -147,6 +159,10 @@ public actor SpeakQueue {
       }
       let spoken = Speakable.from(text)
       if spoken.isBlank { continue }
+      guard chunk.spoken else {
+        eventSink.yield(.chunkQueued(reply: chunk.reply, text: text, mark: playback.queued))
+        continue
+      }
       let first = spokenReply != chunk.reply
       spokenReply = chunk.reply
       let announce = announcedReply != chunk.reply

@@ -125,8 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     wakeItem?.title = workingShortcut.map { "\(verb) (\($0.display))" } ?? verb
   }
 
-  /// What the conversation shows. What is said goes to the transcript; the island shows notices only, and one stays
-  /// until the user speaks or another replaces it.
+  /// What the conversation shows. What is said goes to the transcript; the island shows notices only (with replies
+  /// on screen, the reply is one), and one stays until the user speaks or another replaces it.
   private func show(_ update: Conversation.Update) {
     // The transcript keeps what was said even as Sosia goes to sleep: the last line's final words, or its drop,
     // come after Stop, and the box shows them again on the next wake.
@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .line, .dropLine: break
     case .phase(let phase, let step): overlay.setPhase(phase, step: step)
     case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
+    case .announce(let text): overlay.announce(text)
     case .idle: session.sleep()
     }
   }
