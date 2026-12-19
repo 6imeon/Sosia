@@ -12,11 +12,11 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentyOneToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentyTwoToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
-        "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "change_marks", "clear_marks",
+        "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "note", "change_marks", "clear_marks",
         "media", "transcript", "plan", "pace", "replies", "diagram", "ask_confirm", "screenshot", "click", "type",
         "key",
         "scroll",
@@ -119,6 +119,7 @@ nonisolated final class Shown: Sendable {
   /// What the overlay answers to a change.
   let report = Mutex(MarkReport())
   let plans = Mutex<[TaskList?]>([])
+  let notes = Mutex<[NoteRequest]>([])
 }
 
 nonisolated final class Seen: Sendable {
@@ -144,7 +145,8 @@ final class HostRig {
   init(
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
     confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting(),
-    replies: ReplyModeSetting = ReplyModeSetting(), approvals: Approvals = .strict, recentWords: String = ""
+    replies: ReplyModeSetting = ReplyModeSetting(), approvals: Approvals = .strict, recentWords: String = "",
+    notes: NotesShown = NotesShown()
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -181,12 +183,16 @@ final class HostRig {
             shown.changes.withLock { $0.append(changes) }
             return shown.report.withLock { $0 }
           },
-          showPlan: { list in shown.plans.withLock { $0.append(list) } }),
+          showPlan: { list in shown.plans.withLock { $0.append(list) } },
+          note: { request in
+            shown.notes.withLock { $0.append(request) }
+            return NotePlaced(frame: CGRect(x: 0, y: 0, width: 100, height: 40), besideAnchor: request.anchor != nil)
+          }),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
-        recentWords: { recentWords }))
+        recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

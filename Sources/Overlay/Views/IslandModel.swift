@@ -64,10 +64,18 @@ final class IslandModel {
   /// you".
   /// What Sosia is doing, after the pace when it isn't Steady.
   var label: String {
-    let doing = phase == .working ? plan?.label ?? step ?? phase.word : phase.word
+    // Quiet, the pill says "Thinking" until the first tool names what Sosia is doing (plan 24).
+    let working = quiet ? "Thinking" : phase.word
+    let doing = phase == .working ? plan?.label ?? step ?? working : phase.word
     guard !doing.isEmpty, let paceTag else { return doing }
     return "\(paceTag) · \(doing)"
   }
+
+  /// The quiet island while nothing waits for Return: the orb alone, and under it a pill with the status, Mute and
+  /// Stop (plan 24, mockup F2).
+  var showsPill: Bool { quiet && ask == nil }
+  /// The pill's words: the label, cut to 24 characters.
+  var status: String { IslandMetrics.cut(label, to: Tokens.Pill.statusLimit) }
 
   /// The words in the card under the island: only when quiet.
   var card: Caption? { quiet ? caption : nil }
@@ -78,9 +86,12 @@ final class IslandModel {
 
   /// The island's own width and height, without the card.
   var width: CGFloat {
-    quiet && ask == nil ? IslandMetrics.quietWidth : IslandMetrics.width(label: label, wide: wide)
+    showsPill
+      ? max(IslandMetrics.pillWidth(status), Tokens.Island.orbColumn) : IslandMetrics.width(label: label, wide: wide)
   }
-  var height: CGFloat { IslandMetrics.height(caption: captionRow, asking: ask != nil) }
+  var height: CGFloat {
+    showsPill ? IslandMetrics.pillIslandHeight : IslandMetrics.height(caption: captionRow, asking: ask != nil)
+  }
 
   /// The card's size, when it shows.
   var cardSize: CGSize? { card.map { IslandMetrics.card($0.text, question: $0.isQuestion) } }
@@ -95,7 +106,9 @@ final class IslandModel {
   /// What can take a click inside the group's frame on screen (AppKit, origin bottom left): the island, and the card
   /// under it. The space round them lets clicks through (plan 22's review).
   func hitRects(in group: CGRect) -> [CGRect] {
-    let island = CGRect(x: group.midX - width / 2, y: group.maxY - height, width: width, height: height)
+    var island = CGRect(x: group.midX - width / 2, y: group.maxY - height, width: width, height: height)
+    // With the pill, the orb above it lets clicks through.
+    if showsPill { island.size.height = Tokens.Pill.height }
     guard let cardSize else { return [island] }
     let card = CGRect(
       x: group.midX - cardSize.width / 2, y: island.minY - Tokens.Island.cardGap - cardSize.height,
@@ -158,9 +171,23 @@ enum IslandMetrics {
     return (padding + row + (asking ? Tokens.Island.askHeight : 0)).rounded(.up)
   }
 
-  /// The quiet island: padding, the orb's column, one gap, and Mute and Stop.
-  static var quietWidth: CGFloat {
-    rowPadding + Tokens.Island.orbColumn + Tokens.Island.gap + buttonsWidth
+  static let pillFont = NSFont.systemFont(ofSize: Tokens.Pill.fontSize, weight: .semibold)
+
+  /// The pill: its padding, the status, and Mute and Stop.
+  static func pillWidth(_ status: String) -> CGFloat {
+    let pill = Tokens.Pill.self
+    return pill.leading + textWidth(status, pillFont) + 2 * pill.spacing + 2 * pill.buttonSize + pill.trailing
+  }
+
+  /// The orb's cell, the gap and the pill, under the island's top padding so the orb doesn't jump.
+  static var pillIslandHeight: CGFloat {
+    Tokens.Island.padding.top + Tokens.Island.orbCell + Tokens.Pill.gap + Tokens.Pill.height
+  }
+
+  /// At most `limit` characters: longer text loses its end to "…".
+  static func cut(_ text: String, to limit: Int) -> String {
+    guard text.count > limit else { return text }
+    return text.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
   }
 
   static let cardFont = NSFont.systemFont(ofSize: Tokens.Card.fontSize, weight: .medium)

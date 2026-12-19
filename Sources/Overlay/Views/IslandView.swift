@@ -44,29 +44,38 @@ struct IslandView: View {
   private var theme: Theme { model.theme }
 
   private var island: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let pill = model.showsPill
+    let padding = Tokens.Island.padding
+    return VStack(alignment: pill ? .center : .leading, spacing: 0) {
       row
       if let ask = model.ask { askRow(ask).transition(.opacity) }
     }
     .padding(
       EdgeInsets(
-        top: Tokens.Island.padding.top, leading: Tokens.Island.padding.left, bottom: Tokens.Island.padding.bottom,
-        trailing: Tokens.Island.padding.right)
+        top: padding.top, leading: pill ? 0 : padding.left, bottom: pill ? 0 : padding.bottom,
+        trailing: pill ? 0 : padding.right)
     )
-    .background(glass)
+    .background {
+      if !pill { glass }
+    }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Sosia")
   }
 
+  /// The row, or with the pill (plan 24) a column: the same children in another layout, so the orb's Metal view
+  /// keeps its place in the view tree as the island changes shape.
   private var row: some View {
-    HStack(spacing: Tokens.Island.gap) {
+    let layout =
+      model.showsPill
+      ? AnyLayout(VStackLayout(spacing: Tokens.Pill.gap)) : AnyLayout(HStackLayout(spacing: Tokens.Island.gap))
+    return layout {
       // The orb's drawable is wider than its cell and spills over the glass: not clipped.
       Color.clear
         .frame(width: Tokens.Island.orbCell, height: Tokens.Island.orbCell)
         .overlay {
           OrbView(surface: orb).frame(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)
         }
-        .frame(width: Tokens.Island.orbColumn)
+        .frame(width: Tokens.Island.orbColumn, height: model.showsPill ? Tokens.Island.orbCell : nil)
         .accessibilityHidden(true)
       // Quiet (plan 22), the row is only the orb and the buttons: the orb's motion says what Sosia is doing, and
       // VoiceOver still hears each change. No spacer: the stack's gap would count twice around it.
@@ -80,9 +89,28 @@ struct IslandView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      buttons
+      if model.showsPill { pillView } else { buttons }
     }
-    .frame(minHeight: Tokens.Island.rowHeight)
+    .frame(minHeight: model.showsPill ? nil : Tokens.Island.rowHeight)
+  }
+
+  /// The status, Mute and Stop in a small glass pill (plan 24, mockup F2).
+  private var pillView: some View {
+    let pill = Tokens.Pill.self
+    return HStack(spacing: pill.spacing) {
+      Text(model.status)
+        // The font `IslandMetrics` measures with, so the pill fits the words.
+        .font(Font(IslandMetrics.pillFont as CTFont))
+        .foregroundStyle(theme.ink.color)
+        .lineLimit(1)
+        .fixedSize()
+      muteButton(size: pill.buttonSize, icon: pill.muteIcon)
+      stopButton(size: pill.buttonSize, icon: pill.stopIcon)
+    }
+    .padding(.leading, pill.leading)
+    .padding(.trailing, pill.trailing)
+    .frame(height: pill.height)
+    .background(glass(radius: pill.radius))
   }
 
   private var stateLine: some View {
@@ -128,30 +156,38 @@ struct IslandView: View {
 
   private var buttons: some View {
     HStack(spacing: Tokens.Island.buttonGap) {
-      Button(action: model.onMute) {
-        Image(systemName: model.muted ? "mic.slash" : "mic")
-          .font(.system(size: 14, weight: .medium))
-          .foregroundStyle(theme.ink.color)
-          .frame(width: Tokens.Island.buttonSize, height: Tokens.Island.buttonSize)
-          .background(Circle().fill(theme.ink.opacity(model.muted ? 0.2 : 0.09).color))
-          .contentShape(Circle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(model.muted ? "Unmute microphone" : "Mute microphone")
-      // A stop icon in a filled circle, the size of Mute (plan 11: the words didn't fit their pill).
-      Button(action: model.onStop) {
-        Image(systemName: "stop.fill")
-          .font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(theme.window.color)
-          .frame(width: Tokens.Island.buttonSize, height: Tokens.Island.buttonSize)
-          .background(Circle().fill(theme.ink.color))
-          .contentShape(Circle())
-      }
-      .buttonStyle(.plain)
-      .help("Stop (Esc twice)")
-      .accessibilityLabel("Stop")
-      .accessibilityHint("Esc twice")
+      muteButton(size: Tokens.Island.buttonSize, icon: 14)
+      stopButton(size: Tokens.Island.buttonSize, icon: 12)
     }
+  }
+
+  private func muteButton(size: CGFloat, icon: CGFloat) -> some View {
+    Button(action: model.onMute) {
+      Image(systemName: model.muted ? "mic.slash" : "mic")
+        .font(.system(size: icon, weight: .medium))
+        .foregroundStyle(theme.ink.color)
+        .frame(width: size, height: size)
+        .background(Circle().fill(theme.ink.opacity(model.muted ? 0.2 : 0.09).color))
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(model.muted ? "Unmute microphone" : "Mute microphone")
+  }
+
+  /// A stop icon in a filled circle, the size of Mute (plan 11: the words didn't fit their pill).
+  private func stopButton(size: CGFloat, icon: CGFloat) -> some View {
+    Button(action: model.onStop) {
+      Image(systemName: "stop.fill")
+        .font(.system(size: icon, weight: .semibold))
+        .foregroundStyle(theme.window.color)
+        .frame(width: size, height: size)
+        .background(Circle().fill(theme.ink.color))
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .help("Stop (Esc twice)")
+    .accessibilityLabel("Stop")
+    .accessibilityHint("Esc twice")
   }
 
   private func askRow(_ ask: ConfirmCard) -> some View {

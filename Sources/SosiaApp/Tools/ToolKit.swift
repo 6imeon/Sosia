@@ -67,7 +67,11 @@ struct ToolKit {
       write: { [weak overlay] writing in overlay?.write(writing) },
       transcript: transcript,
       changeMarks: { [weak overlay] changes in overlay?.changeMarks(changes) ?? MarkReport() },
-      showPlan: { [weak overlay] list in overlay?.setPlan(list) })
+      showPlan: { [weak overlay] list in overlay?.setPlan(list) },
+      note: { [weak overlay] request in overlay?.note(request) })
+    let notes = NotesShown()
+    overlay.onNotesChanged = { shown in notes.set(shown) }
+    overlay.onNoteClosed = { id in notes.closed(id) }
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
@@ -78,7 +82,7 @@ struct ToolKit {
           }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        approvals: approvals, recentWords: { heard.recent }))
+        approvals: approvals, recentWords: { heard.recent }, notes: notes))
     self.gate = gate
     self.pace = pace
     self.approvals = approvals

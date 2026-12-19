@@ -119,6 +119,48 @@ nonisolated enum Tokens {
     static let badgeGap: CGFloat = 10
   }
 
+  /// The pill under the quiet island's orb (plan 24, mockup F2).
+  enum Pill {
+    static let height: CGFloat = 26
+    static let radius: CGFloat = 13
+    /// Between the orb's cell and the pill.
+    static let gap: CGFloat = 5
+    static let leading: CGFloat = 10
+    static let trailing: CGFloat = 3
+    static let spacing: CGFloat = 4
+    static let buttonSize: CGFloat = 20
+    /// Mute's and Stop's icons in the pill.
+    static let muteIcon: CGFloat = 9
+    static let stopIcon: CGFloat = 7
+    static let fontSize: CGFloat = 11.5
+    /// The most characters of status before "…".
+    static let statusLimit = 24
+  }
+
+  /// A note on the screen (plan 24, mockup D).
+  enum ScreenNote {
+    static let fontSize: CGFloat = 17
+    static let lineSpacing: CGFloat = 3
+    /// 14 across, 12 down.
+    static let padding = CGSize(width: 14, height: 12)
+    /// The text's widest: with the padding, a note is at most 360 pt wide.
+    static let maxTextWidth: CGFloat = 332
+    static let radius: CGFloat = 14
+    /// The close button, a circle whose centre sits this far inside the box's top-right corner.
+    static let closeSize: CGFloat = 22
+    static let closeInset: CGFloat = 2
+    /// Room round the box in its panel, for the close button and the shadow.
+    static let margin: CGFloat = 24
+    static let lightFill = RGBA(0xF4F6FA)
+    static let lightInk = RGBA(0x14171F)
+    static let darkFill = RGBA(0x22252E)
+    static let darkInk = RGBA(0xF1F3F8)
+    /// The close button's circle and its mark, the same in both tones.
+    static let closeFill = RGBA(0x2A2E38)
+    static let closeInk = RGBA(0xF1F3F8)
+    static let closeIcon: CGFloat = 9
+  }
+
   enum Edge {
     /// Each strip's depth: more than the widest band (16 pt) plus a pixel.
     static let strip: CGFloat = 20

@@ -5,13 +5,38 @@ import Testing
 
 /// The quiet island, its card and the orb's colour (plan 22).
 @Suite struct QuietIslandTests {
-  @Test func theQuietIslandIsTheOrbAndTwoButtons() {
-    // Padding 11, the orb's 40, a gap of 6, Mute 32, 4, Stop 32.
-    #expect(IslandMetrics.quietWidth == 125)
+  /// Plan 24 (F2): the orb alone, and under it a pill with the status, Mute and Stop.
+  @Test func theQuietIslandIsTheOrbOverAPill() {
     let model = IslandModel()
     model.quiet = true
-    #expect(model.width == 125)
-    #expect(model.height == IslandMetrics.height(caption: false, asking: false))
+    model.phase = .listening
+    #expect(model.showsPill)
+    #expect(model.status == "Listening")
+    // Padding 10 and 3, the words, two gaps of 4, two buttons of 20.
+    #expect(
+      IslandMetrics.pillWidth("Listening") == 10 + IslandMetrics.textWidth("Listening", IslandMetrics.pillFont) + 51)
+    #expect(model.width == IslandMetrics.pillWidth("Listening"))
+    // The top padding 4, the orb's cell 36, the gap 5 and the pill 26.
+    #expect(model.height == 71)
+    // A question brings back the island with its ask row.
+    model.ask = ConfirmCard(summary: "Send it?", button: "Send", frame: nil)
+    #expect(!model.showsPill)
+    #expect(model.height == IslandMetrics.height(caption: false, asking: true))
+  }
+
+  @Test func thePillSaysThinkingUntilATool() {
+    let model = IslandModel()
+    model.quiet = true
+    model.phase = .working
+    #expect(model.status == "Thinking")
+    model.step = "Looking at the board"
+    #expect(model.status == "Looking at the board")
+    model.step = "Reading every review on the page"
+    #expect(model.status.count == 24 && model.status.hasSuffix("…"))
+    // Spoken, the island keeps its usual word.
+    model.quiet = false
+    model.step = nil
+    #expect(model.label == "Working")
   }
 
   @Test func quietWordsGoInACardUnderTheIsland() throws {
@@ -20,11 +45,11 @@ import Testing
     model.caption = Caption(.sosia, "It's 9:14 pm in Tokyo.")
     #expect(model.card != nil)
     #expect(!model.wide)
-    #expect(model.width == 125)
+    let width = model.width
     let card = try #require(model.cardSize)
     let size = model.groupSize
     #expect(size.height == model.height + Tokens.Island.cardGap + card.height)
-    #expect(size.width == max(125, card.width))
+    #expect(size.width == max(width, card.width))
     // Spoken, the same words are the island's caption row: no card.
     model.quiet = false
     #expect(model.card == nil)
@@ -105,7 +130,7 @@ import Testing
     #expect(Theme.night.tinted(.graphite).body.luminance > body.luminance)
   }
 
-  /// Only the island and the card take clicks; the space round them doesn't.
+  /// Only the pill and the card take clicks; the orb and the space round them don't.
   @Test func onlyTheIslandAndTheCardTakeClicks() throws {
     let model = IslandModel()
     model.quiet = true
@@ -115,8 +140,11 @@ import Testing
     let rects = model.hitRects(in: group)
     #expect(rects.count == 2)
     let island = rects[0]
-    #expect(island.width == IslandMetrics.quietWidth && island.maxY == group.maxY)
+    #expect(island.width == model.width && island.height == Tokens.Pill.height)
+    #expect(island.minY == group.maxY - model.height)
     #expect(rects[1].maxY == island.minY - Tokens.Island.cardGap && rects[1].minY == group.minY)
+    // The orb over the pill lets clicks through.
+    #expect(!rects.contains { $0.contains(CGPoint(x: group.midX, y: group.maxY - 10)) })
     // Beside the quiet island, over where the wider card leaves room: not a hit.
     let beside = CGPoint(x: group.minX + 2, y: group.maxY - 2)
     #expect(!rects.contains { $0.contains(beside) })

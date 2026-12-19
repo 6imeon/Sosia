@@ -12,6 +12,13 @@ public enum SyntheticMarker {
   public static func isOurs(userData: Int64, sourcePID: Int64, ownPID: Int64 = Int64(getpid())) -> Bool {
     userData == value || (sourcePID != 0 && sourcePID == ownPID)
   }
+
+  /// Whether an event came from Sosia, read from the event itself.
+  public static func isOurs(_ event: CGEvent) -> Bool {
+    isOurs(
+      userData: event.getIntegerValueField(.eventSourceUserData),
+      sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID))
+  }
 }
 
 /// Your input wins (SPEC §8.2.4; research §5). A listen-only event tap: it can't block or delay anything. Any real

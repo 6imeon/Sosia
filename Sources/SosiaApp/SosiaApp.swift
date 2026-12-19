@@ -3,7 +3,7 @@ import Foundation
 
 /// Entry point. `--diagnose` prints the app's state as JSON and exits; `--diagnose-out <path>` writes it to a file
 /// (use that when launching with `open --args`, which has no stdout). Debug builds also take `--wake`, which wakes at
-/// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--dark]`, which
+/// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]`, which
 /// plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md).
 public enum SosiaApp {
   public static func main() {
@@ -19,6 +19,7 @@ public enum SosiaApp {
         // The overlay alone, playing the mockup's story: no microphone, no Claude, no tools.
         let story = StoryDelegate(
           at: value(after: "--at", in: arguments).flatMap(Double.init), pause: arguments.contains("--pause"),
+          quiet: arguments.contains("--quiet"),
           sky: arguments.contains("--dark") ? .darkAqua : arguments.contains("--light") ? .aqua : nil)
         app.delegate = story
         app.run()
@@ -61,10 +62,10 @@ public enum SosiaApp {
     private let overlay = Overlay()
     private let player: StoryPlayer
 
-    init(at: Double?, pause: Bool, sky: NSAppearance.Name?) {
+    init(at: Double?, pause: Bool, quiet: Bool, sky: NSAppearance.Name?) {
       // Night or day whatever the system says: the overlay and its glass follow the app's appearance.
       if let sky { NSApp.appearance = NSAppearance(named: sky) }
-      player = StoryPlayer(overlay: overlay, at: at, pause: pause)
+      player = StoryPlayer(overlay: overlay, at: at, pause: pause, quiet: quiet)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

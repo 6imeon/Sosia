@@ -39,6 +39,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var changeMarks: @MainActor @Sendable ([MarkChange]) -> MarkReport = { _ in MarkReport() }
     /// Shows the task's checklist, or takes it away with nil (plan 17).
     var showPlan: @MainActor @Sendable (TaskList?) -> Void = { _ in }
+    /// A note the overlay places itself (plan 24); nil when it isn't shown.
+    var note: @MainActor @Sendable (NoteRequest) -> NotePlaced? = { _ in nil }
   }
 
   enum Need: Sendable, Hashable {
@@ -76,6 +78,11 @@ nonisolated final class SosiaToolHost: ToolHost {
     var approvals = ApprovalsSetting()
     /// What the user said in this turn and the one before, for "Ask when risky".
     var recentWords: @Sendable () -> String = { "" }
+    /// The notes on screen and the ones the user closed, for each turn's note (plan 24).
+    var notes = NotesShown()
+    /// Where a display is busy, for placing a note; nil means from the latest screenshot. Tests give their own, so
+    /// they never capture the screen.
+    var busyMap: (@Sendable (DisplayInfo) async -> BusyMap?)? = nil
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -84,7 +91,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let looks: Set<String> = ["ui_snapshot", "screenshot"]
   /// Tools that only draw on Sosia's own overlay.
   static let marks: Set<String> = [
-    "point", "highlight", "draw", "write", "change_marks", "clear_marks", "transcript",
+    "point", "highlight", "draw", "write", "note", "change_marks", "clear_marks", "transcript",
   ]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
   /// checklist and the pace. The reply mode is saved, so it waits for the turn like a step.
@@ -151,6 +158,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   func sleep() async {
     halt()
     state.withLock { $0 = State() }
+    parts.notes.clear()
     await showPlan()
     await parts.capture.stop()
     await parts.ax.reset()
@@ -192,6 +200,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "highlight": return try await highlight(args)
       case "draw": return try await draw(args)
       case "write": return try await write(args)
+      case "note": return try await note(args)
       case "change_marks": return try await changeMarks(args)
       case "transcript":
         guard let show = try args.bool("show") else { throw Failure("bad_args: show is required") }
@@ -229,6 +238,13 @@ nonisolated final class SosiaToolHost: ToolHost {
   func summary(for call: ToolCall) -> String {
     if call.toolset == ComputerToolset.name { return ComputerToolset.summary(call) { summary(for: $0) } }
     let args = call.arguments
+    // The model's own words for what it is doing come first (plan 24), but only for tools that change no app: a step
+    // that clicks, types or opens is named for what it does, so the owner watches the real action.
+    if Self.readOnly.contains(call.name),
+      let doing = args["doing"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !doing.isEmpty
+    {
+      return String(doing.prefix(ToolSchemas.doingLimit))
+    }
     switch call.name {
     case "ui_snapshot", "screenshot": return "Looking"
     case "ui_act":
@@ -246,6 +262,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       return args["sequence"]?.array == nil ? "Pressing " + (args["keys"]?.string ?? "a key") : "Pressing keys"
     case "scroll": return "Scrolling"
     case "point", "highlight", "draw", "write": return "Showing you"
+    case "note": return "Writing a note"
     case "diagram": return "Drawing"
     case "change_marks": return "Changing it"
     case "clear_marks": return "Clearing"
@@ -479,6 +496,44 @@ nonisolated final class SosiaToolHost: ToolHost {
       tag: tag)
     await parts.screen.write(writing)
     return .text(Self.made(tag, sticky ? "written until cleared" : "written for 15 s"))
+  }
+
+  /// A note on the screen (plan 24): beside what it is about, or in empty space. The overlay places it, from the
+  /// latest screenshot when Sosia can see the screen.
+  private func note(_ args: ToolArgs) async throws -> ToolResult {
+    let text = try args.requiredString("text").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { throw Failure("bad_args: text is empty") }
+    let id = try args.id()
+    let rect = try args.rect("rect")
+    if id != nil, rect != nil { throw Failure("bad_args: give id or rect, not both") }
+    var anchor: CGRect?
+    let display: DisplayInfo
+    if let id {
+      let frame = try await liveFrame(id)
+      anchor = frame
+      let centre = CGPoint(x: frame.midX, y: frame.midY)
+      display = try Displays.current().first { $0.frame.contains(centre) } ?? self.display(0)
+    } else {
+      display = try self.display(try args.display())
+      anchor = rect.map { Geometry.toQuartz($0, on: display) }
+    }
+    let sticky = try args.bool("sticky") ?? true
+    let tag = try newTag(args)
+    let busy = await (parts.busyMap ?? screenBusyMap)(display)
+    let request = NoteRequest(text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag)
+    guard let placed = await parts.screen.note(request) else {
+      return .notDone("not_shown: the overlay isn't showing")
+    }
+    let place =
+      placed.besideAnchor
+      ? "beside what it is about" : anchor == nil ? "in empty space" : "in empty space; there was no room beside it"
+    return .text(Self.made(tag, "a note \(place), " + (sticky ? "until removed" : "for a while")))
+  }
+
+  /// The busy map from the latest screenshot of `display`, when Sosia may see the screen.
+  private func screenBusyMap(_ display: DisplayInfo) async -> BusyMap? {
+    guard ScreenCapture.allowed, let frame = try? await parts.capture.frame(of: display) else { return nil }
+    return BusyMap.make(jpeg: frame.jpeg, frame: display.frame)
   }
 
   // MARK: - Changing marks
@@ -1217,7 +1272,8 @@ nonisolated final class SosiaToolHost: ToolHost {
       return plan
     }
     if left != nil { Task { await showPlan() } }
-    let notes = [left?.carriedNote, Self.approvalsNote(parts.approvals.current)].compactMap { $0 }
+    let notes = [left?.carriedNote, Self.approvalsNote(parts.approvals.current), parts.notes.turnLine()]
+      .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
   }
 

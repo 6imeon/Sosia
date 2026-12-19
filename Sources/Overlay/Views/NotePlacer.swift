@@ -1,0 +1,98 @@
+import CoreGraphics
+
+/// Where a note goes (plan 24; docs/research/screen-notes.md §3.2–3.3): beside what it is about, or in the screen's
+/// emptiest spot near the island, never over its anchor or Sosia's own things. Pure, in Quartz points (y down).
+nonisolated enum NotePlacer {
+  struct Spot: Equatable {
+    var frame: CGRect
+    var besideAnchor: Bool
+    /// From the screen's brightness under the spot; nil when Sosia can't see the screen.
+    var tone: NoteTone?
+  }
+
+  /// Between a note and its anchor.
+  static let gap: CGFloat = 12
+  /// Clear space round whatever a note must not cover.
+  static let room: CGFloat = 8
+  /// The scan's step across the screen.
+  static let step: CGFloat = 24
+  /// Over this brightness (0–1), the note is dark.
+  static let bright = 0.55
+  /// What a spot from the scan pays, next to one of the anchor's sides: as if 50 pt further away.
+  static let scanPenalty = 5.0
+
+  /// The best spot for a note of `size`. `visible` is the screen less the menu bar and Dock; `home` is where a note
+  /// with no anchor would rather be (under the island); `keepOut` are Sosia's own things and other notes. `stay` is
+  /// where a rewritten note is now: it stays there if that is still free.
+  static func place(
+    size: CGSize, anchor: CGRect?, home: CGPoint, visible: CGRect, keepOut: [CGRect], busy: BusyMap?,
+    stay: CGRect? = nil
+  ) -> Spot {
+    let blocked = (keepOut + [anchor].compactMap { $0 }).map { $0.insetBy(dx: -room, dy: -room) }
+    var best: (frame: CGRect, cost: Double, beside: Bool)?
+    // Busy cells cost most; then the distance: from the anchor's edge, or from home; then a small penalty that
+    // prefers right, left, below, above, then the scan.
+    func consider(_ frame: CGRect, beside: Bool, penalty: Double) {
+      guard visible.contains(frame), !blocked.contains(where: { $0.intersects(frame) }) else { return }
+      let share = busy?.busyShare(of: frame) ?? 0
+      let away = anchor.map { distance(between: frame, and: $0) } ?? hypot(frame.midX - home.x, frame.midY - home.y)
+      let cost = share * 1000 + Double(away) / 10 + penalty
+      if best.map({ cost < $0.cost }) ?? true { best = (frame, cost, beside) }
+    }
+    if let stay {
+      // Kept from the top-left, where reading starts; it wins whenever it is free.
+      consider(
+        CGRect(origin: stay.origin, size: size), beside: anchor.map { !$0.intersects(stay) } ?? false,
+        penalty: -.infinity)
+    }
+    if let anchor {
+      for (index, frame) in sides(of: anchor, size: size).enumerated() {
+        consider(keep(frame, in: visible), beside: true, penalty: Double(index) * 0.5)
+      }
+    }
+    var y = visible.minY
+    while y + size.height <= visible.maxY {
+      var x = visible.minX
+      while x + size.width <= visible.maxX {
+        consider(
+          CGRect(origin: CGPoint(x: x, y: y), size: size), beside: false, penalty: anchor == nil ? 0 : scanPenalty)
+        x += step
+      }
+      y += step
+    }
+    // Nothing free that leaves the anchor clear (a big anchor, such as a whole page): anywhere else that is free.
+    if best == nil, anchor != nil {
+      let free = place(size: size, anchor: nil, home: home, visible: visible, keepOut: keepOut, busy: busy)
+      return Spot(frame: free.frame, besideAnchor: false, tone: free.tone)
+    }
+    // Nowhere free: under the island, over whatever is there.
+    let frame =
+      best?.frame
+      ?? keep(CGRect(x: home.x - size.width / 2, y: home.y, width: size.width, height: size.height), in: visible)
+    let tone = busy?.brightness(of: frame).map { $0 > bright ? NoteTone.dark : .light }
+    return Spot(frame: frame, besideAnchor: best?.beside ?? false, tone: tone)
+  }
+
+  /// Right of the anchor, left, below, then above, each `gap` away and lined up with its top or left edge.
+  static func sides(of anchor: CGRect, size: CGSize) -> [CGRect] {
+    [
+      CGRect(x: anchor.maxX + gap, y: anchor.minY, width: size.width, height: size.height),
+      CGRect(x: anchor.minX - gap - size.width, y: anchor.minY, width: size.width, height: size.height),
+      CGRect(x: anchor.minX, y: anchor.maxY + gap, width: size.width, height: size.height),
+      CGRect(x: anchor.minX, y: anchor.minY - gap - size.height, width: size.width, height: size.height),
+    ]
+  }
+
+  /// The shortest distance between two rects; 0 when they touch or overlap.
+  static func distance(between a: CGRect, and b: CGRect) -> CGFloat {
+    hypot(max(0, b.minX - a.maxX, a.minX - b.maxX), max(0, b.minY - a.maxY, a.minY - b.maxY))
+  }
+
+  /// Slid, not cut, to lie inside `visible` where it fits.
+  static func keep(_ frame: CGRect, in visible: CGRect) -> CGRect {
+    var frame = frame
+    frame.origin.x = min(max(frame.minX, visible.minX), max(visible.minX, visible.maxX - frame.width))
+    frame.origin.y = min(max(frame.minY, visible.minY), max(visible.minY, visible.maxY - frame.height))
+    return frame
+  }
+}

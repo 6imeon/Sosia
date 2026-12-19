@@ -32,7 +32,7 @@ nonisolated public struct MarkChange: Sendable, Equatable {
 
   public var target: Target
   public var ink: Ink?
-  /// New words for a writing, or for a drawing's label.
+  /// New words for a writing, a note, or a drawing's label.
   public var text: String?
   public var size: Writing.Size?
   /// How far to move it, in Quartz points: x to the right, y down.
@@ -46,7 +46,7 @@ nonisolated public struct MarkChange: Sendable, Equatable {
   ) {
     self.target = target
     self.ink = ink
-    self.text = text.map { String($0.prefix(Writing.limit)) }
+    self.text = text.map { String($0.prefix(ScreenNote.limit)) }
     self.size = size
     self.move = move
     self.sticky = sticky
@@ -122,8 +122,10 @@ nonisolated enum MarkEditor {
       var wrote = false
       var recoloured = false
       var kept = false
+      var resized = false
       for index in marks.indices where matches(marks[index], change.target) {
         var mark = marks[index]
+        if change.size != nil, mark.isScreenNote { resized = true }
         if let ink = change.ink {
           if mark.recoloured(ink) { recoloured = true } else { kept = true }
         }
@@ -135,10 +137,11 @@ nonisolated enum MarkEditor {
         if mark != marks[index] { touched.append(mark.serial) }
         marks[index] = mark
       }
-      if change.text != nil || change.size != nil, !wrote {
+      if change.text != nil || change.size != nil, !wrote, !resized {
         notes.append("\(change.target) has no words to change; write them as a new mark with the same name")
       }
-      if kept, !recoloured { notes.append("\(change.target) is a highlight, which keeps its colour") }
+      if kept, !recoloured { notes.append("\(change.target) keeps its colour (highlights and notes do)") }
+      if resized { notes.append("\(change.target) is a note, whose size follows its words") }
     }
     let left = Set(marks.map(\.serial))
     return Outcome(
@@ -180,16 +183,20 @@ nonisolated extension Mark {
     switch kind {
     case .note(let note): note.ink
     case .sketch(let sketch): sketch.ink
-    case .box, .pointer: nil
+    case .box, .pointer, .screenNote: nil
     }
   }
 
-  /// A writing's words, or a highlight's or pointer's tag.
+  /// A writing's or note's words, or a highlight's or pointer's tag.
   var words: String? {
-    if case .note(let note) = kind { note.text } else { label }
+    switch kind {
+    case .note(let note): note.text
+    case .screenNote(let note): note.text
+    case .box, .pointer, .sketch: label
+    }
   }
 
-  /// Recolours it; false for a highlight or pointer, which keep the theme's colour.
+  /// Recolours it; false for a highlight, pointer or note, which keep their colours.
   mutating func recoloured(_ ink: Ink) -> Bool {
     switch kind {
     case .sketch(var sketch):
@@ -198,18 +205,19 @@ nonisolated extension Mark {
     case .note(var note):
       note.ink = ink
       kind = .note(note)
-    case .box, .pointer: return false
+    case .box, .pointer, .screenNote: return false
     }
     return true
   }
 
   /// New words or a new size. Written text keeps its centre, so "3" becoming "III" stays round its spot, and stays
-  /// on the screen it was on. A highlight or pointer takes new words as its tag. False if it has no words.
+  /// on the screen it was on. A note keeps its top left and grows down. A highlight or pointer takes new words as its
+  /// tag. False if it has no words, or for a note given only a size.
   mutating func rewritten(_ text: String?, size: Writing.Size?, screens: [CGRect]) -> Bool {
     let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     switch kind {
     case .note(var note):
-      if let text { note.text = text }
+      if let text { note.text = String(text.prefix(Writing.limit)) }
       if let size { note.size = size }
       kind = .note(note)
       let centre = CGPoint(x: rect.midX, y: rect.midY)
@@ -221,7 +229,16 @@ nonisolated extension Mark {
       return true
     case .box, .pointer:
       guard label != nil, let text else { return false }
-      label = text
+      label = String(text.prefix(Writing.limit))
+      return true
+    case .screenNote(var note):
+      guard let text else { return false }
+      note.text = text
+      kind = .screenNote(note)
+      let fits = NoteMetrics.size(of: text)
+      let frame = CGRect(x: rect.minX, y: rect.maxY - fits.height, width: fits.width, height: fits.height)
+      let screen = screens.first { $0.contains(CGPoint(x: rect.minX, y: rect.maxY - 1)) }
+      rect = screen.map { NoteLayout.keep(frame, on: $0) } ?? frame
       return true
     case .sketch: return false
     }

@@ -40,6 +40,8 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 21 | `21-more-whiteboards.md` | Diagrams in tldraw, Miro, Whimsical, FigJam and Freeform, each after a check by hand | 20 | Planned |
 | 22 | `22-quiet-island.md` | With replies on screen: only the orb, Mute and Stop, replies in a card under it, questions that wait; no progress lines while a step shows; the orb's colour in Settings | 19 | Done: reviewed, committed; owner checks by hand |
 | 23 | `23-approval-choices.md` | Settings → Approvals: per kind of step, Always ask, Ask when risky or Just do it; money, installs, System Settings and screen steps always ask | 06 | Done: reviewed, committed; owner checks by hand |
+| 24 | `24-screen-notes.md` | Notes the model places beside what they are about or in empty space, each with an ×, cleared when stale; the quiet island as the orb over a pill; `doing` on every tool | 22 | Done: reviewed, committed; owner checks by hand |
+| 25 | `25-move-and-resize.md` | The owner drags notes, the reply card and `write` text, and resizes notes | 24 | Planned |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

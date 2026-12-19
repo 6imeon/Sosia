@@ -120,7 +120,7 @@ import Testing
     let outcome = MarkEditor.apply(
       [MarkChange(.id(9), ink: .red), MarkChange(.id(1), text: "Noon")], to: Self.clock + [box])
     #expect(outcome.report.notes.count == 2)
-    #expect(outcome.report.notes.contains { $0.contains("m9 is a highlight") })
+    #expect(outcome.report.notes.contains { $0.contains("m9 keeps its colour") })
     #expect(outcome.report.notes.contains { $0.contains("m1 has no words") })
     #expect(outcome.marks[0] == Self.clock[0])
   }

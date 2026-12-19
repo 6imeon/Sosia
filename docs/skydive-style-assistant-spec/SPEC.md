@@ -353,6 +353,8 @@ Claude Console.
 | `open(app or url)` | Launch or switch |
 | `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something |
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`) |
+| `note(text, id or rect?, display?, sticky?, name?)` | A box of up to 600 characters that Sosia places beside what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
+| `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text?, size?, move?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14) |
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
@@ -469,8 +471,13 @@ tag are worth borrowing into Edge.
 Shared rules, whichever look:
 
 - **States**: idle (nothing visible), listening, hearing you, working, speaking, waiting for you. Each has one
-  word and one motion. With replies on screen, the island drops the word and the orb's motion carries the state
-  (plan 22).
+  word and one motion. With replies on screen, the island is the orb alone with a small pill under it: a few words
+  for what Sosia is doing, Mute and Stop (plan 24).
+- **Notes (plan 24)**: boxes of text the model puts beside what they are about, or in empty space, never over
+  their subject, the island or the confirm row. They sit under the island and the confirm row, so a question that
+  comes later is never hidden. Notes take clicks, and show their ×, only while Sosia listens or rests, so none of
+  Sosia's own clicks can land on one. Reaching for a note while Sosia acts moves the pointer, which pauses Sosia as
+  any real input does.
 - **Orb colour (plan 22)**: eight choices in Settings → Look (Blue by default). The orb, the edge light, the
   pointer, the Return key and the menu bar icon follow it; the app's icon stays blue.
 - **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching

@@ -1,4 +1,5 @@
 import AppKit
+import Safety
 import SwiftUI
 import os
 
@@ -9,6 +10,10 @@ public final class Overlay {
   public var onStop: (() -> Void)?
   /// The user pressed Mute on the island.
   public var onMuteToggle: (() -> Void)?
+  /// The owner closed a note with its close button: the note's mark id (plan 24).
+  public var onNoteClosed: ((Int) -> Void)?
+  /// The notes on screen changed: all of them, oldest first.
+  public var onNotesChanged: (([ShownNote]) -> Void)?
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 
@@ -42,6 +47,10 @@ public final class Overlay {
   /// Each fading mark's timer, by serial.
   private var fades: [Int: Task<Void, Never>] = [:]
   private var confirmPanel: ConfirmPanel?
+  /// Each note's panel, by its mark's serial (plan 24).
+  private var notePanels: [Int: NotePanel] = [:]
+  /// What `onNotesChanged` last said.
+  private var shownNotes: [ShownNote] = []
   /// The transcript box under the island, made when first shown.
   private var transcriptPanel: OverlayPanel?
   private let transcriptModel = TranscriptModel()
@@ -70,6 +79,8 @@ public final class Overlay {
   static let markLife: Duration = .seconds(8)
   /// Written text needs reading time (draw-write-transcript.md §4).
   static let noteLife: Duration = .seconds(15)
+  /// The most notes on screen at once: a new one replaces the oldest (plan 24).
+  static let noteCap = 4
 
   public init() {
     model.onStop = { [weak self] in self?.onStop?() }
@@ -187,6 +198,7 @@ public final class Overlay {
     clock.slow = phase == .waiting
     // The turn is over: the ghost pointer goes.
     if phase == .listening || phase == .hearing || phase == .idle { hidePointer() }
+    if isAwake { pointerMoved() }
     // Waiting is announced with its question, by `showConfirm`.
     if changed, isAwake, phase != .idle, phase != .waiting { announce(model.label) }
     layoutIsland()
@@ -404,6 +416,60 @@ public final class Overlay {
       tag: writing.tag, made: "writing", life: Self.noteLife)
   }
 
+  /// Puts a note beside its anchor, or in the emptiest spot near the island (plan 24). It never covers the anchor,
+  /// the island, the transcript box, the confirm row or another note. Returns where it went, or nil when asleep or
+  /// the text is empty. At most four notes show: a fifth replaces the oldest.
+  @discardableResult
+  public func note(_ request: NoteRequest) -> NotePlaced? {
+    let text = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard isAwake, !text.isEmpty else { return nil }
+    let notes = screenNotes.sorted { $0.serial < $1.serial }
+    for old in notes.prefix(max(0, notes.count - Self.noteCap + 1)) { dropMark(old.serial) }
+    let spot = placeNote(
+      size: NoteMetrics.size(of: text), anchor: request.anchor, display: request.display, busy: request.busy)
+    add(
+      .screenNote(ScreenNote(text: text, tone: spot.tone, anchor: request.anchor)),
+      MarkGeometry.cocoa(spot.frame, primaryHeight: primaryHeight), label: nil, sticky: request.sticky,
+      tag: request.tag, made: "note", life: NoteMetrics.life(of: text))
+    return NotePlaced(frame: spot.frame, besideAnchor: spot.besideAnchor)
+  }
+
+  /// Where a note of `size` goes, Quartz points: on its anchor's screen, else the display asked for, else the active
+  /// one; clear of its anchor, the island, the transcript box, the confirm row and its target, and the other notes.
+  /// `stay` is where a rewritten note is now, AppKit points; that note is left out of the others.
+  private func placeNote(
+    size: CGSize, anchor: CGRect?, display: CGRect?, busy: BusyMap?, stay: (serial: Int, rect: CGRect)? = nil
+  ) -> NotePlacer.Spot {
+    let h = primaryHeight
+    let centre = (anchor ?? display).map {
+      ScreenSpace.appKit(fromAX: CGPoint(x: $0.midX, y: $0.midY), primaryHeight: h)
+    }
+    let screenFrame = centre.map { screenFrame(containing: $0) } ?? activeScreenFrame ?? .zero
+    let screen = NSScreen.screens.first { $0.frame == screenFrame }
+    let visible = ScreenSpace.ax(
+      fromAppKit: (screen?.visibleFrame ?? screenFrame).insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap),
+      primaryHeight: h)
+    var keepOut: [CGRect] = screenNotes.filter { $0.serial != stay?.serial }.map(\.rect)
+    var home = CGPoint(x: visible.midX, y: visible.minY)
+    if let active = activeScreen {
+      // The whole island and its card, orb included, though only the pill and the card take clicks.
+      let group = islandFrame(on: active)
+      keepOut.append(group)
+      if active.frame == screenFrame {
+        home = ScreenSpace.ax(fromAppKit: CGPoint(x: group.midX, y: group.minY - 12), primaryHeight: h)
+      }
+    }
+    if transcriptShown, let panel = transcriptPanel, panel.isVisible { keepOut.append(panel.frame) }
+    if let panel = confirmPanel { keepOut.append(panel.frame) }
+    if let confirmTarget { keepOut.append(confirmTarget) }
+    return NotePlacer.place(
+      size: size, anchor: anchor, home: home, visible: visible,
+      keepOut: keepOut.map { ScreenSpace.ax(fromAppKit: $0, primaryHeight: h) }, busy: busy,
+      stay: stay.map { ScreenSpace.ax(fromAppKit: $0.rect, primaryHeight: h) })
+  }
+
+  private var screenNotes: [Mark] { marks.filter(\.isScreenNote) }
+
   /// The frame of the screen an AppKit point is on, else the active screen's.
   private func screenFrame(containing point: CGPoint) -> CGRect {
     // Inclusive of the top and right edges: a point at a screen's top (AX y = 0) belongs to it.
@@ -445,6 +511,7 @@ public final class Overlay {
       fades[serial] = nil
     }
     marks = outcome.marks
+    replaceRewrittenNotes(outcome.touched)
     drawMarks()
     // A changed mark that fades gets its full time again, so the change is seen; a pinned one stops fading.
     for serial in outcome.touched {
@@ -458,8 +525,24 @@ public final class Overlay {
     return outcome.report
   }
 
+  /// A rewritten note grew or shrank from its top-left: it stays there if that is still clear of its anchor and of
+  /// Sosia's own things, else it is placed again.
+  private func replaceRewrittenNotes(_ touched: [Int]) {
+    for index in marks.indices where touched.contains(marks[index].serial) {
+      guard case .screenNote(let note) = marks[index].kind else { continue }
+      let rect = marks[index].rect
+      let spot = placeNote(
+        size: rect.size, anchor: note.anchor, display: ScreenSpace.ax(fromAppKit: rect, primaryHeight: primaryHeight),
+        busy: nil, stay: (marks[index].serial, rect))
+      marks[index].rect = MarkGeometry.cocoa(spot.frame, primaryHeight: primaryHeight)
+    }
+  }
+
   /// How long a mark stays when it isn't sticky: words longer, for reading.
-  private static func life(of mark: Mark) -> Duration { mark.made == "writing" ? noteLife : markLife }
+  private static func life(of mark: Mark) -> Duration {
+    if case .screenNote(let note) = mark.kind { return NoteMetrics.life(of: note.text) }
+    return mark.made == "writing" ? noteLife : markLife
+  }
 
   private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
@@ -490,11 +573,58 @@ public final class Overlay {
     if marks.count != before { drawMarks() }
   }
 
+  /// Takes a mark away, sticky or not, without drawing.
+  private func dropMark(_ serial: Int) {
+    marks.removeAll { $0.serial == serial }
+    fades.removeValue(forKey: serial)?.cancel()
+  }
+
+  /// The owner's click on a note's close button.
+  private func closeNote(_ serial: Int) {
+    guard let mark = marks.first(where: { $0.serial == serial }) else { return }
+    dropMark(serial)
+    drawMarks()
+    if let id = mark.tag?.id { onNoteClosed?(id) }
+  }
+
   private func drawMarks() {
+    let staged = marks.filter { !$0.isScreenNote }
     for stage in stages {
       stage.view.marks.reduceMotion = model.display.reduceMotion
-      stage.view.marks.show(MarkGeometry.local(marks, on: stage.frame))
+      stage.view.marks.show(MarkGeometry.local(staged, on: stage.frame))
     }
+    syncNotes()
+  }
+
+  /// Keeps one panel per note mark: new notes fade in, changed ones follow, gone ones fade out.
+  private func syncNotes() {
+    let notes = screenNotes
+    let keep = Set(notes.map(\.serial))
+    for (serial, panel) in notePanels where !keep.contains(serial) {
+      panel.close()
+      notePanels[serial] = nil
+    }
+    var shown: [ShownNote] = []
+    for mark in notes {
+      guard case .screenNote(let note) = mark.kind else { continue }
+      let tone = note.tone ?? (model.theme.isNight ? .dark : .light)
+      if let panel = notePanels[mark.serial] {
+        panel.update(note, box: mark.rect, tone: tone, display: model.display)
+      } else {
+        let serial = mark.serial
+        let panel = NotePanel(note, box: mark.rect, tone: tone, display: model.display) { [weak self] in
+          self?.closeNote(serial)
+        }
+        notePanels[serial] = panel
+        panel.show()
+      }
+      if let tag = mark.tag { shown.append(ShownNote(id: tag.id, name: tag.name, text: note.text)) }
+    }
+    if shown != shownNotes {
+      shownNotes = shown
+      onNotesChanged?(shown)
+    }
+    if isAwake { pointerMoved() }
   }
 
   // MARK: - Confirm
@@ -634,6 +764,7 @@ public final class Overlay {
     model.display = .current
     transcriptModel.display = model.display
     for stage in stages { stage.view.apply(model.theme, contrast: model.display.increaseContrast) }
+    syncNotes()
   }
 
   /// VoiceOver hears state changes and questions; not captions, which Sosia is already saying.
@@ -774,14 +905,14 @@ public final class Overlay {
     guard pointerMonitors.isEmpty else { return }
     let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
     if let global = NSEvent.addGlobalMonitorForEvents(
-      matching: moves, handler: { [weak self] _ in MainActor.assumeIsolated { self?.pointerMoved() } })
+      matching: moves, handler: { [weak self] event in MainActor.assumeIsolated { self?.pointerMoved(event) } })
     {
       pointerMonitors.append(global)
     }
     if let local = NSEvent.addLocalMonitorForEvents(
       matching: moves,
       handler: { [weak self] event in
-        MainActor.assumeIsolated { self?.pointerMoved() }
+        MainActor.assumeIsolated { self?.pointerMoved(event) }
         return event
       })
     {
@@ -794,12 +925,23 @@ public final class Overlay {
     pointerMonitors.forEach(NSEvent.removeMonitor)
     pointerMonitors = []
     island?.ignoresMouseEvents = true
+    notePanels.values.forEach { $0.setOpen(false) }
   }
 
-  private func pointerMoved() {
-    guard let island, let screen = activeScreen else { return }
-    let over = model.hitRects(in: islandFrame(on: screen)).contains { $0.contains(NSEvent.mouseLocation) }
-    if island.ignoresMouseEvents == over { island.ignoresMouseEvents = !over }
+  /// `event` is the move that brought the pointer here, when there is one. A note opens to clicks only for the
+  /// owner's own pointer and only while Sosia listens or rests: a step can run while Sosia speaks or hears, so then
+  /// none of Sosia's own clicks, aimed at the app under a note, can land on it (plan 24).
+  private func pointerMoved(_ event: NSEvent? = nil) {
+    let mouse = NSEvent.mouseLocation
+    if let island, let screen = activeScreen {
+      let over = model.hitRects(in: islandFrame(on: screen)).contains { $0.contains(mouse) }
+      if island.ignoresMouseEvents == over { island.ignoresMouseEvents = !over }
+    }
+    let ours = event?.cgEvent.map(SyntheticMarker.isOurs)
+    let notesOpen = isAwake && ours != true && (model.phase == .listening || model.phase == .idle)
+    for panel in notePanels.values {
+      panel.setOpen(notesOpen && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
+    }
   }
 
   private func placeIsland(on screen: NSScreen) {
@@ -827,6 +969,13 @@ public final class Overlay {
       ?? screens.first { $0.frame.origin == activeScreenFrame?.origin }
     if let screen = same ?? Self.screenUnderMouse() { activeScreenFrame = screen.frame }
     buildStages()
+    // A note on a screen that went is dropped: the owner could not see or close it.
+    let frames = screens.map(\.frame)
+    let lost = screenNotes.filter { note in !frames.contains { $0.intersects(note.rect) } }
+    if !lost.isEmpty {
+      lost.forEach { dropMark($0.serial) }
+      drawMarks()
+    }
     if let screen = activeScreen { placeIsland(on: screen) }
     placeTranscript()
     for panel in allPanels {

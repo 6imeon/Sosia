@@ -5,20 +5,23 @@
 #if DEBUG
   import AppKit
 
-  /// Plays the mockup's 22.5 s story on the real overlay: `Sosia --debug-story [--at ms] [--pause] [--dark | --light]`.
-  /// Debug builds only.
+  /// Plays the mockup's 22.5 s story on the real overlay:
+  /// `Sosia --debug-story [--at ms] [--pause] [--quiet] [--dark | --light]`. `--quiet` shows replies on screen, with
+  /// the pill and a note beside the reply (plan 24). Debug builds only.
   public final class StoryPlayer {
     private let overlay: Overlay
     private let pause: Bool
+    private let quiet: Bool
     private var t: Double
     private var timer: Timer?
     private var last = CACurrentMediaTime()
     private var confirming = false
     private var shownPhase: (OverlayPhase, String?)?
 
-    public init(overlay: Overlay, at: Double?, pause: Bool) {
+    public init(overlay: Overlay, at: Double?, pause: Bool, quiet: Bool = false) {
       self.overlay = overlay
       self.pause = pause
+      self.quiet = quiet
       t = at ?? 0
     }
 
@@ -118,6 +121,17 @@
       if on && !overlay.isAwake {
         shownPhase = nil
         overlay.wake(on: screen)
+        if quiet {
+          overlay.setQuiet(true)
+          let box = Self.replyBox
+          let scale = CGSize(width: screen.frame.width / 1440, height: screen.frame.height / 900)
+          overlay.note(
+            NoteRequest(
+              "Before you send:\n- the invoice is Q3-114\n- Dana asked for the PDF too",
+              anchor: CGRect(
+                x: box.minX * scale.width, y: box.minY * scale.height, width: box.width * scale.width,
+                height: box.height * scale.height), tag: MarkTag(id: 1, name: "check")))
+        }
       } else if !on && overlay.isAwake {
         confirming = false
         overlay.sleep()

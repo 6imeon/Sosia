@@ -11,6 +11,8 @@ nonisolated struct Mark: Equatable {
     case sketch(Sketch)
     /// Text filling `rect`.
     case note(Note)
+    /// A note in a box the owner can close, drawn in its own panel, not on the stage (plan 24).
+    case screenNote(ScreenNote)
   }
 
   let serial: Int
@@ -27,6 +29,11 @@ nonisolated struct Mark: Equatable {
 
   /// Whether it draws the same as `other`: pinning or naming a mark doesn't change how it looks.
   func looksLike(_ other: Mark) -> Bool { kind == other.kind && rect == other.rect && label == other.label }
+
+  /// A note in its own panel, which the stage views leave out.
+  var isScreenNote: Bool {
+    if case .screenNote = kind { true } else { false }
+  }
 
   func offsetBy(dx: CGFloat, dy: CGFloat) -> Mark {
     var moved = self
@@ -221,6 +228,9 @@ final class MarksView: NSView {
       }
     case .note(let note):
       group.addSublayer(text(note, in: mark.rect))
+    case .screenNote:
+      // In its own panel (plan 24); the overlay never hands one to a stage.
+      break
     }
     if let label = mark.label, !label.isEmpty { group.addSublayer(tag(label, under: mark.rect)) }
     return group

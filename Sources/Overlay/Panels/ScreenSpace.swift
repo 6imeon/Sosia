@@ -21,6 +21,11 @@ nonisolated enum ScreenSpace {
     CGPoint(x: point.x, y: primaryHeight - point.y)
   }
 
+  /// The inverse of `appKit(fromAX:)` for rects: a window's or screen's frame in AX.
+  static func ax(fromAppKit rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+    CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+  }
+
   static func local(fromAX point: CGPoint, screen: CGRect, primaryHeight: CGFloat) -> CGPoint {
     let global = appKit(fromAX: point, primaryHeight: primaryHeight)
     return CGPoint(x: global.x - screen.minX, y: global.y - screen.minY)

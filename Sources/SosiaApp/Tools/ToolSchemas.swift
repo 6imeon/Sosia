@@ -2,10 +2,11 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's twenty-one tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's twenty-two tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
 // docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
-// docs/research/text-replies.md; diagram from docs/research/live-diagrams.md). Every coordinate is in model
+// docs/research/text-replies.md; diagram from docs/research/live-diagrams.md; note and `doing` from
+// docs/research/screen-notes.md). Every coordinate is in model
 // space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
@@ -59,7 +60,25 @@ nonisolated enum ToolSchemas {
     return .object(schema)
   }
 
-  static let all: [ToolSpec] = [
+  /// The longest `doing`: the pill shows 24 characters of it.
+  static let doingLimit = 40
+  static let doing: JSONValue = [
+    "type": "string", "maxLength": .number(Double(doingLimit)),
+    "description": "2 to 4 words: what you are doing, shown to the user under the orb, such as Looking at the board",
+  ]
+
+  /// Every tool, each also taking `doing` (plan 24).
+  static let all: [ToolSpec] = base.map { spec in
+    var spec = spec
+    if case .object(var schema) = spec.inputSchema, case .object(var properties) = schema["properties"] {
+      properties["doing"] = doing
+      schema["properties"] = .object(properties)
+      spec.inputSchema = .object(schema)
+    }
+    return spec
+  }
+
+  private static let base: [ToolSpec] = [
     ToolSpec(
       name: "ui_snapshot",
       description:
@@ -143,9 +162,19 @@ nonisolated enum ToolSchemas {
           "sticky": ["type": "boolean"], "name": markName,
         ], required: ["text"])),
     ToolSpec(
+      name: "note",
+      description:
+        "Put a note on the screen for the user to read: an answer, a plan, a list or sources, up to 600 characters; lines starting \"- \" become bullets. Sosia places it beside the element (id) or rect it is about, never over it, or else in the emptiest spot near the top, light or dark to suit what is behind. The user can close it. It stays until removed unless sticky is false. At most four show; a fifth replaces the oldest. Returns its id (m4): remove it with change_marks once it stops being useful. Never passwords, codes or card details.",
+      inputSchema: object(
+        [
+          "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
+          "id": id, "rect": rect, "display": display, "sticky": ["type": "boolean", "default": true],
+          "name": markName,
+        ], required: ["text"])),
+    ToolSpec(
       name: "change_marks",
       description:
-        "Change highlights, drawings and writings already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize the words, move by [dx,dy], make sticky or not, or remove. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
+        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize the words, move by [dx,dy], make sticky or not, or remove. Notes keep their colours and size to their words. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
       inputSchema: object(
         [
           "changes": [
@@ -153,7 +182,7 @@ nonisolated enum ToolSchemas {
             "items": object([
               "id": markID, "name": ["type": "string", "maxLength": .number(Double(nameLimit))],
               "color": ["type": "string", "enum": .array(Ink.allCases.map { .string($0.rawValue) })],
-              "text": ["type": "string", "maxLength": .number(Double(Writing.limit))],
+              "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
               "size": ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
               "move": pair,
               "sticky": ["type": "boolean"], "remove": ["type": "boolean"],
@@ -163,7 +192,8 @@ nonisolated enum ToolSchemas {
         ])),
     ToolSpec(
       name: "clear_marks",
-      description: "Remove every pointer, highlight, drawing and writing from the overlay.", inputSchema: object([:])
+      description: "Remove every pointer, highlight, drawing, writing and note from the overlay.",
+      inputSchema: object([:])
     ),
     ToolSpec(
       name: "media",
