@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Foundation
 import Overlay
 import Safety
+import Synchronization
 import Testing
 
 @testable import SosiaApp
@@ -194,6 +195,34 @@ struct SettingsTests {
     let settings = SettingsStore(defaults: defaults).settings
     #expect(settings.effort == "high")
     #expect(settings.approvals == .standard)
+  }
+
+  /// Claude Code's hook is added and taken out with a click in Settings, which counts as the owner's answer (plan 31).
+  @Test func claudeCodesHookIsAddedAndRemovedInSettings() throws {
+    let scratch = try Scratch()
+    let hook = scratch.hook()
+    let saved = Mutex<[HookOffer.Answer]>([])
+    let offer = HookOffer(answer: nil, hook: hook, saved: { answer in saved.withLock { $0.append(answer) } })
+    let model = SettingsModel(
+      store: SettingsStore(defaults: freshDefaults()),
+      keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, hookOffer: { offer })
+    #expect(model.hookState == .absent)
+    model.addHook()
+    #expect(model.hookState == .added)
+    #expect(model.message?.contains("sessions started from now") == true)
+    model.removeHook()
+    #expect(model.hookState == .absent)
+    #expect(model.message == "Sosia's hook is out of Claude Code's settings.")
+    #expect(saved.withLock { $0 } == [.added, .declined])
+    // A socket that doesn't open is said, not hidden.
+    let closed = HookOffer(answer: nil, hook: hook, listen: { _ in false })
+    let other = SettingsModel(
+      store: SettingsStore(defaults: freshDefaults()),
+      keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, hookOffer: { closed })
+    other.addHook()
+    #expect(other.message?.contains("couldn't open its socket") == true)
   }
 
   @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {

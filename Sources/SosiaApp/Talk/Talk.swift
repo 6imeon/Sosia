@@ -57,7 +57,9 @@ final class Talk {
     // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30).
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, approvals: ApprovalsSetting(settings.approvals),
-      makeTaskBrain: { host in try await Self.makeBrain(settings: await store.settings, host: host, prompt: "task") })
+      makeTaskBrain: { host in try await Self.makeBrain(settings: await store.settings, host: host, prompt: "task") },
+      claudeHook: settings.claudeHook,
+      saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } })
     self.tools = tools
     self.replies = replies
     voice = settings.voiceChoice.make()
@@ -215,6 +217,9 @@ final class Talk {
         systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(named: prompt), key: { APIKeyStore.standard.read() })
     }
   }
+
+  /// Claude Code's hook, for Settings (plan 31).
+  var hookOffer: HookOffer { tools.hookOffer }
 
   /// The owner changed which steps ask first: it applies from the next step, even mid-task.
   func setApprovals(_ approvals: Approvals) {

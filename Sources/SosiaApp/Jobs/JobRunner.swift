@@ -1,3 +1,4 @@
+import AXKit
 import Brain
 import Foundation
 import Safety
@@ -85,6 +86,21 @@ nonisolated final class JobRunner: Sendable {
     guard let session = session(id) else { return false }
     await session.answer(choice)
     return true
+  }
+
+  /// Claude Code's hook said something for a task (plan 31). The caller sends notices in order, one at a time.
+  func heard(_ id: Int, _ meaning: HookNotice.Meaning) async {
+    await session(id)?.heard(meaning)
+  }
+
+  /// The running tasks, for the hook's notices: their ids, apps and app processes.
+  var hookTasks: [HookDesk.Running] {
+    state.withLock { Array($0.sessions.values) }.map { session in
+      let spec = session.spec
+      return HookDesk.Running(
+        id: spec.id, bundleID: spec.bundleID, appName: spec.app,
+        pid: Apps.running(named: spec.bundleID ?? spec.app)?.pid)
+    }
   }
 
   /// A card's Stop: the task's step halts and its question is cancelled at once and locally, then its session

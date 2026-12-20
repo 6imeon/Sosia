@@ -30,16 +30,20 @@ struct ToolKit {
   let runner: JobRunner
   /// Whether a turn of the conductor's is under way: a background task waits for it to end (plan 30).
   let conductorBusy: ConductorBusy
+  /// Claude Code's hook: the owner's answer, and the socket its notices come to (plan 31).
+  let hookOffer: HookOffer
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets.
   /// `makeTaskBrain` makes a background task's brain, with the task prompt, for its own host (plan 30).
+  /// `claudeHook` is the owner's saved answer about Claude Code's hook, and `saveHook` keeps a new one (plan 31).
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), approvals: ApprovalsSetting = ApprovalsSetting(),
     makeTaskBrain: @escaping @Sendable (SosiaToolHost) async throws -> any Brain = { _ in
       throw BrainFailure("Background tasks aren't set up.")
-    }
+    },
+    claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in }
   ) {
     let gate = TurnGate()
     let pace = PaceSetting { [weak overlay] setting in
@@ -165,6 +169,29 @@ struct ToolKit {
       }
       return session
     }
+    // Claude Code's notices come to the task they are for (plan 31). The socket is open while the hook is added.
+    // They reach the sessions through one queue, in the order they came.
+    let (notices, noticeFeed) = AsyncStream.makeStream(of: (id: Int, meaning: HookNotice.Meaning).self)
+    Task.detached {
+      for await notice in notices { await runner.heard(notice.id, notice.meaning) }
+    }
+    let desk = HookDesk(
+      tasks: { runner.hookTasks }, deliver: { id, meaning in noticeFeed.yield((id: id, meaning: meaning)) })
+    let listener = HookListener(socket: ClaudeHook.standard.socket) { notice in desk.heard(notice) }
+    let hookOffer = HookOffer(
+      answer: claudeHook, saved: saveHook,
+      listen: { on in
+        guard on else {
+          listener.stop()
+          return false
+        }
+        do { try listener.start() } catch {
+          Log.hooks.error("Claude Code's hook socket didn't open: \(String(describing: error), privacy: .public)")
+          return false
+        }
+        return true
+      })
+    hookOffer.listenIfAdded()
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
@@ -174,7 +201,8 @@ struct ToolKit {
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
         approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn, fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
-        taskUsage: taskUsage))
+        taskUsage: taskUsage, hookOffer: hookOffer))
+    self.hookOffer = hookOffer
     self.runner = runner
     self.conductorBusy = conductorBusy
     self.ownerTurn = ownerTurn

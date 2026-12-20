@@ -25,6 +25,8 @@ final class SettingsModel {
   private let showColour: (OrbColour) -> Void
   /// Hands the new approval choices to the tools at once.
   private let useApprovals: (Approvals) -> Void
+  /// Claude Code's hook (plan 31); nil hides its section.
+  private let hookOffer: () -> HookOffer?
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
@@ -103,6 +105,8 @@ final class SettingsModel {
   private(set) var permissions: [(kind: PermissionKind, state: PermissionState)] = []
   /// The first launch: the window opens with a welcome. Marked seen as soon as it is made.
   private(set) var welcome: Bool
+  /// How much of Sosia's hook Claude Code's settings hold, as last read; nil when there is no hook to offer.
+  private(set) var hookState: ClaudeHook.State?
 
   init(
     store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
@@ -110,7 +114,8 @@ final class SettingsModel {
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
     transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
-    approvals useApprovals: @escaping (Approvals) -> Void = { _ in }
+    approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
+    hookOffer: @escaping () -> HookOffer? = { nil }
   ) {
     self.store = store
     self.keys = keys
@@ -121,6 +126,7 @@ final class SettingsModel {
     self.showTranscript = showTranscript
     self.showColour = showColour
     self.useApprovals = useApprovals
+    self.hookOffer = hookOffer
     let settings = store.settings
     brain = settings.brain
     model = settings.model
@@ -180,6 +186,32 @@ final class SettingsModel {
     loginState = loginItem.state
     transcript = store.settings.transcript
     replies = store.settings.replies
+    hookState = hookOffer()?.hook.state
+  }
+
+  /// Adds Claude Code's hook: a click, as it changes another app's settings (plan 31).
+  func addHook() {
+    changeHook { offer throws(ClaudeHook.Failure) in
+      guard try offer.add() else {
+        return "Sosia's hook is in Claude Code's settings, but Sosia couldn't open its socket. Quit and open Sosia "
+          + "again."
+      }
+      return "Sosia's hook is in Claude Code's settings. It applies to Claude Code sessions started from now."
+    }
+  }
+
+  /// Takes Sosia's hook out of Claude Code's settings, and nothing else.
+  func removeHook() {
+    changeHook { offer throws(ClaudeHook.Failure) in
+      try offer.remove()
+      return "Sosia's hook is out of Claude Code's settings."
+    }
+  }
+
+  private func changeHook(_ change: (HookOffer) throws(ClaudeHook.Failure) -> String) {
+    guard let offer = hookOffer() else { return }
+    do { message = try change(offer) } catch { message = error.words }
+    hookState = offer.hook.state
   }
 
   /// Shows or hides the transcript box now; the callback saves it.
@@ -293,6 +325,24 @@ struct SettingsView: View {
           .disabled(!model.fastAvailable)
         if !model.fastAvailable {
           Text("Fast mode is only on Opus 5.5.").font(.footnote).foregroundStyle(.secondary)
+        }
+      }
+
+      if let state = model.hookState {
+        Section("Claude Code") {
+          HStack {
+            switch state {
+            case .added: Text("Sosia's hook tells background tasks when Claude Code waits or is done.")
+            case .partial: Text("Sosia's hook is only partly in Claude Code's settings.")
+            case .absent: Text("Without Sosia's hook, background tasks watch Claude Code on screen.")
+            }
+            Spacer()
+            if state != .added { Button("Add") { model.addHook() } }
+            if state != .absent { Button("Remove", role: .destructive) { model.removeHook() } }
+          }
+          Text("The hook only passes Claude Code's notices to Sosia, on this Mac. It never touches your login.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
       }
 
@@ -449,15 +499,17 @@ final class SettingsWindow {
   private let transcript: (Bool) -> Void
   private let colour: (OrbColour) -> Void
   private let approvals: (Approvals) -> Void
+  private let hookOffer: () -> HookOffer?
   private var window: NSWindow?
   private var model: SettingsModel?
 
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
     transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
-    approvals: @escaping (Approvals) -> Void
+    approvals: @escaping (Approvals) -> Void, hookOffer: @escaping () -> HookOffer? = { nil }
   ) {
     self.store = store
+    self.hookOffer = hookOffer
     self.shortcut = shortcut
     self.changed = changed
     self.transcript = transcript
@@ -482,7 +534,7 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
-      approvals: approvals)
+      approvals: approvals, hookOffer: hookOffer)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

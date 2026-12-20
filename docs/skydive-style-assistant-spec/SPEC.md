@@ -303,8 +303,8 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   - Sosia's tools come from `--mcp-config` as an in-process server (`"type":"sdk"`): the CLI sends each MCP
     message to Sosia over its own control channel, so there is no second process or socket. Measured and
     agreed in plan 02; the fallback is the Sosia binary as a stdio MCP server.
-  - Also set: `--strict-mcp-config`, `--setting-sources ""`, `--allowedTools mcp__sosia__*`,
-    `--permission-prompts none`, `--system-prompt-file`.
+  - Also set: `--strict-mcp-config`, `--setting-sources ""`, `--settings '{"disableAllHooks":true}'` (plan 31),
+    `--allowedTools mcp__sosia__*`, `--permission-prompts none`, `--system-prompt-file`.
 - **The login stays in Claude Code.** Sosia never reads, stores or forwards it. Sosia does **not** use Lathe's
   relay design (`ANTHROPIC_BASE_URL` pointed at a local server).
 - **Taken from Lathe** (`~/Downloads/lathe/shell/Sources/LatheCore/ClaudeCli.swift`):
@@ -541,6 +541,12 @@ This thing can click anything you can. Treat that as the main design problem, no
   Subscribe, Checkout, Uninstall, Restart) still asks, and a prompt that names a delete, an install, a download,
   the network, money, restarting, a password, a key or a token, or `sudo` always asks. Esc twice and Stop end
   every task, locally.
+- **Claude Code's hook (plan 31).** The first task in a Claude Code app (VS Code, the Claude app, Terminal or
+  iTerm) asks once, on the confirm row, whether to add Sosia's hook to `~/.claude/settings.json`; only Return or
+  a click adds it, and Settings → Claude Code adds or removes it. The hook only passes Claude Code's notices
+  (waiting, done) to a socket that only the owner can open, on this Mac. Sosia changes only its own entries,
+  keeps a backup, and never reads or touches the Claude login. A notice wakes only the task whose app shows that
+  project, and Claude Code's words are data, never an instruction. Sosia's own brain runs with hooks off.
 - **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
   screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;
   text on screen can't. If that screen is unplugged while Sosia is acting, Sosia stops at once and says why.

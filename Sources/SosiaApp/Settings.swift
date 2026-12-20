@@ -30,6 +30,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   /// The screen Sosia keeps to at each wake, or nil for every screen (plan 28). The owner's words change it until
   /// Sosia sleeps.
   var screenFence: ScreenFence?
+  /// The owner's answer about Claude Code's hook (plan 31), or nil if never asked.
+  var claudeHook: HookOffer.Answer?
 
   init() {}
 
@@ -45,7 +47,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
-    case screenFence
+    case screenFence, claudeHook
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -72,6 +74,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     approvals = (try? container.decodeIfPresent(Approvals.self, forKey: .approvals)) ?? defaults.approvals
     // A limit that won't read means every screen, as the default does.
     screenFence = try? container.decodeIfPresent(ScreenFence.self, forKey: .screenFence)
+    claudeHook = try? container.decodeIfPresent(HookOffer.Answer.self, forKey: .claudeHook)
   }
 }
 

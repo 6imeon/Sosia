@@ -109,6 +109,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var latestWords: @Sendable () -> String = { "" }
     /// The tasks' plan usage, for the turn note (plan 30).
     var taskUsage = TaskUsage()
+    /// Claude Code's hook, offered once before the first task in a Claude Code app (plan 31). Nil: never offered.
+    var hookOffer: HookOffer? = nil
+    /// An app's bundle id by its name, for `task start`. Nil: found through Hands. Tests give their own.
+    var bundleFor: (@Sendable (String) -> String?)? = nil
   }
 
   /// Who a host works for (plan 30).
@@ -1637,12 +1641,19 @@ nonisolated final class SosiaToolHost: ToolHost {
         let app = try args.requiredString("app")
         if let runner = parts.runner, runner.count >= JobRunner.cap { throw Failure(JobRunner.Failure.full.words) }
         let found = parts.hands?.launcher.find(app)
-        let bundleID = found.flatMap { Bundle(url: $0)?.bundleIdentifier }
+        let bundleID = parts.bundleFor.map { $0(app) } ?? found.flatMap { Bundle(url: $0)?.bundleIdentifier }
         if let bundleID, parts.excluded().contains(bundleID) {
           throw Failure("refused: \(app) is an app Sosia never looks at or acts in, so a task can't run there")
         }
-        let name = Apps.running(named: app)?.name ?? found.map { $0.deletingPathExtension().lastPathComponent } ?? app
+        // The owner's words are read first: words said while the hook question waits aren't the task's.
         let words = parts.recentWords()
+        // The first task in a Claude Code app offers Claude Code's hook, on the confirm row (plan 31).
+        var hookNote: String?
+        if let offer = parts.hookOffer, task == nil, offer.shouldAsk(for: bundleID) {
+          hookNote = await offerHook(offer)
+          if let halt = parts.stop.halted { return .notDone(halt.words) }
+        }
+        let name = Apps.running(named: app)?.name ?? found.map { $0.deletingPathExtension().lastPathComponent } ?? app
         let job = try jobs.change { board throws(JobBoard.Failure) in
           try board.start(title: title, app: name, bundleID: bundleID, startedBy: words)
         }
@@ -1658,9 +1669,10 @@ nonisolated final class SosiaToolHost: ToolHost {
           }
           throw Failure(error.words)
         }
-        return .text(
+        let started =
           "ok: task \(job.name) started: “\(job.title)” in \(job.app). It runs on its own now, in a session of its own: "
-            + "don't do its steps yourself. Pass on what the user says about it with tell.")
+          + "don't do its steps yourself. Pass on what the user says about it with tell."
+        return .text(hookNote.map { started + " " + $0 } ?? started)
       case .tell:
         let name = try args.requiredString("id")
         guard let job = jobs.current.job(named: name) else {
@@ -1706,6 +1718,25 @@ nonisolated final class SosiaToolHost: ToolHost {
     } catch let failure as JobBoard.Failure {
       throw Failure(failure.words)
     }
+  }
+
+  /// Asks once whether to add Claude Code's hook, holding the hands as every question does (plan 31). Nil when Stop
+  /// came first.
+  private func offerHook(_ offer: HookOffer) async -> String? {
+    var note: String?
+    _ = await withHands(bringing: nil) {
+      let reply = await self.parts.broker.ask(
+        summary: HookOffer.question, button: HookOffer.button, reason: HookOffer.reason,
+        actionHash: ActionHash.of(["claude_hook", "add"]), frame: nil)
+      await self.parts.log.write(
+        ActionLogEntry(tool: "claude_hook", risk: "confirm", confirm: reply.rawValue, result: reply.rawValue))
+      // Esc is the owner's no; Stop or a cancelled turn is not.
+      let ownersOwn = self.parts.stop.halted == nil && !Task.isCancelled
+      let said = offer.answered(reply, ownersOwn: ownersOwn)
+      note = said
+      return .text(said)
+    }
+    return note
   }
 
   // MARK: - A background task (plan 30)

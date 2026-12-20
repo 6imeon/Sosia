@@ -160,7 +160,8 @@ final class HostRig {
     displays: [DisplayInfo] = [DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))],
     fence: ScreenFenceSetting = ScreenFenceSetting(), screenDetails: ScreenDetails = ScreenDetails(),
     here: CGPoint? = nil, jobs: JobDesk = JobDesk(), role: SosiaToolHost.Role = .conductor,
-    sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = ""
+    sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
+    hookOffer: HookOffer? = nil, bundleFor: (@Sendable (String) -> String?)? = nil
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -216,7 +217,8 @@ final class HostRig {
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
         recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
-        sharing: sharing, runner: runner, latestWords: { latestWords }))
+        sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffer: hookOffer,
+        bundleFor: bundleFor))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

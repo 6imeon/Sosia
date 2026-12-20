@@ -2,11 +2,13 @@ import Foundation
 import os
 
 /// Loggers for the shell. Never log what the user says, screen text or keys (CLAUDE.md).
-enum Log {
+nonisolated enum Log {
   static let subsystem = "app.sosia"
   static let app = Logger(subsystem: subsystem, category: "app")
   static let keys = Logger(subsystem: subsystem, category: "keys")
   static let permissions = Logger(subsystem: subsystem, category: "permissions")
+  /// Claude Code's hook (plan 31).
+  static let hooks = Logger(subsystem: subsystem, category: "hooks")
 
   /// `~/Library/Logs/Sosia/`, created on demand. The action log lives here (plan 06).
   static func folder() throws -> URL {

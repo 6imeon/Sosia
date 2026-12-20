@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     changed: { [weak self] in self?.talk.settingsChanged() },
     transcript: { [weak self] shown in self?.setTranscript(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
-    approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) })
+    approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
+    hookOffer: { [weak self] in self?.talk.hookOffer })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 

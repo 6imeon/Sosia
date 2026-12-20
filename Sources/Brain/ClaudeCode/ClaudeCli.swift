@@ -57,6 +57,8 @@ public enum ClaudeCli {
   /// - `--tools ""`, `--restricted`: the CLI's own tools (shell, files, web) are off;
   /// - `--setting-sources ""`, `--strict-mcp-config`: the owner's settings, hooks, CLAUDE.md and MCP servers don't
   ///   load; only Sosia's server does;
+  /// - `--settings '{"disableAllHooks":true}'`: hooks from the owner's own settings don't run, a second fence
+  ///   beside `--setting-sources ""`, so Sosia's Claude Code hook (plan 31) never fires for its own brain;
   /// - `--allowedTools`, `--permission-mode dontAsk`, `--permission-prompts none`: Sosia's tools run without a
   ///   prompt (Sosia's own confirm gate does that job), and nothing else may;
   /// - `--no-session-persistence`: no transcript or image is written to disk (SPEC §11).
@@ -73,6 +75,7 @@ public enum ClaudeCli {
       "--tools", "",
       "--restricted",
       "--setting-sources", "",
+      "--settings", #"{"disableAllHooks":true}"#,
       "--strict-mcp-config",
       "--mcp-config", #"{"mcpServers":{"\#(serverName)":{"type":"sdk","name":"\#(serverName)"}}}"#,
       "--allowedTools", "mcp__\(serverName)__*",

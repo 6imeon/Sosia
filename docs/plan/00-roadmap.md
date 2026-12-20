@@ -47,7 +47,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 28 | `28-screens.md` | The display line in each turn, "use this screen only" held in code, where opened windows go, unplugged screens | 06 | Done |
 | 29 | `29-task-icons.md` | Tasks with icons either side of the island, their cards, needs-you, automatic tick and clear | 22, 24 | Done |
 | 30 | `30-background-tasks.md` | A session per task, watchers, the hands lock, the idle rule, answers only from the owner's words | 29, 23 | Done |
-| 31 | `31-coding-apps.md` | Claude Code, Codex and ChatGPT as tasks; the Claude Code hook with consent | 30 | Planned |
+| 31 | `31-coding-apps.md` | Claude Code, Codex and ChatGPT as tasks; the Claude Code hook with consent | 30 | Done |
 | 32 | `32-learning-apps.md` | Quiet web research, visible on request, and app guides; FL Studio as the test | 28, 30 | Planned |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look

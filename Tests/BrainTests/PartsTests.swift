@@ -45,6 +45,7 @@ struct ClaudeCliTests {
     }
     #expect(value(after: "--tools") == "")
     #expect(value(after: "--setting-sources") == "")
+    #expect(value(after: "--settings") == #"{"disableAllHooks":true}"#)
     #expect(value(after: "--allowedTools") == "mcp__sosia__*")
     #expect(value(after: "--permission-mode") == "dontAsk")
     #expect(value(after: "--permission-prompts") == "none")
