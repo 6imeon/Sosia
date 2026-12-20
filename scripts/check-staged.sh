@@ -10,9 +10,10 @@ staged=$(git diff --cached --name-only --diff-filter=ACM)
 echo "$staged" | grep -E '(^|/)\.env|\.(p12|pem|key|cer|mobileprovision|onnx|gguf|safetensors)$' && {
   echo "check-staged: refusing secret, signing or model file(s) above"; fail=1; }
 
-# Large files (over 2 MB).
+# Large files (over 2 MB). The compiled app icon is the one allowed (scripts/compile-icon.sh).
 for f in $staged; do
   [ -f "$f" ] || continue
+  [ "$f" = Resources/app/AppIcon-built/Assets.car ] && continue
   size=$(wc -c < "$f")
   [ "$size" -gt 2097152 ] && { echo "check-staged: $f is $size bytes (over 2 MB)"; fail=1; }
 done

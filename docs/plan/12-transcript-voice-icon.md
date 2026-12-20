@@ -34,6 +34,13 @@ is the app icon, the menu bar icon and the logo.
 None added. `actool` comes with Xcode, which the toolchain already is; without it `build-app.sh` warns and the
 app keeps the plain icon.
 
+Changed on 2026-12-20: a Mac with only the Command Line Tools had no `actool`, so its build had the plain icon.
+`scripts/compile-icon.sh` now compiles the icon once, on a Mac with Xcode, into `Resources/app/AppIcon-built/`,
+which is committed with the SHA-256 of its source. `build-app.sh` copies that in and no longer runs `actool`, so
+every Mac gets the same icon. If `AppIcon.icon` changes and isn't recompiled, the build warns and uses the old
+icon. `Assets.car` is 3.2 MB, the one file `check-staged.sh` lets past its 2 MB limit. `actool` writes a slightly
+different `Assets.car` each run, which is another reason to compile it only when the source changes.
+
 ## Steps
 
 1. Design canvas: three animated transcript designs, and the orb as app icon, menu bar icon and logo.

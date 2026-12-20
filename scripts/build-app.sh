@@ -20,20 +20,18 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Framewor
 cp "$bin/Sosia" "$app/Contents/MacOS/Sosia"
 cp Resources/app/Info.plist "$app/Contents/Info.plist"
 
-# The app icon, compiled from its Icon Composer source (plan 12): Assets.car for macOS 26, AppIcon.icns beside it.
-# actool comes with Xcode. Without it, or if it fails, the app keeps the plain icon and the build goes on.
-icon_out="$(mktemp -d)"
-trap 'rm -rf "$icon_out"' EXIT
-if ! xcrun --find actool >/dev/null 2>&1; then
-  echo "warning: actool not found (it comes with Xcode); the app keeps the plain icon" >&2
-elif ! xcrun actool Resources/app/AppIcon.icon --compile "$icon_out" --platform macosx \
-  --minimum-deployment-target 26.0 --app-icon AppIcon --output-partial-info-plist "$icon_out/partial.plist" \
-  >"$icon_out/actool.log" 2>&1 \
-  || [ ! -f "$icon_out/Assets.car" ] || [ ! -f "$icon_out/AppIcon.icns" ]; then
-  cat "$icon_out/actool.log" >&2
-  echo "warning: actool could not compile the icon; the app keeps the plain icon" >&2
+# The app icon (plan 12): Assets.car for macOS 26 and later, AppIcon.icns beside it. They are compiled from the Icon
+# Composer source by scripts/compile-icon.sh, which needs Xcode, and committed, so no build needs Xcode for them.
+# A stale copy still goes in, with a warning; the build never stops for the icon.
+icon_built=Resources/app/AppIcon-built
+if [ -f "$icon_built/Assets.car" ] && [ -f "$icon_built/AppIcon.icns" ]; then
+  cp "$icon_built/Assets.car" "$icon_built/AppIcon.icns" "$app/Contents/Resources/"
+  if ! scripts/compile-icon.sh --check; then
+    echo "warning: Resources/app/AppIcon.icon changed since the icon was compiled; the app has the old icon." >&2
+    echo "warning: run scripts/compile-icon.sh on a Mac with Xcode and commit $icon_built." >&2
+  fi
 else
-  cp "$icon_out/Assets.car" "$icon_out/AppIcon.icns" "$app/Contents/Resources/"
+  echo "warning: no compiled icon in $icon_built (scripts/compile-icon.sh); the app keeps the plain icon" >&2
 fi
 
 # Bundle.module only finds resource bundles in Contents/Resources.
