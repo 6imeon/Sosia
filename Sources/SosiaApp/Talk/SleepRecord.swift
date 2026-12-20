@@ -8,6 +8,10 @@ nonisolated enum SleepReason: Sendable, Equatable {
   case idle
   /// Anything else, such as no screen to show the island on.
   case other
+
+  /// Whether background tasks run on through this sleep (plan 37): a quiet spell or the shortcut leaves them; Stop
+  /// and anything else end them.
+  var keepsTasks: Bool { self == .shortcut || self == .idle }
 }
 
 /// A sleep that kept the conversation (plan 36): when it came, why, and what it stopped. The next wake turns it into

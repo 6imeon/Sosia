@@ -142,12 +142,12 @@ actor JobSession {
   }
 
   /// Claude Code's hook said it is waiting, done or working (plan 31). Waiting and done wake the task as a change
-  /// does, with Claude Code's words; working counts as busy.
+  /// does, with Claude Code's words; working needs nothing, now that a busy app no longer keeps Sosia awake (plan
+  /// 37).
   func heard(_ meaning: HookNotice.Meaning) {
     guard !isOver else { return }
     switch meaning {
-    case .busy: appBusy()
-    case .ignored: return
+    case .busy, .ignored: return
     case .needsAnswer(let words):
       hookWake = JobWords.claudeAsking(words, in: spec.app)
       wake()
@@ -156,21 +156,6 @@ actor JobSession {
       wake()
     }
   }
-
-  /// The app is busy: the task counts as changed, at most every `touchEvery`, so a long run keeps Sosia awake.
-  func appBusy(now: ContinuousClock.Instant = .now) {
-    guard !isOver, lastTouch.map({ now - $0 >= Self.touchEvery }) ?? true else { return }
-    lastTouch = now
-    let id = spec.id
-    change { board throws(JobBoard.Failure) in
-      board.touch(id, now: now)
-      guard let job = board.job(id: id) else { throw .unknown(Job.name(id: id)) }
-      return job
-    }
-  }
-
-  static let touchEvery: Duration = .seconds(30)
-  private var lastTouch: ContinuousClock.Instant?
 
   /// Ends the session at once: the step under way halts, a confirm is cancelled, and the brain stops.
   func end() async {

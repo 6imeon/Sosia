@@ -74,7 +74,8 @@ been idle for a few seconds.
   record.
 - A clicked answer on a background task's card goes to that task's session, and joins its record.
 - The conductor takes the hands for its own steps, ahead of any waiting task.
-- Esc twice, Stop and sleep end every session. A card's Stop ends one.
+- Esc twice, Stop and sleep end every session. A card's Stop ends one. (Plan 37 changed this: a quiet spell or the
+  shortcut leaves the sessions running while Sosia dozes; Esc twice, Stop and any other sleep still end them.)
 
 ### Waking
 

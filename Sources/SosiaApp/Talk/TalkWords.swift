@@ -56,8 +56,9 @@ nonisolated enum TalkWords {
   static let remembered = "I remember where we were. Say “carry on” to pick up."
 
   /// The first turn after a wake within the time the conversation is kept (plan 36): how long Sosia slept, why, and
-  /// what sleeping stopped. Nothing ran meanwhile, so the model looks again and goes on only when asked.
-  static func afterSleep(_ record: SleepRecord, now: ContinuousClock.Instant = .now) -> String {
+  /// what sleeping stopped. Only background tasks ran meanwhile (`tasks`, the board's line for them, plan 37), so the
+  /// model looks again and goes on only when asked.
+  static func afterSleep(_ record: SleepRecord, tasks: String? = nil, now: ContinuousClock.Instant = .now) -> String {
     let reason: String =
       switch record.why {
       case .stop: ", after the owner stopped it"
@@ -72,9 +73,20 @@ nonisolated enum TalkWords {
     }
     var words = "Sosia slept for \(span(now - record.at))\(reason), and has just been woken. "
     if !stopped.isEmpty { words += "Sleeping " + listed(stopped) + ". " }
-    words += "Nothing ran while it slept, and the screen may have changed: look before you act."
+    if let tasks {
+      words += "Only background tasks ran while it slept. Where they are now: \(tasks). "
+      words += "The screen may have changed: look before you act."
+    } else {
+      words += "Nothing ran while it slept, and the screen may have changed: look before you act."
+    }
     if !stopped.isEmpty { words += " Go on with what was stopped only if the owner asks." }
     return words
+  }
+
+  /// The first turn after a wake that didn't keep the conversation, when background tasks ran on while Sosia slept
+  /// (plan 37): where they are now, from the board.
+  static func tasksWhileAsleep(_ tasks: String) -> String {
+    "Background tasks ran on while Sosia slept. Where they are now: \(tasks)."
   }
 
   /// The recap, for a brain replaced while the conversation was kept (plan 36).

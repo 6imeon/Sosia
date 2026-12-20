@@ -180,6 +180,8 @@ actor Conversation {
   private var turnTask: Task<Void, Never>?
   private var progressTask: Task<Void, Never>?
   private var idleTask: Task<Void, Never>?
+  /// The quiet spell before the app is told to sleep, or nil for never (plan 37). Starts as `timing.idleAfter`.
+  private var idleAfter: Duration?
   private var shown: Update?
   /// The speaker says words: it follows `replies`, matched before any words go to it.
   private var voiceOn = true
@@ -223,6 +225,7 @@ actor Conversation {
     self.speaker = speaker
     self.playback = playback
     self.timing = timing
+    idleAfter = timing.idleAfter
     (updates, sink) = AsyncStream.makeStream(of: Update.self)
   }
 
@@ -236,7 +239,8 @@ actor Conversation {
   }
 
   /// Starts a spoken session: the microphone is the caller's to turn on.
-  func wake() {
+  /// `tasksAsleep` is the board's line for the background tasks that ran on while Sosia slept (plan 37).
+  func wake(tasksAsleep: String? = nil) {
     guard !awake else { return }
     awake = true
     session = Int(Date().timeIntervalSince1970)
@@ -253,8 +257,10 @@ actor Conversation {
     // and the owner hears that the work that was stopped can go on.
     if let slept {
       self.slept = nil
-      wakeNote = TalkWords.afterSleep(slept)
+      wakeNote = TalkWords.afterSleep(slept, tasks: tasksAsleep)
       if slept.stoppedAnything { showNotice(TalkWords.remembered) }
+    } else if let tasksAsleep {
+      wakeNote = TalkWords.tasksWhileAsleep(tasksAsleep)
     }
   }
 
@@ -375,19 +381,26 @@ actor Conversation {
     await startTurn(request, timing: TurnTiming(speechEnd: call.speechEnd))
   }
 
-  /// Open tasks stopped holding Sosia awake, or held it through an idle wait (plan 29): with nothing else under way,
-  /// the idle timer starts again, so Sosia sleeps once no task holds it.
-  func tasksSettled() {
+  /// The owner changed how long a quiet spell lasts before sleep, or turned it off (plan 37). Awake and quiet, the
+  /// wait starts again with the new length.
+  func sleepWhenQuiet(after wait: Duration?) {
+    guard wait != idleAfter else { return }
+    idleAfter = wait
+    idleTask?.cancel()
+    idleTask = nil
     guard awake, !replyActive, !userSpeaking else { return }
     startIdle()
   }
 
   /// A step is waiting for Return or Esc (`summary`), or no longer is (nil). A new question is said once: the
-  /// answer is a key, never a word.
+  /// answer is a key, never a word. A quiet spell doesn't count while a question waits; once it is answered, the
+  /// wait starts again (plan 37).
   func confirm(pending summary: String?) async {
     let new = confirming == nil && summary != nil
+    let answered = confirming != nil && summary == nil
     confirming = summary
     publish()
+    if answered, awake, !replyActive, !userSpeaking { startIdle() }
     if new, awake, replyActive { await say(TalkWords.confirmByKey, reply: reply) }
   }
 
@@ -1202,7 +1215,7 @@ actor Conversation {
 
   private func startIdle() {
     idleTask?.cancel()
-    let wait = timing.idleAfter
+    guard let wait = idleAfter else { return }
     idleTask = Task {
       try? await Task.sleep(for: wait)
       if Task.isCancelled { return }
@@ -1211,7 +1224,7 @@ actor Conversation {
   }
 
   private func idleDue() {
-    guard awake, !replyActive, !userSpeaking else { return }
+    guard awake, !replyActive, !userSpeaking, confirming == nil else { return }
     sink.yield(.idle)
   }
 

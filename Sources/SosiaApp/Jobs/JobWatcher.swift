@@ -35,26 +35,17 @@ final class JobWatcher {
   static let tick: Duration = .milliseconds(500)
   static let pictureEvery: Duration = .seconds(3)
 
-  /// Busy is told at most this often: a streaming app sends hundreds of changes a second.
-  static let busyEvery: Duration = .seconds(1)
-
   private let find: @Sendable () -> pid_t?
   private let settled: @Sendable () -> Void
-  private let busy: @Sendable () -> Void
   private var observer: AppObserver?
   private var settler = ChangeSettler()
   /// The last two pictures: a blinking cursor flips between two, which isn't a change.
   private var lastPictures: [[UInt8]] = []
-  private var lastBusy: ContinuousClock.Instant?
   private var loop: Task<Void, Never>?
 
-  /// `find` gives the app's process while it runs. `busy` is told as it changes, `settled` once changes stop.
-  init(
-    find: @escaping @Sendable () -> pid_t?, busy: @escaping @Sendable () -> Void = {},
-    settled: @escaping @Sendable () -> Void
-  ) {
+  /// `find` gives the app's process while it runs. `settled` is told once changes stop.
+  init(find: @escaping @Sendable () -> pid_t?, settled: @escaping @Sendable () -> Void) {
     self.find = find
-    self.busy = busy
     self.settled = settled
     loop = Task { [weak self] in await self?.run() }
   }
@@ -97,9 +88,6 @@ final class JobWatcher {
 
   private func changed(now: ContinuousClock.Instant = .now) {
     settler.changed(at: now)
-    guard lastBusy.map({ now - $0 >= Self.busyEvery }) ?? true else { return }
-    lastBusy = now
-    busy()
   }
 
   private func picture(_ pid: pid_t) async {

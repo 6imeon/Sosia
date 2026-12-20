@@ -53,6 +53,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 34 | `34-foreground-first.md` | A background task looks without switching apps, and switches only when nobody works in front | 30 | Done |
 | 35 | `35-call-by-name.md` | A name the owner chooses; an option to answer only when called by it, which also wakes Sosia by name | 03, 19 | Done |
 | 36 | `36-remember-across-sleep.md` | Sleep keeps the conversation for a set time (1 hour by default), so the owner can wake Sosia and say “carry on” | 29, 35 | Done |
+| 37 | `37-tasks-through-sleep.md` | Background tasks run on while Sosia sleeps, on a small island with Stop; "Sleep when quiet" with an always-on choice | 30, 36 | Done |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

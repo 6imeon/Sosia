@@ -113,10 +113,13 @@ struct IslandView: View {
           OrbView(surface: orb).frame(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)
         }
         .frame(width: Tokens.Island.orbColumn, height: model.showsPill ? Tokens.Island.orbCell : nil)
+        // Dozing, a click on the orb wakes Sosia (plan 37); the overlay checks it is the owner's own.
+        .contentShape(Rectangle())
+        .onTapGesture { model.onOrb() }
         .accessibilityHidden(true)
       // Quiet (plan 22), the row is only the orb and the buttons: the orb's motion says what Sosia is doing, and
       // VoiceOver still hears each change. No spacer: the stack's gap would count twice around it.
-      if !model.quiet {
+      if !model.compact {
         VStack(alignment: .leading, spacing: 1) {
           stateLine
           if let caption = model.caption {
@@ -141,7 +144,8 @@ struct IslandView: View {
         .foregroundStyle(theme.ink.color)
         .lineLimit(1)
         .fixedSize()
-      muteButton(size: pill.buttonSize, icon: pill.muteIcon)
+      // Dozing, nothing listens, so there is nothing to mute (plan 37).
+      if !model.dozing { muteButton(size: pill.buttonSize, icon: pill.muteIcon) }
       stopButton(size: pill.buttonSize, icon: pill.stopIcon)
     }
     .padding(.leading, pill.leading)

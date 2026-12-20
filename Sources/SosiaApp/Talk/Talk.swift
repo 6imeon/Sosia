@@ -50,6 +50,15 @@ final class Talk {
   private var keptSince: ContinuousClock.Instant?
   /// Forgets the kept conversation once the time set in Settings runs out asleep (plan 36).
   private var forgetTask: Task<Void, Never>?
+  /// Asleep while background tasks run on, or a card that ended asleep is still up (plan 37): the island stays small
+  /// with the task icons and Stop, and the stop keys and the input tap stay on.
+  private(set) var dozing = false
+  /// Told when dozing ends asleep: the app delegate hides the island and disarms the stop keys.
+  var dozeEnded: (() -> Void)?
+  /// The tasks whose sessions ran on at the last sleep, for the next wake's note (plan 37).
+  private var ranOnAtSleep: Set<Int> = []
+  /// Tasks whose sessions ended by themselves while Sosia dozed: their cards keep the island up until cleared.
+  private var endedAsleep: Set<Int> = []
   /// The voices' raw levels for the overlay: the microphone's and Sosia's own.
   let levels: () -> (mic: Float, playback: Float)
   private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
@@ -74,6 +83,7 @@ final class Talk {
     }
     self.calling = calling
     let (called, callSink) = AsyncStream.makeStream(of: NameCall.self)
+    let (tasksLeft, leftSink) = AsyncStream.makeStream(of: (id: Int, byItself: Bool).self)
     // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30); a research
     // session's has the research prompt and web tools (plan 32).
     let tools = ToolKit(
@@ -83,7 +93,8 @@ final class Talk {
         try await Self.makeBrain(settings: await store.settings, host: host, prompt: prompt)
       },
       claudeHook: settings.claudeHook,
-      saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } })
+      saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } },
+      tasksLeft: { id, byItself in leftSink.yield((id: id, byItself: byItself)) })
     self.tools = tools
     self.replies = replies
     voice = settings.voiceChoice.make()
@@ -114,6 +125,9 @@ final class Talk {
     overlay.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
     Task { [weak self] in
       for await call in called { self?.heardName(call) }
+    }
+    Task { [weak self] in
+      for await left in tasksLeft { self?.taskLeft(left.id, byItself: left.byItself) }
     }
   }
 
@@ -156,20 +170,10 @@ final class Talk {
 
   // MARK: - Tasks (plan 29)
 
-  /// Open tasks keep Sosia awake for a while: an idle session doesn't sleep while one changed in the last ten
-  /// minutes, as sleeping ends them.
-  var tasksHoldAwake: Bool { tools.jobs.current.holdsAwake() }
-
   /// The conductor's phase: a background task waits while it hears, works or speaks, and while it waits on the
   /// owner, for a question or a step it showed (plan 30).
   func conductorPhase(_ phase: OverlayPhase) {
     tools.foreground.conductor(busy: [.hearing, .working, .speaking, .waiting].contains(phase))
-  }
-
-  /// The idle timer fired while tasks held Sosia awake: it runs again, so Sosia sleeps once they stop holding.
-  func idleAgain() {
-    let conversation = conversation
-    Task { await conversation.tasksSettled() }
   }
 
   private let launcher = AppLauncher()
@@ -200,9 +204,9 @@ final class Talk {
       } else if wasWorking {
         tools.host.halt()
       }
-      settleIfIdle()
     case .clear:
       jobs.remove(id)
+      checkDoze()
     case .answer(let answer):
       guard job.offers(answer) else { return }
       let runner = tools.runner
@@ -216,11 +220,47 @@ final class Talk {
     }
   }
 
-  /// When no task is open any more, the idle timer may run again.
-  private func settleIfIdle() {
-    guard !tasksHoldAwake else { return }
-    let conversation = conversation
-    Task { await conversation.tasksSettled() }
+  // MARK: - Dozing (plan 37)
+
+  /// A background task's session left. One that ended by itself while Sosia dozed keeps its card, and the island, up
+  /// until the owner clears it or wakes Sosia.
+  private func taskLeft(_ id: Int, byItself: Bool) {
+    if dozing, byItself { endedAsleep.insert(id) }
+    checkDoze()
+  }
+
+  /// Dozing ends once no session runs and no card that ended asleep is left.
+  private func checkDoze() {
+    guard dozing, !wanted, tools.runner.count == 0, !tools.jobs.current.holdsDoze(endedAsleep: endedAsleep) else {
+      return
+    }
+    endDoze()
+  }
+
+  /// Dozing is over. Asleep, the island goes, and a kept conversation whose time ran out while it dozed goes too.
+  private func endDoze() {
+    dozing = false
+    endedAsleep = []
+    tools.jobs.release()
+    guard !wanted else { return }
+    tools.watcher.stop()
+    dozeEnded?()
+    forgetNow()
+  }
+
+  /// Esc twice or Stop while Sosia dozes: each task's step halts and its confirm is cancelled at once and locally
+  /// (SPEC §11), its card is stopped, and the sessions end.
+  func stopTasks() {
+    endTasks()
+    _ = try? tools.jobs.change { board throws(JobBoard.Failure) in board.stopAll() }
+    if dozing { endDoze() }
+  }
+
+  /// Each task's step halts and its confirm is cancelled at once and locally (SPEC §11); the sessions then end.
+  private func endTasks() {
+    tools.runner.haltAll()
+    let runner = tools.runner
+    Task { await runner.endAll() }
   }
 
   /// Watches for screens coming and going (plan 28).
@@ -239,6 +279,11 @@ final class Talk {
     let online = fence.map { ScreenDetails.online().contains($0.id) } ?? false
     let unplugged = fencedScreenOnline && !online
     fencedScreenOnline = online
+    // Dozing with no screen left, the island and its Stop can't be seen: the tasks end (SPEC §10).
+    if dozing, NSScreen.screens.isEmpty {
+      stopTasks()
+      return
+    }
     guard wanted, unplugged, let fence else { return }
     tools.host.halt()
     let conversation = conversation
@@ -335,9 +380,12 @@ final class Talk {
     run { await brain.startOver() }
   }
 
-  /// "Remember after sleep" changed (plan 36). Asleep, a shorter time or Off applies at once; a longer one waits.
-  func rememberChanged() {
+  /// "Remember after sleep" or "Sleep when quiet" changed (plans 36 and 37). Asleep, a shorter time or Off applies
+  /// at once; a longer one waits. The quiet spell's new length applies at once.
+  func conversationSettingsChanged() {
     forgetNow()
+    let (conversation, quiet) = (conversation, store.settings.quietSleep.duration)
+    Task { await conversation.sleepWhenQuiet(after: quiet) }
   }
 
   /// Mute on the island. Muted, the listener drops what it has heard and hears nothing more.
@@ -386,8 +434,14 @@ final class Talk {
   func wake() {
     // A conversation kept past its time (the timer didn't get to run, say with the Mac asleep) is forgotten first.
     let expired = keptSince != nil && keptRemaining == nil
-    if expired { dropKept() } else { stopForgetTimer() }
+    // Awake first, so a doze that ends here leaves the island and the stop keys alone.
     wanted = true
+    // Background tasks that ran on while Sosia slept (plan 37): the note says where they are now, read before a
+    // forget clears the board. The done ones leave after their tick has shown again.
+    let tasksAsleep = tools.jobs.current.line(only: ranOnAtSleep)
+    ranOnAtSleep = []
+    if expired { dropKept() } else { stopForgetTimer() }
+    if dozing { endDoze() }
     let first = calledWith
     calledWith = nil
     tools.pace.reset(to: store.settings.pace)
@@ -399,7 +453,8 @@ final class Talk {
       if expired { await forgetAndStartOver() }
       // A sleep may have come while this waited its turn.
       guard wanted else { return }
-      await conversation.wake()
+      await conversation.sleepWhenQuiet(after: store.settings.quietSleep.duration)
+      await conversation.wake(tasksAsleep: tasksAsleep)
       guard wanted else { return }
       startTools()
       if listenerFailed {
@@ -430,40 +485,58 @@ final class Talk {
   /// Stops speech and the brain at once, without waiting for a wake still under way (it may be asking for the
   /// microphone), then turns the microphone off. The conversation is kept for the time set in Settings (plan 36);
   /// otherwise one that had turns, or whose settings changed, gets a fresh, warm Claude for the next wake.
-  func sleep() {
+  ///
+  /// A quiet spell or the shortcut leaves background tasks running (plan 37): Sosia dozes, and this returns true.
+  /// Stop, Esc twice and a sleep with no screen for the island end them.
+  @discardableResult
+  func sleep() -> Bool {
     let wasAwake = wanted
     wanted = false
     muted = false
     calledWith = nil
-    // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). The session's tasks end with
-    // it, so none comes back stale on the next wake.
-    tools.host.halt()
-    tools.runner.haltAll()
-    tools.foreground.conductor(busy: false)
-    let runner = tools.runner
-    Task { await runner.endAll() }
     let why = sleepReason
     sleepReason = .other
+    let running = tools.runner.ids
+    let tasksRunOn = wasAwake && why.keepsTasks && !running.isEmpty
+    // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). Unless they run on, the
+    // tasks end with it, so none comes back stale on the next wake.
+    tools.host.halt()
+    tools.foreground.conductor(busy: false)
+    if !tasksRunOn { endTasks() }
     tools.pace.reset(to: store.settings.pace)
     resetFence()
-    tools.watcher.stop()
+    // The input tap stays on while tasks run on: the owner's input pauses them (SPEC §11).
+    if !tasksRunOn { tools.watcher.stop() }
     tools.warmer.sleep()
     let host = tools.host
     // A wake that failed (no screen for the island) never woke the conversation: what is kept stays as it was, and
-    // its time still runs from the sleep before (plan 36).
+    // its time still runs from the sleep before (plan 36). With no island, tasks can't run on (SPEC §10).
     guard wasAwake else {
+      if dozing {
+        _ = try? tools.jobs.change { board throws(JobBoard.Failure) in board.stopAll() }
+        ranOnAtSleep = []
+        endDoze()
+      }
       let keeping = keptSince != nil
       inToolsOrder { await host.sleep(keeping: keeping) }
       run { [self] in await listenAsleep() }
-      return
+      return false
     }
-    // Kept for the time set in Settings (plan 36): open tasks stay on the board, stopped. Otherwise they go.
+    // Kept for the time set in Settings (plan 36): open tasks stay on the board, stopped. Otherwise they go. Tasks
+    // that run on keep their cards either way (plan 37).
+    let spared = tasksRunOn ? running : []
     let keep = keptFor
     var stoppedTasks: [String] = []
     if keep != nil {
-      stoppedTasks = (try? tools.jobs.change { $0.stopForSleep() }) ?? []
+      stoppedTasks = (try? tools.jobs.change { $0.stopForSleep(sparing: spared) }) ?? []
     } else {
-      tools.jobs.clear()
+      tools.jobs.clear(sparing: spared)
+    }
+    ranOnAtSleep = spared
+    if tasksRunOn {
+      dozing = true
+      endedAsleep = []
+      tools.jobs.hold()
     }
     inToolsOrder { await host.sleep(keeping: keep != nil) }
     let (conversation, brain, stale) = (conversation, brain, brainStale)
@@ -488,6 +561,7 @@ final class Talk {
     }
     // Off, or listening for the name with call by name on (plan 35).
     run { [self] in await listenAsleep() }
+    return tasksRunOn
   }
 
   /// How long a conversation is kept after sleep (plan 36), or nil when it isn't.
@@ -514,7 +588,9 @@ final class Talk {
   /// the next wake, which is a new conversation. The owner may have changed the time since the sleep: a longer one
   /// waits again.
   private func forgetNow() {
-    guard !wanted, keptSince != nil else { return }
+    // Not while Sosia dozes, with tasks running or a card that ended asleep up: the doze's end calls this again
+    // (plan 37).
+    guard !wanted, keptSince != nil, !dozing else { return }
     if let left = keptRemaining {
       scheduleForget(after: left)
       return
@@ -529,10 +605,12 @@ final class Talk {
     keptSince = nil
   }
 
-  /// No conversation is kept any more: the timer, the board and what the tools kept for it go.
+  /// No conversation is kept any more: the timer, the board and what the tools kept for it go. Running tasks keep
+  /// their cards, and so do those that ended while Sosia dozed (plan 37).
   private func dropKept() {
     stopForgetTimer()
-    tools.jobs.clear()
+    tools.jobs.clear(sparing: tools.jobs.current.keptAtForget(running: tools.runner.ids, endedAsleep: endedAsleep))
+    checkDoze()
     let host = tools.host
     inToolsOrder { host.forget() }
   }

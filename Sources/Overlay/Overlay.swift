@@ -10,6 +10,8 @@ public final class Overlay {
   public var onStop: (() -> Void)?
   /// The user pressed Mute on the island.
   public var onMuteToggle: (() -> Void)?
+  /// The owner clicked the orb while Sosia dozed (plan 37).
+  public var onWake: (() -> Void)?
   /// The owner closed a note with its close button: the note's mark id (plan 24).
   public var onNoteClosed: ((Int) -> Void)?
   /// The notes on screen changed: all of them, oldest first.
@@ -87,6 +89,7 @@ public final class Overlay {
   public init() {
     model.onStop = { [weak self] in self?.onStop?() }
     model.onMute = { [weak self] in self?.onMuteToggle?() }
+    model.onOrb = { [weak self] in self?.orbClicked() }
     model.onAnswer = { [weak self] yes in self?.confirmPanel?.clicked(yes) }
     model.onJobIcon = { [weak self] id in self?.toggleJob(id) }
     model.onJobClose = { [weak self] in self?.closeJob() }
@@ -144,6 +147,7 @@ public final class Overlay {
       return false
     }
     isAwake = true
+    model.dozing = false
     generation += 1
     activeScreenFrame = target.frame
     // A task card left open comes back armed afresh.
@@ -173,6 +177,7 @@ public final class Overlay {
   /// clock stops, so nothing ticks while asleep.
   public func sleep() {
     isAwake = false
+    model.dozing = false
     generation += 1
     let current = generation
     stopWatchingPointer()
@@ -193,6 +198,31 @@ public final class Overlay {
     }
   }
 
+  /// Asleep while background tasks run on (plan 37): the island stays, small, with "Asleep", the task icons and
+  /// Stop. The edge light, marks, transcript box and caption go, and the frame clock slows. The panels, the pointer
+  /// watchers and the ghost pointer stay, for the tasks' steps and confirms. Only from awake.
+  public func doze() {
+    guard isAwake else { return }
+    generation += 1
+    model.dozing = true
+    clearMarks()
+    hidePointer()
+    transcriptPanel?.orderOut(nil)
+    setPhase(.idle)
+    model.caption = nil
+    model.muted = false
+    // setPhase slowed the clock: dozing counts as waiting.
+    edge.fade(to: 0, now: CACurrentMediaTime())
+    announce(IslandModel.asleepLabel)
+    layoutIsland()
+  }
+
+  /// A click on the orb: while dozing, only the owner's own fresh click wakes Sosia.
+  private func orbClicked() {
+    guard model.dozing, Self.ownersClick() else { return }
+    onWake?()
+  }
+
   // MARK: - State and words
 
   /// Sets the state, and optionally the current step's label (shown instead of the state's word).
@@ -202,7 +232,7 @@ public final class Overlay {
     model.step = step
     // While anyone talks, Sosia works or a question waits, the captions stay up.
     transcriptModel.busy = phase != .listening && phase != .idle
-    clock.slow = phase == .waiting
+    clock.slow = phase == .waiting || model.dozing
     // The turn is over: the ghost pointer goes.
     if phase == .listening || phase == .hearing || phase == .idle { hidePointer() }
     if isAwake { pointerMoved() }
@@ -293,7 +323,10 @@ public final class Overlay {
     }
     model.jobs = jobs
     if let open = model.openJob, !jobs.contains(where: { $0.id == open }) { model.openJob = nil }
-    if model.quiet, let asks = JobLayout.opensByItself(before: before, after: jobs, open: model.openJob) {
+    // Quiet, a task's question opens its card; dozing, its end does too, as nothing else would tell the owner.
+    if model.compact,
+      let asks = JobLayout.opensByItself(before: before, after: jobs, open: model.openJob, ended: model.dozing)
+    {
       openJob(asks)
     } else if let open = model.openJob,
       jobs.first(where: { $0.id == open }) != openBefore || model.jobLayout.card != placeBefore
@@ -881,7 +914,7 @@ public final class Overlay {
     panel.orderOut(nil)
     model.ask = nil
     drawRing()
-    if isAwake { edge.fade(to: 1, now: CACurrentMediaTime()) }
+    if isAwake { edge.fade(to: model.dozing ? 0 : 1, now: CACurrentMediaTime()) }
     layoutIsland()
   }
 
@@ -1060,7 +1093,7 @@ public final class Overlay {
   static let transcriptLevel = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
 
   private func placeTranscript() {
-    guard isAwake, transcriptShown, let screen = activeScreen else { return }
+    guard isAwake, !model.dozing, transcriptShown, let screen = activeScreen else { return }
     let island = islandFrame(on: screen)
     let margin = TranscriptView.margin
     let width = TranscriptView.width + margin.left + margin.right
@@ -1191,6 +1224,8 @@ public final class Overlay {
       panel.alphaValue = 1
       panel.orderFrontRegardless()
     }
+    // Dozing, the transcript box stays hidden (plan 37).
+    if model.dozing { transcriptPanel?.orderOut(nil) }
     if let view = activeStage?.view {
       clock.stop()
       clock.start(on: view)

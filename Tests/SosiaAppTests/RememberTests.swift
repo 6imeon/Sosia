@@ -180,10 +180,13 @@ struct RememberConversationTests {
   }
 
   @Test func withNothingStoppedTheIslandSaysNothing() async {
-    let rig = Rig(script: FakeBrain.replying("Hi."))
+    var timing = Conversation.Timing()
+    timing.idleAfter = .milliseconds(30)
+    let rig = Rig(timing: timing, script: FakeBrain.replying("Hi."))
     await rig.conversation.wake()
     rig.say("Hello")
-    await rig.until("the reply") { rig.phases.last == .listening && rig.voice.text.contains("Hi") }
+    // The quiet spell starts only once the reply is over: the island can say Listening a moment before that.
+    await rig.until("the reply is over") { rig.idleAfter(reply: "Hi.") }
     await rig.conversation.sleep(remember: true, why: .idle)
     await rig.conversation.wake()
     rig.say("Again")

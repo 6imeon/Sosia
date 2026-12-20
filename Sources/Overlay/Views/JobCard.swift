@@ -117,13 +117,15 @@ struct JobLayout: Equatable {
   }
 
   /// With speech off, the task whose card opens by itself: one that has just come to need the owner, or asks a new
-  /// question, unless the open card itself is waiting on the owner.
-  static func opensByItself(before: [JobCard], after: [JobCard], open: Int?) -> Int? {
+  /// question, unless the open card itself is waiting on the owner. With `ended` (Sosia dozing, plan 37), also one
+  /// that has just finished or failed.
+  static func opensByItself(before: [JobCard], after: [JobCard], open: Int?, ended: Bool = false) -> Int? {
     if let open, after.first(where: { $0.id == open })?.state == .needsYou { return nil }
     return after.first { job in
-      guard job.state == .needsYou, job.id != open else { return false }
+      let tells = job.state == .needsYou || (ended && (job.state == .done || job.state == .failed))
+      guard tells, job.id != open else { return false }
       guard let old = before.first(where: { $0.id == job.id }) else { return true }
-      return old.state != .needsYou || old.line != job.line
+      return old.state != job.state || old.line != job.line
     }?.id
   }
 

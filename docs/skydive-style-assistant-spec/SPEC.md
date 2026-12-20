@@ -299,7 +299,8 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   for the whole conversation.
 - **A conversation lasts across sleep (plan 36).** Settings → Conversation sets how long: Off, 10 minutes,
   1 hour (the default) or 8 hours.
-  - Sleep still halts everything first (§11), and background task sessions end. Their cards stay, marked stopped.
+  - Sleep still halts Sosia's own work first (§11). Background task sessions run on after a quiet spell or the
+    shortcut (plan 37); Stop and Esc twice end them. Other open cards stay, marked stopped.
   - A wake within the time carries on with the same process. Its first turn says how long Sosia slept, why, and
     what sleeping stopped. Stopped work goes on only when the owner asks.
   - The checklist, the mark count, the whiteboard and the screen text stay with the conversation.
@@ -515,6 +516,13 @@ Shared rules, whichever look:
 - **States**: idle (nothing visible), listening, hearing you, working, speaking, waiting for you. Each has one
   word and one motion. With replies on screen, the island is the orb alone with a small pill under it: a few words
   for what Sosia is doing, Mute and Stop (plan 24).
+- **Dozing (plan 37)**: asleep while background tasks run on, the island stays in that small form, saying
+  "Asleep", with the task icons and Stop, and no Mute or transcript. The edge light stays off, except dimly while a
+  task's step waits for Return, as the cue to look. A task that needs the owner,
+  finishes or fails opens its card. A click on the orb wakes Sosia. It goes once no task runs and no card that
+  ended asleep is left.
+- **Sleep when quiet (plan 37)**: Settings → Conversation. After 30 seconds (the default), 2 minutes, 10 minutes,
+  or Never (always on), when only the shortcut, the menu or Stop put Sosia to sleep.
 - **Notes (plan 24)**: boxes of text the model puts beside what they are about, or in empty space, never over
   their subject, the island or the confirm row. They sit under the island and the confirm row, so a question that
   comes later is never hidden. Notes take clicks, and show their ×, only while Sosia listens or rests, so none of
@@ -580,7 +588,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   let that kind through, and in a terminal the terminal kind must agree too. A button that always asks (Allow,
   Subscribe, Checkout, Uninstall, Restart) still asks, and a prompt that names a delete, an install, a download,
   the network, money, restarting, a password, a key or a token, or `sudo` always asks. Esc twice and Stop end
-  every task, locally.
+  every task, locally. Tasks run on while Sosia sleeps after a quiet spell or the shortcut (plan 37): Sosia dozes,
+  the input tap and Esc twice stay on, so the owner's input still pauses a task and Stop is always on screen.
 - **Claude Code's hook (plan 31).** The first task in a Claude Code app (VS Code, the Claude app, Terminal or
   iTerm) asks once, on the confirm row, whether to add Sosia's hook to `~/.claude/settings.json`; only Return or
   a click adds it, and Settings → Claude Code adds or removes it. The hook only passes Claude Code's notices

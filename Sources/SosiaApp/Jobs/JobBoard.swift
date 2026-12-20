@@ -195,10 +195,11 @@ nonisolated struct JobBoard: Sendable, Equatable {
   static let sleptStep = "Stopped when Sosia slept"
 
   /// Sosia went to sleep remembering the conversation (plan 36): every open task is stopped, and stays on the board
-  /// so the next wake shows it. Its last step stays, as how far it got. Returns their names, in board order.
-  mutating func stopForSleep(now: ContinuousClock.Instant = .now) -> [String] {
+  /// so the next wake shows it. Its last step stays, as how far it got. A task whose session runs on (`sparing`,
+  /// plan 37) is left as it is. Returns the names of those stopped, in board order.
+  mutating func stopForSleep(sparing running: Set<Int> = [], now: ContinuousClock.Instant = .now) -> [String] {
     var names: [String] = []
-    for index in jobs.indices where jobs[index].state.isOpen {
+    for index in jobs.indices where jobs[index].state.isOpen && !running.contains(jobs[index].id) {
       jobs[index].state = .stopped
       if jobs[index].step == nil { jobs[index].step = Self.sleptStep }
       jobs[index].question = nil
@@ -209,19 +210,32 @@ nonisolated struct JobBoard: Sendable, Equatable {
     return names
   }
 
-  /// How long open tasks hold off the idle sleep after their last change: a task the model never finishes can't keep
-  /// the microphone on for ever.
-  static let awakeHold: Duration = .seconds(600)
-
-  /// Whether an open task changed within `hold`, so the session stays awake for it.
-  func holdsAwake(now: ContinuousClock.Instant = .now, hold: Duration = awakeHold) -> Bool {
-    jobs.contains { $0.state.isOpen && $0.changed + hold > now }
+  /// Stop or Esc twice (plan 37): every open task is stopped, its last step kept, its question gone.
+  mutating func stopAll(now: ContinuousClock.Instant = .now) {
+    for index in jobs.indices where jobs[index].state.isOpen {
+      jobs[index].state = .stopped
+      jobs[index].question = nil
+      jobs[index].answers = []
+      jobs[index].changed = now
+    }
   }
 
-  /// The task's app is busy (plan 30): an open task counts as changed, so it keeps Sosia awake while its app works.
-  mutating func touch(_ id: Int, now: ContinuousClock.Instant = .now) {
-    guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].state.isOpen else { return }
-    jobs[index].changed = now
+  /// Takes every task away but those whose session runs on (plan 37): the conversation is forgotten, not the work.
+  /// With none left, ids start again.
+  mutating func clear(sparing running: Set<Int>) {
+    jobs.removeAll { !running.contains($0.id) }
+    if jobs.isEmpty { serial = 0 }
+  }
+
+  /// The cards a forget keeps (plan 37): open ones whose session still runs, and those that ended while Sosia dozed,
+  /// which the owner hasn't seen yet.
+  func keptAtForget(running: Set<Int>, endedAsleep: Set<Int>) -> Set<Int> {
+    Set(jobs.filter { ($0.state.isOpen && running.contains($0.id)) || endedAsleep.contains($0.id) }.map(\.id))
+  }
+
+  /// Whether a card that ended while Sosia dozed is still up, keeping the small island (plan 37).
+  func holdsDoze(endedAsleep: Set<Int>) -> Bool {
+    jobs.contains { endedAsleep.contains($0.id) }
   }
 
   /// The task with this id, open or not.
@@ -250,7 +264,12 @@ nonisolated struct JobBoard: Sendable, Equatable {
 
   /// The turn note's line: each task with its state and latest step, so "how's it going?" is answered without a
   /// look. Nil with no tasks.
-  var line: String? {
+  var line: String? { Self.line(jobs) }
+
+  /// The same line for the tasks with these ids only, such as those that ran on while Sosia slept (plan 37).
+  func line(only ids: Set<Int>) -> String? { Self.line(jobs.filter { ids.contains($0.id) }) }
+
+  private static func line(_ jobs: [Job]) -> String? {
     guard !jobs.isEmpty else { return nil }
     let each = jobs.map { job in
       var words = "\(job.name) “\(job.title)” in \(job.app), \(job.state.words)"
@@ -292,6 +311,9 @@ nonisolated final class JobDesk: Sendable {
   private let linger: Duration
   private let shown: @Sendable (JobDesk) -> Void
 
+  /// While Sosia dozes (plan 37), done tasks stay, so the owner sees them; let go, they leave after `linger`.
+  private let holding = Mutex(false)
+
   init(linger: Duration = .seconds(3), shown: @escaping @Sendable (JobDesk) -> Void = { _ in }) {
     self.linger = linger
     self.shown = shown
@@ -317,17 +339,32 @@ nonisolated final class JobDesk: Sendable {
     shown(self)
   }
 
-  /// Takes every task away: the session ended, so its tasks went with it.
-  func clear() {
-    board.withLock { $0 = JobBoard() }
+  /// Takes every task away but those whose session runs on (plan 37). With none spared, ids start again.
+  func clear(sparing running: Set<Int> = []) {
+    board.withLock { $0.clear(sparing: running) }
     shown(self)
+  }
+
+  /// Holds done tasks on the board while Sosia dozes (plan 37).
+  func hold() {
+    holding.withLock { $0 = true }
+  }
+
+  /// Lets held done tasks go: they leave after `linger`.
+  func release() {
+    let was = holding.withLock { held in
+      let was = held
+      held = false
+      return was
+    }
+    if was { scheduleAgeOut() }
   }
 
   private func scheduleAgeOut() {
     let linger = linger
     Task { [weak self] in
       try? await Task.sleep(for: linger)
-      guard let self else { return }
+      guard let self, !self.holding.withLock({ $0 }) else { return }
       if self.board.withLock({ $0.ageOut(linger: linger) }) { self.shown(self) }
     }
   }

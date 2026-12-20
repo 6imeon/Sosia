@@ -80,18 +80,6 @@ func fails(
     #expect(board.jobs.map(\.name) == ["t2"])
   }
 
-  @Test func openTasksHoldOffSleepOnlyForAWhile() throws {
-    let start = ContinuousClock.now
-    var board = JobBoard()
-    try board.start(title: "T", app: "A", bundleID: nil, startedBy: "", now: start)
-    #expect(board.holdsAwake(now: start + .seconds(599)))
-    #expect(!board.holdsAwake(now: start + .seconds(600)))
-    try board.update("t1", step: "Still going", now: start + .seconds(500))
-    #expect(board.holdsAwake(now: start + .seconds(900)))
-    try board.finish("t1", now: start + .seconds(901))
-    #expect(!board.holdsAwake(now: start + .seconds(902)))
-  }
-
   @Test func clearingTheDeskTakesEveryTaskAway() throws {
     let desk = JobDesk()
     _ = try desk.change { board throws(JobBoard.Failure) in

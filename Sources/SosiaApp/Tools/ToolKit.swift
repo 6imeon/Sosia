@@ -39,6 +39,7 @@ struct ToolKit {
   /// `makeTaskBrain` makes a background task's brain for its own host, with the bundled prompt it names: `task`
   /// (plan 30), or `research` for a research session (plan 32).
   /// `claudeHook` is the owner's saved answer about Claude Code's hook, and `saveHook` keeps a new one (plan 31).
+  /// `tasksLeft` is told when a background task's session leaves, and whether it ended by itself (plan 37).
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
@@ -46,7 +47,8 @@ struct ToolKit {
     makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ prompt: String) async throws -> any Brain = { _, _ in
       throw BrainFailure("Background tasks aren't set up.")
     },
-    claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in }
+    claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in },
+    tasksLeft: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }
   ) {
     let gate = TurnGate()
     let pace = PaceSetting { [weak overlay] setting in
@@ -154,7 +156,9 @@ struct ToolKit {
       guard taskUsage.note(usage) else { return }
       Task { @MainActor in presenter.notice(TalkWords.tasksUsage) }
     }
-    let runner = JobRunner(researched: { spec, saved in researcher.researched(spec, saved: saved) }) { spec, ended in
+    let runner = JobRunner(
+      researched: { spec, saved in researcher.researched(spec, saved: saved) }, leaving: tasksLeft
+    ) { spec, ended in
       let record = OwnerRecord(spec.words)
       let taskStop = StopController()
       if let ask = spec.research {
@@ -177,8 +181,7 @@ struct ToolKit {
       pauses.add(spec.id, taskStop)
       // `task start` refuses an app Sosia never looks at, so the watcher may look at this one.
       let watching = await JobWatcher(
-        find: { SosiaToolHost.runningApp(role)?.pid },
-        busy: { Task { await session.appBusy() } }, settled: { Task { await session.wake() } })
+        find: { SosiaToolHost.runningApp(role)?.pid }, settled: { Task { await session.wake() } })
       await session.onEnd {
         pauses.remove(spec.id, taskStop)
         await watching.stop()

@@ -21,8 +21,8 @@ struct JobRunnerTests {
       self.script = script
     }
 
-    func runner() -> JobRunner {
-      JobRunner { spec, ended in
+    func runner(leaving: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }) -> JobRunner {
+      JobRunner(leaving: leaving) { spec, ended in
         let brain = FakeBrain(script: self.script)
         let record = OwnerRecord(spec.words)
         let rig = await HostRig(
@@ -214,21 +214,6 @@ struct JobRunnerTests {
     await runner.endAll()
   }
 
-  @Test func aBusyAppTouchesTheCardAtMostEveryThirtySeconds() async throws {
-    let lab = Lab { _, _ in }
-    let runner = lab.runner()
-    let spec = try lab.spec()
-    try await runner.start(spec)
-    let session = runner.session(spec.id)
-    let start = ContinuousClock.now + .seconds(1)
-    await session?.appBusy(now: start)
-    #expect(lab.desk.current.job(id: spec.id)?.changed == start)
-    await session?.appBusy(now: start + .seconds(10))
-    #expect(lab.desk.current.job(id: spec.id)?.changed == start)
-    await session?.appBusy(now: start + .seconds(31))
-    #expect(lab.desk.current.job(id: spec.id)?.changed == start + .seconds(31))
-  }
-
   @Test func aFailedTurnFailsTheTask() async throws {
     let lab = Lab { _, continuation in
       continuation.yield(.done(.failed("Claude Code isn't signed in")))
@@ -316,19 +301,6 @@ struct JobRunnerTests {
     #expect(JobWatcher.changed(on, since: [off]))
     #expect(!JobWatcher.changed(off, since: [off, on]))
     #expect(JobWatcher.changed(new, since: [off, on]))
-  }
-}
-
-@Suite struct JobBoardTouchTests {
-  @Test func onlyAnOpenTaskIsTouched() throws {
-    var board = JobBoard()
-    let job = try board.start(title: "Review", app: "Code", bundleID: nil, startedBy: "review it")
-    let later = ContinuousClock.now + .seconds(5)
-    board.touch(job.id, now: later)
-    #expect(board.job(id: job.id)?.changed == later)
-    _ = try board.stop(job.name)
-    board.touch(job.id, now: later + .seconds(5))
-    #expect(board.job(id: job.id)?.changed != later + .seconds(5))
   }
 }
 

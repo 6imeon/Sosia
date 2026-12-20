@@ -5,7 +5,8 @@ import Safety
 import Synchronization
 
 /// The background tasks' sessions (plan 30), at most three at once. The conductor starts, tells, answers and stops
-/// them; Esc twice and sleep end every one. A session that ends by itself (done, failed) leaves.
+/// them; Esc twice and Stop end every one, and they run on while Sosia sleeps (plan 37). A session that ends by
+/// itself (done, failed) leaves.
 nonisolated final class JobRunner: Sendable {
   static let cap = 3
 
@@ -35,13 +36,21 @@ nonisolated final class JobRunner: Sendable {
   /// Called when a research session ends, however it ends, with whether it saved a guide (plan 32). It gives
   /// what the task that asked is told.
   private let researched: @Sendable (JobSpec, _ saved: Bool) -> String
+  /// Told after a session leaves, with its id and whether it ended by itself rather than being stopped (plan 37).
+  private let leaving: @Sendable (_ id: Int, _ byItself: Bool) -> Void
 
-  init(researched: @escaping @Sendable (JobSpec, _ saved: Bool) -> String = { _, _ in "" }, make: @escaping Make) {
+  init(
+    researched: @escaping @Sendable (JobSpec, _ saved: Bool) -> String = { _, _ in "" },
+    leaving: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }, make: @escaping Make
+  ) {
     self.researched = researched
+    self.leaving = leaving
     self.make = make
   }
 
   var running: [Int] { state.withLock { $0.sessions.keys.sorted() } }
+  /// The tasks with a session, or one being made: what runs on while Sosia sleeps (plan 37).
+  var ids: Set<Int> { state.withLock { Set($0.sessions.keys).union($0.starting) } }
   var count: Int { state.withLock { $0.sessions.count + $0.starting.count } }
 
   func session(_ id: Int) -> JobSession? { state.withLock { $0.sessions[id] } }
@@ -61,6 +70,7 @@ nonisolated final class JobRunner: Sendable {
       session = try await make(spec) { [weak self] session in self?.left(session) }
     } catch {
       _ = state.withLock { $0.starting.remove(spec.id) }
+      leaving(spec.id, false)
       throw .couldntStart((error as? BrainFailure)?.words ?? "it couldn't be made")
     }
     // A Stop or sleep that came while it was made wins: the session ends at once.
@@ -71,6 +81,7 @@ nonisolated final class JobRunner: Sendable {
     }
     guard kept else {
       await session.end()
+      leaving(spec.id, false)
       return
     }
     await session.begin()
@@ -123,6 +134,7 @@ nonisolated final class JobRunner: Sendable {
       return state.sessions.removeValue(forKey: id)
     }
     await session?.end()
+    leaving(id, false)
   }
 
   /// Esc twice, Stop or sleep, first: every task's step halts and its confirm is cancelled, at once and locally,
@@ -143,16 +155,21 @@ nonisolated final class JobRunner: Sendable {
       return Array(state.sessions.values)
     }
     for session in sessions { session.stop.stop() }
-    for session in sessions { await session.end() }
+    for session in sessions {
+      await session.end()
+      leaving(session.spec.id, false)
+    }
   }
 
   /// A session ended. Only that session leaves: once a sleep forgets the board, ids start again, so a new task may
   /// have its id. A research that ends, however it ends, wakes the task that asked for it (plan 32).
   private func left(_ session: JobSession) {
-    state.withLock { state in
-      guard state.sessions[session.spec.id] === session else { return }
+    let byItself = state.withLock { state in
+      guard state.sessions[session.spec.id] === session else { return false }
       state.sessions[session.spec.id] = nil
+      return true
     }
+    if byItself { leaving(session.spec.id, true) }
     guard let ask = session.spec.research else { return }
     let words = researched(session.spec, session.host.task?.research?.saved == true)
     guard let asker = ask.askedBy else { return }

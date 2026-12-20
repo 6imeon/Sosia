@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var transcriptItem: NSMenuItem?
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
-  private lazy var stopKeys = StopKeys { [weak self] in self?.sleep(.stop) }
+  private lazy var stopKeys = StopKeys { [weak self] in self?.stop() }
   private lazy var talk = Talk(
     store: settingsStore, overlay: overlay, transcript: { [weak self] shown in self?.setTranscript(shown) })
   private lazy var settingsWindow = SettingsWindow(
@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     colour: { [weak self] colour in self?.setOrbColour(colour) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
-    remember: { [weak self] in self?.talk.rememberChanged() },
+    conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },
     hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard)
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
@@ -38,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before the menu bar orb is drawn, so it is drawn in the owner's colour.
     overlay.setOrbColour(settingsStore.settings.orbColour)
     buildStatusItem()
-    overlay.onStop = { [weak self] in self?.sleep(.stop) }
+    overlay.onStop = { [weak self] in self?.stop() }
+    // Dozing (plan 37): a click on the orb wakes Sosia; and once no task keeps the island up, it goes.
+    overlay.onWake = { [weak self] in self?.session.wake() }
+    talk.dozeEnded = { [weak self] in self?.hideIsland() }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
     overlay.levelSource = talk.levels
     // Asleep with call by name on, the name wakes Sosia (plan 35).
@@ -143,6 +146,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if session.state == .awake { sleep(.shortcut) } else { session.wake() }
   }
 
+  /// Esc twice or Stop: awake, everything stops and Sosia sleeps; dozing, the tasks that ran on stop (plan 37).
+  private func stop() {
+    if session.state == .awake { sleep(.stop) } else { talk.stopTasks() }
+  }
+
   /// Every sleep goes through here, so the next wake can tell the model how Sosia went to sleep (plan 36).
   private func sleep(_ why: SleepReason) {
     talk.sleepReason = why
@@ -177,9 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       talk.conductorPhase(phase)
     case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
     case .announce(let text): overlay.announce(text)
-    // Sleeping would end the open tasks (plan 29): Sosia stays awake while they hold it, for up to ten minutes after
-    // their last change, and checks again after the next idle wait.
-    case .idle: if talk.tasksHoldAwake { talk.idleAgain() } else { sleep(.idle) }
+    // Background tasks run on while Sosia sleeps (plan 37), so nothing holds it awake.
+    case .idle: sleep(.idle)
     }
   }
 
@@ -194,12 +201,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       stopKeys.arm()
       talk.wake()
     case .asleep:
-      // Speech and the brain stop first, at once and without the model (SPEC §11).
-      talk.sleep()
-      stopKeys.disarm()
-      overlay.sleep()
+      // Speech and the brain stop first, at once and without the model (SPEC §11). With background tasks running
+      // on, Sosia dozes: the island stays small with them and Stop, and the stop keys stay armed (plan 37).
+      if talk.sleep() { overlay.doze() } else { hideIsland() }
     }
     updateWakeTitle()
     Log.app.info("session \(String(describing: state), privacy: .public)")
+  }
+
+  /// Fully asleep: the island goes and the stop keys are off.
+  private func hideIsland() {
+    stopKeys.disarm()
+    overlay.sleep()
   }
 }

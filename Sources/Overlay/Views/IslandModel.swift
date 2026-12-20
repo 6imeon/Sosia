@@ -55,6 +55,9 @@ final class IslandModel {
   /// Replies are shown, not spoken: the island is the orb, Mute and Stop, and its words go in a card under it
   /// (plan 22).
   var quiet = false
+  /// Asleep while background tasks run on (plan 37): the island is small, says "Asleep" and has no Mute, and a click
+  /// on the orb wakes Sosia.
+  var dozing = false
   /// The width of the screen the island is on, so a task card stays on it.
   var screenWidth: CGFloat = .infinity
 
@@ -69,6 +72,8 @@ final class IslandModel {
   var onJobClose: () -> Void = {}
   var onJobAction: (Int, JobAction) -> Void = { _, _ in }
   var onMute: () -> Void = {}
+  /// A click on the orb; it means something only while dozing.
+  var onOrb: () -> Void = {}
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
 
@@ -76,6 +81,7 @@ final class IslandModel {
   /// screen limit and the pace when they are set. While waiting, the question is in the ask row, so the line says
   /// "Waiting for you".
   var label: String {
+    if dozing { return Self.asleepLabel }
     // Quiet, the pill says "Thinking" until the first tool names what Sosia is doing (plan 24).
     let working = quiet ? "Thinking" : phase.word
     let doing = phase == .working ? plan?.label ?? step ?? working : phase.word
@@ -84,23 +90,29 @@ final class IslandModel {
     return (tags + [doing]).joined(separator: " · ")
   }
 
+  static let asleepLabel = "Asleep"
+
+  /// Quiet or dozing, the island takes its small form.
+  var compact: Bool { quiet || dozing }
+
   /// The quiet island while nothing waits for Return: the orb alone, and under it a pill with the status, Mute and
-  /// Stop (plan 24, mockup F2).
-  var showsPill: Bool { quiet && ask == nil }
+  /// Stop (plan 24, mockup F2). Dozing, it has the same form without Mute (plan 37).
+  var showsPill: Bool { compact && ask == nil }
   /// The pill's words: the label, cut to 24 characters.
   var status: String { IslandMetrics.cut(label, to: Tokens.Pill.statusLimit) }
 
-  /// The words in the card under the island: only when quiet.
-  var card: Caption? { quiet ? caption : nil }
+  /// The words in the card under the island: only in the small form.
+  var card: Caption? { compact ? caption : nil }
   /// The island is wide for its words or a question waiting for Return.
   var wide: Bool { captionRow || ask != nil }
   /// The caption shows in the island's row; quiet, it moves to the card.
-  private var captionRow: Bool { caption != nil && !quiet }
+  private var captionRow: Bool { caption != nil && !compact }
 
   /// The island's own width and height, without the card.
   var width: CGFloat {
     showsPill
-      ? max(IslandMetrics.pillWidth(status), Tokens.Island.orbColumn) : IslandMetrics.width(label: label, wide: wide)
+      ? max(IslandMetrics.pillWidth(status, withMute: !dozing), Tokens.Island.orbColumn)
+      : IslandMetrics.width(label: label, wide: wide)
   }
   var height: CGFloat {
     showsPill ? IslandMetrics.pillIslandHeight : IslandMetrics.height(caption: captionRow, asking: ask != nil)
@@ -144,9 +156,14 @@ final class IslandModel {
   /// `withJobs` false leaves the task icons and card out, for Sosia's own pointer.
   func hitRects(in group: CGRect, withJobs: Bool = true) -> [CGRect] {
     var island = CGRect(x: group.midX - width / 2, y: group.maxY - height, width: width, height: height)
-    // With the pill, the orb above it lets clicks through.
+    // With the pill, the orb above it lets clicks through, but dozing it takes them: a click wakes Sosia (plan 37).
     if showsPill { island.size.height = Tokens.Pill.height }
     var rects = [island]
+    if showsPill, dozing {
+      let cell = Tokens.Island.orbCell
+      rects.append(
+        CGRect(x: group.midX - cell / 2, y: group.maxY - Tokens.Island.padding.top - cell, width: cell, height: cell))
+    }
     if let cardSize {
       rects.append(
         CGRect(
@@ -225,10 +242,11 @@ enum IslandMetrics {
 
   static let pillFont = NSFont.systemFont(ofSize: Tokens.Pill.fontSize, weight: .semibold)
 
-  /// The pill: its padding, the status, and Mute and Stop.
-  static func pillWidth(_ status: String) -> CGFloat {
+  /// The pill's width: its padding, the status, and Mute and Stop, or Stop alone while dozing (plan 37).
+  static func pillWidth(_ status: String, withMute: Bool = true) -> CGFloat {
     let pill = Tokens.Pill.self
-    return pill.leading + textWidth(status, pillFont) + 2 * pill.spacing + 2 * pill.buttonSize + pill.trailing
+    let each = pill.spacing + pill.buttonSize
+    return pill.leading + textWidth(status, pillFont) + (withMute ? 2 : 1) * each + pill.trailing
   }
 
   /// The orb's cell, the gap and the pill, under the island's top padding so the orb doesn't jump.

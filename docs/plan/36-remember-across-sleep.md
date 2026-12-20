@@ -135,6 +135,7 @@ time ran out, with the recap. §11 is unchanged.
 | Settings tells `Talk` when the length changes | A shorter time or Off applies at once while asleep (review). |
 | A wake with no screen leaves what is kept alone | It used to restart the time (review). |
 | Brain restarts while asleep go through the serial queue | So the next wake's first turn always reaches the new brain (review). |
+| Later, plan 37: background task sessions run on after a quiet spell or the shortcut | The owner's report: a task stopped when Sosia went to sleep by itself. Only Stop and Esc twice end them now. |
 
 ## Code review — 2026-12-20, against 97f2b9f
 

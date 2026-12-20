@@ -38,6 +38,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var byName = false
   /// How long the conversation lasts after Sosia sleeps (plan 36). A wake within it carries on.
   var remember: RememberAfterSleep = .hour
+  /// How long a quiet spell lasts before Sosia sleeps by itself, or never (plan 37).
+  var quietSleep: QuietSleep = .thirtySeconds
 
   init() {}
 
@@ -62,7 +64,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
-    case screenFence, claudeHook, name, byName, remember
+    case screenFence, claudeHook, name, byName, remember, quietSleep
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -95,6 +97,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     byName = (try? container.decodeIfPresent(Bool.self, forKey: .byName)) ?? defaults.byName
     // As with the pace, a length this build doesn't know falls back to the default.
     remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
+    quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
   }
 }
 
