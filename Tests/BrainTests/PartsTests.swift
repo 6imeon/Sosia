@@ -58,6 +58,25 @@ struct ClaudeCliTests {
     #expect(value(after: "--mcp-config") == #"{"mcpServers":{"sosia":{"type":"sdk","name":"sosia"}}}"#)
   }
 
+  /// A research session (plan 32) has web search and web fetch only; every other fence flag stays.
+  @Test func researchAddsOnlyTheWebTools() {
+    let research = ClaudeCli.arguments(
+      model: "claude-opus-5-5", effort: .low, systemPromptFile: "/p/research.md", maxTurns: 30, webTools: true)
+    func value(after flag: String) -> String? {
+      guard let index = research.firstIndex(of: flag), index + 1 < research.count else { return nil }
+      return research[index + 1]
+    }
+    #expect(value(after: "--tools") == "WebSearch,WebFetch")
+    #expect(value(after: "--allowedTools") == "WebSearch,WebFetch,mcp__sosia__*")
+    #expect(value(after: "--max-turns") == "30")
+    for flag in ["--restricted", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"] {
+      #expect(research.contains(flag), "missing \(flag)")
+    }
+    #expect(value(after: "--settings") == #"{"disableAllHooks":true}"#)
+    #expect(value(after: "--setting-sources") == "")
+    #expect(value(after: "--permission-mode") == "dontAsk")
+  }
+
   @Test func neverBypassesThePermissionsOrTheLogin() {
     for flag in ["--bare", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"] {
       #expect(!arguments.contains(flag))

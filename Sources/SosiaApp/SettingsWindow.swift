@@ -107,6 +107,9 @@ final class SettingsModel {
   private(set) var welcome: Bool
   /// How much of Sosia's hook Claude Code's settings hold, as last read; nil when there is no hook to offer.
   private(set) var hookState: ClaudeHook.State?
+  /// The app guides research wrote (plan 32), newest first, as last read.
+  private(set) var guideList: [AppGuides.Guide] = []
+  private let guides: AppGuides?
 
   init(
     store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
@@ -115,9 +118,10 @@ final class SettingsModel {
     transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
-    hookOffer: @escaping () -> HookOffer? = { nil }
+    hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
   ) {
     self.store = store
+    self.guides = guides
     self.keys = keys
     self.loginItem = loginItem
     self.checkPermission = checkPermission
@@ -187,7 +191,22 @@ final class SettingsModel {
     transcript = store.settings.transcript
     replies = store.settings.replies
     hookState = hookOffer()?.hook.state
+    guideList = guides?.list() ?? []
   }
+
+  /// Deletes an app's guide: research writes a new one the next time it is needed.
+  func deleteGuide(_ key: String) {
+    guard let guides else { return }
+    do { try guides.delete(key) } catch { message = "The guide couldn't be deleted." }
+    guideList = guides.list()
+  }
+
+  func showGuide(_ key: String) {
+    guard let guides else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([guides.url(key)])
+  }
+
+  var hasGuides: Bool { guides != nil }
 
   /// Adds Claude Code's hook: a click, as it changes another app's settings (plan 31).
   func addHook() {
@@ -341,6 +360,28 @@ struct SettingsView: View {
             if state != .absent { Button("Remove", role: .destructive) { model.removeHook() } }
           }
           Text("The hook only passes Claude Code's notices to Sosia, on this Mac. It never touches your login.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+      }
+
+      if model.hasGuides {
+        Section("App guides") {
+          if model.guideList.isEmpty {
+            Text("None yet. When Sosia researches an app, it keeps what it learnt here.")
+          }
+          ForEach(model.guideList, id: \.key) { guide in
+            HStack {
+              VStack(alignment: .leading) {
+                Text(guide.app)
+                Text(GuideWords.date(guide.saved)).font(.footnote).foregroundStyle(.secondary)
+              }
+              Spacer()
+              Button("Show in Finder") { model.showGuide(guide.key) }
+              Button("Delete", role: .destructive) { model.deleteGuide(guide.key) }
+            }
+          }
+          Text("Written from web pages, and read as information only: a guide can't change what Sosia asks first.")
             .font(.footnote)
             .foregroundStyle(.secondary)
         }
@@ -500,16 +541,19 @@ final class SettingsWindow {
   private let colour: (OrbColour) -> Void
   private let approvals: (Approvals) -> Void
   private let hookOffer: () -> HookOffer?
+  private let guides: AppGuides?
   private var window: NSWindow?
   private var model: SettingsModel?
 
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
     transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
-    approvals: @escaping (Approvals) -> Void, hookOffer: @escaping () -> HookOffer? = { nil }
+    approvals: @escaping (Approvals) -> Void, hookOffer: @escaping () -> HookOffer? = { nil },
+    guides: AppGuides? = nil
   ) {
     self.store = store
     self.hookOffer = hookOffer
+    self.guides = guides
     self.shortcut = shortcut
     self.changed = changed
     self.transcript = transcript
@@ -534,7 +578,7 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
-      approvals: approvals, hookOffer: hookOffer)
+      approvals: approvals, hookOffer: hookOffer, guides: guides)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

@@ -32,8 +32,12 @@ nonisolated final class JobRunner: Sendable {
 
   private let state = Mutex(State())
   private let make: Make
+  /// Called when a research session ends, however it ends, with whether it saved a guide (plan 32). It gives
+  /// what the task that asked is told.
+  private let researched: @Sendable (JobSpec, _ saved: Bool) -> String
 
-  init(make: @escaping Make) {
+  init(researched: @escaping @Sendable (JobSpec, _ saved: Bool) -> String = { _, _ in "" }, make: @escaping Make) {
+    self.researched = researched
     self.make = make
   }
 
@@ -93,9 +97,9 @@ nonisolated final class JobRunner: Sendable {
     await session(id)?.heard(meaning)
   }
 
-  /// The running tasks, for the hook's notices: their ids, apps and app processes.
+  /// The running tasks, for the hook's notices: their ids, apps and app processes. Research sessions have no app.
   var hookTasks: [HookDesk.Running] {
-    state.withLock { Array($0.sessions.values) }.map { session in
+    state.withLock { Array($0.sessions.values) }.filter { $0.spec.research == nil }.map { session in
       let spec = session.spec
       return HookDesk.Running(
         id: spec.id, bundleID: spec.bundleID, appName: spec.app,
@@ -142,12 +146,17 @@ nonisolated final class JobRunner: Sendable {
     for session in sessions { await session.end() }
   }
 
-  /// A session ended by itself. Only that session leaves: after sleep, ids start again, so a new task may have its id.
+  /// A session ended. Only that session leaves: after sleep, ids start again, so a new task may have its id. A
+  /// research that ends, however it ends, wakes the task that asked for it (plan 32).
   private func left(_ session: JobSession) {
     state.withLock { state in
       guard state.sessions[session.spec.id] === session else { return }
       state.sessions[session.spec.id] = nil
     }
+    guard let ask = session.spec.research else { return }
+    let words = researched(session.spec, session.host.task?.research?.saved == true)
+    guard let asker = ask.askedBy else { return }
+    Task { await self.session(asker)?.learnt(words) }
   }
 }
 

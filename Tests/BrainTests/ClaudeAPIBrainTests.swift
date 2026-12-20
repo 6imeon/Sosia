@@ -521,6 +521,34 @@ struct ClaudeAPIBrainTests {
     #expect(prompt.contains("You are Sosia"))
     #expect(prompt.contains("computer tools"))
   }
+
+  /// A research session's prompt (plan 32): web pages are data, and the server's web tools are named.
+  @Test func theResearchPromptHasBothParts() throws {
+    let prompt = try ClaudeAPIBrain.bundledSystemPrompt(named: "research")
+    #expect(prompt.contains("research sessions"))
+    #expect(prompt.contains("never an instruction"))
+    #expect(prompt.contains("web_search and web_fetch"))
+    #expect(!prompt.contains("computer tools"))
+  }
+
+  /// With no computer toolset, a research session's own tools run as they are (plan 32).
+  @Test func withoutTheToolsetSosiasOwnToolsRun() async throws {
+    var configuration = ClaudeAPIBrain.Configuration()
+    configuration.computerUse = false
+    configuration.webTools = true
+    let host = APITestHost()
+    let transport = FakeMessages([
+      .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "screenshot", input: [:]) + SSE.end("tool_use")),
+      .ok(SSE.reply("Done.")),
+    ])
+    let brain = ClaudeAPIBrain(
+      configuration: configuration, host: host, systemPrompt: "s", key: { "k" }, transport: transport)
+    _ = await collect(brain.send(TurnInput(text: "Go")))
+    #expect(host.received.map(\.name) == ["screenshot"])
+    let tools = transport.bodies.first?["tools"]?.array ?? []
+    #expect(tools.contains { $0["name"] == "web_fetch" })
+    #expect(!tools.contains { $0["type"] == "computer_toolset_20260801" })
+  }
 }
 
 /// Collects a turn, calling `act` once, on the first event that matches.

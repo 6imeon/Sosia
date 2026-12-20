@@ -62,23 +62,28 @@ public enum ClaudeCli {
   /// - `--allowedTools`, `--permission-mode dontAsk`, `--permission-prompts none`: Sosia's tools run without a
   ///   prompt (Sosia's own confirm gate does that job), and nothing else may;
   /// - `--no-session-persistence`: no transcript or image is written to disk (SPEC §11).
-  public static func arguments(model: String, effort: Effort, systemPromptFile: String, maxTurns: Int = 60)
-    -> [String]
-  {
-    [
+  ///
+  /// `webTools` is for a research session (plan 32): its only built-in tools are web search and web fetch, which
+  /// `--restricted` leaves on only because `--tools` names them. It has no shell, files or screen.
+  public static func arguments(
+    model: String, effort: Effort, systemPromptFile: String, maxTurns: Int = 60, webTools: Bool = false
+  ) -> [String] {
+    let builtIn = webTools ? Self.webToolNames.joined(separator: ",") : ""
+    let allowed = (webTools ? Self.webToolNames : []) + ["mcp__\(serverName)__*"]
+    return [
       "-p",
       "--model", model,
       "--input-format", "stream-json",
       "--output-format", "stream-json",
       "--verbose",
       "--include-partial-messages",
-      "--tools", "",
+      "--tools", builtIn,
       "--restricted",
       "--setting-sources", "",
       "--settings", #"{"disableAllHooks":true}"#,
       "--strict-mcp-config",
       "--mcp-config", #"{"mcpServers":{"\#(serverName)":{"type":"sdk","name":"\#(serverName)"}}}"#,
-      "--allowedTools", "mcp__\(serverName)__*",
+      "--allowedTools", allowed.joined(separator: ","),
       "--permission-mode", "dontAsk",
       "--permission-prompts", "none",
       "--system-prompt-file", systemPromptFile,
@@ -89,6 +94,9 @@ public enum ClaudeCli {
       "--effort", effort.rawValue,
     ]
   }
+
+  /// A research session's built-in tools (plan 32).
+  public static let webToolNames = ["WebSearch", "WebFetch"]
 
   /// The only variables the CLI inherits.
   ///
@@ -227,7 +235,8 @@ public final class BrainFolder: Sendable {
     try bundledPrompt(named: "system")
   }
 
-  /// A prompt bundled with the brain: `system` for the conductor, `task` for a background task (plan 30).
+  /// A prompt bundled with the brain: `system` for the conductor, `task` for a background task (plan 30),
+  /// `research` for a research session (plan 32).
   public static func bundledPrompt(named name: String) throws -> String {
     guard let url = Bundle.module.url(forResource: name, withExtension: "md") else {
       throw BrainFailure("The brain's system prompt is missing from the app.")

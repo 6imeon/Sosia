@@ -38,7 +38,7 @@ let package = Package(
       name: "Brain",
       resources: [
         .copy("Resources/system.md"), .copy("Resources/system-api.md"), .copy("Resources/task.md"),
-        .copy("Resources/task-api.md"),
+        .copy("Resources/task-api.md"), .copy("Resources/research.md"), .copy("Resources/research-api.md"),
       ],
       swiftSettings: strict),
     .target(name: "Overlay", dependencies: ["Safety"], swiftSettings: ui),

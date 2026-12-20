@@ -22,6 +22,10 @@ public actor ClaudeAPIBrain: Brain {
     /// Sosia's own tools kept even though the computer toolset stands in for them: a background task's `type`
     /// carries the owner's words, which the toolset's `type` can't (plan 30).
     public var keptTools: Set<String> = []
+    /// Claude's computer toolset. Off for a research session, which has no screen (plan 32).
+    public var computerUse = true
+    /// The API's web search and web fetch server tools, for a research session (plan 32).
+    public var webTools = false
 
     public init(
       model: String = "claude-opus-5-5", effort: String = "low", fast: Bool = false, maxTokens: Int = 16_000,
@@ -98,16 +102,23 @@ public actor ClaudeAPIBrain: Brain {
     self.system = systemPrompt
     self.key = key
     self.transport = transport
-    tools = MessagesRequest.tools(host.tools, keeping: configuration.keptTools)
+    tools = MessagesRequest.tools(
+      host.tools, keeping: configuration.keptTools, computerUse: configuration.computerUse,
+      webTools: configuration.webTools)
     toolNames = Set(host.tools.map(\.name)).subtracting(
-      MessagesRequest.replacedByToolset.subtracting(configuration.keptTools))
+      MessagesRequest.replaced(keeping: configuration.keptTools, computerUse: configuration.computerUse))
   }
 
-  /// Path A's prompt with Path B's addition. `prompt` is the bundled prompt's name: the conductor's `system`, or a
+  /// Path A's prompt with Path B's addition. `prompt` is the bundled prompt's name: the conductor's `system`, a
   /// background task's `task` (plan 30), which has its own addition: its words aren't spoken, and it types with
-  /// Sosia's `type`.
+  /// Sosia's `type`; or a research session's `research` (plan 32), whose addition names the server's web tools.
   public static func bundledSystemPrompt(named prompt: String = "system") throws -> String {
-    let addition = prompt == "task" ? "task-api" : "system-api"
+    let addition =
+      switch prompt {
+      case "task": "task-api"
+      case "research": "research-api"
+      default: "system-api"
+      }
     guard let url = Bundle.module.url(forResource: addition, withExtension: "md") else {
       throw BrainFailure("The brain's system prompt is missing from the app.")
     }

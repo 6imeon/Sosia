@@ -113,6 +113,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var hookOffer: HookOffer? = nil
     /// An app's bundle id by its name, for `task start`. Nil: found through Hands. Tests give their own.
     var bundleFor: (@Sendable (String) -> String?)? = nil
+    /// Starts research sessions, and holds the app guides (plan 32). Nil: no research, and no guides are read.
+    var researcher: Researcher? = nil
+    /// The front app's bundle id, for its guide in the turn note (plan 32). Tests give their own.
+    var frontApp: @Sendable () -> (bundleID: String?, name: String)? = { Apps.front().map { ($0.bundleID, $0.name) } }
   }
 
   /// Who a host works for (plan 30).
@@ -129,6 +133,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var app: String
     var bundleID: String?
     var record: OwnerRecord
+    /// Set for a research session (plan 32): its only tools are `save_guide` and `report`.
+    var research: ResearchRole? = nil
     /// Brings an app to the front, waiting until it is there. Tests give their own.
     var bringForward: @Sendable (AppInfo) async -> Void = { app in await SosiaToolHost.bringForward(app) }
   }
@@ -158,7 +164,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// so `replies` and `task` wait for the turn like a step.
   static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
-  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies", "task", waitTool]
+  static let unseen: Set<String> = [
+    "clear_marks", "transcript", "plan", "pace", "replies", "task", "research", waitTool,
+  ]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -186,6 +194,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var keyedLast = false
     /// This host holds the shared hands now, so a step inside (a confirmed `ask_confirm`) doesn't take them again.
     var holdingHands = false
+    /// The guides given in this wake's turn notes, by key, with the date of the version given (plan 32).
+    var guidesGiven: [String: Date] = [:]
   }
 
   /// How much screen text the provenance rule keeps.
@@ -198,7 +208,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     self.parts = parts
   }
 
-  var tools: [ToolSpec] { task == nil ? ToolSchemas.all : ToolSchemas.forTask }
+  var tools: [ToolSpec] {
+    guard let task else { return ToolSchemas.all }
+    return task.research == nil ? ToolSchemas.forTask : ToolSchemas.forResearch
+  }
 
   /// The task this host works for, or nil for the conductor.
   var task: TaskRole? {
@@ -254,11 +267,21 @@ nonisolated final class SosiaToolHost: ToolHost {
       if call.name == "ask_confirm" { return await withHands(bringing: nil) { await self.dispatch(call) } }
       return await dispatch(call)
     }
+    // A research session reads the web in its brain; here it only saves the guide and reports (plan 32).
+    if let research = task.research {
+      switch call.name {
+      case "report": return report(call, task)
+      case "save_guide": return saveGuide(call, research)
+      default: return .error("unknown_tool: \(call.name) isn't a research session's tool")
+      }
+    }
     // A task has its own tools; the conductor's marks, notes and settings aren't for it.
     guard call.toolset == ComputerToolset.name || ToolSchemas.taskTools.contains(call.name) else {
       return .error("unknown_tool: \(call.name) isn't a background task's tool")
     }
     if call.name == "report" { return report(call, task) }
+    // Research needs no hands: it starts a session of its own (plan 32).
+    if call.name == "research" { return await dispatch(call) }
     // Accessibility reads the task's app in front or not; the computer toolset's calls come back through here.
     if call.name == "ui_snapshot" || call.toolset == ComputerToolset.name {
       return Self.pausedWords(await dispatch(call))
@@ -343,6 +366,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "diagram": return try await diagram(args)
       case "screens": return try await screens(args)
       case "task": return try await task(args)
+      case "research": return try await research(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
@@ -401,6 +425,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "plan": return "Planning"
     case "pace": return "Changing pace"
     case "task": return "Updating tasks"
+    case "research": return "Researching"
     case "replies": return args["mode"]?.string.flatMap(ReplyMode.init(rawValue:))?.stepSummary ?? "Changing replies"
     default: return call.name
     }
@@ -1660,12 +1685,16 @@ nonisolated final class SosiaToolHost: ToolHost {
         guard let runner = parts.runner else {
           return .text("ok: task \(job.name) started: “\(job.title)” in \(job.app). Keep its step current with update.")
         }
+        // The app's guide goes in the task's first message, as data (plan 32).
+        let guide = parts.researcher?.guides.read(bundleID: bundleID, app: name)
         do {
           try await runner.start(
-            JobSpec(id: job.id, title: job.title, app: job.app, bundleID: job.bundleID, words: words))
+            JobSpec(
+              id: job.id, title: job.title, app: job.app, bundleID: job.bundleID, words: words,
+              guide: guide.map(GuideWords.fenced)))
         } catch {
           _ = try? jobs.change { board throws(JobBoard.Failure) in
-            try board.update(job.name, step: "Didn't start", state: .failed)
+            try board.update(job.name, step: JobWords.didntStart, state: .failed)
           }
           throw Failure(error.words)
         }
@@ -1678,6 +1707,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         guard let job = jobs.current.job(named: name) else {
           throw Failure(JobBoard.Failure.unknown(name).words)
         }
+        try refuseResearchCard(name)
         let words = parts.latestWords()
         guard !words.isEmpty, let runner = parts.runner, await runner.tell(job.id, words) else {
           throw Failure("not_running: task \(job.name) isn't running on its own; start a new one if the user wants")
@@ -1689,6 +1719,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         let step = try args.string("step")
         let question = try args.string("question")
         let answers = try args.strings("answers") ?? []
+        try refuseResearchCard(name)
         let job = try jobs.change { board throws(JobBoard.Failure) in
           try board.update(name, step: step, state: state, question: question, answers: answers)
         }
@@ -1706,6 +1737,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case .done:
         let name = try args.requiredString("id")
         let step = try args.string("step")
+        try refuseResearchCard(name)
         let job = try jobs.change { board throws(JobBoard.Failure) in try board.finish(name, step: step) }
         await parts.runner?.end(job.id)
         return .text("ok: task \(job.name) is done; its icon ticks, then leaves")
@@ -1718,6 +1750,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     } catch let failure as JobBoard.Failure {
       throw Failure(failure.words)
     }
+  }
+
+  /// A research card reports on its own and is told nothing (plan 32): only its Stop is the conductor's.
+  private func refuseResearchCard(_ name: String) throws {
+    guard let job = parts.jobs.current.job(named: name), parts.researcher?.isResearching(job.id) == true else { return }
+    throw Failure("refused: \(name) is a research card; it reports on its own. Stop it with stop if the user asks")
   }
 
   /// Asks once whether to add Claude Code's hook, holding the hands as every question does (plan 31). Nil when Stop
@@ -1795,6 +1833,15 @@ nonisolated final class SosiaToolHost: ToolHost {
       guard let names = ToolSchemas.argumentNames["report"] else { return .error("unknown_tool: report") }
       let args = try ToolArgs(call.arguments, known: names)
       let reported = try args.required("state", of: JobReportState.self)
+      // A research session has no app to wait on and no question for the owner (plan 32).
+      if let research = task.research {
+        if reported == .waitingOnApp || reported == .needsYou {
+          return .error("bad_args: a research session reports working, done or failed")
+        }
+        if reported == .done, !research.saved {
+          return .error("not_saved: save the guide with save_guide first, or report failed")
+        }
+      }
       let step = try args.string("step")
       let question = try args.string("question")
       let answers = try args.strings("answers") ?? []
@@ -1818,6 +1865,75 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .text("ok")
       }
     } catch let failure as JobBoard.Failure {
+      return .error(failure.words)
+    } catch {
+      return .error(Self.words(error))
+    }
+  }
+
+  // MARK: - Research (plan 32)
+
+  /// Starts a research session about an app, or gives the pages its guide came from. A task's research wakes it
+  /// with the guide when it ends.
+  private func research(_ args: ToolArgs) async throws -> ToolResult {
+    let action = try args.required("action", of: ResearchAction.self)
+    let app = try args.requiredString("app")
+    guard let researcher = parts.researcher else { throw Failure(Researcher.Failure.unavailable.words) }
+    let running = Apps.running(named: app)
+    let bundleID =
+      parts.bundleFor.map { $0(app) } ?? running?.bundleID
+      ?? parts.hands?.launcher.find(app).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    let name = running?.name ?? app
+    switch action {
+    case .sources:
+      guard let guide = researcher.guides.read(bundleID: bundleID, app: name) else {
+        return .text("There's no guide for \(name) yet.")
+      }
+      return .text(GuideWords.sources(guide))
+    case .start:
+      if let halt = parts.stop.halted { return .notDone(halt.words) }
+      let question = try args.requiredString("question")
+      try Self.checkResearchQuestion(question)
+      do {
+        let job = try await researcher.start(question: question, app: name, bundleID: bundleID, askedBy: task?.job)
+        let after =
+          task == nil
+          ? "Its card ticks when the guide is saved; a task in \(name) then reads it, and so do you when \(name) is in "
+            + "front."
+          : "You get the guide in a message when it ends; until then report waiting_on_app and end your turn."
+        return .text(
+          "ok: research \(job.name) started about \(name): it reads the web on its own, in a session of its own. "
+            + after)
+      } catch {
+        throw Failure(error.words)
+      }
+    }
+  }
+
+  /// A research question is about the app, in words: no web address, so a quiet session fetches no page the owner
+  /// never chose (opening a link asks), and short.
+  static func checkResearchQuestion(_ question: String) throws {
+    guard question.count <= JobBoard.stepLimit else {
+      throw Failure("too_long: the question is at most \(JobBoard.stepLimit) characters")
+    }
+    let address = #"[A-Za-z][A-Za-z0-9+.-]*://|www\.|[A-Za-z0-9-]+\.[A-Za-z]{2,}/"#
+    guard question.range(of: address, options: .regularExpression) == nil else {
+      throw Failure("bad_args: the question names no web address; ask about the app in words")
+    }
+  }
+
+  /// A research session's guide, saved whole (plan 32).
+  private func saveGuide(_ call: ToolCall, _ research: ResearchRole) -> ToolResult {
+    do {
+      guard let names = ToolSchemas.argumentNames["save_guide"] else { return .error("unknown_tool: save_guide") }
+      let args = try ToolArgs(call.arguments, known: names)
+      let text = try args.requiredString("text")
+      let sources = try args.strings("sources") ?? []
+      let guide = try research.save(text: text, sources: sources)
+      return .text(
+        "ok: the guide for \(guide.app) is saved (\(guide.text.count) characters, \(guide.sources.count) pages). Now "
+          + "report done, with a short step on what it covers.")
+    } catch let failure as AppGuides.Failure {
       return .error(failure.words)
     } catch {
       return .error(Self.words(error))
@@ -2065,10 +2181,23 @@ nonisolated final class SosiaToolHost: ToolHost {
     if left != nil { Task { await showPlan() } }
     let notes = [
       left?.carriedNote, Self.approvalsNote(parts.approvals.current), screenLine(),
-      parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line,
+      parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
+  }
+
+  /// The front app's guide (plan 32), once per wake for each version of it: the conductor reads it as data.
+  func guideNote() -> String? {
+    guard task == nil, let researcher = parts.researcher, let front = parts.frontApp(),
+      let guide = researcher.guides.read(bundleID: front.bundleID, app: front.name)
+    else { return nil }
+    let fresh = state.withLock { state in
+      guard state.guidesGiven[guide.key] != guide.saved else { return false }
+      state.guidesGiven[guide.key] = guide.saved
+      return true
+    }
+    return fresh ? GuideWords.fenced(guide) : nil
   }
 
   /// What the log's `confirm` says when the owner's settings let a step through.

@@ -225,6 +225,21 @@ struct SettingsTests {
     #expect(other.message?.contains("couldn't open its socket") == true)
   }
 
+  /// Settings lists the app guides research wrote, and deletes one (plan 32).
+  @Test func appGuidesAreListedAndDeleted() throws {
+    let scratch = try GuideScratch()
+    try scratch.guides.save(key: "com.image-line.flstudio", app: "FL Studio", text: "F9 opens the mixer.", sources: [])
+    let model = SettingsModel(
+      store: SettingsStore(defaults: freshDefaults()),
+      keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, guides: scratch.guides)
+    #expect(model.hasGuides)
+    #expect(model.guideList.map(\.app) == ["FL Studio"])
+    model.deleteGuide("com.image-line.flstudio")
+    #expect(model.guideList.isEmpty)
+    #expect(scratch.guides.read("com.image-line.flstudio") == nil)
+  }
+
   @Test func claudeCodeStaysTheDefaultBrainAndFastModeIsOff() {
     let settings = SettingsStore(defaults: freshDefaults()).settings
     #expect(settings.brain == .claudeCode)

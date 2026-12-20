@@ -29,19 +29,38 @@ enum MessagesRequest {
   /// Sosia's tools that the computer toolset stands in for (SPEC §7.4).
   static let replacedByToolset: Set<String> = ["screenshot", "click", "type", "key", "scroll"]
 
+  /// Sosia's own tools that the computer toolset stands in for, when it is sent.
+  static func replaced(keeping kept: Set<String>, computerUse: Bool) -> Set<String> {
+    computerUse ? replacedByToolset.subtracting(kept) : []
+  }
+
   /// Toolset members switched off: each would move or hold the user's real pointer or keys, which Sosia never does
   /// (research §4.2).
   static let membersOff = ["mouse_move", "left_mouse_down", "left_mouse_up", "cursor_position", "hold_key"]
 
-  /// The tools entry: Sosia's own tools in the host's order, then the computer toolset. Built once per brain, so
-  /// it is the same bytes on every request and stays cached.
-  static func tools(_ specs: [ToolSpec], keeping kept: Set<String> = []) -> [JSONValue] {
-    let replaced = replacedByToolset.subtracting(kept)
+  /// How many searches, and how many fetches, one research request may make (plan 32).
+  static let webUses = 10
+
+  /// The API's web tools, which Anthropic runs (plan 32). Their calls and results come back as `server_tool_use`
+  /// and `web_*_tool_result` blocks, never as Sosia's tool calls.
+  static let webToolEntries: [JSONValue] = [
+    ["type": "web_search_20260318", "name": "web_search", "max_uses": .number(Double(webUses))],
+    ["type": "web_fetch_20260318", "name": "web_fetch", "max_uses": .number(Double(webUses))],
+  ]
+
+  /// The tools entry: Sosia's own tools in the host's order, then the computer toolset, then the web tools for a
+  /// research session. Built once per brain, so it is the same bytes on every request and stays cached.
+  static func tools(
+    _ specs: [ToolSpec], keeping kept: Set<String> = [], computerUse: Bool = true, webTools: Bool = false
+  ) -> [JSONValue] {
+    let replaced = replaced(keeping: kept, computerUse: computerUse)
     let own: [JSONValue] = specs.filter { !replaced.contains($0.name) }.map { spec in
       ["name": .string(spec.name), "description": .string(spec.description), "input_schema": spec.inputSchema]
     }
     let configs = Dictionary(uniqueKeysWithValues: membersOff.map { ($0, ["enabled": false] as JSONValue) })
-    return own + [["type": "computer_toolset_20260801", "configs": .object(configs)]]
+    let toolset: [JSONValue] =
+      computerUse ? [["type": "computer_toolset_20260801", "configs": .object(configs)]] : []
+    return own + toolset + (webTools ? webToolEntries : [])
   }
 
   /// The request body. No `temperature`, `top_p` or `top_k` (refused on this API version), no `tool_choice`

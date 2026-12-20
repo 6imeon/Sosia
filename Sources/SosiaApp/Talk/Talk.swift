@@ -54,10 +54,13 @@ final class Talk {
         overlay.setQuiet(mode == .onScreen)
       }
     }
-    // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30).
+    // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30); a research
+    // session's has the research prompt and web tools (plan 32).
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, approvals: ApprovalsSetting(settings.approvals),
-      makeTaskBrain: { host in try await Self.makeBrain(settings: await store.settings, host: host, prompt: "task") },
+      makeTaskBrain: { host, prompt in
+        try await Self.makeBrain(settings: await store.settings, host: host, prompt: prompt)
+      },
       claudeHook: settings.claudeHook,
       saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } })
     self.tools = tools
@@ -196,8 +199,9 @@ final class Talk {
   }
 
   /// The brain the settings choose (SPEC §7.1): Claude Code on the Max plan, or the Claude API with the key from
-  /// the Keychain. `prompt` is the bundled prompt: the conductor's `system`, or a background task's `task`, whose
-  /// Claude Code brain gets a folder of its own (plan 30).
+  /// the Keychain. `prompt` is the bundled prompt: the conductor's `system`, a background task's `task`, whose
+  /// Claude Code brain gets a folder of its own (plan 30), or a research session's `research`, which has web search
+  /// and web fetch and no screen (plan 32).
   nonisolated static func makeBrain(
     settings: SosiaSettings, host: any ToolHost, prompt: String = "system"
   ) async throws -> any Brain {
@@ -206,17 +210,29 @@ final class Talk {
       var configuration = ClaudeCodeBrain.Configuration()
       configuration.model = settings.model
       configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
+      if prompt == "research" {
+        configuration.webTools = true
+        configuration.maxTurns = researchTurns
+      }
       return try await ClaudeCodeBrain.live(configuration: configuration, host: host, prompt: prompt)
     case .claudeAPI:
       var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fastApplies)
       if let effort = ClaudeCli.Effort(rawValue: settings.effort) { configuration.effort = effort.rawValue }
       // A background task types only with the owner's words, which Sosia's own `type` carries (plan 30).
       if prompt == "task" { configuration.keptTools = ["type"] }
+      if prompt == "research" {
+        configuration.computerUse = false
+        configuration.webTools = true
+        configuration.maxRounds = researchTurns
+      }
       return ClaudeAPIBrain(
         configuration: configuration, host: host,
         systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(named: prompt), key: { APIKeyStore.standard.read() })
     }
   }
+
+  /// A research session's model turns at most (plan 32): its time limit, with the card's Stop.
+  nonisolated static let researchTurns = 30
 
   /// Claude Code's hook, for Settings (plan 31).
   var hookOffer: HookOffer { tools.hookOffer }

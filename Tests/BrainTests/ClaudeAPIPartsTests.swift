@@ -131,6 +131,51 @@ struct ResponseReaderTests {
     #expect(response.content[0]["input"] == [:])
   }
 
+  /// A web tool's call and results (plan 32) go back exactly as they came; its input streams as a tool call's.
+  @Test func serverToolBlocksAreBuiltAndKept() throws {
+    var lines = SSE.start()
+    lines += SSE.event(
+      "content_block_start",
+      [
+        "type": "content_block_start", "index": 0,
+        "content_block": ["type": "server_tool_use", "id": "s1", "name": "web_search", "input": [:]],
+      ])
+    lines += SSE.event(
+      "content_block_delta",
+      [
+        "type": "content_block_delta", "index": 0,
+        "delta": ["type": "input_json_delta", "partial_json": "{\"query\":\"FL Studio shortcuts\"}"],
+      ])
+    lines += SSE.stop(0)
+    let results: JSONValue = [
+      "type": "web_search_tool_result", "tool_use_id": "s1",
+      "content": [["type": "web_search_result", "url": "https://example.com", "title": "Shortcuts"]],
+    ]
+    lines += SSE.event("content_block_start", ["type": "content_block_start", "index": 1, "content_block": results])
+    lines += SSE.stop(1)
+    lines += SSE.event(
+      "content_block_start",
+      [
+        "type": "content_block_start", "index": 2,
+        "content_block": ["type": "text", "text": "", "citations": []],
+      ])
+    lines += SSE.event(
+      "content_block_delta",
+      ["type": "content_block_delta", "index": 2, "delta": ["type": "text_delta", "text": "Cmd+S saves."]])
+    let citation: JSONValue = ["type": "web_search_result_location", "url": "https://example.com", "cited_text": "x"]
+    lines += SSE.event(
+      "content_block_delta",
+      ["type": "content_block_delta", "index": 2, "delta": ["type": "citations_delta", "citation": citation]])
+    lines += SSE.stop(2) + SSE.end("end_turn")
+    let (_, response, _) = try read(lines)
+    #expect(
+      response.content[0]
+        == ["type": "server_tool_use", "id": "s1", "name": "web_search", "input": ["query": "FL Studio shortcuts"]])
+    #expect(response.content[1] == results)
+    #expect(response.content[2] == ["type": "text", "text": "Cmd+S saves.", "citations": [citation]])
+    #expect(response.invalidInputs.isEmpty)
+  }
+
   @Test func anUnfinishedBlockIsLeftOut() throws {
     let lines = SSE.start() + SSE.text(0, ["Hi."]) + Array(SSE.text(1, ["More"]).dropLast(3))
     let (_, response, reader) = try read(lines)
@@ -255,6 +300,20 @@ struct MessagesRequestTests {
     let configs = try #require(toolset["configs"]?.object)
     #expect(Set(configs.keys) == ["mouse_move", "left_mouse_down", "left_mouse_up", "cursor_position", "hold_key"])
     #expect(configs.values.allSatisfy { $0 == ["enabled": false] })
+  }
+
+  /// A research session (plan 32): no computer toolset, so Sosia's own tools aren't replaced, and the web tools.
+  @Test func researchHasWebToolsAndNoToolset() {
+    let tools = MessagesRequest.tools(specs, computerUse: false, webTools: true)
+    #expect(tools.compactMap { $0["name"]?.string }.prefix(specs.count) == ArraySlice(specs.map(\.name)))
+    #expect(!tools.contains { $0["type"] == "computer_toolset_20260801" })
+    #expect(
+      Array(tools.suffix(2))
+        == [
+          ["type": "web_search_20260318", "name": "web_search", "max_uses": 10],
+          ["type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 10],
+        ])
+    #expect(!MessagesRequest.tools(specs).contains { $0["name"] == "web_search" })
   }
 
   @Test func theHeadersNameTheVersionAndBetas() {

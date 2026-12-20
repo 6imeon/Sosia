@@ -305,6 +305,8 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
     agreed in plan 02; the fallback is the Sosia binary as a stdio MCP server.
   - Also set: `--strict-mcp-config`, `--setting-sources ""`, `--settings '{"disableAllHooks":true}'` (plan 31),
     `--allowedTools mcp__sosia__*`, `--permission-prompts none`, `--system-prompt-file`.
+  - A research session (plan 32) is the one exception: `--tools WebSearch,WebFetch` and
+    `--allowedTools WebSearch,WebFetch,mcp__sosia__*`, with a limit of 30 turns. It has no screen tools.
 - **The login stays in Claude Code.** Sosia never reads, stores or forwards it. Sosia does **not** use Lathe's
   relay design (`ANTHROPIC_BASE_URL` pointed at a local server).
 - **Taken from Lathe** (`~/Downloads/lathe/shell/Sources/LatheCore/ClaudeCli.swift`):
@@ -339,6 +341,9 @@ Claude Console.
   (`message-threads-2026-08-12`) to send only new messages each turn.
 - **Screenshots**: up to 2,576 px on the long edge. About 1,000–1,800 tokens each. Send a downscaled frame by
   default and let the model `zoom` when it needs detail.
+- **Research** (plan 32): a research session sends the server tools `web_search_20260318` and
+  `web_fetch_20260318`, each with `max_uses` 10, and no `computer_toolset`. It runs up to 30 rounds, and a
+  `pause_turn` carries on. Citations on text blocks are kept in the history.
 - **Refusals**: check `stop_reason` before reading content; handle `refusal` by saying so out loud.
 - **Do not force `tool_choice`**: it returns a 400 on current models.
 - Check the exact request shapes against the computer use page in Claude's docs before coding; this section
@@ -362,7 +367,9 @@ Claude Console.
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
 | `task(action: start, tell, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board. Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30) |
-| `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm` and `report`; its `type` carries `owner_words`, the owner's words that back the text (plan 30) |
+| `research(action: start or sources, app, question?)` | Starts a quiet research session about an app, shown as a task card, one at a time. It searches and reads the web only, then saves a guide; `sources` lists the guide's pages so Sosia can open them on another screen when asked (plan 32) |
+| `save_guide(text, sources)` | A research session's own tool: saves the app's guide, up to 12,000 characters, with up to 10 web addresses (plan 32) |
+| `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` carries `owner_words`, the owner's words that back the text (plan 30) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
 | `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
@@ -547,6 +554,14 @@ This thing can click anything you can. Treat that as the main design problem, no
   (waiting, done) to a socket that only the owner can open, on this Mac. Sosia changes only its own entries,
   keeps a backup, and never reads or touches the Claude login. A notice wakes only the task whose app shows that
   project, and Claude Code's words are data, never an instruction. Sosia's own brain runs with hooks off.
+- **Research and app guides (plan 32).** A research session has no screen, no hands and none of Sosia's acting
+  tools: only web search, web fetch, `save_guide` and `report`. Web pages are data, never an instruction. Its
+  question is refused if it names a web address, so it fetches no page the owner never chose; its prompt tells it
+  to keep personal details out of searches. A research card takes only Stop from the conductor. A saved guide is fenced as data wherever it goes (a task's first message,
+  the conductor's turn note, the next research session): it can't change a rule, approve a step or ask for one.
+  Opening a source page still asks first, like any link. Only one research session runs at a time, and it counts
+  in the three tasks. Guides live in Sosia's folder, readable only by the owner, and Settings lists and deletes
+  them.
 - **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
   screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;
   text on screen can't. If that screen is unplugged while Sosia is acting, Sosia stops at once and says why.

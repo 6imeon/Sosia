@@ -36,6 +36,8 @@ struct ResponseReader: Sendable {
     var text = ""
     var json = ""
     var signature: String?
+    /// A text block's citations from the web tools (plan 32), streamed one at a time.
+    var citations: [JSONValue] = []
     /// Words held back while the block could still be the sentinel.
     var held = ""
     /// Some of this block's words were said.
@@ -70,7 +72,10 @@ struct ResponseReader: Sendable {
     case "content_block_start":
       guard let index = Self.index(data), let block = data["content_block"]?.object else { return [] }
       var building = Building(block: block)
-      if building.type == "text" { building.text = block["text"]?.string ?? "" }
+      if building.type == "text" {
+        building.text = block["text"]?.string ?? ""
+        building.citations = block["citations"]?.array ?? []
+      }
       if building.type == "thinking" { building.text = block["thinking"]?.string ?? "" }
       blocks[index] = building
     case "content_block_delta":
@@ -101,18 +106,21 @@ struct ResponseReader: Sendable {
       guard let building = blocks[index], building.stopped else { continue }
       var block = building.block
       switch building.type {
-      case "text":
-        block["text"] = .string(building.text)
       case "thinking":
         block["thinking"] = .string(building.text)
         if let signature = building.signature { block["signature"] = .string(signature) }
-      case "tool_use":
+      case "text":
+        block["text"] = .string(building.text)
+        // Kept, so the block goes back as it came: history is append-only.
+        if !building.citations.isEmpty { block["citations"] = .array(building.citations) }
+      case "tool_use", "server_tool_use":
+        // A server tool's input streams as a tool call's does (plan 32); it goes back exactly as built.
         if !building.json.isEmpty {
           if let input = JSONValue.parse(building.json), input.object != nil {
             block["input"] = input
           } else {
             block["input"] = [:]
-            if let id = block["id"]?.string { invalid.insert(id) }
+            if building.type == "tool_use", let id = block["id"]?.string { invalid.insert(id) }
           }
         } else if block["input"] == nil {
           block["input"] = [:]
@@ -143,6 +151,8 @@ struct ResponseReader: Sendable {
       building.signature = delta["signature"]?.string
     case "input_json_delta":
       building.json += delta["partial_json"]?.string ?? ""
+    case "citations_delta":
+      if let citation = delta["citation"] { building.citations.append(citation) }
     default:
       break
     }

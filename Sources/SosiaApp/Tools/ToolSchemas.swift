@@ -2,11 +2,11 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's twenty-five tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's twenty-six tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
 // docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
 // docs/research/text-replies.md; diagram from docs/research/live-diagrams.md; note and `doing` from
-// docs/research/screen-notes.md; screens and task from docs/research/long-tasks.md). Every coordinate is in model
+// docs/research/screen-notes.md; screens and task from docs/research/long-tasks.md; research from docs/research/learning-apps.md). Every coordinate is in model
 // space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
@@ -95,19 +95,43 @@ nonisolated enum ToolSchemas {
   /// Every tool, each also taking `doing` (plan 24).
   static let all: [ToolSpec] = base.map { withProperties($0, ["doing": doing]) }
 
-  /// A background task's tools (plan 30): looking, acting, `ask_confirm` and `report`. Not the conductor's marks,
-  /// notes, checklist, settings or tasks. Its `type` needs the owner's words that back the text.
+  /// A background task's tools (plan 30): looking, acting, `ask_confirm`, `report` and `research` (plan 32). Not the
+  /// conductor's marks, notes, checklist, settings or tasks. Its `type` needs the owner's words that back the text.
+  /// Its `research` says how a task gets the guide.
   static let taskTools: Set<String> = [
     "ui_snapshot", "screenshot", "ui_act", "click", "type", "key", "scroll", "open", "ask_confirm", "report",
+    "research",
   ]
 
   static let forTask: [ToolSpec] = (all + [report]).filter { taskTools.contains($0.name) }.map { spec in
     switch spec.name {
     case "type": withProperties(spec, ["owner_words": ownerWords], required: ["owner_words"])
     case "ui_act": withProperties(spec, ["owner_words": ownerWords])
+    case "research": ToolSpec(name: spec.name, description: taskResearch, inputSchema: spec.inputSchema)
     default: spec
     }
   }
+
+  static let taskResearch =
+    "Learns the app you are working in when you don't know it well enough to do the task, such as exact shortcuts or where a control is. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app. Then report waiting_on_app and end your turn: the guide comes to you in a message when it ends. One runs at a time. sources (app): the pages the app's guide came from."
+
+  /// A research session's tools (plan 32): `save_guide` and `report`. Its web search and fetch are the brain's
+  /// own, not Sosia's; it has no screen, hands, files or shell.
+  static let forResearch: [ToolSpec] = [saveGuide, report]
+
+  static let saveGuide = ToolSpec(
+    name: "save_guide",
+    description:
+      "Saves the whole guide for the app you are researching, replacing the old one: short lines under plain headings (Shortcuts, Where things are, Steps), from what the pages say. sources: the web addresses it came from.",
+    inputSchema: object(
+      [
+        "text": ["type": "string", "maxLength": .number(Double(AppGuides.limit)), "description": "The whole guide"],
+        "sources": [
+          "type": "array", "maxItems": .number(Double(AppGuides.sourceLimit)),
+          "items": ["type": "string", "maxLength": .number(Double(AppGuides.sourceLengthLimit))],
+          "description": "The pages it came from: https or http addresses",
+        ],
+      ], required: ["text", "sources"]))
 
   static let ownerWords: JSONValue = [
     "type": "string", "maxLength": 400,
@@ -362,6 +386,19 @@ nonisolated enum ToolSchemas {
             "items": ["type": "string", "maxLength": .number(Double(JobBoard.answerLength))],
           ],
         ], required: ["action"])),
+    ToolSpec(
+      name: "research",
+      description:
+        "Learns an app you don't know well enough to do what the user asked, such as exact shortcuts or where a control is. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app; a task in that app reads the guide, and you get it in the turn note when that app is in front. One runs at a time. sources (app): the pages the app's guide came from, when the user asks to see what Sosia read; then open them, on a screen the user isn't using if there is one.",
+      inputSchema: object(
+        [
+          "action": oneOf(ResearchAction.self),
+          "app": ["type": "string", "description": "The app, by name"],
+          "question": [
+            "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
+            "description": "start: what to find out, about the app only, such as how to add a reverb to a mixer track",
+          ],
+        ], required: ["action", "app"])),
     ToolSpec(
       name: "pace",
       description:

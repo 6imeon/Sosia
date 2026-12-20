@@ -12,13 +12,13 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentyFiveToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentySixToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
         "clear_marks",
-        "media", "transcript", "plan", "task", "pace", "wait_for_user", "replies", "diagram", "ask_confirm",
+        "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "diagram", "ask_confirm",
         "screenshot",
         "click", "type",
         "key",
@@ -161,7 +161,8 @@ final class HostRig {
     fence: ScreenFenceSetting = ScreenFenceSetting(), screenDetails: ScreenDetails = ScreenDetails(),
     here: CGPoint? = nil, jobs: JobDesk = JobDesk(), role: SosiaToolHost.Role = .conductor,
     sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
-    hookOffer: HookOffer? = nil, bundleFor: (@Sendable (String) -> String?)? = nil
+    hookOffer: HookOffer? = nil, bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
+    frontApp: @escaping @Sendable () -> (bundleID: String?, name: String)? = { nil }
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -218,7 +219,7 @@ final class HostRig {
         recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
         sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffer: hookOffer,
-        bundleFor: bundleFor))
+        bundleFor: bundleFor, researcher: researcher, frontApp: frontApp))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

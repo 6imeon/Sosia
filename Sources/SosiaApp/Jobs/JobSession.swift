@@ -12,6 +12,20 @@ nonisolated struct JobSpec: Sendable, Equatable {
   var bundleID: String?
   /// The owner's words that started it.
   var words: String
+  /// Set for a research session (plan 32): what to find out, and who asked.
+  var research: ResearchAsk? = nil
+  /// The app's guide (plan 32), fenced as data, for the first message: a task reads it, a research session extends
+  /// it.
+  var guide: String? = nil
+}
+
+/// What a research session is asked (plan 32).
+nonisolated struct ResearchAsk: Sendable, Equatable {
+  var question: String
+  /// The task that asked, woken with the guide when the research ends. Nil when the conductor asked.
+  var askedBy: Int?
+  /// The guide's key in `AppGuides`.
+  var key: String
 }
 
 /// One background task's own session (plan 30): its brain, with the task prompt; its tool host, with the task's
@@ -68,9 +82,16 @@ actor JobSession {
     cleanups.append(cleanup)
   }
 
-  /// The first turn: the goal, the app and the owner's words.
+  /// The first turn: the goal, the app and the owner's words; or, for research, the question and the old guide.
   func begin() {
-    send(JobWords.first(spec, said: record.all))
+    send(spec.research.map { JobWords.research(spec, $0) } ?? JobWords.first(spec, said: record.all))
+  }
+
+  /// The research this task asked for ended (plan 32): the guide, as data, or that there is none.
+  func learnt(_ words: String) async {
+    guard !isOver else { return }
+    if turn != nil, await brain.steer(TurnInput(text: words)) { return }
+    send(words)
   }
 
   /// The owner told this task something (`task tell`). The words join its record; a running turn reads them at its
@@ -191,7 +212,11 @@ actor JobSession {
   private func turnEnded(_ end: TurnEnd) async {
     turn = nil
     guard !isOver else { return }
+    // A research session that saved its guide is done, however its turn ended (plan 32).
+    let savedGuide = spec.research != nil && state?.isOpen == true && host.task?.research?.saved == true
     switch end {
+    case _ where savedGuide:
+      change { board throws(JobBoard.Failure) in try board.finish(self.spec.name, step: JobWords.guideSaved) }
     case .failed(let words):
       change { board throws(JobBoard.Failure) in try board.update(self.spec.name, step: words, state: .failed) }
     case .refused:
@@ -199,8 +224,15 @@ actor JobSession {
         try board.update(self.spec.name, step: JobWords.refused, state: .failed)
       }
     case .completed, .interrupted:
-      // A turn that ends with the task still working is waiting on its app: the watcher wakes it.
-      if state == .working {
+      if spec.research != nil {
+        // A research session has no app to wait on: a turn that ends with its card open and no guide saved fails.
+        if state?.isOpen == true {
+          change { board throws(JobBoard.Failure) in
+            try board.update(self.spec.name, step: JobWords.noGuide, state: .failed)
+          }
+        }
+      } else if state == .working {
+        // A turn that ends with the task still working is waiting on its app: the watcher wakes it.
         change { board throws(JobBoard.Failure) in try board.update(self.spec.name, state: .waitingOnApp) }
       }
     }
@@ -235,9 +267,21 @@ nonisolated enum JobWords {
     let start =
       "Your task: “\(spec.title)”, in \(spec.app). What the user said: “\(said)”. Start now: look at \(spec.app), "
       + "then act, and report as you go."
-    guard let recipe = CodingRecipe.forApp(spec.bundleID) else { return start }
-    return start + "\n\n" + recipe.text
+    let parts = [start, CodingRecipe.forApp(spec.bundleID)?.text, spec.guide].compactMap { $0 }
+    return parts.joined(separator: "\n\n")
   }
+
+  /// A research session's first message (plan 32): the question, and the guide to extend.
+  static func research(_ spec: JobSpec, _ ask: ResearchAsk) -> String {
+    let old =
+      spec.guide.map { "The guide Sosia has now, to extend:\n\n\($0)" } ?? "Sosia has no guide for \(spec.app) yet."
+    return "Research for \(spec.app): “\(ask.question)”.\n\n\(old)\n\nSearch and read, then save the whole guide with "
+      + "save_guide, then report done."
+  }
+
+  static let guideSaved = "Guide saved"
+  static let noGuide = "Ended without a guide"
+  static let didntStart = "Didn't start"
 
   static func told(_ words: String) -> String {
     "The user says to this task: “\(words)”."

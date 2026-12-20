@@ -35,12 +35,13 @@ struct ToolKit {
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets.
-  /// `makeTaskBrain` makes a background task's brain, with the task prompt, for its own host (plan 30).
+  /// `makeTaskBrain` makes a background task's brain for its own host, with the bundled prompt it names: `task`
+  /// (plan 30), or `research` for a research session (plan 32).
   /// `claudeHook` is the owner's saved answer about Claude Code's hook, and `saveHook` keeps a new one (plan 31).
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), approvals: ApprovalsSetting = ApprovalsSetting(),
-    makeTaskBrain: @escaping @Sendable (SosiaToolHost) async throws -> any Brain = { _ in
+    makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ prompt: String) async throws -> any Brain = { _, _ in
       throw BrainFailure("Background tasks aren't set up.")
     },
     claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in }
@@ -135,6 +136,8 @@ struct ToolKit {
       point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { need in presenter.needs(need) },
       movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
       click: { [weak overlay] in overlay?.click() })
+    // Research sessions (plan 32) and their guides; the tasks and the conductor share them.
+    let researcher = Researcher(desk: jobs)
     let makeTaskHost: @Sendable (SosiaToolHost.TaskRole, StopController) -> SosiaToolHost = { role, taskStop in
       let ax = AXService()
       return SosiaToolHost(
@@ -144,20 +147,32 @@ struct ToolKit {
           stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
           canWatch: { watcher.isRunning }, screen: taskScreen, pace: pace, replies: replies, approvals: approvals,
           recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence, screenDetails: screenDetails,
-          jobs: jobs, role: .task(role), sharing: sharing))
+          jobs: jobs, role: .task(role), sharing: sharing, researcher: role.research == nil ? researcher : nil))
     }
-    let runner = JobRunner { spec, ended in
+    let noteUsage: @Sendable (PlanUsage) -> Void = { usage in
+      guard taskUsage.note(usage) else { return }
+      Task { @MainActor in presenter.notice(TalkWords.tasksUsage) }
+    }
+    let runner = JobRunner(researched: { spec, saved in researcher.researched(spec, saved: saved) }) { spec, ended in
       let record = OwnerRecord(spec.words)
       let taskStop = StopController()
+      if let ask = spec.research {
+        // A research session has no app, screen or hands: only its brain's web tools, `save_guide` and `report`.
+        let research = ResearchRole(key: ask.key, app: spec.app, guides: researcher.guides)
+        let role = SosiaToolHost.TaskRole(
+          job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record, research: research)
+        let host = makeTaskHost(role, taskStop)
+        let brain = try await makeTaskBrain(host, "research")
+        return JobSession(
+          spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
+          ended: ended)
+      }
       let role = SosiaToolHost.TaskRole(job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record)
       let host = makeTaskHost(role, taskStop)
-      let brain = try await makeTaskBrain(host)
+      let brain = try await makeTaskBrain(host, "task")
       let session = JobSession(
-        spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs,
-        usage: { usage in
-          guard taskUsage.note(usage) else { return }
-          Task { @MainActor in presenter.notice(TalkWords.tasksUsage) }
-        }, ended: ended)
+        spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
+        ended: ended)
       pauses.add(spec.id, taskStop)
       // `task start` refuses an app Sosia never looks at, so the watcher may look at this one.
       let watching = await JobWatcher(
@@ -201,7 +216,8 @@ struct ToolKit {
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
         approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn, fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
-        taskUsage: taskUsage, hookOffer: hookOffer))
+        taskUsage: taskUsage, hookOffer: hookOffer, researcher: researcher))
+    researcher.attach(runner)
     self.hookOffer = hookOffer
     self.runner = runner
     self.conductorBusy = conductorBusy

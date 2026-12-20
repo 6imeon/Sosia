@@ -19,6 +19,8 @@ public actor ClaudeCodeBrain: Brain {
     public var interruptGrace: Duration
     /// How long a turn kept open for an unread steer waits for the CLI to say anything before it ends.
     public var steerWait: Duration
+    /// A research session's web search and web fetch (plan 32). Off for every other session.
+    public var webTools = false
 
     public init(
       model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 60,
@@ -197,7 +199,7 @@ public actor ClaudeCodeBrain: Brain {
     }
     let arguments = ClaudeCli.arguments(
       model: configuration.model, effort: configuration.effort, systemPromptFile: systemPromptFile,
-      maxTurns: configuration.maxTurns)
+      maxTurns: configuration.maxTurns, webTools: configuration.webTools)
     let child: any ClaudeTransport
     do {
       child = try launch(arguments)
