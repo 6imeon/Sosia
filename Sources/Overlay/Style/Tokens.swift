@@ -21,6 +21,12 @@ nonisolated struct RGBA: Sendable, Equatable {
 
   func opacity(_ alpha: Double) -> RGBA { RGBA(red: red, green: green, blue: blue, alpha: self.alpha * alpha) }
 
+  /// This colour laid over an opaque `base`: opaque.
+  func over(_ base: RGBA) -> RGBA {
+    func mix(_ top: Double, _ bottom: Double) -> Double { top * alpha + bottom * (1 - alpha) }
+    return RGBA(red: mix(red, base.red), green: mix(green, base.green), blue: mix(blue, base.blue), alpha: 1)
+  }
+
   var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha) }
   var nsColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
   var cgColor: CGColor { CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
@@ -148,6 +154,8 @@ nonisolated enum Tokens {
     static let padding = CGSize(width: 14, height: 12)
     /// The text's widest: with the padding, a note is at most 360 pt wide.
     static let maxTextWidth: CGFloat = 332
+    /// A note sized by the owner stays this far inside the screen's visible room on each side (plan 27).
+    static let screenMargin: CGFloat = 24
     static let radius: CGFloat = 14
     /// The close button, a circle whose centre sits this far inside the box's top-right corner.
     static let closeSize: CGFloat = 22

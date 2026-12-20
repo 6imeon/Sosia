@@ -15,7 +15,8 @@ nonisolated enum CalloutLine {
   /// A line as drawn: in the note's own colour, so it reads on whatever the note was chosen to stand out from.
   struct Drawn: Equatable {
     var path: Path
-    var tone: NoteTone
+    /// The note's colours: the line takes its card's, edged in its words' (plan 27).
+    var look: NoteLook
   }
 
   /// The line stops this short of the target, so the control stays clear.

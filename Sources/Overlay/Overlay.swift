@@ -390,30 +390,40 @@ public final class Overlay {
       tag: drawing.tag, life: Self.markLife)
   }
 
-  /// Writes text on the screen. It fades after 15 s unless sticky.
-  public func write(_ writing: Writing) {
-    guard isAwake else { return }
+  /// Writes text on the screen. It fades after 15 s unless sticky. Returns the size its words were made when the
+  /// size asked for didn't fit on the screen (plan 27).
+  @discardableResult
+  public func write(_ writing: Writing) -> CGFloat? {
+    guard isAwake else { return nil }
     let text = writing.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return }
+    guard !text.isEmpty else { return nil }
     let h = primaryHeight
-    let size = NoteLayout.size(of: text, writing.size)
+    var written = Note(text: text, size: writing.size, ink: writing.ink, style: writing.style)
+    // The screen it goes on: its words wrap within it, however big the owner asked for them (plan 27).
+    let spot: CGPoint
+    switch writing.place {
+    case .at(let point): spot = ScreenSpace.appKit(fromAX: point, primaryHeight: h)
+    case .beside(let rect), .centred(let rect):
+      let target = MarkGeometry.cocoa(rect, primaryHeight: h)
+      spot = CGPoint(x: target.midX, y: target.midY)
+    }
+    let screen = screenFrame(containing: spot)
+    let room = screen.insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap).size
+    written = NoteLayout.fitted(written, in: room)
+    let size = NoteLayout.size(of: written, within: room.width)
     let frame: CGRect
     switch writing.place {
-    case .at(let point):
-      let topLeft = ScreenSpace.appKit(fromAX: point, primaryHeight: h)
-      frame = NoteLayout.frame(size: size, at: topLeft, screen: screenFrame(containing: topLeft))
+    case .at:
+      frame = NoteLayout.frame(size: size, at: spot, screen: screen)
     case .beside(let rect):
-      let target = MarkGeometry.cocoa(rect, primaryHeight: h)
-      frame = NoteLayout.frame(
-        size: size, beside: target, screen: screenFrame(containing: CGPoint(x: target.midX, y: target.midY)))
+      frame = NoteLayout.frame(size: size, beside: MarkGeometry.cocoa(rect, primaryHeight: h), screen: screen)
     case .centred(let rect):
-      let target = MarkGeometry.cocoa(rect, primaryHeight: h)
-      frame = NoteLayout.frame(
-        size: size, centredIn: target, screen: screenFrame(containing: CGPoint(x: target.midX, y: target.midY)))
+      frame = NoteLayout.frame(size: size, centredIn: MarkGeometry.cocoa(rect, primaryHeight: h), screen: screen)
     }
     add(
-      .note(Note(text: text, size: writing.size, ink: writing.ink)), frame, label: nil, sticky: writing.sticky,
+      .note(written), frame, label: nil, sticky: writing.sticky,
       tag: writing.tag, made: "writing", life: Self.noteLife)
+    return written.shrunk
   }
 
   /// Puts a note beside its anchor, or in the emptiest spot near the island (plan 24). It never covers the anchor,
@@ -425,16 +435,39 @@ public final class Overlay {
     guard isAwake, !text.isEmpty else { return nil }
     let notes = screenNotes.sorted { $0.serial < $1.serial }
     for old in notes.prefix(max(0, notes.count - Self.noteCap + 1)) { dropMark(old.serial) }
-    var note = ScreenNote(text: text, tone: nil, anchor: request.anchor, size: request.size, line: request.line)
+    let asked = ScreenNote(
+      text: text, tone: nil, anchor: request.anchor, size: request.size, line: request.line, fill: request.fill,
+      ink: request.ink, style: request.style)
+    // The owner's size, unless it won't fit on the screen (plan 27).
+    let room = noteRoom(anchor: request.anchor, display: request.display)
+    var note = NoteMetrics.fitted(asked, in: room.visible.size)
     let spot = placeNote(
-      size: NoteMetrics.size(of: note), anchor: request.anchor, line: note.line, display: request.display,
-      busy: request.busy)
+      size: NoteMetrics.size(of: note, within: NoteMetrics.textRoom(room.visible.size)), anchor: request.anchor,
+      line: note.line, display: request.display, busy: request.busy)
     note.tone = spot.tone
     add(
       .screenNote(note),
       MarkGeometry.cocoa(spot.frame, primaryHeight: primaryHeight), label: nil, sticky: request.sticky,
       tag: request.tag, made: "note", life: NoteMetrics.life(of: text))
-    return NotePlaced(frame: spot.frame, besideAnchor: spot.besideAnchor)
+    return NotePlaced(
+      frame: spot.frame, besideAnchor: spot.besideAnchor,
+      shrunkTo: note.shrunk,
+      contrast: note.look(auto: tone(of: note)).contrast)
+  }
+
+  /// The screen a note will go on (AppKit) and its room there (Quartz points): the visible frame, less a small
+  /// margin. On its anchor's screen, else the display asked for, else the active one.
+  private func noteRoom(anchor: CGRect?, display: CGRect?) -> (screen: CGRect, visible: CGRect) {
+    let h = primaryHeight
+    let centre = (anchor ?? display).map {
+      ScreenSpace.appKit(fromAX: CGPoint(x: $0.midX, y: $0.midY), primaryHeight: h)
+    }
+    let screenFrame = centre.map { screenFrame(containing: $0) } ?? activeScreenFrame ?? .zero
+    let screen = NSScreen.screens.first { $0.frame == screenFrame }
+    let visible = ScreenSpace.ax(
+      fromAppKit: (screen?.visibleFrame ?? screenFrame).insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap),
+      primaryHeight: h)
+    return (screenFrame, visible)
   }
 
   /// Where a note of `size` goes, Quartz points: on its anchor's screen, else the display asked for, else the active
@@ -445,14 +478,7 @@ public final class Overlay {
     stay: (serial: Int, rect: CGRect)? = nil, leaving serial: Int? = nil
   ) -> NotePlacer.Spot {
     let h = primaryHeight
-    let centre = (anchor ?? display).map {
-      ScreenSpace.appKit(fromAX: CGPoint(x: $0.midX, y: $0.midY), primaryHeight: h)
-    }
-    let screenFrame = centre.map { screenFrame(containing: $0) } ?? activeScreenFrame ?? .zero
-    let screen = NSScreen.screens.first { $0.frame == screenFrame }
-    let visible = ScreenSpace.ax(
-      fromAppKit: (screen?.visibleFrame ?? screenFrame).insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap),
-      primaryHeight: h)
+    let (screenFrame, visible) = noteRoom(anchor: anchor, display: display)
     var keepOut: [CGRect] = screenNotes.filter { $0.serial != stay?.serial && $0.serial != serial }.map(\.rect)
     var home = CGPoint(x: visible.midX, y: visible.minY)
     if let active = activeScreen {
@@ -513,7 +539,8 @@ public final class Overlay {
   /// stays as it is. `busy` are maps of the screens notes may be moved onto, for placing them in quiet space.
   public func changeMarks(_ changes: [MarkChange], busy: [BusyMap] = []) -> MarkReport {
     let outcome = MarkEditor.apply(
-      changes, to: marks, screens: NSScreen.screens.map(\.frame), primaryHeight: primaryHeight)
+      changes, to: marks, screens: NSScreen.screens.map(\.frame), visible: NSScreen.screens.map(\.visibleFrame),
+      primaryHeight: primaryHeight)
     guard outcome.report.missing.isEmpty else { return outcome.report }
     let left = Set(outcome.marks.map(\.serial))
     for (serial, timer) in fades where !left.contains(serial) {
@@ -638,9 +665,12 @@ public final class Overlay {
   private func drawMarks() {
     let staged = marks.filter { !$0.isScreenNote }
     // Callouts' lines, note to target, and the frames round marks just changed: AppKit points.
-    let callouts: [(serial: Int, note: CGRect, target: CGRect, tone: NoteTone)] = screenNotes.compactMap { mark in
+    let callouts: [(serial: Int, note: CGRect, target: CGRect, look: NoteLook)] = screenNotes.compactMap { mark in
       guard case .screenNote(let note) = mark.kind, note.line, let anchor = note.anchor else { return nil }
-      return (mark.serial, mark.rect, MarkGeometry.cocoa(anchor, primaryHeight: primaryHeight), tone(of: note))
+      return (
+        mark.serial, mark.rect, MarkGeometry.cocoa(anchor, primaryHeight: primaryHeight),
+        note.look(auto: tone(of: note))
+      )
     }
     let changed = marks.filter { frameTimers[$0.serial]?.shown == true }
     for stage in stages {
@@ -652,7 +682,7 @@ public final class Overlay {
       for callout in callouts where stage.frame.intersects(callout.note.union(callout.target)) {
         let path = CalloutLine.path(
           from: callout.note.offsetBy(dx: dx, dy: dy), to: callout.target.offsetBy(dx: dx, dy: dy))
-        if let path { lines[callout.serial] = CalloutLine.Drawn(path: path, tone: callout.tone) }
+        if let path { lines[callout.serial] = CalloutLine.Drawn(path: path, look: callout.look) }
       }
       view.showLines(lines)
       var frames: [Int: CGRect] = [:]
@@ -691,7 +721,7 @@ public final class Overlay {
       }
       if let tag = mark.tag {
         let frame = ScreenSpace.ax(fromAppKit: mark.rect, primaryHeight: primaryHeight)
-        shown.append(ShownNote(id: tag.id, name: tag.name, text: note.text, frame: frame))
+        shown.append(ShownNote(id: tag.id, name: tag.name, text: note.text, frame: frame, style: mark.styleSummary))
       }
     }
     if shown != shownNotes {

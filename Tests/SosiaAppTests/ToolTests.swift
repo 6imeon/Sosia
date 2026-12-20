@@ -125,6 +125,8 @@ nonisolated final class Shown: Sendable {
   let notes = Mutex<[NoteRequest]>([])
   /// Whether a note with an anchor finds room near it.
   let roomNear = Mutex(true)
+  /// The size a note was made smaller to, and its words' contrast on its card (plan 27).
+  let fit = Mutex<(shrunkTo: CGFloat?, contrast: Double)>((nil, 21))
 }
 
 nonisolated final class Seen: Sendable {
@@ -184,7 +186,10 @@ final class HostRig {
           },
           click: { seen.add("press") },
           draw: { drawing in shown.drawings.withLock { $0.append(drawing) } },
-          write: { writing in shown.writings.withLock { $0.append(writing) } },
+          write: { writing in
+            shown.writings.withLock { $0.append(writing) }
+            return shown.fit.withLock { $0.shrunkTo }
+          },
           transcript: { show in shown.transcript.withLock { $0.append(show) } },
           changeMarks: { changes, _ in
             shown.changes.withLock { $0.append(changes) }
@@ -193,9 +198,11 @@ final class HostRig {
           showPlan: { list in shown.plans.withLock { $0.append(list) } },
           note: { request in
             shown.notes.withLock { $0.append(request) }
+            let fit = shown.fit.withLock { $0 }
             return NotePlaced(
               frame: CGRect(x: 0, y: 0, width: 100, height: 40),
-              besideAnchor: request.anchor != nil && shown.roomNear.withLock { $0 })
+              besideAnchor: request.anchor != nil && shown.roomNear.withLock { $0 }, shrunkTo: fit.shrunkTo,
+              contrast: fit.contrast)
           }),
         turnConfirmed: {
           seen.add("gate")
@@ -446,10 +453,12 @@ struct DrawWriteToolTests {
     #expect(TurnTiming.isSeen("draw"))
   }
 
+  /// Any colour (plan 27): the schema names the overlay's colours and asks for a hex for the rest.
   @Test func theInksOfferedAreTheOverlays() {
     let spec = ToolSchemas.all.first { $0.name == "draw" }
-    let offered = spec?.inputSchema["properties"]?["color"]?["enum"]?.array?.compactMap(\.string) ?? []
-    #expect(offered == Ink.allCases.map(\.rawValue))
+    let words = spec?.inputSchema["properties"]?["color"]?["description"]?.string ?? ""
+    for ink in Ink.allCases { #expect(words.contains(ink.rawValue)) }
+    #expect(words.contains("hex"))
     let shapes = spec?.inputSchema["properties"]?["shape"]?["enum"]?.array?.compactMap(\.string) ?? []
     #expect(shapes == ["arrow", "circle", "underline", "tick", "cross", "line"])
   }
@@ -543,7 +552,8 @@ struct ChangeMarksToolTests {
       (["changes": [["id": "4", "color": "red"]]], "bad_args: a mark's id looks like m4"),
       (
         ["changes": [["id": "m1"]]],
-        "bad_args: say what to change about m1: color, text, size, move, to, sticky or remove"
+        "bad_args: say what to change about m1: color, text_color, font, bold, italic, text, size, move, to, sticky "
+          + "or remove"
       ),
       (["changes": [["id": "m1", "text": "  "]]], "bad_args: text is empty; to take words away, remove the mark"),
     ]

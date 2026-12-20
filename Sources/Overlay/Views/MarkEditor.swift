@@ -39,10 +39,18 @@ nonisolated public struct MarkChange: Sendable, Equatable {
   }
 
   public var target: Target
+  /// A drawing's or writing's colour, or a note's card (plan 27).
   public var ink: Ink?
+  /// A note's or writing's words' colour (plan 27).
+  public var textInk: Ink?
+  /// A note's colours go back to the screen's choice (plan 27).
+  public var autoColour: Bool
   /// New words for a writing, a note, or a drawing's label.
   public var text: String?
+  /// A size word; it clears a size in points.
   public var size: Writing.Size?
+  /// A font, bold, italic or a size in points for a note's or writing's words (plan 27).
+  public var style: MarkTextStyle?
   /// How far to move it, in Quartz points: x to the right, y down.
   public var move: CGVector?
   /// A new target, in Quartz points (plan 25): a note is placed again near it, a writing centred on it, a
@@ -52,12 +60,16 @@ nonisolated public struct MarkChange: Sendable, Equatable {
   public var remove: Bool
 
   public init(
-    _ target: Target, ink: Ink? = nil, text: String? = nil, size: Writing.Size? = nil, move: CGVector? = nil,
-    to: CGRect? = nil, sticky: Bool? = nil, remove: Bool = false
+    _ target: Target, ink: Ink? = nil, textInk: Ink? = nil, autoColour: Bool = false, text: String? = nil,
+    size: Writing.Size? = nil, style: MarkTextStyle? = nil, move: CGVector? = nil, to: CGRect? = nil,
+    sticky: Bool? = nil, remove: Bool = false
   ) {
     self.to = to
     self.target = target
     self.ink = ink
+    self.textInk = textInk
+    self.autoColour = autoColour
+    self.style = style.flatMap { $0.isDefault ? nil : $0 }
     self.text = text.map { String($0.prefix(ScreenNote.limit)) }
     self.size = size
     self.move = move
@@ -76,14 +88,19 @@ nonisolated public struct MarkSummary: Sendable, Equatable {
   public let text: String?
   public let ink: Ink?
   public let sticky: Bool
+  /// A note's or writing's own colours and font, when the owner chose them: "card #FFD60A, Georgia bold" (plan 27).
+  public let style: String?
 
-  public init(id: Int, name: String?, made: String, text: String?, ink: Ink?, sticky: Bool) {
+  public init(
+    id: Int, name: String?, made: String, text: String?, ink: Ink?, sticky: Bool, style: String? = nil
+  ) {
     self.id = id
     self.name = name
     self.made = made
     self.text = text
     self.ink = ink
     self.sticky = sticky
+    self.style = style
   }
 }
 
@@ -117,9 +134,11 @@ nonisolated enum MarkEditor {
   }
 
   /// Every change, in order; or none at all if any change aims at nothing. `screens` (AppKit) keep re-sized words
-  /// on the screen they were on; `primaryHeight` turns a change's `to` into AppKit points.
+  /// on the screen they were on, and `visible` are those screens' visible frames, in the same order, which a
+  /// resized note must fit; `primaryHeight` turns a change's `to` into AppKit points.
   static func apply(
-    _ changes: [MarkChange], to marks: [Mark], screens: [CGRect] = [], primaryHeight: CGFloat = 0
+    _ changes: [MarkChange], to marks: [Mark], screens: [CGRect] = [], visible: [CGRect] = [],
+    primaryHeight: CGFloat = 0
   ) -> Outcome {
     let missing = changes.map(\.target).filter { target in !marks.contains { matches($0, target) } }
     guard missing.isEmpty else {
@@ -154,11 +173,17 @@ nonisolated enum MarkEditor {
       for index in marks.indices where matches(marks[index], change.target) {
         var mark = marks[index]
         var rewritten = false
-        if let ink = change.ink {
-          if mark.recoloured(ink) { recoloured = true } else { kept = true }
+        if change.ink != nil || change.textInk != nil || change.autoColour {
+          if mark.recoloured(change.ink, text: change.textInk, auto: change.autoColour) {
+            recoloured = true
+          } else {
+            kept = true
+          }
         }
-        if change.text != nil || change.size != nil, mark.rewritten(change.text, size: change.size, screens: screens) {
-          wrote = true
+        if change.text != nil || change.size != nil || change.style != nil,
+          mark.rewritten(change.text, size: change.size, style: change.style, screens: screens, visible: visible)
+        {
+          wrote = change.text != nil || wrote
           rewritten = true
         }
         if let move = change.move { mark = mark.offsetBy(dx: move.dx, dy: -move.dy) }
@@ -180,17 +205,48 @@ nonisolated enum MarkEditor {
       if change.text != nil, !wrote {
         notes.append("\(change.target) has no words to change; write them as a new mark with the same name")
       }
-      if change.size != nil, !marks.contains(where: { matches($0, change.target) && $0.takesSize }) {
-        notes.append(
-          "\(change.target) has one size (only notes and writing change size); to make it bigger or smaller, remove "
-            + "it and put a note with the same id or rect at that size")
-      }
-      if kept, !recoloured { notes.append("\(change.target) keeps its colour (highlights and notes do)") }
+      notes += Self.styleNotes(change, marks.filter { matches($0, change.target) }, kept: kept && !recoloured)
     }
     let left = Set(marks.map(\.serial))
     return Outcome(
       marks: marks, report: MarkReport(notes: notes, marks: list(marks)), touched: touched.filter(left.contains),
       retargeted: retargeted.filter(left.contains), reshaped: reshaped.filter(left.contains))
+  }
+
+  /// What a change to a mark's colours, size or font did that the model should know (plan 27): words hard to read
+  /// on their card, words made smaller to fit the screen, a mark that can't take a size or font, and one that kept
+  /// its colour (`kept`).
+  static func styleNotes(_ change: MarkChange, _ marks: [Mark], kept: Bool = false) -> [String] {
+    let target = change.target
+    var notes: [String] = []
+    let resized = change.text != nil || change.size != nil || change.style != nil
+    for mark in marks {
+      switch mark.kind {
+      case .screenNote(let note):
+        if change.ink != nil || change.textInk != nil, note.fill != nil || note.ink != nil {
+          let contrast = note.look(auto: note.tone ?? .light).contrast
+          if contrast < NoteLook.lowContrast {
+            notes.append("\(target): " + NotePlaced.hardToReadWords(NoteLook.ratio(contrast)))
+          }
+        }
+        if resized, let shrunk = note.shrunk { notes.append("\(target): " + NotePlaced.shrunkWords(shrunk)) }
+      case .note(let note):
+        if resized, let shrunk = note.shrunk { notes.append("\(target): " + NotePlaced.shrunkWords(shrunk)) }
+      case .box, .pointer, .sketch: break
+      }
+    }
+    if change.size != nil || change.style != nil, !marks.contains(where: \.takesSize) {
+      notes.append(
+        "\(target) has one size and font (only notes and writing change them); to change them, remove it "
+          + "and put a note with the same id or rect in that size and font")
+    }
+    if kept {
+      notes.append(
+        change.ink == nil && change.textInk == nil
+          ? "\(target) has no auto colour to go back to (only notes do); give it a colour"
+          : "\(target) keeps its colour (highlights and pointers do)")
+    }
+    return notes
   }
 
   /// The marks the tools made, one per id, in the order they were made.
@@ -207,8 +263,9 @@ nonisolated enum MarkEditor {
       let made = group.lazy.compactMap(\.made).first ?? "mark"
       let text = group.lazy.compactMap(\.words).first
       let ink = group.lazy.compactMap(\.ink).first
+      let style = group.lazy.compactMap(\.styleSummary).first
       return MarkSummary(
-        id: id, name: tag.name, made: made, text: text, ink: ink, sticky: group.allSatisfy(\.sticky))
+        id: id, name: tag.name, made: made, text: text, ink: ink, sticky: group.allSatisfy(\.sticky), style: style)
     }
   }
 
@@ -232,6 +289,21 @@ nonisolated extension Mark {
     }
   }
 
+  /// A note's or writing's own colours and font, nil when it has none of its own (plan 27).
+  var styleSummary: String? {
+    var parts: [String] = []
+    switch kind {
+    case .screenNote(let note):
+      if let fill = note.fill { parts.append("card \(fill)") }
+      if let ink = note.ink { parts.append("words \(ink)") }
+      if let style = note.style.summary { parts.append(style) }
+    case .note(let note):
+      if let style = note.style.summary { parts.append(style) }
+    case .box, .pointer, .sketch: break
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: ", ")
+  }
+
   /// A writing's or note's words, or a highlight's or pointer's tag.
   var words: String? {
     switch kind {
@@ -241,16 +313,25 @@ nonisolated extension Mark {
     }
   }
 
-  /// Recolours it; false for a highlight, pointer or note, which keep their colours.
-  mutating func recoloured(_ ink: Ink) -> Bool {
+  /// Recolours it: a drawing takes `ink`; a writing takes `text`, or else `ink`; a note's card takes `ink` and its
+  /// words `text`, and `auto` gives both back to the screen (plan 27). False for a highlight or pointer, which keep
+  /// the theme's colour.
+  mutating func recoloured(_ ink: Ink?, text: Ink? = nil, auto: Bool = false) -> Bool {
     switch kind {
     case .sketch(var sketch):
+      guard let ink else { return false }
       sketch.ink = ink
       kind = .sketch(sketch)
     case .note(var note):
-      note.ink = ink
+      guard let colour = text ?? ink else { return false }
+      note.ink = colour
       kind = .note(note)
-    case .box, .pointer, .screenNote: return false
+    case .screenNote(var note):
+      if auto { (note.fill, note.ink) = (nil, nil) }
+      if let ink { note.fill = ink }
+      if let text { note.ink = text }
+      kind = .screenNote(note)
+    case .box, .pointer: return false
     }
     return true
   }
@@ -258,18 +339,30 @@ nonisolated extension Mark {
   /// New words or a new size. Written text keeps its centre, so "3" becoming "III" stays round its spot, and stays
   /// on the screen it was on. A note keeps its top left and grows down. A highlight or pointer takes new words as its
   /// tag. False if it has no words.
-  mutating func rewritten(_ text: String?, size: Writing.Size?, screens: [CGRect]) -> Bool {
+  /// A size word clears a size in points; a style's choices go on top of the mark's own (plan 27). A note too big
+  /// for its screen steps down until it fits.
+  mutating func rewritten(
+    _ text: String?, size: Writing.Size?, style: MarkTextStyle? = nil, screens: [CGRect], visible: [CGRect] = []
+  ) -> Bool {
     let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    func restyled(_ old: MarkTextStyle) -> MarkTextStyle {
+      var new = old
+      if size != nil { new.points = nil }
+      return style.map { new.merged(with: $0) } ?? new
+    }
     switch kind {
     case .note(var note):
       if let text { note.text = String(text.prefix(Writing.limit)) }
       if let size { note.size = size }
-      kind = .note(note)
+      note.style = restyled(note.style)
       let centre = CGPoint(x: rect.midX, y: rect.midY)
-      let fits = NoteLayout.size(of: note.text, note.size)
+      let screen = screens.first { $0.contains(centre) }
+      let room = screen?.insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap).size
+      if let room { note = NoteLayout.fitted(note, in: room) }
+      kind = .note(note)
+      let fits = NoteLayout.size(of: note, within: room?.width ?? .infinity)
       let frame = CGRect(
         x: centre.x - fits.width / 2, y: centre.y - fits.height / 2, width: fits.width, height: fits.height)
-      let screen = screens.first { $0.contains(centre) }
       rect = screen.map { NoteLayout.keep(frame, on: $0) } ?? frame
       return true
     case .box, .pointer:
@@ -277,13 +370,21 @@ nonisolated extension Mark {
       label = String(text.prefix(Writing.limit))
       return true
     case .screenNote(var note):
-      guard text != nil || size != nil else { return false }
+      guard text != nil || size != nil || style != nil else { return false }
       if let text { note.text = text }
       if let size { note.size = size }
+      note.style = restyled(note.style)
+      let topLeft = CGPoint(x: rect.minX, y: rect.maxY - 1)
+      let screen = screens.first { $0.contains(topLeft) }
+      // The room a note is placed in: the screen's visible frame, less a small margin, as when it was put there.
+      let room = screen.map { screen in
+        (visible.first { screen.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? screen)
+          .insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap).size
+      }
+      if let room { note = NoteMetrics.fitted(note, in: room) }
       kind = .screenNote(note)
-      let fits = NoteMetrics.size(of: note)
+      let fits = NoteMetrics.size(of: note, within: room.map(NoteMetrics.textRoom) ?? .infinity)
       let frame = CGRect(x: rect.minX, y: rect.maxY - fits.height, width: fits.width, height: fits.height)
-      let screen = screens.first { $0.contains(CGPoint(x: rect.minX, y: rect.maxY - 1)) }
       rect = screen.map { NoteLayout.keep(frame, on: $0) } ?? frame
       return true
     case .sketch: return false

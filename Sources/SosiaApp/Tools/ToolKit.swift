@@ -71,7 +71,7 @@ struct ToolKit {
       movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
       click: { [weak overlay] in overlay?.click() },
       draw: { [weak overlay] drawing in overlay?.draw(drawing) },
-      write: { [weak overlay] writing in overlay?.write(writing) },
+      write: { [weak overlay] writing in overlay?.write(writing) ?? nil },
       transcript: transcript,
       changeMarks: { [weak overlay] changes, busy in overlay?.changeMarks(changes, busy: busy) ?? MarkReport() },
       showPlan: { [weak overlay] list in overlay?.setPlan(list) },

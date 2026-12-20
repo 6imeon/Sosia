@@ -32,7 +32,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// A pen mark: arrow, circle, underline, tick, cross or line, in Quartz.
     var draw: @MainActor @Sendable (Drawing) -> Void = { _ in }
     /// Words on the screen, in Quartz.
-    var write: @MainActor @Sendable (Writing) -> Void = { _ in }
+    /// Returns the size the words were made when the size asked for didn't fit on the screen (plan 27).
+    var write: @MainActor @Sendable (Writing) -> CGFloat? = { _ in nil }
     /// Shows or hides the transcript box.
     var transcript: @MainActor @Sendable (Bool) -> Void = { _ in }
     /// Changes marks already on screen by id or name, all or nothing, and says what is there now (plan 14).
@@ -514,15 +515,17 @@ nonisolated final class SosiaToolHost: ToolHost {
     } else {
       throw Failure("bad_args: give id, or x and y")
     }
-    let size = try args.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue)), default: "medium")
+    let size = try args.textSize()
+    let style = try args.textStyle(points: size.points)
     let sticky = try args.bool("sticky") ?? false
     let ink = try ink(args)
     let tag = try newTag(args)
     let writing = Writing(
-      text, place: place, ink: ink, size: size.flatMap(Writing.Size.init(rawValue:)) ?? .medium, sticky: sticky,
-      tag: tag)
-    await parts.screen.write(writing)
-    return .text(Self.made(tag, sticky ? "written until cleared" : "written for 15 s"))
+      text, place: place, ink: ink, size: size.word ?? .medium, style: style, sticky: sticky, tag: tag)
+    let shrunk = await parts.screen.write(writing)
+    let also = [shrunk.map(NotePlaced.shrunkWords), ToolArgs.missingTraits(style)].compactMap { $0 }
+    return .text(
+      Self.made(tag, (sticky ? "written until cleared" : "written for 15 s") + also.map { "; " + $0 }.joined()))
   }
 
   /// A note on the screen (plan 24): beside what it is about, or in empty space. The overlay places it, from the
@@ -545,20 +548,31 @@ nonisolated final class SosiaToolHost: ToolHost {
       anchor = rect.map { Geometry.toQuartz($0, on: display) }
     }
     let sticky = try args.bool("sticky") ?? true
-    let size = try args.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue))).flatMap(Writing.Size.init)
+    let size = try args.textSize()
+    let look = AskedLook(
+      fill: try args.colour("color", allowAuto: true).ink, ink: try args.colour("text_color").ink,
+      style: try args.textStyle(points: size.points))
     return try await placeNote(
-      text, anchor: anchor, display: display, sticky: sticky, size: size ?? .medium,
-      line: try args.bool("line") ?? true, tag: try newTag(args))
+      text, anchor: anchor, display: display, sticky: sticky, size: size.word ?? .medium,
+      line: try args.bool("line") ?? true, tag: try newTag(args), look: look)
+  }
+
+  /// A note's colours and font, when the owner asked for them (plan 27).
+  struct AskedLook {
+    var fill: Ink?
+    var ink: Ink?
+    var style = MarkTextStyle()
   }
 
   /// Puts a note on screen, near `anchor` if there is one, and says where it went.
   private func placeNote(
     _ text: String, anchor: CGRect?, display: DisplayInfo, sticky: Bool, size: Writing.Size, line: Bool,
-    tag: MarkTag
+    tag: MarkTag, look: AskedLook = AskedLook()
   ) async throws -> ToolResult {
     let busy = await (parts.busyMap ?? screenBusyMap)(display)
     let request = NoteRequest(
-      text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag, size: size, line: line)
+      text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag, size: size, line: line,
+      fill: look.fill, ink: look.ink, style: look.style)
     guard let placed = await parts.screen.note(request) else {
       return .notDone("not_shown: the overlay isn't showing")
     }
@@ -572,7 +586,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       case (true, false, false): "a note in empty space; there was no room beside it"
       }
     let at = NotesShown.place(placed.frame, on: parts.displays()).map { " " + $0 } ?? ""
-    return .text(Self.made(tag, "\(place)\(at), " + (sticky ? "until removed" : "for a while")))
+    var also = placed.notes
+    if let missing = ToolArgs.missingTraits(look.style) { also.append(missing) }
+    let extra = also.map { "; " + $0 }.joined()
+    return .text(Self.made(tag, "\(place)\(at), " + (sticky ? "until removed" : "for a while") + extra))
   }
 
   /// The busy map from the latest screenshot of `display`, when Sosia may see the screen.
@@ -605,13 +622,15 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private static let changeKeys: Set<String> = [
-    "id", "name", "color", "text", "size", "move", "to", "to_rect", "sticky", "remove",
+    "id", "name", "color", "text_color", "font", "bold", "italic", "text", "size", "move", "to", "to_rect", "sticky",
+    "remove",
   ]
 
   private func changeMarks(_ args: ToolArgs) async throws -> ToolResult {
     let items = try args.objects("changes", limit: ToolSchemas.changeLimit) ?? []
     var changes: [MarkChange] = []
     var moveWords: [(target: MarkChange.Target, words: String)] = []
+    var traitWords: [String] = []
     for item in items {
       let change = try ToolArgs(item, known: Self.changeKeys)
       let target: MarkChange.Target
@@ -627,11 +646,14 @@ nonisolated final class SosiaToolHost: ToolHost {
         target = .name(name)
       default: throw Failure("bad_args: each change needs an id or a name, not both")
       }
-      let ink = try change.choice("color", from: Set(Ink.allCases.map(\.rawValue))).flatMap(Ink.init(rawValue:))
+      let (ink, auto) = try change.colour("color", allowAuto: true)
+      let textInk = try change.colour("text_color").ink
       let text = try change.string("text").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
       if text?.isEmpty == true { throw Failure("bad_args: text is empty; to take words away, remove the mark") }
-      let size = try change.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue)))
-        .flatMap(Writing.Size.init(rawValue:))
+      let sized = try change.textSize()
+      let size = sized.word
+      let style = try change.textStyle(points: sized.points, change: true)
+      if let missing = ToolArgs.missingTraits(style) { traitWords.append("\(target): \(missing)") }
       var move: CGVector?
       if let n = try change.numbers("move", count: 2) {
         // Model space to Quartz points: the same scale as a point on the display.
@@ -656,11 +678,18 @@ nonisolated final class SosiaToolHost: ToolHost {
       if to != nil, move != nil { throw Failure("bad_args: give move or to, not both") }
       let sticky = try change.bool("sticky")
       let remove = try change.bool("remove") ?? false
-      guard ink != nil || text != nil || size != nil || move != nil || to != nil || sticky != nil || remove else {
-        throw Failure("bad_args: say what to change about \(target): color, text, size, move, to, sticky or remove")
+      guard
+        ink != nil || auto || textInk != nil || text != nil || size != nil || !style.isDefault || move != nil
+          || to != nil || sticky != nil || remove
+      else {
+        throw Failure(
+          "bad_args: say what to change about \(target): color, text_color, font, bold, italic, text, size, move, to, "
+            + "sticky or remove")
       }
       changes.append(
-        MarkChange(target, ink: ink, text: text, size: size, move: move, to: to, sticky: sticky, remove: remove))
+        MarkChange(
+          target, ink: ink, textInk: textInk, autoColour: auto, text: text, size: size, style: style, move: move,
+          to: to, sticky: sticky, remove: remove))
       if let toWords { moveWords.append((target, toWords)) }
     }
     // Quiet space by each new target, for a note moved there.
@@ -678,7 +707,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     if report.missing.isEmpty {
       // Only for marks still there: one removed later in the same change wasn't moved.
       let stillThere = moveWords.filter { move in report.marks.contains { move.target.names($0) } }
-      report.notes = stillThere.map { $0.words + "." } + report.notes
+      report.notes = stillThere.map { $0.words + "." } + report.notes + traitWords
     }
     return Self.words(report, changed: !changes.isEmpty)
   }
@@ -692,6 +721,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       var line = "\(MarkTag.word(mark.id)) \(mark.made)"
       if let text = mark.text { line += " “\(String(text.prefix(40)))”" }
       if let ink = mark.ink { line += " \(ink.rawValue)" }
+      if let style = mark.style { line += " (\(style))" }
       if mark.sticky { line += ", sticky" }
       if let name = mark.name { line += " (\(name))" }
       return line
@@ -706,9 +736,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     return .text((changed ? "ok: changed." : "ok.") + notes + " " + list)
   }
 
+  /// Kept out of line: inlined into `draw`, the typed throw crashes the release compiler (Swift 6.4, coroutine split).
+  @inline(never)
   private func ink(_ args: ToolArgs) throws -> Ink {
-    let name = try args.choice("color", from: Set(Ink.allCases.map(\.rawValue)), default: "blue")
-    return name.flatMap(Ink.init(rawValue:)) ?? .blue
+    try args.colour("color").ink ?? .blue
   }
 
   // MARK: - Guided steps (plan 26)
@@ -1243,7 +1274,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         await parts.screen.draw(drawing)
       case .writing(var writing):
         writing.tag = nextTag(writing.tag?.name)
-        await parts.screen.write(writing)
+        _ = await parts.screen.write(writing)
       }
     }
     state.withLock { $0.overlayDiagram = after }

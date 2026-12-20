@@ -271,11 +271,16 @@ import UniformTypeIdentifiers
     #expect(try #require(outcome.marks.first).label?.count == Writing.limit)
   }
 
-  @Test func notesKeepTheirColour() {
+  /// Plan 27 turned this round: a note takes the colour the owner asks for, on its card.
+  @Test func notesTakeTheColourAsked() {
     let mark = note("Hi", at: CGRect(x: 0, y: 0, width: 60, height: 44))
     let outcome = MarkEditor.apply([MarkChange(.id(7), ink: .red)], to: [mark])
-    #expect(outcome.marks == [mark])
-    #expect(outcome.report.notes == ["m7 keeps its colour (highlights and notes do)"])
+    guard case .screenNote(let changed) = outcome.marks.first?.kind else {
+      Issue.record("not a note")
+      return
+    }
+    #expect(changed.fill == .red && changed.ink == nil)
+    #expect(outcome.report.notes.isEmpty)
   }
 
   @Test func notesAreListedAndRemovedLikeOtherMarks() {

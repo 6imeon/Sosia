@@ -1,6 +1,7 @@
 import AXKit
 import Brain
 import CoreGraphics
+import Overlay
 import Safety
 
 /// A tool call's arguments, read with the checks the schemas promise (ToolSchemas). A bad argument is the model's
@@ -120,6 +121,71 @@ nonisolated struct ToolArgs {
       throw Bad(words: "bad_args: \(key) must be one of \(options.sorted().joined(separator: ", "))")
     }
     return text
+  }
+
+  /// A colour: a name Sosia knows, or any hex (plan 27). `auto` is the screen's choice, for a note: it gives nil
+  /// with `auto` true.
+  func colour(_ key: String, allowAuto: Bool = false) throws(Bad) -> (ink: Ink?, auto: Bool) {
+    guard let text = try string(key) else { return (nil, false) }
+    if allowAuto, text.trimmingCharacters(in: .whitespaces).lowercased() == "auto" { return (nil, true) }
+    guard let ink = Ink(rawValue: text) else {
+      let names = Ink.allCases.map(\.rawValue).joined(separator: ", ")
+      throw Bad(
+        words: "bad_args: \(key) is a name (\(names)\(allowAuto ? ", auto" : "")) or a hex such as #87CEEB")
+    }
+    return (ink, false)
+  }
+
+  /// `size`: small, medium or large, or a number of points, 6 or more (plan 27).
+  func textSize() throws(Bad) -> (word: Writing.Size?, points: CGFloat?) {
+    guard has("size") else { return (nil, nil) }
+    if let text = try? string("size")?.trimmingCharacters(in: .whitespaces).lowercased() {
+      if let word = Writing.Size(rawValue: text) { return (word, nil) }
+      let number = text.hasSuffix("pt") ? text.dropLast(2).trimmingCharacters(in: .whitespaces) : text
+      if let points = Double(number) { return (nil, try Self.points(points)) }
+      throw Bad(words: "bad_args: size is small, medium, large or a number of points")
+    }
+    guard let points = try number("size") else { return (nil, nil) }
+    return (nil, try Self.points(points))
+  }
+
+  /// A size in points: at least 6, to be read at all. Past 10,000 is taken as 10,000, as nothing bigger can be
+  /// drawn; the note then steps down to fit its screen and says so.
+  private static func points(_ value: Double) throws(Bad) -> CGFloat {
+    guard value.isFinite else { throw Bad(words: "bad_args: size is a number of points") }
+    guard value >= Double(FontChoice.smallest) else {
+      throw Bad(words: "bad_args: size must be at least \(Int(FontChoice.smallest)) points to be read at all")
+    }
+    return min(CGFloat(value), FontChoice.largest)
+  }
+
+  /// `font`, `bold`, `italic` and a size in points (plan 27). A font that isn't installed fails, naming installed
+  /// ones like it. "default" is the mark's own font: in a change it puts that back; on a new mark it is no choice.
+  func textStyle(points: CGFloat?, change: Bool = false) throws(Bad) -> MarkTextStyle {
+    var font: String?
+    if let name = try string("font")?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
+      if FontChoice.ownFontWords.contains(name.lowercased()) {
+        return MarkTextStyle(
+          font: change ? FontChoice.ownFont : nil, bold: try bool("bold"), italic: try bool("italic"), points: points)
+      }
+      guard let found = FontChoice.installed(name) else {
+        let alike = FontChoice.alike(name)
+        throw Bad(
+          words: "not_installed: no font called \(name)"
+            + (alike.isEmpty ? "" : "; installed ones like it: " + alike.joined(separator: ", ")))
+      }
+      font = found
+    }
+    return MarkTextStyle(font: font, bold: try bool("bold"), italic: try bool("italic"), points: points)
+  }
+
+  /// What a style can't do in its font, for the result: "no italic in Impact".
+  static func missingTraits(_ style: MarkTextStyle) -> String? {
+    guard let font = style.font, font != FontChoice.ownFont else { return nil }
+    var missing: [String] = []
+    if style.bold == true, !FontChoice.has(.bold, in: font) { missing.append("no bold in \(font)") }
+    if style.italic == true, !FontChoice.has(.italic, in: font) { missing.append("no italic in \(font)") }
+    return missing.isEmpty ? nil : missing.joined(separator: "; ")
   }
 
   /// An optional choice from an enum's raw values, such as a box's colour.

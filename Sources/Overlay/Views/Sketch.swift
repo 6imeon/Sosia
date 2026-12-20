@@ -1,23 +1,54 @@
 import AppKit
 
-/// A colour the model may draw or write in (docs/research/draw-write-transcript.md §3.2). Blue is the orb's body;
-/// the others are macOS's system colours in their dark-mode values, bright enough on light and dark backgrounds.
-nonisolated public enum Ink: String, Sendable, CaseIterable {
-  case blue, red, orange, yellow, green, purple, white, black
-
+/// A colour the model may draw or write in (docs/research/draw-write-transcript.md §3.2): one of eight names, or any
+/// hex colour (plan 27). Blue is the orb's body; the other names are macOS's system colours in their dark-mode
+/// values, bright enough on light and dark backgrounds.
+nonisolated public struct Ink: Sendable, Hashable, CustomStringConvertible {
+  /// The name, or the hex as `#RRGGBB` (or `#RRGGBBAA` when not opaque), upper case.
+  public let rawValue: String
   /// Nil for blue, which follows the theme.
-  var fixed: RGBA? {
-    switch self {
-    case .blue: nil
-    case .red: RGBA(0xFF453A)
-    case .orange: RGBA(0xFF9F0A)
-    case .yellow: RGBA(0xFFD60A)
-    case .green: RGBA(0x30D158)
-    case .purple: RGBA(0xBF5AF2)
-    case .white: RGBA(0xFFFFFF)
-    case .black: RGBA(0x1C1C1E)
-    }
+  let fixed: RGBA?
+
+  private init(name: String, _ fixed: RGBA?) {
+    rawValue = name
+    self.fixed = fixed
   }
+
+  public static let blue = Ink(name: "blue", nil)
+  public static let red = Ink(name: "red", RGBA(0xFF453A))
+  public static let orange = Ink(name: "orange", RGBA(0xFF9F0A))
+  public static let yellow = Ink(name: "yellow", RGBA(0xFFD60A))
+  public static let green = Ink(name: "green", RGBA(0x30D158))
+  public static let purple = Ink(name: "purple", RGBA(0xBF5AF2))
+  public static let white = Ink(name: "white", RGBA(0xFFFFFF))
+  public static let black = Ink(name: "black", RGBA(0x1C1C1E))
+
+  /// The colours with names.
+  public static let allCases: [Ink] = [.blue, .red, .orange, .yellow, .green, .purple, .white, .black]
+
+  /// A name, in any case, or `#RGB`, `#RRGGBB` or `#RRGGBBAA`; nil for anything else.
+  public init?(rawValue: String) {
+    let text = rawValue.trimmingCharacters(in: .whitespaces)
+    if let named = Self.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(text) == .orderedSame }) {
+      self = named
+      return
+    }
+    guard text.hasPrefix("#") else { return nil }
+    var digits = String(text.dropFirst())
+    if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
+    guard digits.count == 6 || digits.count == 8, digits.allSatisfy(\.isHexDigit),
+      let value = UInt64(digits, radix: 16)
+    else { return nil }
+    let alpha = digits.count == 8 ? Double(value & 255) / 255 : 1
+    let rgb = UInt32(digits.count == 8 ? value >> 8 : value)
+    let colour = RGBA(rgb, alpha: alpha)
+    self.init(name: "#" + (alpha < 1 ? digits : String(digits.prefix(6))).uppercased(), colour)
+  }
+
+  public var description: String { rawValue }
+
+  public static func == (a: Ink, b: Ink) -> Bool { a.rawValue == b.rawValue }
+  public func hash(into hasher: inout Hasher) { hasher.combine(rawValue) }
 }
 
 /// Something to draw on the screen, in AX (Quartz) coordinates, as the tools give it.
@@ -95,6 +126,8 @@ nonisolated public struct Writing: Sendable, Equatable {
   public var place: Place
   public var ink: Ink
   public var size: Size
+  /// The font, bold, italic and size in points the owner asked for (plan 27).
+  public var style: MarkTextStyle
   public var sticky: Bool
   /// Its id and name, so it can be changed later (plan 14).
   public var tag: MarkTag?
@@ -103,12 +136,14 @@ nonisolated public struct Writing: Sendable, Equatable {
   public static let limit = 200
 
   public init(
-    _ text: String, place: Place, ink: Ink = .blue, size: Size = .medium, sticky: Bool = false, tag: MarkTag? = nil
+    _ text: String, place: Place, ink: Ink = .blue, size: Size = .medium, style: MarkTextStyle = MarkTextStyle(),
+    sticky: Bool = false, tag: MarkTag? = nil
   ) {
     self.text = String(text.prefix(Self.limit))
     self.place = place
     self.ink = ink
     self.size = size
+    self.style = style
     self.sticky = sticky
     self.tag = tag
   }
@@ -322,19 +357,41 @@ nonisolated enum NoteLayout {
   /// The gap between a target and text placed beside it.
   static let gap: CGFloat = 8
 
-  /// SF Pro Rounded, semibold.
-  static func font(_ size: Writing.Size) -> NSFont {
-    let base = NSFont.systemFont(ofSize: size.points, weight: .semibold)
-    guard let rounded = base.fontDescriptor.withDesign(.rounded) else { return base }
-    return NSFont(descriptor: rounded, size: size.points) ?? base
+  /// SF Pro Rounded semibold, or the owner's choice (plan 27).
+  static func font(of note: Note) -> NSFont {
+    FontChoice.font(note.style, size: note.points, weight: .semibold, design: .rounded)
   }
 
   /// The text's size when wrapped at `maxWidth`.
   static func size(of text: String, _ size: Writing.Size) -> CGSize {
-    let attributed = NSAttributedString(string: text, attributes: [.font: font(size)])
+    self.size(of: Note(text: text, size: size, ink: .blue))
+  }
+
+  /// The text's size, wrapped at `maxWidth`, and never wider than `room`. A size in points grows the wrap with it
+  /// (plan 27); the size words wrap as they always have.
+  static func size(of note: Note, within room: CGFloat = .infinity) -> CGSize {
+    let attributed = NSAttributedString(string: note.text, attributes: [.font: font(of: note)])
+    let grow = note.style.points == nil ? 1 : max(1, note.points / Writing.Size.medium.points)
+    let wrap = min(maxWidth * grow, max(room - 2, note.points))
     let bounds = attributed.boundingRect(
-      with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
+      with: CGSize(width: wrap, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
     return CGSize(width: ceil(bounds.width) + 2, height: ceil(bounds.height) + 2)
+  }
+
+  /// The writing at the largest size up to its own whose text fits `room` (AppKit, the screen less a margin),
+  /// stepping down by a tenth, to 6 pt at least (plan 27). Fitting starts again from the owner's size each time,
+  /// so shorter words grow back.
+  static func fitted(_ note: Note, in room: CGSize) -> Note {
+    var note = note
+    note.shrunk = nil
+    guard room.width > 0, room.height > 0 else { return note }
+    var points = min(note.asked, room.height)
+    note.shrunk = points < note.asked ? points : nil
+    while size(of: note, within: room.width).height > room.height, points > FontChoice.smallest {
+      points = max(FontChoice.smallest, (points * 0.9).rounded(.down))
+      note.shrunk = points
+    }
+    return note
   }
 
   /// The text's frame (AppKit), kept on `screen`. `topLeft` and `target` are AppKit too.

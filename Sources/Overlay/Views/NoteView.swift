@@ -26,15 +26,16 @@ struct NoteView: View {
   let model: NoteModel
   private typealias Look = Tokens.ScreenNote
 
-  private var light: Bool { model.tone == .light }
-  private var fill: RGBA { light ? Look.lightFill : Look.darkFill }
-  private var ink: RGBA { light ? Look.lightInk : Look.darkInk }
+  private var look: NoteLook { model.note.look(auto: model.tone) }
+  private var light: Bool { look.tone == .light }
+  private var fill: RGBA { look.fill }
+  private var ink: RGBA { look.ink }
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Look.radius, style: .continuous)
     Text(NoteMetrics.shown(model.note.text))
       // The font `NoteMetrics` measures with, so the box fits the words.
-      .font(Font(NoteMetrics.font(model.note.size) as CTFont))
+      .font(Font(NoteMetrics.font(of: model.note) as CTFont))
       .foregroundStyle(ink.color)
       .lineSpacing(Look.lineSpacing)
       .frame(width: model.size.width - 2 * Look.padding.width, alignment: .leading)

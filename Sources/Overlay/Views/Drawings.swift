@@ -74,11 +74,19 @@ nonisolated struct Mark: Equatable {
   }
 }
 
-/// Written text: what it says, its size and colour.
+/// Written text: what it says, its size and colour, and the font the owner asked for (plan 27).
 nonisolated struct Note: Equatable {
   var text: String
   var size: Writing.Size
   var ink: Ink
+  var style = MarkTextStyle()
+  /// The size it is drawn at when the owner's would not fit on its screen (plan 27).
+  var shrunk: CGFloat? = nil
+
+  /// The size asked for: the owner's points, or the size word's.
+  var asked: CGFloat { style.points ?? size.points }
+  /// The size drawn.
+  var points: CGFloat { shrunk ?? asked }
 }
 
 /// Converting the tools' Quartz rects to AppKit's, and placing marks on a screen. Pure, so it can be tested without
@@ -229,7 +237,7 @@ final class MarksView: NSView {
   /// note's glide; a new one fades in; a gone one fades out.
   func showLines(_ new: [Int: CalloutLine.Drawn], animated: Bool = true) {
     guard let layer else { return }
-    for (serial, old) in lineLayers where new[serial] == nil || new[serial]?.tone != lines[serial]?.tone {
+    for (serial, old) in lineLayers where new[serial] == nil || new[serial]?.look != lines[serial]?.look {
       lineLayers[serial] = nil
       fadeOut(old, animated: animated && !reduceMotion)
     }
@@ -267,9 +275,8 @@ final class MarksView: NSView {
     let group = CALayer()
     group.frame = bounds
     let curve = CalloutLine.cgPath(drawn.path)
-    let dark = drawn.tone == .dark
-    let fill = dark ? Tokens.ScreenNote.darkFill : Tokens.ScreenNote.lightFill
-    let edge = (dark ? Tokens.ScreenNote.darkInk : Tokens.ScreenNote.lightInk).opacity(Tokens.Callout.haloAlpha)
+    let fill = drawn.look.fill
+    let edge = drawn.look.ink.opacity(Tokens.Callout.haloAlpha)
     let halo = strokeLayer(curve, color: edge, width: Tokens.Callout.haloWidth)
     let line = strokeLayer(curve, color: fill, width: Tokens.Callout.lineWidth)
     let dot = CAShapeLayer()
@@ -460,7 +467,7 @@ final class MarksView: NSView {
     layer.frame = frame
     layer.string = NSAttributedString(
       string: note.text,
-      attributes: [.font: NoteLayout.font(note.size), .foregroundColor: theme.color(of: note.ink).nsColor])
+      attributes: [.font: NoteLayout.font(of: note), .foregroundColor: theme.color(of: note.ink).nsColor])
     layer.isWrapped = true
     layer.alignmentMode = .left
     layer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2

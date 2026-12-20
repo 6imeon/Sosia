@@ -26,8 +26,33 @@ nonisolated enum ToolSchemas {
     "type": "integer", "minimum": 1, "description": "Display number; default the one in the latest snapshot",
   ]
 
-  static let ink: JSONValue = [
-    "type": "string", "enum": .array(Ink.allCases.map { .string($0.rawValue) }), "default": "blue",
+  /// Any colour: a name Sosia knows or a hex code (plan 27).
+  static let colourWords =
+    "A colour name (\(Ink.allCases.map(\.rawValue).joined(separator: ", "))) or any hex code: #RGB, #RRGGBB, or #RRGGBBAA to see through"
+  static let colour: JSONValue = ["type": "string", "description": .string(colourWords)]
+  static let ink: JSONValue = ["type": "string", "description": .string(colourWords), "default": "blue"]
+  /// A note's card colour: any colour, or auto for light or dark to suit what is behind.
+  static let noteColour: JSONValue = [
+    "type": "string",
+    "description":
+      "The card's colour: a name, any hex code, or auto (the default: light or dark to suit what is behind)",
+  ]
+  /// The words' size: a size word or points.
+  static let textSize: JSONValue = [
+    "description": "small, medium or large, or a size in points (any size; Sosia shrinks it only to fit the screen)",
+    "anyOf": [
+      ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
+      ["type": "number", "minimum": .number(Double(FontChoice.smallest))],
+    ],
+  ]
+  /// The words' font and weight, only when the owner asks for them (plan 27).
+  static let textStyle: [String: JSONValue] = [
+    "font": [
+      "type": "string",
+      "description":
+        "Any installed font by name (Georgia, Helvetica Neue), or system, rounded, serif or monospaced; default puts Sosia's own back",
+    ],
+    "bold": ["type": "boolean"], "italic": ["type": "boolean"],
   ]
   /// The longest label on a drawing.
   static let labelLimit = 60
@@ -157,39 +182,41 @@ nonisolated enum ToolSchemas {
         [
           "text": ["type": "string", "maxLength": .number(Double(Writing.limit))],
           "id": id, "x": ["type": "number"], "y": ["type": "number"], "display": display, "color": ink,
-          "size": [
-            "type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) }), "default": "medium",
-          ],
-          "sticky": ["type": "boolean"], "name": markName,
-        ], required: ["text"])),
+          "size": textSize, "sticky": ["type": "boolean"], "name": markName,
+        ].merging(textStyle) { old, _ in old }, required: ["text"])),
     ToolSpec(
       name: "note",
       description:
-        "Put a note on the screen for the user to read: an answer, a plan, a list or sources, up to 600 characters; lines starting \"- \" become bullets. Sosia places it near the element (id) or rect it is about, never over it, or else in the emptiest spot near the top, light or dark to suit what is behind. With an id or rect it is a callout: it stands a little away, in quiet space, with a line to the thing (line false puts it right beside, with no line). size is small, medium or large. The user can close it. It stays until removed unless sticky is false. At most four show; a fifth replaces the oldest. Returns its id (m4): move it to the next thing with change_marks to, rewrite it, or remove it once it stops being useful. Never passwords, codes or card details.",
+        "Put a note on the screen for the user to read: an answer, a plan, a list or sources, up to 600 characters; lines starting \"- \" become bullets. Sosia places it near the element (id) or rect it is about, never over it, or else in the emptiest spot near the top, light or dark to suit what is behind. With an id or rect it is a callout: it stands a little away, in quiet space, with a line to the thing (line false puts it right beside, with no line). It picks its own colours and font; give color, text_color, font, bold, italic or a size in points only when the user asks, exactly as asked (any colour, any installed font, any size). The user can close it. It stays until removed unless sticky is false. At most four show; a fifth replaces the oldest. Returns its id (m4): move it to the next thing with change_marks to, rewrite it, or remove it once it stops being useful. Never passwords, codes or card details.",
       inputSchema: object(
         [
           "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
           "id": id, "rect": rect, "display": display, "sticky": ["type": "boolean", "default": true],
-          "line": ["type": "boolean", "default": true],
-          "size": ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
-          "name": markName,
-        ], required: ["text"])),
+          "line": ["type": "boolean", "default": true], "size": textSize, "color": noteColour,
+          "text_color": colour, "name": markName,
+        ].merging(textStyle) { old, _ in old }, required: ["text"])),
     ToolSpec(
       name: "change_marks",
       description:
-        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize a note's or writing's words (small, medium, large), move by [dx,dy], move to an element (to: e14) or a rect (to_rect), make sticky or not, or remove. With to, a note is placed again near its new target, with its line; writing is centred on it; a highlight takes its place. The user sees each change happen. Notes keep their colours. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
+        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour (any colour; on a note, color is the card and text_color the words; auto gives a note its own look back), rewrite the words, resize a note's or writing's words (a size word or points), change their font, bold or italic, move by [dx,dy], move to an element (to: e14) or a rect (to_rect), make sticky or not, or remove. With to, a note is placed again near its new target, with its line; writing is centred on it; a highlight takes its place. The user sees each change happen. A mark keeps its colours and font until asked to change them. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
       inputSchema: object(
         [
           "changes": [
             "type": "array", "maxItems": .number(Double(changeLimit)),
-            "items": object([
-              "id": markID, "name": ["type": "string", "maxLength": .number(Double(nameLimit))],
-              "color": ["type": "string", "enum": .array(Ink.allCases.map { .string($0.rawValue) })],
-              "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
-              "size": ["type": "string", "enum": .array(Writing.Size.allCases.map { .string($0.rawValue) })],
-              "move": pair, "to": id, "to_rect": rect,
-              "sticky": ["type": "boolean"], "remove": ["type": "boolean"],
-            ]),
+            "items": object(
+              [
+                "id": markID, "name": ["type": "string", "maxLength": .number(Double(nameLimit))],
+                "color": [
+                  "type": "string",
+                  "description":
+                    "A name or any hex code. On a note it is the card; auto gives a note back its own light or dark look",
+                ],
+                "text_color": colour,
+                "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
+                "size": textSize,
+                "move": pair, "to": id, "to_rect": rect,
+                "sticky": ["type": "boolean"], "remove": ["type": "boolean"],
+              ].merging(textStyle) { old, _ in old }),
           ],
           "display": display,
         ])),

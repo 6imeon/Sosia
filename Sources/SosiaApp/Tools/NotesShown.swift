@@ -37,7 +37,7 @@ nonisolated final class NotesShown: Sendable {
         var words = note.text.split(whereSeparator: \.isNewline).joined(separator: " ")
         if words.count > Self.snippet { words = words.prefix(Self.snippet - 1) + "…" }
         return MarkTag.word(note.id) + (note.name.map { " (\($0))" } ?? "") + " “\(words)”"
-          + (Self.place(note.frame, on: displays).map { " " + $0 } ?? "")
+          + (Self.place(note.frame, on: displays).map { " " + $0 } ?? "") + (note.style.map { " (\($0))" } ?? "")
       }
       parts.append("Notes on screen: " + list.joined(separator: ", ") + ".")
     }
