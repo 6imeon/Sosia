@@ -1,7 +1,7 @@
 # Plan 22: a quiet island, replies in a card, and the orb's colour
 
 **Date:** 2026-12-19
-**Status:** done, except the owner's checks by hand.
+**Status:** done.
 **Based on:** `docs/research/quiet-island.md`.
 
 ## Goal
@@ -88,7 +88,8 @@ None added.
 - [x] Orb colour: `OrbColour`, the themes, overlay, menu bar icon, setting, Settings swatches; tests
 - [x] `swift format`, lint, `swift test` twice, `build-app.sh`
 - [x] Code review (`sosia-code-review`), fixes, commit, push
-- [ ] Owner checks by hand: quiet island in 2048, a question, each orb colour on light and dark
+- [x] Owner checks by hand: quiet island in 2048, a question, each orb colour on light and dark
+      (20 December 2026: all three passed, with the island as plan 24 left it)
 
 ## Code review — 2026-12-19, against e8798f9
 
