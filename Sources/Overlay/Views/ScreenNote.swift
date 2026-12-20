@@ -71,11 +71,14 @@ nonisolated public struct ShownNote: Sendable, Equatable {
   public let id: Int
   public let name: String?
   public let text: String
+  /// Where it is, Quartz points (y down): Sosia can't see its own notes in a screenshot, so it is told.
+  public let frame: CGRect
 
-  public init(id: Int, name: String?, text: String) {
+  public init(id: Int, name: String?, text: String, frame: CGRect) {
     self.id = id
     self.name = name
     self.text = text
+    self.frame = frame
   }
 }
 

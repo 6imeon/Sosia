@@ -131,9 +131,10 @@ which can't change it part way through a turn, so it is 60 for every turn. Its M
 - [x] Tests: the waiter's rule and timing, `handOver`, the tool's words and refusals, the round limit
 - [x] `swift format`, `scripts/lint.sh`, `swift test` twice, `scripts/build-app.sh`
 - [x] Code review (`sosia-code-review`), fixes, commit, push, roadmap row
-- [ ] Owner checks by hand: "show me how to record in QuickTime"; a click on the right control moves the callout
+- [x] Owner checks by hand: "show me how to record in QuickTime"; a click on the right control moves the callout
       on; a wrong click gets a hint; speaking during a wait; Stop during a wait; the Claude Code brain with a 60 s
-      wait
+      wait. Done on 20 December 2026 with the Claude Code brain: all six passed. The 60 s wait ended on its own,
+      with no error, so the CLI does not cut off a tool call of that length.
 
 ## What changed from the plan, and why
 

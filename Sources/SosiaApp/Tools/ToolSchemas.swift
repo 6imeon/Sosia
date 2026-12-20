@@ -122,10 +122,11 @@ nonisolated enum ToolSchemas {
         ], required: ["because"])),
     ToolSpec(
       name: "point",
-      description: "Point at something on screen for the user, with the overlay's pointer. By element id or x,y.",
+      description:
+        "Point at something on screen for the user. By element id or x,y. With no label it is the overlay's pointer: a dot that fades, with no id. With a label it is a small callout with a line to the thing, which fades after a while and returns its id (m4), so change_marks can move, resize or remove it; for longer words use note.",
       inputSchema: object([
         "id": id, "x": ["type": "number"], "y": ["type": "number"], "display": display,
-        "label": ["type": "string", "maxLength": 60],
+        "label": ["type": "string", "maxLength": 60], "name": markName,
       ])),
     ToolSpec(
       name: "highlight",
@@ -176,7 +177,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "change_marks",
       description:
-        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize the words (small, medium, large), move by [dx,dy], move to an element (to: e14) or a rect (to_rect), make sticky or not, or remove. With to, a note is placed again near its new target, with its line; writing is centred on it; a highlight takes its place. The user sees each change happen. Notes keep their colours. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
+        "Change highlights, drawings, writings and notes already on screen, by id (m4) or by name; everything else stays as it is. Each change can recolour, rewrite the words, resize a note's or writing's words (small, medium, large), move by [dx,dy], move to an element (to: e14) or a rect (to_rect), make sticky or not, or remove. With to, a note is placed again near its new target, with its line; writing is centred on it; a highlight takes its place. The user sees each change happen. Notes keep their colours. All changes apply, or none if one names nothing. Returns what is on screen; with no changes it only lists.",
       inputSchema: object(
         [
           "changes": [

@@ -87,6 +87,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Waits while the owner does a step Sosia showed (plan 26). The input watcher and speech end its waits, so the
     /// caller passes the one they feed.
     var ownerTurn: OwnerTurn
+    /// The displays now, for saying where a note is. Tests give their own, so the words don't depend on the Mac.
+    var displays: @Sendable () -> [DisplayInfo] = { Displays.current() }
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -404,20 +406,37 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   // MARK: - Showing
 
+  /// The pointer's dot; or, given words, a small callout with an id, so it can be moved, resized and removed later
+  /// like any note (found in the owner's check of plan 25).
   private func point(_ args: ToolArgs) async throws -> ToolResult {
-    let label = try args.string("label")
+    let words = try args.string("label")?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let label = words?.isEmpty == false ? words : nil
     let at: CGPoint
+    var frame: CGRect?
     if let id = try args.id() {
-      let frame = try await liveFrame(id)
-      at = CGPoint(x: frame.midX, y: frame.midY)
+      let live = try await liveFrame(id)
+      frame = live
+      at = CGPoint(x: live.midX, y: live.midY)
     } else if let point = try args.point() {
       at = Geometry.toQuartz(point, on: try display(try args.display()))
     } else {
       throw Failure("bad_args: give id, or x and y")
     }
-    await parts.screen.point(at, label)
-    return .text("ok: pointing")
+    guard let label else {
+      await parts.screen.point(at, nil)
+      return .text("ok: pointing")
+    }
+    let anchor =
+      frame
+      ?? CGRect(
+        x: at.x - Self.pointSpot / 2, y: at.y - Self.pointSpot / 2, width: Self.pointSpot, height: Self.pointSpot)
+    let display = try Displays.current().first { $0.frame.contains(at) } ?? self.display(0)
+    return try await placeNote(
+      label, anchor: anchor, display: display, sticky: false, size: .small, line: true, tag: try newTag(args))
   }
+
+  /// How big a spot a labelled point at x,y stands for, for its callout's line to end at.
+  static let pointSpot: CGFloat = 8
 
   private func highlight(_ args: ToolArgs) async throws -> ToolResult {
     let label = try args.string("label")
@@ -527,11 +546,19 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     let sticky = try args.bool("sticky") ?? true
     let size = try args.choice("size", from: Set(Writing.Size.allCases.map(\.rawValue))).flatMap(Writing.Size.init)
-    let tag = try newTag(args)
+    return try await placeNote(
+      text, anchor: anchor, display: display, sticky: sticky, size: size ?? .medium,
+      line: try args.bool("line") ?? true, tag: try newTag(args))
+  }
+
+  /// Puts a note on screen, near `anchor` if there is one, and says where it went.
+  private func placeNote(
+    _ text: String, anchor: CGRect?, display: DisplayInfo, sticky: Bool, size: Writing.Size, line: Bool,
+    tag: MarkTag
+  ) async throws -> ToolResult {
     let busy = await (parts.busyMap ?? screenBusyMap)(display)
     let request = NoteRequest(
-      text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag, size: size ?? .medium,
-      line: try args.bool("line") ?? true)
+      text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag, size: size, line: line)
     guard let placed = await parts.screen.note(request) else {
       return .notDone("not_shown: the overlay isn't showing")
     }
@@ -544,7 +571,8 @@ nonisolated final class SosiaToolHost: ToolHost {
         "a callout in empty space with a long line to what it is about; there was no room near it"
       case (true, false, false): "a note in empty space; there was no room beside it"
       }
-    return .text(Self.made(tag, "\(place), " + (sticky ? "until removed" : "for a while")))
+    let at = NotesShown.place(placed.frame, on: parts.displays()).map { " " + $0 } ?? ""
+    return .text(Self.made(tag, "\(place)\(at), " + (sticky ? "until removed" : "for a while")))
   }
 
   /// The busy map from the latest screenshot of `display`, when Sosia may see the screen.
@@ -1412,8 +1440,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       return plan
     }
     if left != nil { Task { await showPlan() } }
-    let notes = [left?.carriedNote, Self.approvalsNote(parts.approvals.current), parts.notes.turnLine()]
-      .compactMap { $0 }
+    let notes = [
+      left?.carriedNote, Self.approvalsNote(parts.approvals.current), parts.notes.turnLine(displays: parts.displays()),
+    ]
+    .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
   }
 

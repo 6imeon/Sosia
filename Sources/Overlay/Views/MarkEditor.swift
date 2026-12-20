@@ -177,8 +177,13 @@ nonisolated enum MarkEditor {
         }
         marks[index] = mark
       }
-      if change.text != nil || change.size != nil, !wrote {
+      if change.text != nil, !wrote {
         notes.append("\(change.target) has no words to change; write them as a new mark with the same name")
+      }
+      if change.size != nil, !marks.contains(where: { matches($0, change.target) && $0.takesSize }) {
+        notes.append(
+          "\(change.target) has one size (only notes and writing change size); to make it bigger or smaller, remove "
+            + "it and put a note with the same id or rect at that size")
       }
       if kept, !recoloured { notes.append("\(change.target) keeps its colour (highlights and notes do)") }
     }

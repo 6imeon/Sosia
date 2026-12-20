@@ -168,6 +168,8 @@ ask row.
 | A rewritten note stays at its top-left if that is still free, else it is placed again beside its anchor | Grown from its top-left, a note left of its anchor would cover it. Found in review. |
 | `doing` names only steps that change no app | A click, a key or an opened app shows what it does, so the owner watches the real action. Found in review. |
 | With a checklist, the pill shows its current item; with a pace other than the default, the pace's tag comes first | As the island did before. The checklist item says more than one step's `doing`. |
+| The busy map also counts a plain cell as busy when it is more than 14 levels from the page's background (the brightness most plain cells share) | Found in the owner's check (20 December 2026): a note went over a 2048 board, whose flat tiles read as quiet space. |
+| Sosia is told where each note is: `note` returns its place, and the turn's note lists each note's place, in model space | Same check: screenshots never show the overlay, so when told a note covered the board Sosia could only guess where it was. `change_marks` doesn't give places yet, as a moved callout is placed again after it answers. |
 
 ## Code review — 2026-12-19, against 1f0b365
 

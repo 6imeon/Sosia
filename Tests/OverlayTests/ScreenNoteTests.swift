@@ -69,6 +69,46 @@ import UniformTypeIdentifiers
     #expect(map.brightness(of: CGRect(x: 400, y: 0, width: 50, height: 50)) == nil)
   }
 
+  /// A display of 320 × 160 points in `page`, with a flat block of `block` over its top-left quarter.
+  private static func board(page: CGFloat, block: CGFloat) -> CGImage? {
+    guard
+      let context = CGContext(
+        data: nil, width: 320, height: 160, bitsPerComponent: 8, bytesPerRow: 320,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    else { return nil }
+    context.setFillColor(gray: page, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 320, height: 160))
+    context.setFillColor(gray: block, alpha: 1)
+    context.fill(CGRect(x: 0, y: 80, width: 160, height: 80))
+    return context.makeImage()
+  }
+
+  /// A flat game board on a plain page is something to see, not quiet space (found in the owner's check).
+  @Test func aFlatBoardOnAPlainPageIsBusy() throws {
+    // 2048's board is about 0.7 on a page of about 0.97.
+    let image = try #require(Self.board(page: 0.97, block: 0.7))
+    let map = try #require(BusyMap.make(image: image, frame: CGRect(x: 0, y: 0, width: 320, height: 160)))
+    #expect(map.busyShare(of: CGRect(x: 0, y: 0, width: 160, height: 80)) == 1)
+    #expect(map.busyShare(of: CGRect(x: 160, y: 0, width: 160, height: 160)) == 0)
+    #expect(map.busyShare(of: CGRect(x: 0, y: 80, width: 160, height: 80)) == 0)
+  }
+
+  @Test func aShadeCloseToThePageIsStillQuiet() throws {
+    // A faint panel, 4 levels off the page: still the background, so a note may go there.
+    let image = try #require(Self.board(page: 0.5, block: 0.5 + 4 / 255))
+    let map = try #require(BusyMap.make(image: image, frame: CGRect(x: 0, y: 0, width: 320, height: 160)))
+    #expect(map.busyShare(of: CGRect(x: 0, y: 0, width: 320, height: 160)) == 0)
+  }
+
+  @Test func theBackgroundIsWhatMostPlainCellsShare() {
+    // Six plain cells: four of the page at 250, two of a board at 180, and one busy cell, which doesn't count.
+    let busy = [false, false, false, false, false, false, true]
+    let brightness: [UInt8] = [250, 249, 251, 250, 180, 181, 180]
+    #expect(BusyMap.marked(busy, brightness: brightness) == [false, false, false, false, true, true, true])
+    // Nothing plain: nothing more is marked.
+    #expect(BusyMap.marked([true, true], brightness: [0, 255]) == [true, true])
+  }
+
   @Test func theMapFollowsItsDisplaysOrigin() throws {
     let image = try #require(Self.striped())
     let map = try #require(BusyMap.make(image: image, frame: CGRect(x: 1000, y: -200, width: 320, height: 160)))

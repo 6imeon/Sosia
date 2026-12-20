@@ -125,6 +125,36 @@ import Testing
     #expect(outcome.marks[0] == Self.clock[0])
   }
 
+  @Test func aHighlightCannotChangeSizeAndSaysWhatToDoInstead() {
+    let box = Mark(
+      serial: 9, kind: .box, rect: CGRect(x: 0, y: 0, width: 10, height: 10), label: "Play", sticky: true,
+      tag: MarkTag(id: 9), made: "highlight")
+    let outcome = MarkEditor.apply([MarkChange(.id(9), size: .large)], to: [box])
+    #expect(outcome.marks == [box])
+    #expect(outcome.report.notes.count == 1)
+    #expect(outcome.report.notes.first?.contains("m9 has one size") == true)
+    #expect(outcome.report.notes.first?.contains("put a note with the same id or rect") == true)
+    #expect(outcome.reshaped.isEmpty)
+  }
+
+  @Test func newWordsForAHighlightStillLandWhenItsSizeCannot() {
+    let box = Mark(
+      serial: 9, kind: .box, rect: CGRect(x: 0, y: 0, width: 10, height: 10), label: "Play", sticky: true,
+      tag: MarkTag(id: 9), made: "highlight")
+    let outcome = MarkEditor.apply([MarkChange(.id(9), text: "Play here", size: .large)], to: [box])
+    #expect(outcome.marks.first?.label == "Play here")
+    #expect(outcome.report.notes.count == 1)
+    #expect(outcome.report.notes.first?.contains("m9 has one size") == true)
+  }
+
+  @Test func aDrawingsLabelTakesTheSize() {
+    // A circle and its written label share one id: the label grows, and nothing is refused.
+    let marks = [Self.circle(1, id: 1), Self.writing(2, "here", id: 1)]
+    let outcome = MarkEditor.apply([MarkChange(.id(1), size: .large)], to: marks)
+    #expect(Self.note(outcome.marks[1])?.size == .large)
+    #expect(outcome.report.notes.isEmpty)
+  }
+
   @Test func changedMarksAreReportedSoTheirTimersRestart() {
     let outcome = MarkEditor.apply(
       [MarkChange(.id(4), sticky: false), MarkChange(.id(2), sticky: true)], to: Self.clock)

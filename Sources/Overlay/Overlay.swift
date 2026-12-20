@@ -689,7 +689,10 @@ public final class Overlay {
         notePanels[serial] = panel
         panel.show()
       }
-      if let tag = mark.tag { shown.append(ShownNote(id: tag.id, name: tag.name, text: note.text)) }
+      if let tag = mark.tag {
+        let frame = ScreenSpace.ax(fromAppKit: mark.rect, primaryHeight: primaryHeight)
+        shown.append(ShownNote(id: tag.id, name: tag.name, text: note.text, frame: frame))
+      }
     }
     if shown != shownNotes {
       shownNotes = shown

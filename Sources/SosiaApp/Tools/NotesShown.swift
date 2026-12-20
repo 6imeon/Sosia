@@ -1,3 +1,5 @@
+import AXKit
+import CoreGraphics
 import Overlay
 import Synchronization
 
@@ -22,8 +24,9 @@ nonisolated final class NotesShown: Sendable {
   /// The session ended: nothing is on screen, and nothing closed is left to tell.
   func clear() { state.withLock { $0 = State() } }
 
-  /// The turn's line about notes, after which the closed ones are forgotten. Nil with nothing to say.
-  func turnLine() -> String? {
+  /// The turn's line about notes, after which the closed ones are forgotten. Nil with nothing to say. Each note's
+  /// place is given in model space on `displays`, as the overlay never shows in a screenshot.
+  func turnLine(displays: [DisplayInfo] = []) -> String? {
     let (shown, closed) = state.withLock { state in
       defer { state.closed = [] }
       return (state.shown, state.closed)
@@ -34,6 +37,7 @@ nonisolated final class NotesShown: Sendable {
         var words = note.text.split(whereSeparator: \.isNewline).joined(separator: " ")
         if words.count > Self.snippet { words = words.prefix(Self.snippet - 1) + "…" }
         return MarkTag.word(note.id) + (note.name.map { " (\($0))" } ?? "") + " “\(words)”"
+          + (Self.place(note.frame, on: displays).map { " " + $0 } ?? "")
       }
       parts.append("Notes on screen: " + list.joined(separator: ", ") + ".")
     }
@@ -43,5 +47,13 @@ nonisolated final class NotesShown: Sendable {
     guard !shown.isEmpty else { return parts.isEmpty ? nil : parts.joined(separator: " ") }
     parts.append("Remove notes the new request makes stale with change_marks; keep the ones still useful.")
     return parts.joined(separator: " ")
+  }
+
+  /// "at [x,y,w,h]" in model space, with the display's number when there is more than one; nil with no displays.
+  static func place(_ quartz: CGRect, on displays: [DisplayInfo]) -> String? {
+    guard let display = Geometry.display(for: quartz, in: displays) else { return nil }
+    let rect = Geometry.toModel(quartz, on: display)
+    let numbers = [rect.minX, rect.minY, rect.width, rect.height].map { String(Int($0.rounded())) }
+    return "at [" + numbers.joined(separator: ",") + "]" + (displays.count > 1 ? " on display \(display.number)" : "")
   }
 }

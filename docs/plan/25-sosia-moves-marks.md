@@ -130,8 +130,10 @@ top-left, then the note is checked against the keep-outs as a rewrite is (plan 2
       eye; see below)
 - [x] `swift format`, `scripts/lint.sh`, `swift test` twice, `scripts/build-app.sh`
 - [x] Code review (`sosia-code-review`), fixes, commit, push, roadmap row
-- [ ] Owner checks by hand: a callout with a line to a small button; "move it to the Play button"; "make that
-      bigger"; the frame as it changes
+- [x] Owner checks by hand: a callout with a line to a small button; "move it to the Play button"; "make that
+      bigger"; the frame as it changes. Done on 20 December 2026 with the Claude Code brain, on a YouTube player:
+      all passed after the `point` change in the table below. "large" is the top size; a fourth was offered and
+      left for now.
 
 ## What changed from the plan, and why
 
@@ -147,6 +149,7 @@ top-left, then the note is checked against the keep-outs as a rewrite is (plan 2
 | A resized note changes in place rather than gliding; `to` turns a note's line on | From the review: the box drew at its new size in the old frame; a note given a target is a callout. |
 | A moved callout uses the busy map by its new target and takes the tone there; a drawing and its label move together | From the review. |
 | No test of the frame's 900 ms | It is a timer in `Overlay`, which needs real screens; checked by eye with the debug story. |
+| `point` with words makes a small callout with an id, which fades; without words it is still the dot. A highlight's tag keeps one size, and asking to resize it says to use a note instead. The prompt asks for a note when the owner wants one pointing at something | Found in the owner's check (20 December 2026): "a note pointing at" made `point`'s labelled dot, which had no id, so "make that bigger" was refused and Sosia wrote large text beside it. Rewording the prompt and the tool did not change the model's choice, so a labelled `point` now makes what was asked for. |
 
 ## Code review — 2026-12-19, against b713297
 

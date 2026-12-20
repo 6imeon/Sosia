@@ -58,6 +58,14 @@ nonisolated struct Mark: Equatable {
     if case .screenNote = kind { true } else { false }
   }
 
+  /// Whether its words can change size: notes and writing can; a highlight's or pointer's tag cannot.
+  var takesSize: Bool {
+    switch kind {
+    case .note, .screenNote: true
+    case .pointer, .box, .sketch: false
+    }
+  }
+
   func offsetBy(dx: CGFloat, dy: CGFloat) -> Mark {
     var moved = self
     if case .sketch(let sketch) = kind { moved.kind = .sketch(sketch.offsetBy(dx: dx, dy: dy)) }

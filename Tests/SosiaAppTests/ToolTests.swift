@@ -113,6 +113,8 @@ nonisolated final class Asked: Sendable {
 
 /// What the overlay was asked to show.
 nonisolated final class Shown: Sendable {
+  /// The pointer's dots, by their labels.
+  let points = Mutex<[String?]>([])
   let drawings = Mutex<[Drawing]>([])
   let writings = Mutex<[Writing]>([])
   let transcript = Mutex<[Bool]>([])
@@ -174,7 +176,8 @@ final class HostRig {
         broker: broker, log: ActionLog(folder: folder), stop: stop, excluded: { Exclusions.defaults },
         userWords: { "" }, willAct: {}, canWatch: { canWatch },
         screen: SosiaToolHost.Screen(
-          point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { _ in },
+          point: { _, label in shown.points.withLock { $0.append(label) } }, highlight: { _, _, _, _ in },
+          clearMarks: {}, needs: { _ in },
           movePointer: { _ in
             seen.add("move")
             moving(stop)
@@ -198,7 +201,8 @@ final class HostRig {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
-        recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn))
+        recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
+        displays: { [DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))] }))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

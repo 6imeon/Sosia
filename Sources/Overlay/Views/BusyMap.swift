@@ -3,8 +3,9 @@ import Foundation
 import ImageIO
 
 /// Where a display is busy with text and pictures, from a screenshot: a grid of 16 pt cells (plan 24;
-/// docs/research/screen-notes.md §3.1). A cell is busy when its brightness varies; a plain area, such as a page's
-/// margin, is free. Quartz points (y down). It keeps no pixels, only one flag and one brightness per cell.
+/// docs/research/screen-notes.md §3.1). A cell is busy when its brightness varies, or when it is plain but clearly
+/// not the page's background, such as a flat game board; the background itself, such as a page's margin, is free.
+/// Quartz points (y down). It keeps no pixels, only one flag and one brightness per cell.
 nonisolated public struct BusyMap: Sendable, Equatable {
   /// A cell's side in points.
   public static let cell: CGFloat = 16
@@ -12,6 +13,11 @@ nonisolated public struct BusyMap: Sendable, Equatable {
   static let samples = 4
   /// Over this standard deviation (out of 255), a cell is busy.
   static let threshold = 10.0
+  /// Further than this (out of 255) from the page's background, a plain cell is busy too: a flat game board, a
+  /// banner or a big button is something to see, not quiet space (found in the owner's check of plan 24).
+  static let offBackground = 14
+  /// How far either side of a brightness counts as the same, when finding the background.
+  static let backgroundSpread = 3
 
   /// The display's frame, Quartz points.
   public let frame: CGRect
@@ -92,7 +98,28 @@ nonisolated public struct BusyMap: Sendable, Equatable {
         brightness[row * columns + column] = UInt8(min(255, max(0, mean.rounded())))
       }
     }
-    return BusyMap(frame: frame, columns: columns, rows: rows, busy: busy, brightness: brightness)
+    return BusyMap(
+      frame: frame, columns: columns, rows: rows, busy: marked(busy, brightness: brightness), brightness: brightness)
+  }
+
+  /// `busy` with plain cells far from the background marked busy as well. The background is the brightness most
+  /// plain cells share, give or take `backgroundSpread`. With no plain cells, nothing changes.
+  static func marked(_ busy: [Bool], brightness: [UInt8]) -> [Bool] {
+    var counts = [Int](repeating: 0, count: 256)
+    for (index, level) in brightness.enumerated() where !busy[index] { counts[Int(level)] += 1 }
+    var background: Int?
+    var most = 0
+    for level in 0..<256 {
+      let near = counts[max(0, level - backgroundSpread)...min(255, level + backgroundSpread)].reduce(0, +)
+      if near > most {
+        most = near
+        background = level
+      }
+    }
+    guard let background else { return busy }
+    return busy.indices.map { index in
+      busy[index] || abs(Int(brightness[index]) - background) > offBackground
+    }
   }
 
   /// The cells a rect (Quartz) covers, clipped to the grid; nil when it covers none.
