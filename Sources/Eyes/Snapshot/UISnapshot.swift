@@ -66,6 +66,17 @@ public struct UISnapshot: Sendable, Equatable {
 
   /// The compact line format.
   public func render() -> String { SnapshotFormatter.render(self) }
+
+  /// The smallest element whose frame holds `point` (Quartz), the deeper one on a tie: what a click there landed
+  /// on, as the snapshot saw it. Nil when no element holds it.
+  public func innermostNode(at point: CGPoint) -> UINode? {
+    nodes.compactMap { node -> (node: UINode, area: CGFloat)? in
+      guard let frame = node.frame, frame.contains(point) else { return nil }
+      return (node, frame.width * frame.height)
+    }
+    .min { ($0.area, -$0.node.depth) < ($1.area, -$1.node.depth) }?
+    .node
+  }
 }
 
 /// `id role "label" =value note [x,y,w,h] flags`, one line per element, indented one space per level, under a header
@@ -125,12 +136,13 @@ public enum SnapshotFormatter {
     "AXSortButton": "sort", "AXTextLink": "link",
   ]
 
-  static func role(_ node: UINode) -> String {
-    let base =
-      roleNames[node.axRole]
-      ?? (node.axRole.hasPrefix("AX") ? String(node.axRole.dropFirst(2)) : node.axRole).lowercased()
-    if node.axRole == "AXSecureTextField" { return "textfield/secure" }
-    guard let subrole = node.axSubrole, let short = subroleNames[subrole] else { return base }
+  static func role(_ node: UINode) -> String { role(node.axRole, subrole: node.axSubrole) }
+
+  /// The short role the model sees, such as `button`, `checkbox` or `textfield/search`.
+  public static func role(_ axRole: String, subrole: String?) -> String {
+    let base = roleNames[axRole] ?? (axRole.hasPrefix("AX") ? String(axRole.dropFirst(2)) : axRole).lowercased()
+    if axRole == "AXSecureTextField" { return "textfield/secure" }
+    guard let subrole, let short = subroleNames[subrole] else { return base }
     return "\(base)/\(short)"
   }
 

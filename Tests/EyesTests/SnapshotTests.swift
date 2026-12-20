@@ -217,6 +217,39 @@ struct SnapshotFormatterTests {
     #expect(SnapshotFormatter.quote(#"Say "hi" \ bye"#) == #""Say \"hi\" \\ bye""#)
   }
 
+  @Test func aClickLandsOnTheSmallestElementUnderIt() {
+    let nodes = [
+      UINode(id: ElementID(1), axRole: "AXWindow", frame: CGRect(x: 0, y: 0, width: 800, height: 600)),
+      UINode(id: ElementID(2), axRole: "AXGroup", frame: CGRect(x: 100, y: 100, width: 300, height: 200), depth: 1),
+      UINode(id: ElementID(3), axRole: "AXButton", frame: CGRect(x: 120, y: 120, width: 80, height: 30), depth: 2),
+      UINode(id: ElementID(4), axRole: "AXButton", depth: 2),
+    ]
+    let snapshot = UISnapshot(
+      app: AppInfo(pid: 1, bundleID: nil, name: "App"), display: display, scope: .window, nodes: nodes, seen: 4)
+    #expect(snapshot.innermostNode(at: CGPoint(x: 150, y: 130))?.id == ElementID(3))
+    #expect(snapshot.innermostNode(at: CGPoint(x: 350, y: 250))?.id == ElementID(2))
+    #expect(snapshot.innermostNode(at: CGPoint(x: 700, y: 500))?.id == ElementID(1))
+    #expect(snapshot.innermostNode(at: CGPoint(x: 900, y: 500)) == nil)
+  }
+
+  @Test func onATieTheDeeperElementWins() {
+    let frame = CGRect(x: 10, y: 10, width: 50, height: 20)
+    let nodes = [
+      UINode(id: ElementID(1), axRole: "AXGroup", frame: frame, depth: 1),
+      UINode(id: ElementID(2), axRole: "AXButton", frame: frame, depth: 2),
+    ]
+    let snapshot = UISnapshot(
+      app: AppInfo(pid: 1, bundleID: nil, name: "App"), display: display, scope: .window, nodes: nodes, seen: 2)
+    #expect(snapshot.innermostNode(at: CGPoint(x: 20, y: 20))?.id == ElementID(2))
+  }
+
+  @Test func rolesAreNamedTheSameFromRawRoles() {
+    #expect(SnapshotFormatter.role("AXCheckBox", subrole: nil) == "checkbox")
+    #expect(SnapshotFormatter.role("AXTextField", subrole: "AXSearchField") == "textfield/search")
+    #expect(SnapshotFormatter.role("AXSecureTextField", subrole: nil) == "textfield/secure")
+    #expect(SnapshotFormatter.role("AXButton", subrole: "AXUnknown") == "button")
+  }
+
   @Test func aThinTreeAsksForAFrame() {
     let app = AppInfo(pid: 1, bundleID: nil, name: "Game")
     let thin = UISnapshot(app: app, display: display, scope: .window, nodes: [], seen: 3)

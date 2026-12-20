@@ -60,6 +60,8 @@ actor Conversation {
   private let replies: ReplyModeSetting
   /// Called with the user's words so far as they come, to prepare while they talk. Never log them.
   private let onHearing: @Sendable (String) -> Void
+  /// The user spoke to Sosia, as a new turn or to steer this one: a wait for their step ends (plan 26).
+  private let onUserSpoke: @Sendable () -> Void
   /// Early start: the turn is sent at once, but its acting tools wait until it is confirmed (SPEC §9).
   private let gate: TurnGate
   /// Where each turn's stage times go; nil writes none.
@@ -109,6 +111,9 @@ actor Conversation {
   /// The tools running now, by call id, with when each started. The user can see them work, so no progress line is
   /// said while one runs, up to `timing.toolQuiet` (plan 22).
   private var runningTools: [String: ContinuousClock.Instant] = [:]
+  /// The calls waiting for the owner to do a step (plan 26): it is their turn, so the orb waits and no progress line
+  /// is said.
+  private var ownersTurn: Set<String> = []
   /// The turn's last step was done: it finished and wasn't declined, blocked or halted. A look before a declined
   /// step doesn't count; a retry that worked does.
   private var lastStepDone = false
@@ -171,9 +176,11 @@ actor Conversation {
     timing: Timing = Timing(), gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil,
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
     onTurn: @escaping @Sendable () -> String? = { nil },
-    onHearing: @escaping @Sendable (String) -> Void = { _ in }
+    onHearing: @escaping @Sendable (String) -> Void = { _ in },
+    onUserSpoke: @escaping @Sendable () -> Void = {}
   ) {
     self.onHearing = onHearing
+    self.onUserSpoke = onUserSpoke
     self.brain = brain
     self.gate = gate
     self.timingLog = timingLog
@@ -438,6 +445,7 @@ actor Conversation {
     saidAnything = false
     progressSaid = 0
     runningTools = [:]
+    ownersTurn = []
     lastStepDone = false
     knocked = false
     brainSpoke = false
@@ -458,6 +466,8 @@ actor Conversation {
     mark(.sent)
     interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
     let events = brain.send(TurnInput(text: text, note: note, recap: recap))
+    // After the send, so the old turn is already cut when its wait ends: it can't ask the model once more.
+    onUserSpoke()
     turnTask = Task { for await event in events { await self.brainSaid(event, turn: mine) } }
     startProgress(reply: reply)
   }
@@ -478,6 +488,7 @@ actor Conversation {
     // turn lifts it, as before.
     guard await brain.steer(TurnInput(text: text, note: note)), mine == turns, awake, replyActive else { return false }
     Self.log.info("steered")
+    onUserSpoke()
     cutOffNote = nil
     narration.steered()
     transcript.user(text)
@@ -575,6 +586,7 @@ actor Conversation {
       // Words before the first tool are said now, while it runs (SPEC §9.5); words between tools are not.
       narration.toolStarted()
       runningTools[call.id] = .now
+      if call.name == SosiaToolHost.waitTool { ownersTurn.insert(call.id) }
       newCaptionMessage()
       await voice(.endOfMessage, reply: reply)
       step = summary
@@ -585,6 +597,7 @@ actor Conversation {
       lastStepDone = ok
       // A call cancelled before it started finishes without a start: it changes nothing that runs.
       runningTools[id] = nil
+      if ownersTurn.remove(id) != nil { publish() }
       // The quiet that counts towards a progress line starts when the step is over (plan 22).
       quietSince = .now
     case .usage(let usage):
@@ -913,7 +926,7 @@ actor Conversation {
   private func progressTick(reply: Int) async -> Duration? {
     guard reply == self.reply, replyActive, !brainDone, progressSaid < timing.progressLimit else { return nil }
     let now = ContinuousClock.now
-    let toolShowing = runningTools.values.contains { now - $0 < timing.toolQuiet }
+    let toolShowing = runningTools.values.contains { now - $0 < timing.toolQuiet } || !ownersTurn.isEmpty
     if replies.current != .spoken || playback.isPlaying || userSpeaking || confirming != nil || toolShowing {
       quietSince = now
       return .milliseconds(500)
@@ -954,6 +967,8 @@ actor Conversation {
       update = .phase(.speaking, step: nil)
     } else if userSpeaking {
       update = .phase(.hearing, step: nil)
+    } else if replyActive && !ownersTurn.isEmpty {
+      update = .phase(.waiting, step: step)
     } else if replyActive {
       update = .phase(.working, step: step)
     } else {

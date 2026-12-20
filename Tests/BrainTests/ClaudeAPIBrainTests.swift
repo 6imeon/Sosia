@@ -7,10 +7,12 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct ClaudeAPIBrainTests {
   private func brain(
-    _ transport: FakeMessages, host: APITestHost = APITestHost(), key: String? = "test-key", maxRounds: Int = 25
+    _ transport: FakeMessages, host: APITestHost = APITestHost(), key: String? = "test-key", maxRounds: Int = 25,
+    waitingRounds: Int = 60
   ) -> ClaudeAPIBrain {
     ClaudeAPIBrain(
-      configuration: .init(maxRounds: maxRounds, retryDelays: [.zero, .zero, .zero]), host: host,
+      configuration: .init(maxRounds: maxRounds, waitingRounds: waitingRounds, retryDelays: [.zero, .zero, .zero]),
+      host: host,
       systemPrompt: "Be brief.", key: { key }, transport: transport)
   }
 
@@ -206,6 +208,35 @@ struct ClaudeAPIBrainTests {
     #expect(next.first?["type"] == "tool_result")
     #expect(next.first?["is_error"] == true)
     #expect(next.last?["text"] == "Carry on")
+  }
+
+  @Test func aTurnThatWaitsForTheUserMayTakeMoreRounds() async throws {
+    let wait = SSE.start() + SSE.toolUse(0, id: "w1", name: "wait_for_user", input: [:]) + SSE.end("tool_use")
+    let look = SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:]) + SSE.end("tool_use")
+    let transport = FakeMessages([.ok(wait), .ok(look), .ok(look), .ok(SSE.reply("Done."))])
+    let events = await collect(brain(transport, maxRounds: 2, waitingRounds: 4).send(TurnInput(text: "Teach me")))
+    #expect(events.last == .done(.completed))
+    #expect(transport.bodies.count == 4)
+  }
+
+  @Test func aWaitingTurnStillHasALimit() async throws {
+    let wait = SSE.start() + SSE.toolUse(0, id: "w1", name: "wait_for_user", input: [:]) + SSE.end("tool_use")
+    let transport = FakeMessages([.ok(wait), .ok(wait), .ok(wait), .ok(SSE.reply("Done."))])
+    let events = await collect(brain(transport, maxRounds: 2, waitingRounds: 3).send(TurnInput(text: "Teach me")))
+    #expect(events.last == .done(.failed(APIWords.tooManySteps)))
+    #expect(transport.bodies.count == 3)
+  }
+
+  @Test func aRefusedWaitDoesNotRaiseTheLimit() async throws {
+    let wait = SSE.start() + SSE.toolUse(0, id: "w1", name: "wait_for_user", input: [:]) + SSE.end("tool_use")
+    let look = SSE.start() + SSE.toolUse(0, id: "t1", name: "ui_snapshot", input: [:]) + SSE.end("tool_use")
+    let transport = FakeMessages([.ok(wait), .ok(look), .ok(look), .ok(SSE.reply("Done."))])
+    let host = APITestHost { call in call.name == "wait_for_user" ? .notDone("not_available: no watcher") : .text("ok")
+    }
+    let events = await collect(
+      brain(transport, host: host, maxRounds: 2, waitingRounds: 4).send(TurnInput(text: "Teach me")))
+    #expect(events.last == .done(.failed(APIWords.tooManySteps)))
+    #expect(transport.bodies.count == 2)
   }
 
   @Test func aToolCallCutOffByMaxTokensIsAnsweredNextTurn() async throws {

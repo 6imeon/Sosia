@@ -163,7 +163,7 @@ struct FixtureTests {
     let fixture = try await FixtureApp()
     defer { fixture.quit() }
     let seen = Mutex<[InputWatcher.Kind]>([])
-    let watcher = InputWatcher { kind in seen.withLock { $0.append(kind) } }
+    let watcher = InputWatcher { input in seen.withLock { $0.append(input.kind) } }
     let watching = watcher.start()
     defer { watcher.stop() }
     let star = try fixture.node("fx.unlabelled", in: try await fixture.snapshot())

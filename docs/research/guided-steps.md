@@ -45,7 +45,7 @@ the look.
 | The owner's input | Halts a step that is acting. Between steps it latches a takeover only once Sosia has acted this turn | `StopController.userInput` |
 | After a takeover | Every drawing tool but `clear_marks` is refused until the owner's next turn | `SosiaToolHost.call`, the takeover check |
 | What is under a point | An accessibility hit test exists | `Hands/Facts.swift` |
-| Long turns | The Claude API brain stops at 25 rounds; the Claude Code brain has no round limit | `ClaudeAPIBrain` |
+| Long turns | The Claude API brain stops at 25 rounds; the Claude Code brain passes `--max-turns 25` | `ClaudeAPIBrain`, `ClaudeCli` |
 
 So a tutorial today would half work. Sosia can put a note by Record. But if it had clicked anything earlier in the
 turn, the owner's first click would latch a takeover. After that, the next callout is refused.
@@ -145,7 +145,7 @@ acting still halts on any input. Stop still halts everything at once, locally.
 | Limit | Answer |
 |---|---|
 | The Claude API brain's 25 rounds | A tutorial of ten steps uses about 30 rounds (wait, look, move). Raise the limit for turns that wait, to 60. |
-| The Claude Code brain | No round limit. A tool call can take 90 s; the CLI's MCP calls are in process (`type: "sdk"`), so no network time-out applies. To check by hand. |
+| The Claude Code brain | `--max-turns 25` until plan 26 raised it to 60 (corrected in plan 26's review). A tool call can take 90 s; the CLI's MCP calls are in process (`type: "sdk"`), so no network time-out applies. To check by hand. |
 | The owner speaks during a wait | A new request ends the wait (`steer`), as barge-in does. |
 | Apps with no accessibility tree | The hit test names nothing; the result gives the point. The model looks with a screenshot. |
 | Secure fields | The hit test reports the role only ("a secure text field"). Values are never read. |

@@ -10,6 +10,8 @@ public actor ClaudeCodeBrain: Brain {
     /// A full model id, never an alias (research §1). Checked when the process starts.
     public var model: String
     public var effort: ClaudeCli.Effort
+    /// The CLI's limit of model turns in one of Sosia's turns. 60, as the API brain allows a turn that waits for
+    /// the user (plan 26): the CLI's limit can't change part way through a turn.
     public var maxTurns: Int
     /// How long `initialize` may take before the start counts as failed.
     public var startTimeout: Duration
@@ -19,7 +21,7 @@ public actor ClaudeCodeBrain: Brain {
     public var steerWait: Duration
 
     public init(
-      model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 25,
+      model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 60,
       startTimeout: Duration = .seconds(20), interruptGrace: Duration = .seconds(1), steerWait: Duration = .seconds(30)
     ) {
       self.model = model

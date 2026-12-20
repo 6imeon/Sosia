@@ -133,14 +133,15 @@ final class Rig {
     timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
     gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, takesSteers: Bool = true,
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
-    onTurn: @escaping @Sendable () -> String? = { nil }, script: @escaping FakeBrain.Script
+    onTurn: @escaping @Sendable () -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
+    script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)
     speaker = SpeakQueue(voice: voice, playback: playback)
     self.gate = gate
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
-      timingLog: timingLog, pace: pace, replies: replies, onTurn: onTurn)
+      timingLog: timingLog, pace: pace, replies: replies, onTurn: onTurn, onUserSpoke: onUserSpoke)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
@@ -432,6 +433,29 @@ struct ConversationTests {
     await rig.conversation.wake()
     rig.say("Read the page")
     await rig.until("a progress line") { !rig.voice.all.isEmpty }
+    await rig.close()
+  }
+
+  /// While Sosia waits for the owner to do a step, it is their turn: the orb waits, and no progress line is said
+  /// however long it lasts (plan 26).
+  @Test func aWaitForTheOwnerShowsWaitingAndSaysNothing() async {
+    var timing = Conversation.Timing()
+    timing.progressAfter = .milliseconds(30)
+    timing.toolQuiet = .milliseconds(60)
+    let rig = Rig(timing: timing) { input, continuation in
+      guard input.text == "Show me how to record" else { return }
+      continuation.yield(
+        .toolStarted(ToolCall(id: "1", name: SosiaToolHost.waitTool, arguments: [:]), summary: SosiaToolHost.yourTurn))
+      Task {
+        try? await Task.sleep(for: .milliseconds(300))
+        continuation.yield(.toolFinished(id: "1", ok: true))
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("Show me how to record")
+    await rig.until("the owner's turn") { rig.updates.contains(.phase(.waiting, step: "Your turn")) }
+    await rig.until("the wait over") { rig.phases.last == .working }
+    #expect(rig.voice.all.isEmpty)
     await rig.close()
   }
 
@@ -742,6 +766,18 @@ struct SteeringTests {
     #expect(rig.lineTexts.contains("Actually make the subject Lunch"))
     // The turn still stands: its tools may act.
     #expect(rig.gate.isConfirmed)
+    await rig.close()
+  }
+
+  @Test func speakingEndsAWaitForTheUser() async {
+    let spoke = Seen()
+    let rig = Rig(gate: Self.quickGate(), onUserSpoke: { spoke.add("spoke") }, script: Self.task)
+    await Self.working(rig)
+    // The turn's own words count: a wait from an earlier turn ends when a new one starts.
+    #expect(spoke.all == ["spoke"])
+    rig.say("Actually make the subject Lunch")
+    await rig.until("the steer") { rig.brain.steers.count == 1 }
+    await rig.until("the wait told") { spoke.all.count == 2 }
     await rig.close()
   }
 

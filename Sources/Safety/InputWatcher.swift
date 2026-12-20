@@ -35,6 +35,23 @@ public final class InputWatcher: Sendable {
     case move
   }
 
+  /// One input from the user: its kind, where the pointer was (Quartz), and whether a key was Return. Nothing else
+  /// about keys leaves the tap (CLAUDE.md: never log keys).
+  public struct Input: Sendable, Equatable {
+    public var kind: Kind
+    public var location: CGPoint
+    public var isReturn: Bool
+
+    public init(_ kind: Kind, at location: CGPoint = .zero, isReturn: Bool = false) {
+      self.kind = kind
+      self.location = location
+      self.isReturn = isReturn
+    }
+  }
+
+  /// Return, and the keypad's Enter.
+  static let returnKeys: Set<Int64> = [Int64(KeyCodes.returnKey), Int64(KeyCodes.keypadEnter)]
+
   /// Pure, so the rule can be tested: whether an event of `type` from this source is the user's.
   public static func classify(
     _ type: CGEventType, userData: Int64, sourcePID: Int64, ownPID: Int64 = Int64(getpid())
@@ -53,11 +70,11 @@ public final class InputWatcher: Sendable {
   static let jitter: Double = 3
 
   private let state = Mutex(WatcherState())
-  private let onInput: @Sendable (Kind) -> Void
+  private let onInput: @Sendable (Input) -> Void
   private static let log = Logger(subsystem: "app.sosia", category: "input")
 
   /// `onInput` runs on the tap's thread: keep it short.
-  public init(onInput: @escaping @Sendable (Kind) -> Void) {
+  public init(onInput: @escaping @Sendable (Input) -> Void) {
     self.onInput = onInput
   }
 
@@ -156,7 +173,8 @@ public final class InputWatcher: Sendable {
       }
       guard enough else { return }
     }
-    onInput(kind)
+    let isReturn = kind == .key && Self.returnKeys.contains(event.getIntegerValueField(.keyboardEventKeycode))
+    onInput(Input(kind, at: event.location, isReturn: isReturn))
   }
 }
 

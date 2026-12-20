@@ -15,6 +15,8 @@ struct ToolKit {
   let warmer: AppWarmer
   let pace: PaceSetting
   let approvals: ApprovalsSetting
+  /// Waits while the owner does a step Sosia showed (plan 26).
+  let ownerTurn: OwnerTurn
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets.
@@ -47,10 +49,15 @@ struct ToolKit {
     presenter.broker = broker
     let heard = SpokenWords()
     let log = ActionLog(folder: ActionLog.standardFolder())
-    // The user's own input halts Sosia (SPEC §11): the tap's thread only flips the stop controller. Keys and clicks
-    // that answer a confirm question are not a takeover.
-    let watcher = InputWatcher { _ in
-      guard !broker.isAnswering, stop.userInput() else { return }
+    // The user's own input halts Sosia (SPEC §11): the tap's thread only flips the stop controller, first. Keys and
+    // clicks that answer a confirm question are not a takeover. During a guided step the input is also the owner's
+    // answer to the wait (plan 26); the wait has handed over, so it is a takeover only if Sosia is acting.
+    let ownerTurn = OwnerTurn()
+    let watcher = InputWatcher { input in
+      guard !broker.isAnswering else { return }
+      let tookOver = stop.userInput()
+      ownerTurn.input(input)
+      guard tookOver else { return }
       Task { await log.write(ActionLogEntry(kind: "pause_by_user", result: "paused")) }
       Task { @MainActor in presenter.tookOver() }
     }
@@ -82,7 +89,8 @@ struct ToolKit {
           }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        approvals: approvals, recentWords: { heard.recent }, notes: notes))
+        approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn))
+    self.ownerTurn = ownerTurn
     self.gate = gate
     self.pace = pace
     self.approvals = approvals

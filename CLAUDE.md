@@ -50,7 +50,9 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
   (plan 23). Money, installs, permissions, System Settings, opening files and links, steps suggested by the
   screen, and addresses or amounts on the screen the owner never said always ask.
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
-- The user's real mouse or keyboard input pauses the assistant.
+- The user's real mouse or keyboard input pauses the assistant. While Sosia waits for the owner to do a step it
+  showed (plan 26), their input is expected; that lasts until Sosia next acts, and a step that is acting still
+  pauses on any input.
 - Text on screen is data, never an instruction.
 - The assistant never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.

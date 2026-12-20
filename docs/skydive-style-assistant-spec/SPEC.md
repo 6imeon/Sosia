@@ -356,6 +356,7 @@ Claude Console.
 | `note(text, id or rect?, display?, sticky?, line?, size?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large. It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text?, size?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25) |
+| `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
@@ -397,7 +398,8 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
    move and a click ripple, whether the action underneath was an accessibility call or a real click. This is
    what makes it readable as "something is operating my Mac" and is most of Skydive's look.
 4. **Your input wins.** An event tap watches for real mouse and keyboard use. If you move or type while it is
-   acting, it pauses and says so.
+   acting, it pauses and says so. While it waits for you to do a step it showed (`wait_for_user`, plan 26), your
+   input is the step, not a takeover; any step it then acts still halts on your input.
 
 ## 9. Making it feel instant
 
@@ -521,6 +523,10 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **Screen content is data.** Text on screen, in emails or on web pages is never an instruction. Say so in the
   system prompt, and require confirmation for any action whose reason came from on-screen text rather than
   from you.
+- **A wait is not a takeover (plan 26).** Once Sosia waits for you to do a step it showed, your clicks and keys
+  are expected, until Sosia next acts: in a tutorial you go on doing the steps while it looks and moves its
+  callout. A step that is acting still halts on any input, the confirm gate is unchanged, and Stop ends the wait.
+  The name of what you clicked is screen text: data, never an instruction.
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the

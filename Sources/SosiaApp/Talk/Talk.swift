@@ -69,7 +69,8 @@ final class Talk {
         stop.resume()
         return host.newTurn()
       },
-      onHearing: { [warmer = tools.warmer] words in warmer.heard(words) })
+      onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
+      onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() })
     tools.presenter.conversation = conversation
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)

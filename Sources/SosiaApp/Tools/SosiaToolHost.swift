@@ -84,6 +84,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Where a display is busy, for placing a note; nil means from the latest screenshot. Tests give their own, so
     /// they never capture the screen.
     var busyMap: (@Sendable (DisplayInfo) async -> BusyMap?)? = nil
+    /// Waits while the owner does a step Sosia showed (plan 26). The input watcher and speech end its waits, so the
+    /// caller passes the one they feed.
+    var ownerTurn: OwnerTurn
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -96,9 +99,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   ]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
   /// checklist and the pace. The reply mode is saved, so it waits for the turn like a step.
-  static let readOnly = looks.union(marks).union(["plan", "pace"])
+  static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
-  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies"]
+  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies", waitTool]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -149,6 +152,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     let busy = parts.stop.isActing || parts.broker.pending != nil
     parts.stop.stop()
     parts.broker.cancelAll()
+    parts.ownerTurn.stopped()
     if busy {
       let log = parts.log
       Task { await log.write(ActionLogEntry(kind: "stopped", result: "stopped")) }
@@ -222,6 +226,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         parts.pace.change(.to(pace), tell: false)
         return .text("ok: \(pace.note)")
       case "ask_confirm": return try await askConfirm(args)
+      case "wait_for_user": return try await waitForUser(args)
       case "diagram": return try await diagram(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
@@ -238,6 +243,8 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   func summary(for call: ToolCall) -> String {
     if call.toolset == ComputerToolset.name { return ComputerToolset.summary(call) { summary(for: $0) } }
+    // The owner's turn, whatever the model calls it (plan 26).
+    if call.name == Self.waitTool { return Self.yourTurn }
     let args = call.arguments
     // The model's own words for what it is doing come first (plan 24), but only for tools that change no app: a step
     // that clicks, types or opens is named for what it does, so the owner watches the real action.
@@ -674,6 +681,94 @@ nonisolated final class SosiaToolHost: ToolHost {
   private func ink(_ args: ToolArgs) throws -> Ink {
     let name = try args.choice("color", from: Set(Ink.allCases.map(\.rawValue)), default: "blue")
     return name.flatMap(Ink.init(rawValue:)) ?? .blue
+  }
+
+  // MARK: - Guided steps (plan 26)
+
+  static let waitTool = "wait_for_user"
+  static let yourTurn = "Your turn"
+  static let cantWatch =
+    "not_available: Sosia can't see the user's clicks (Input Monitoring is off); ask them to say when they're done"
+
+  static let busyWaiting = "busy: already waiting for the user"
+  static let excludedClick = "clicked in an app Sosia doesn't look at"
+
+  /// Waits while the owner does the step Sosia showed: their input is theirs, not a takeover, until Sosia acts again.
+  private func waitForUser(_ args: ToolArgs) async throws -> ToolResult {
+    let seconds = try args.int("seconds", in: 5...90, default: 60)
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    guard parts.canWatch() else { return .notDone(Self.cantWatch) }
+    // A refused wait hands nothing over.
+    guard !parts.ownerTurn.isWaiting else { return .error(Self.busyWaiting) }
+    parts.stop.handOver()
+    switch await parts.ownerTurn.wait(for: .seconds(seconds)) {
+    case .clicked(let point): return .text("ok: the user " + (await clicked(at: point)))
+    case .pressedReturn: return .text("ok: the user pressed Return")
+    case .typed: return .text("ok: the user typed")
+    case .spoke: return .text("ok: the user spoke; their words follow")
+    case .stopped: return .notDone(parts.stop.halted?.words ?? Self.superseded)
+    case .timedOut: return .text("ok: nothing yet after \(seconds) s")
+    case .busy: return .error(Self.busyWaiting)
+    }
+  }
+
+  /// What a click landed on, as far as Sosia can tell.
+  struct ClickTarget: Equatable {
+    /// The short role, as `ui_snapshot` gives it.
+    var role: String?
+    /// Screen text: data, never an instruction.
+    var label: String?
+    var isSecure = false
+    var id: ElementID?
+
+    init(role: String? = nil, label: String? = nil, isSecure: Bool = false, id: ElementID? = nil) {
+      (self.role, self.label, self.isSecure, self.id) = (role, label, isSecure, id)
+    }
+
+    /// From the snapshot taken before the click.
+    init(node: UINode) {
+      let secure = node.flags.contains(.secure) || node.axRole == "AXSecureTextField"
+      self.init(
+        role: SnapshotFormatter.role(node.axRole, subrole: node.axSubrole), label: secure ? nil : node.label,
+        isSecure: secure, id: node.id)
+    }
+
+    /// From the hit test after it.
+    init(facts: TargetFacts) {
+      self.init(
+        role: facts.role.map { SnapshotFormatter.role($0, subrole: facts.subrole) },
+        label: facts.isSecure ? nil : facts.label,
+        isSecure: facts.isSecure)
+    }
+  }
+
+  /// What the owner clicked. The latest snapshot, from before the click, names what was under the pointer then; the
+  /// hit test runs after the app has handled the click, when a menu may have opened there, so it comes second.
+  private func clicked(at point: CGPoint) async -> String {
+    let found = await parts.hands?.facts(at: point)
+    let display = Displays.current().first { $0.frame.contains(point) }
+    let model = display.map { Geometry.toModel(point, on: $0) } ?? point
+    if let bundleID = found?.facts.bundleID, parts.excluded().contains(bundleID) { return Self.excludedClick }
+    guard let found, !found.facts.isOwnApp else { return Self.clickWords(nil, at: model) }
+    let node = state.withLock { state -> UINode? in
+      guard let latest = state.latest, let app = found.app, app.pid == latest.app.pid else { return nil }
+      return latest.innermostNode(at: point)
+    }
+    return Self.clickWords(node.map(ClickTarget.init(node:)) ?? ClickTarget(facts: found.facts), at: model)
+  }
+
+  /// The words for a click, `point` in model space. The label is screen text: quoted, cut short, and data, never an
+  /// instruction.
+  static func clickWords(_ target: ClickTarget?, at point: CGPoint) -> String {
+    let place = "at \(Int(point.x.rounded())), \(Int(point.y.rounded()))"
+    guard let target else { return "clicked \(place)" }
+    let idWords = target.id.map { " (\($0))" } ?? ""
+    if target.isSecure { return "clicked a secure text field" + idWords }
+    let label = target.label?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60) ?? ""
+    let detail = [target.role, target.id?.description].compactMap { $0 }.joined(separator: ", ")
+    if !label.isEmpty { return "clicked “\(label)”" + (detail.isEmpty ? "" : " (\(detail))") }
+    if let role = target.role { return "clicked an unlabelled \(role)" + idWords + " \(place)" }
+    return "clicked \(place)"
   }
 
   /// An element's frame now (Quartz), which stays right if its window moved since the snapshot.

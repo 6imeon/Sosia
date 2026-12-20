@@ -12,12 +12,13 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentyTwoToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentyThreeToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "point", "highlight", "draw", "write", "note", "change_marks", "clear_marks",
-        "media", "transcript", "plan", "pace", "replies", "diagram", "ask_confirm", "screenshot", "click", "type",
+        "media", "transcript", "plan", "pace", "wait_for_user", "replies", "diagram", "ask_confirm", "screenshot",
+        "click", "type",
         "key",
         "scroll",
       ])
@@ -140,6 +141,7 @@ final class HostRig {
   let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-tools-\(UUID().uuidString)")
 
   let stop = StopController()
+  let ownerTurn = OwnerTurn(typingSettles: .milliseconds(30))
   /// What the ghost pointer, the gate and the step did, in order.
   let seen = Seen()
   let shown = Shown()
@@ -148,11 +150,11 @@ final class HostRig {
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
     confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting(),
     replies: ReplyModeSetting = ReplyModeSetting(), approvals: Approvals = .strict, recentWords: String = "",
-    notes: NotesShown = NotesShown()
+    notes: NotesShown = NotesShown(), canWatch: Bool = true
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
-    let (asked, seen, stop, shown) = (asked, seen, stop, shown)
+    let (asked, seen, stop, shown, ownerTurn) = (asked, seen, stop, shown, ownerTurn)
     let broker = ConfirmBroker(timeout: .seconds(5)) { request in
       guard let request else { return }
       asked.list.withLock { $0.append(request) }
@@ -170,7 +172,7 @@ final class HostRig {
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: Snapshotter(ax: ax), capture: ScreenCapture(excluded: { [] }), hands: nil,
         broker: broker, log: ActionLog(folder: folder), stop: stop, excluded: { Exclusions.defaults },
-        userWords: { "" }, willAct: {}, canWatch: { true },
+        userWords: { "" }, willAct: {}, canWatch: { canWatch },
         screen: SosiaToolHost.Screen(
           point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { _ in },
           movePointer: { _ in
@@ -196,7 +198,7 @@ final class HostRig {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
-        recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }))
+        recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

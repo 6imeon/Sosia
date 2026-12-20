@@ -101,6 +101,16 @@ public final class StopController: Sendable {
     }
   }
 
+  /// Sosia hands the screen to the user, to do a step it showed (plan 26): their input from now on is theirs to give,
+  /// not a takeover, until Sosia acts again. A step that is acting still halts on any input, and a latched halt
+  /// stays.
+  public func handOver() {
+    state.withLock { state in
+      guard state.acting == 0 else { return }
+      state.actedThisTurn = false
+    }
+  }
+
   /// The user's next turn, or a new wake: steps may start again.
   public func resume() {
     state.withLock { state in

@@ -13,13 +13,20 @@ public actor ClaudeAPIBrain: Brain {
     public var maxTokens: Int
     /// Model requests in one turn, tool rounds included, before Sosia stops and asks.
     public var maxRounds: Int
+    /// The limit once a turn has waited for the user (plan 26): a taught task takes a wait, a look and a move a step.
+    public var waitingRounds: Int
+    /// Tools that wait for the user.
+    public var waitTools: Set<String>
     /// The waits before each retry, when the API doesn't say how long. Their count is the number of retries.
     public var retryDelays: [Duration]
 
     public init(
       model: String = "claude-opus-5-5", effort: String = "low", fast: Bool = false, maxTokens: Int = 16_000,
-      maxRounds: Int = 25, retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)]
+      maxRounds: Int = 25, waitingRounds: Int = 60, waitTools: Set<String> = ["wait_for_user"],
+      retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)]
     ) {
+      self.waitingRounds = waitingRounds
+      self.waitTools = waitTools
       self.model = model
       self.effort = effort
       self.fast = fast
@@ -217,6 +224,8 @@ public actor ClaudeAPIBrain: Brain {
     owed = []
     wordsNeedSpace = false
     var rounds = 0
+    waited = false
+    var limit: Int { waited ? max(configuration.maxRounds, configuration.waitingRounds) : configuration.maxRounds }
     while isCurrent(sequence) {
       rounds += 1
       let outcome = await respond(sequence: sequence)
@@ -240,7 +249,7 @@ public actor ClaudeAPIBrain: Brain {
           history.appendUser(takeSteers())
           continue
         }
-        guard rounds < configuration.maxRounds else {
+        guard rounds < limit else {
           owed = uses.map { $0.notRun(APIWords.notRunLimit) }
           return endTurn(.failed(APIWords.tooManySteps))
         }
@@ -250,7 +259,7 @@ public actor ClaudeAPIBrain: Brain {
         history.appendUser(results + takeSteers())
       case "pause_turn":
         history.appendAssistant(response.content)
-        guard rounds < configuration.maxRounds else { return endTurn(.failed(APIWords.tooManySteps)) }
+        guard rounds < limit else { return endTurn(.failed(APIWords.tooManySteps)) }
       default:
         // `end_turn`, `max_tokens`, `stop_sequence` and anything new. A tool call cut short is answered next turn.
         history.appendAssistant(response.content)
@@ -382,6 +391,9 @@ public actor ClaudeAPIBrain: Brain {
 
   /// Runs a response's tool calls in order (research §4.2). Returns their results, or nil if the turn was stopped
   /// meanwhile (the interrupt has answered them).
+  /// The turn has waited for the user (plan 26), so it may take `waitingRounds`.
+  private var waited = false
+
   private func runBatch(_ uses: [ToolUse], invalid: Set<String>, sequence: Int) async -> [JSONValue]? {
     batch = Batch(uses: uses, results: Array(repeating: nil, count: uses.count))
     var failed = false
@@ -408,6 +420,8 @@ public actor ClaudeAPIBrain: Brain {
         batch?.running = nil
         emit(.toolFinished(id: use.id, ok: !outcome.endsBatch))
         if outcome.endsBatch { failed = true }
+        // A wait that ran, not one refused, earns the turn its longer limit.
+        if configuration.waitTools.contains(use.name), !outcome.endsBatch { waited = true }
         if use.isComputer, !Self.looks.contains(use.name) { acted = true }
         result = use.result(outcome, endsBatch: outcome.endsBatch)
       }

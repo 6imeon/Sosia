@@ -42,7 +42,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 23 | `23-approval-choices.md` | Settings → Approvals: per kind of step, Always ask, Ask when risky or Just do it; money, installs, System Settings and screen steps always ask | 06 | Done: reviewed, committed; owner checks by hand |
 | 24 | `24-screen-notes.md` | Notes the model places beside what they are about or in empty space, each with an ×, cleared when stale; the quiet island as the orb over a pill; `doing` on every tool | 22 | Done: reviewed, committed; owner checks by hand |
 | 25 | `25-sosia-moves-marks.md` | Sosia moves its notes, writing and highlights to new targets and resizes notes, showing a frame as it does; callouts with a line to their control | 24 | Done |
-| 26 | `26-guided-steps.md` | Tutorials: Sosia shows a step, waits for the owner's click, checks, and moves the callout on | 25 | Planned |
+| 26 | `26-guided-steps.md` | Tutorials: Sosia shows a step, waits for the owner's click, checks, and moves the callout on | 25 | Done |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

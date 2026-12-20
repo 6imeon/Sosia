@@ -51,7 +51,7 @@ struct ClaudeCliTests {
     #expect(value(after: "--input-format") == "stream-json")
     #expect(value(after: "--output-format") == "stream-json")
     #expect(value(after: "--system-prompt-file") == "/p/system.md")
-    #expect(value(after: "--max-turns") == "25")
+    #expect(value(after: "--max-turns") == "60")
     #expect(value(after: "--model") == "claude-opus-5-5")
     #expect(value(after: "--effort") == "low")
     #expect(value(after: "--mcp-config") == #"{"mcpServers":{"sosia":{"type":"sdk","name":"sosia"}}}"#)

@@ -60,7 +60,7 @@ public enum ClaudeCli {
   /// - `--allowedTools`, `--permission-mode dontAsk`, `--permission-prompts none`: Sosia's tools run without a
   ///   prompt (Sosia's own confirm gate does that job), and nothing else may;
   /// - `--no-session-persistence`: no transcript or image is written to disk (SPEC §11).
-  public static func arguments(model: String, effort: Effort, systemPromptFile: String, maxTurns: Int = 25)
+  public static func arguments(model: String, effort: Effort, systemPromptFile: String, maxTurns: Int = 60)
     -> [String]
   {
     [
