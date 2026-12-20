@@ -72,6 +72,17 @@ nonisolated struct Theme: Sendable, Equatable {
 
   static func of(dark: Bool) -> Theme { dark ? night : day }
 
+  /// A task's ring and chip colour for its state (docs/design/task-icons.html).
+  func job(_ look: JobLook) -> RGBA {
+    switch look {
+    case .working: isNight ? RGBA(0x8FB8FF) : RGBA(0x2F62B5)
+    case .waiting, .stopped: isNight ? RGBA(0x8A93A6) : RGBA(0x6A7284)
+    case .needsYou: isNight ? RGBA(0xFFB86B) : RGBA(0xD96F00)
+    case .done: isNight ? RGBA(0x6FD894) : RGBA(0x1E8A45)
+    case .failed: isNight ? RGBA(0xFF7B72) : RGBA(0xC4302B)
+    }
+  }
+
   var orbPalette: OrbPalette { OrbPalette(deep: deep.simd, body: body.simd, light: light.simd, glow: glow.simd) }
 
   /// Text on a fill of `body`, such as the Return key and the question badge: white while it reads (contrast 3 or
@@ -170,6 +181,37 @@ nonisolated enum Tokens {
     static let closeFill = RGBA(0x2A2E38)
     static let closeInk = RGBA(0xF1F3F8)
     static let closeIcon: CGFloat = 9
+  }
+
+  /// Task icons beside the island and their cards (plan 29, docs/design/task-icons.html design 1).
+  enum Job {
+    /// The icon beside the island, and beside the small pill when speech is off.
+    static let icon: CGFloat = 26
+    static let smallIcon: CGFloat = 20
+    /// The state ring sits this far outside the icon, this thick.
+    static let ringOutset: CGFloat = 3
+    static let ringWidth: CGFloat = 2
+    /// An icon of this size with its ring round it.
+    static func outer(_ icon: CGFloat) -> CGFloat { icon + 2 * ringOutset }
+    /// The dark words on an orange answer button and on the "?" badge, in both tones.
+    static let onNeedsYou = RGBA(0x1A1206)
+    /// Between icons, and between the island and the nearest icon.
+    static let gap: CGFloat = 8
+    static let badge: CGFloat = 13
+    static let cardWidth: CGFloat = 320
+    static let cardPadding = CGSize(width: 14, height: 12)
+    static let cardRadius: CGFloat = 16
+    /// Under the icon, to the card's top.
+    static let cardGap: CGFloat = 12
+    static let cardSpacing: CGFloat = 6
+    static let titleHeight: CGFloat = 20
+    static let caret: CGFloat = 12
+    static let buttonHeight: CGFloat = 28
+    static let buttonPadding: CGFloat = 12
+    static let buttonGap: CGFloat = 6
+    static let close: CGFloat = 24
+    /// How long an icon takes to shrink away once the board lets a task go (the board holds a done one 3 s first).
+    static let leaveFade = 0.45
   }
 
   /// Callout lines and the frame round a mark Sosia just changed (plan 25, docs/research/guided-steps.md §3.3, §4).

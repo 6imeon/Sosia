@@ -1,0 +1,289 @@
+import Foundation
+import Overlay
+import Synchronization
+
+/// A long piece of work in another app (plan 29, docs/research/long-tasks.md): a coding agent, an export, a render.
+/// Named `Job` so it doesn't clash with Swift's `Task` or the plan 17 checklist. Its words are the owner's and the
+/// model's: never log them.
+nonisolated struct Job: Sendable, Equatable {
+  enum State: String, Sendable, CaseIterable {
+    case working
+    case waitingOnApp = "waiting_on_app"
+    case needsYou = "needs_you"
+    case done, stopped, failed
+
+    /// Still under way: done, stopped and failed are over.
+    var isOpen: Bool { self == .working || self == .waitingOnApp || self == .needsYou }
+
+    var words: String {
+      switch self {
+      case .working: "working"
+      case .waitingOnApp: "waiting on the app"
+      case .needsYou: "needs the user"
+      case .done: "done"
+      case .stopped: "stopped"
+      case .failed: "failed"
+      }
+    }
+
+    var look: JobLook {
+      switch self {
+      case .working: .working
+      case .waitingOnApp: .waiting
+      case .needsYou: .needsYou
+      case .done: .done
+      case .stopped: .stopped
+      case .failed: .failed
+      }
+    }
+  }
+
+  let id: Int
+  var title: String
+  var app: String
+  var bundleID: String?
+  var state: State
+  /// What it is doing now, or how it ended.
+  var step: String?
+  /// What it needs the owner to answer, while it needs them.
+  var question: String?
+  /// The answers the card offers for `question`; a click on one is the owner's choice.
+  var answers: [String]
+  /// The owner's words that started it.
+  let startedBy: String
+  let started: ContinuousClock.Instant
+  var changed: ContinuousClock.Instant
+
+  /// "t1": how the model and the turn note name it.
+  var name: String { "t\(id)" }
+
+  /// What the card shows: the question while it needs the owner, else the latest step.
+  /// Whether a click on `answer` still means something: the task needs the owner and offers it. The card may lag the
+  /// board for a moment.
+  func offers(_ answer: String) -> Bool { state == .needsYou && answers.contains(answer) }
+
+  var card: JobCard {
+    let line = state == .needsYou ? question ?? "" : step ?? (state == .working ? "Starting" : state.words.capitalized)
+    return JobCard(
+      id: id, title: title, app: app, bundleID: bundleID, state: state.look, line: line,
+      answers: state == .needsYou ? answers : [])
+  }
+}
+
+/// What the `task` tool does.
+nonisolated enum JobToolAction: String, Sendable, CaseIterable {
+  case start, update, done, stop
+}
+
+/// The states `update` may set: done and stopped have their own actions.
+nonisolated enum JobToolState: String, Sendable, CaseIterable {
+  case working
+  case waitingOnApp = "waiting_on_app"
+  case needsYou = "needs_you"
+  case failed
+}
+
+/// The tasks Sosia is running, at most six, in the order they started. Pure, so it is tested without the overlay.
+nonisolated struct JobBoard: Sendable, Equatable {
+  static let cap = 6
+  static let titleLimit = 60
+  static let stepLimit = 200
+  static let answerLimit = 4
+  static let answerLength = 40
+
+  enum Failure: Error, Equatable {
+    case full
+    case unknown(String)
+    case over(String)
+    case needsQuestion
+
+    var words: String {
+      switch self {
+      case .full:
+        "full: six tasks are open already; finish or stop one first"
+      case .unknown(let name):
+        "not_found: there is no task \(name)"
+      case .over(let name):
+        "bad_args: task \(name) is over; start a new one"
+      case .needsQuestion:
+        "bad_args: needs_you needs a question, the words the user should answer"
+      }
+    }
+  }
+
+  private(set) var jobs: [Job] = []
+  private var serial = 0
+
+  var open: [Job] { jobs.filter(\.state.isOpen) }
+
+  /// A new task, working. When the board is full, the oldest task that is over makes room; when every one is
+  /// open, it is refused.
+  @discardableResult
+  mutating func start(
+    title: String, app: String, bundleID: String?, startedBy: String, now: ContinuousClock.Instant = .now
+  ) throws(Failure) -> Job {
+    if jobs.count >= Self.cap {
+      guard let over = jobs.firstIndex(where: { !$0.state.isOpen }) else { throw .full }
+      jobs.remove(at: over)
+    }
+    serial += 1
+    let job = Job(
+      id: serial, title: Self.cut(title, Self.titleLimit), app: app, bundleID: bundleID, state: .working, step: nil,
+      question: nil, answers: [], startedBy: startedBy, started: now, changed: now)
+    jobs.append(job)
+    return job
+  }
+
+  /// A change to an open task: its step, its state, and while it needs the owner, the question and answers. A task
+  /// needs the owner only with a question.
+  @discardableResult
+  mutating func update(
+    _ name: String, step: String? = nil, state: Job.State? = nil, question: String? = nil, answers: [String] = [],
+    now: ContinuousClock.Instant = .now
+  ) throws(Failure) -> Job {
+    let index = try openIndex(name)
+    var job = jobs[index]
+    let state = state ?? job.state
+    if state == .needsYou {
+      let asked = question.map(Self.trimmed) ?? (job.state == .needsYou ? job.question : nil)
+      guard let asked, !asked.isEmpty else { throw .needsQuestion }
+      job.question = Self.cut(asked, Self.stepLimit)
+      if question != nil || job.state != .needsYou {
+        job.answers = answers.map(Self.trimmed).filter { !$0.isEmpty }.prefix(Self.answerLimit).map {
+          Self.cut($0, Self.answerLength)
+        }
+      }
+    } else {
+      job.question = nil
+      job.answers = []
+    }
+    job.state = state
+    if let step = step.map(Self.trimmed), !step.isEmpty { job.step = Self.cut(step, Self.stepLimit) }
+    job.changed = now
+    jobs[index] = job
+    return job
+  }
+
+  /// Ends an open task as done, with how it ended.
+  @discardableResult
+  mutating func finish(_ name: String, step: String? = nil, now: ContinuousClock.Instant = .now) throws(Failure)
+    -> Job
+  {
+    try update(name, step: step, state: .done, now: now)
+  }
+
+  /// Ends a task as stopped. Stopping one that is over already changes nothing.
+  @discardableResult
+  mutating func stop(_ name: String, now: ContinuousClock.Instant = .now) throws(Failure) -> Job {
+    guard let index = jobs.firstIndex(where: { $0.name == Self.name(name) }) else { throw .unknown(name) }
+    guard jobs[index].state.isOpen else { return jobs[index] }
+    return try update(name, state: .stopped, now: now)
+  }
+
+  /// How long open tasks hold off the idle sleep after their last change: a task the model never finishes can't keep
+  /// the microphone on for ever.
+  static let awakeHold: Duration = .seconds(600)
+
+  /// Whether an open task changed within `hold`, so the session stays awake for it.
+  func holdsAwake(now: ContinuousClock.Instant = .now, hold: Duration = awakeHold) -> Bool {
+    jobs.contains { $0.state.isOpen && $0.changed + hold > now }
+  }
+
+  /// Takes a task off the board, as Clear does.
+  mutating func remove(_ id: Int) {
+    jobs.removeAll { $0.id == id }
+  }
+
+  /// Done tasks leave once they have shown their tick for `linger`; stopped and failed ones stay until cleared, so
+  /// the owner sees them. Returns whether any left.
+  @discardableResult
+  mutating func ageOut(now: ContinuousClock.Instant = .now, linger: Duration) -> Bool {
+    let before = jobs.count
+    jobs.removeAll { $0.state == .done && $0.changed + linger <= now }
+    return jobs.count != before
+  }
+
+  /// The turn note's line: each task with its state and latest step, so "how's it going?" is answered without a
+  /// look. Nil with no tasks.
+  var line: String? {
+    guard !jobs.isEmpty else { return nil }
+    let each = jobs.map { job in
+      var words = "\(job.name) “\(job.title)” in \(job.app), \(job.state.words)"
+      if job.state == .needsYou, let question = job.question {
+        words += ": asked “\(question)”"
+      } else if let step = job.step {
+        words += ": last step “\(step)”"
+      }
+      return words
+    }
+    return "Tasks: " + each.joined(separator: " · ")
+  }
+
+  private func openIndex(_ name: String) throws(Failure) -> Int {
+    guard let index = jobs.firstIndex(where: { $0.name == Self.name(name) }) else { throw .unknown(name) }
+    guard jobs[index].state.isOpen else { throw .over(jobs[index].name) }
+    return index
+  }
+
+  /// "t3", "T3" or "3" all name task 3.
+  static func name(_ given: String) -> String {
+    let trimmed = given.trimmingCharacters(in: .whitespaces).lowercased()
+    return trimmed.hasPrefix("t") ? trimmed : "t" + trimmed
+  }
+
+  private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  private static func cut(_ text: String, _ limit: Int) -> String {
+    let text = trimmed(text)
+    guard text.count > limit else { return text }
+    return text.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
+  }
+}
+
+/// The board shared by the tool host, the overlay and Stop. Each change is shown at once (`shown` reads `current`
+/// when it runs, so changes that race show the latest); a done task leaves after its tick has shown.
+nonisolated final class JobDesk: Sendable {
+  private let board = Mutex(JobBoard())
+  private let linger: Duration
+  private let shown: @Sendable (JobDesk) -> Void
+
+  init(linger: Duration = .seconds(3), shown: @escaping @Sendable (JobDesk) -> Void = { _ in }) {
+    self.linger = linger
+    self.shown = shown
+  }
+
+  var current: JobBoard { board.withLock { $0 } }
+
+  /// Changes the board and shows it. A task that is done now leaves after `linger`.
+  @discardableResult
+  func change<Result: Sendable>(_ body: (inout JobBoard) throws(JobBoard.Failure) -> Result) throws(JobBoard.Failure)
+    -> Result
+  {
+    let (result, done) = try board.withLock { board throws(JobBoard.Failure) in
+      (try body(&board), board.jobs.contains { $0.state == .done })
+    }
+    shown(self)
+    if done { scheduleAgeOut() }
+    return result
+  }
+
+  func remove(_ id: Int) {
+    board.withLock { $0.remove(id) }
+    shown(self)
+  }
+
+  /// Takes every task away: the session ended, so its tasks went with it.
+  func clear() {
+    board.withLock { $0 = JobBoard() }
+    shown(self)
+  }
+
+  private func scheduleAgeOut() {
+    let linger = linger
+    Task { [weak self] in
+      try? await Task.sleep(for: linger)
+      guard let self else { return }
+      if self.board.withLock({ $0.ageOut(linger: linger) }) { self.shown(self) }
+    }
+  }
+}

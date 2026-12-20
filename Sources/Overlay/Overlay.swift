@@ -14,6 +14,8 @@ public final class Overlay {
   public var onNoteClosed: ((Int) -> Void)?
   /// The notes on screen changed: all of them, oldest first.
   public var onNotesChanged: (([ShownNote]) -> Void)?
+  /// The owner clicked a button on a task's card (plan 29).
+  public var onJobAction: ((Int, JobAction) -> Void)?
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 
@@ -86,6 +88,9 @@ public final class Overlay {
     model.onStop = { [weak self] in self?.onStop?() }
     model.onMute = { [weak self] in self?.onMuteToggle?() }
     model.onAnswer = { [weak self] yes in self?.confirmPanel?.clicked(yes) }
+    model.onJobIcon = { [weak self] id in self?.toggleJob(id) }
+    model.onJobClose = { [weak self] in self?.closeJob() }
+    model.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
     model.display = .current
     transcriptModel.display = model.display
     clock.onFrame = { [weak self] dt, now in self?.frame(dt: dt, now: now) }
@@ -141,6 +146,8 @@ public final class Overlay {
     isAwake = true
     generation += 1
     activeScreenFrame = target.frame
+    // A task card left open comes back armed afresh.
+    jobCardShownAt = .now
     applyTheme()
     buildStages()
     placeIsland(on: target)
@@ -266,6 +273,76 @@ public final class Overlay {
     model.fenceTag = tag
     layoutIsland()
   }
+
+  // MARK: - Tasks (plan 29)
+
+  /// When the open task card came up, so a click meant for what was under it can't press one of its buttons.
+  private var jobCardShownAt = ContinuousClock.now
+
+  /// The tasks beside the island. With speech off, a task that has just come to need the owner opens its card by
+  /// itself; with speech on, Sosia says the question instead. An open card that changes is armed afresh, so a
+  /// click aimed at its old buttons can't press its new ones.
+  public func setJobs(_ jobs: [JobCard]) {
+    let before = model.jobs
+    let openBefore = model.openJob.flatMap { open in before.first { $0.id == open } }
+    let placeBefore = model.jobLayout.card
+    for id in Set(jobs.compactMap(\.bundleID)) where model.jobIcons[id] == nil {
+      if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+        model.jobIcons[id] = NSWorkspace.shared.icon(forFile: url.path)
+      }
+    }
+    model.jobs = jobs
+    if let open = model.openJob, !jobs.contains(where: { $0.id == open }) { model.openJob = nil }
+    if model.quiet, let asks = JobLayout.opensByItself(before: before, after: jobs, open: model.openJob) {
+      openJob(asks)
+    } else if let open = model.openJob,
+      jobs.first(where: { $0.id == open }) != openBefore || model.jobLayout.card != placeBefore
+    {
+      jobCardShownAt = .now
+    }
+    layoutIsland()
+  }
+
+  private func openJob(_ id: Int) {
+    model.openJob = id
+    jobCardShownAt = .now
+  }
+
+  private func toggleJob(_ id: Int) {
+    guard Self.ownersClick() else { return }
+    if model.openJob == id { model.openJob = nil } else { openJob(id) }
+    layoutIsland()
+  }
+
+  private func closeJob() {
+    guard model.openJob != nil else { return }
+    model.openJob = nil
+    layoutIsland()
+  }
+
+  /// A button on a task's card: only the owner's own fresh click, once the card has been up long enough to be
+  /// seen, as the confirm row asks.
+  private func jobClicked(_ id: Int, _ action: JobAction) {
+    guard Self.ownersClick(), ConfirmPanel.takes(isRepeat: false, shownFor: .now - jobCardShownAt) else { return }
+    if action == .clear || action.isAnswer { closeJob() }
+    onJobAction?(id, action)
+  }
+
+  /// Whether the event being handled is the owner's own fresh click on an overlay panel.
+  private static func ownersClick() -> Bool {
+    guard let event = NSApp.currentEvent, event.window is OverlayPanel else { return false }
+    return ConfirmPanel.isClick(event.type, age: ProcessInfo.processInfo.systemUptime - event.timestamp)
+      && RealInput.isReal(event)
+  }
+
+  /// The owner clicked somewhere else: an open task card closes. Sosia's own clicks leave it.
+  private func clickedElsewhere(_ event: NSEvent) {
+    guard model.openJob != nil, let screen = activeScreen, RealInput.isReal(event) else { return }
+    let inside = model.hitRects(in: islandFrame(on: screen)).contains { $0.contains(NSEvent.mouseLocation) }
+    if !inside { closeJob() }
+  }
+
+  // MARK: - The checklist
 
   /// Shows the task's checklist on the island and in the transcript box, or takes it away with nil (plan 17).
   public func setPlan(_ list: TaskList?) {
@@ -1015,7 +1092,8 @@ public final class Overlay {
       height: frame.height + margin.top + margin.bottom)
   }
 
-  /// Follows the pointer so the island's panel takes clicks only over the island and its card. A panel that takes
+  /// Follows the pointer so the island's panel takes clicks only over the island, its card and the tasks beside it,
+  /// and watches for clicks elsewhere, which close a task card. A panel that takes
   /// mouse events takes them over its whole frame, transparent or not, so it switches as the pointer comes and goes
   /// (plan 22's review). The handlers run on the main thread.
   private func watchPointer() {
@@ -1035,7 +1113,18 @@ public final class Overlay {
     {
       pointerMonitors.append(local)
     }
+    watchClicksElsewhere()
     pointerMoved()
+  }
+
+  /// Clicks in other apps close an open task card (plan 29). The monitor goes with the pointer's.
+  private func watchClicksElsewhere() {
+    if let clicks = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown],
+      handler: { [weak self] event in MainActor.assumeIsolated { self?.clickedElsewhere(event) } })
+    {
+      pointerMonitors.append(clicks)
+    }
   }
 
   private func stopWatchingPointer() {
@@ -1050,11 +1139,13 @@ public final class Overlay {
   /// none of Sosia's own clicks, aimed at the app under a note, can land on it (plan 24).
   private func pointerMoved(_ event: NSEvent? = nil) {
     let mouse = NSEvent.mouseLocation
+    let ours = event?.cgEvent.map(SyntheticMarker.isOurs)
     if let island, let screen = activeScreen {
-      let over = model.hitRects(in: islandFrame(on: screen)).contains { $0.contains(mouse) }
+      // Sosia's own pointer passes over the task icons and card, so a step's click lands in the app beneath them.
+      let rects = model.hitRects(in: islandFrame(on: screen), withJobs: ours != true)
+      let over = rects.contains { $0.contains(mouse) }
       if island.ignoresMouseEvents == over { island.ignoresMouseEvents = !over }
     }
-    let ours = event?.cgEvent.map(SyntheticMarker.isOurs)
     let notesOpen = isAwake && ours != true && (model.phase == .listening || model.phase == .idle)
     for panel in notePanels.values {
       panel.setOpen(notesOpen && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
@@ -1063,6 +1154,7 @@ public final class Overlay {
 
   private func placeIsland(on screen: NSScreen) {
     activeScreenFrame = screen.frame
+    model.screenWidth = screen.frame.width
     if island == nil {
       let panel = OverlayPanel(frame: panelFrame(on: screen), interactive: true)
       panel.contentView = FirstMouseHostingView(rootView: IslandView(model: model, orb: orbSurface))

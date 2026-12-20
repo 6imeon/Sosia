@@ -20,6 +20,12 @@ nonisolated enum TalkWords {
     + "Answer questions in one to three short sentences, with no markdown. If you need the user to choose, ask one "
     + "short question.</voice>"
 
+  /// The owner clicked an answer on a task's card (plan 29). The answer and title came from the model, so they are
+  /// quoted.
+  static func choseAnswer(task: String, title: String, answer: String) -> String {
+    "On the card for task \(task) (“\(title)”), the user clicked the answer “\(answer)”."
+  }
+
   /// On words the user says while Sosia works on a task, read at the next tool boundary (plan 17).
   static let steerNote =
     "The user said this while you were working on the task. If it changes the task, change your plan and carry on; "

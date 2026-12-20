@@ -20,6 +20,8 @@ struct ToolKit {
   let screenDetails: ScreenDetails
   /// Waits while the owner does a step Sosia showed (plan 26).
   let ownerTurn: OwnerTurn
+  /// The tasks beside the island (plan 29).
+  let jobs: JobDesk
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets.
@@ -44,6 +46,10 @@ struct ToolKit {
         let fence = setting.current
         overlay?.setFence(tag: fence?.tag(in: displays), screen: fence?.display(in: displays)?.frame)
       }
+    }
+    let jobs = JobDesk { [weak overlay] desk in
+      // Read here, not when the change was made, so changes that race show the latest one.
+      Task { @MainActor in overlay?.setJobs(desk.current.jobs.map(\.card)) }
     }
     let ax = AXService()
     let stop = StopController()
@@ -103,13 +109,14 @@ struct ToolKit {
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
         approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn, fence: fence,
-        screenDetails: screenDetails))
+        screenDetails: screenDetails, jobs: jobs))
     self.ownerTurn = ownerTurn
     self.gate = gate
     self.pace = pace
     self.approvals = approvals
     self.fence = fence
     self.screenDetails = screenDetails
+    self.jobs = jobs
     warmer = AppWarmer(snapshotter: snapshotter)
     self.stop = stop
     self.heard = heard

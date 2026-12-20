@@ -197,6 +197,54 @@ final class Rig {
 
 @Suite(.timeLimit(.minutes(1)))
 struct ConversationTests {
+  @Test func aClickedAnswerIsATurnButNotWordsTheUserSaid() async {
+    let heard = SpokenWords()
+    let rig = Rig(heard: heard, script: FakeBrain.replying("Carrying on."))
+    await rig.conversation.wake()
+    await rig.conversation.chose("On the card for task t1, the user clicked the answer “Plain CSS”.")
+    await rig.until("the brain to get it") { !rig.brain.inputs.isEmpty }
+    #expect(rig.brain.inputs.first?.text.contains("Plain CSS") == true)
+    // Approvals and the screen limit read the owner's own words: a click's words came from the model.
+    #expect(heard.all.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    await rig.close()
+  }
+
+  @Test func aClickedTurnMovesSpokenWordsOnLikeAnyTurn() async {
+    let heard = SpokenWords()
+    heard.add("send the report")
+    heard.add("thanks")
+    let rig = Rig(heard: heard, script: FakeBrain.replying("OK."))
+    await rig.conversation.wake()
+    await rig.conversation.chose("On the card for task t1, the user clicked the answer “Yes”.")
+    await rig.until("the brain to get it") { !rig.brain.inputs.isEmpty }
+    // "send the report" was two turns ago: "Ask when risky" no longer reads it.
+    #expect(!heard.recent.contains("send"))
+    await rig.close()
+  }
+
+  @Test func aClickedAnswerWhileAStepWaitsForReturnIsDropped() async {
+    let rig = Rig(script: FakeBrain.replying("OK."))
+    await rig.conversation.wake()
+    await rig.conversation.confirm(pending: "Send the email")
+    await rig.conversation.chose("On the card for task t1, the user clicked the answer “Yes”.")
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(rig.brain.inputs.isEmpty)
+    #expect(rig.brain.steers.isEmpty)
+    await rig.close()
+  }
+
+  @Test func aClickedAnswerMidTaskSteersIt() async {
+    let heard = SpokenWords()
+    let rig = Rig(heard: heard, gate: SteeringTests.quickGate(), script: SteeringTests.task)
+    await SteeringTests.working(rig)
+    await rig.conversation.chose("On the card for task t1, the user clicked the answer “Yes”.")
+    await rig.until("the steer") { !rig.brain.steers.isEmpty }
+    #expect(rig.brain.steers.first?.text.contains("“Yes”") == true)
+    #expect(rig.brain.inputs.count == 1)
+    #expect(!heard.all.contains("“Yes”"))
+    await rig.close()
+  }
+
   @Test func aTurnGoesFromHearingToSpeakingAndBack() async {
     let rig = Rig(script: FakeBrain.replying("It's ", "noon."))
     await rig.conversation.wake()

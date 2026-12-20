@@ -97,6 +97,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var screenDetails = ScreenDetails()
     /// The display the pointer is on, for "you're here". Tests give their own.
     var here: @Sendable () -> CGPoint? = { ScreenDetails.pointer() }
+    /// The tasks beside the island (plan 29).
+    var jobs = JobDesk()
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -109,9 +111,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   ]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
   /// checklist and the pace. The reply mode is saved, so it waits for the turn like a step.
-  static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
+  static let readOnly = looks.union(marks).union(["plan", "pace", "task", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
-  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies", waitTool]
+  static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies", "task", waitTool]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   private struct State {
@@ -242,6 +244,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "wait_for_user": return try await waitForUser(args)
       case "diagram": return try await diagram(args)
       case "screens": return try await screens(args)
+      case "task": return try task(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
@@ -299,6 +302,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "ask_confirm": return "Waiting for you"
     case "plan": return "Planning"
     case "pace": return "Changing pace"
+    case "task": return "Updating tasks"
     case "replies": return args["mode"]?.string.flatMap(ReplyMode.init(rawValue:))?.stepSummary ?? "Changing replies"
     default: return call.name
     }
@@ -1520,6 +1524,62 @@ nonisolated final class SosiaToolHost: ToolHost {
     return "opened on display \(display.number)"
   }
 
+  // MARK: - Tasks (plan 29)
+
+  /// Starts, updates, finishes or stops a task: a long piece of work in another app, shown as an icon beside the
+  /// island. It changes nothing in any app. A task needs the user only with a question.
+  private func task(_ args: ToolArgs) throws -> ToolResult {
+    let action = try args.required("action", of: JobToolAction.self)
+    let jobs = parts.jobs
+    do {
+      switch action {
+      case .start:
+        // After Stop no new task starts: a start racing Stop would hold the next session awake.
+        if let halt = parts.stop.halted { return .notDone(halt.words) }
+        let title = try args.requiredString("title")
+        let app = try args.requiredString("app")
+        let found = parts.hands?.launcher.find(app)
+        let bundleID = found.flatMap { Bundle(url: $0)?.bundleIdentifier }
+        let name = Apps.running(named: app)?.name ?? found.map { $0.deletingPathExtension().lastPathComponent } ?? app
+        let job = try jobs.change { board throws(JobBoard.Failure) in
+          try board.start(title: title, app: name, bundleID: bundleID, startedBy: parts.recentWords())
+        }
+        return .text("ok: task \(job.name) started: “\(job.title)” in \(job.app). Keep its step current with update.")
+      case .update:
+        let name = try args.requiredString("id")
+        let state = try args.choice("state", of: JobToolState.self).flatMap { Job.State(rawValue: $0.rawValue) }
+        let step = try args.string("step")
+        let question = try args.string("question")
+        let answers = try args.strings("answers") ?? []
+        let job = try jobs.change { board throws(JobBoard.Failure) in
+          try board.update(name, step: step, state: state, question: question, answers: answers)
+        }
+        if job.state == .needsYou {
+          // With replies on screen the card opens by itself, so the reply needn't show the question again.
+          let say =
+            parts.replies.current == .onScreen
+            ? "Its card opens by itself, so don't repeat the question in your reply"
+            : "Say it once in your reply"
+          return .text(
+            "ok: task \(job.name) needs the user; its card shows the question. \(say); a click on an answer comes to "
+              + "you as their choice.")
+        }
+        return .text("ok: task \(job.name) \(job.state.words)")
+      case .done:
+        let name = try args.requiredString("id")
+        let step = try args.string("step")
+        let job = try jobs.change { board throws(JobBoard.Failure) in try board.finish(name, step: step) }
+        return .text("ok: task \(job.name) is done; its icon ticks, then leaves")
+      case .stop:
+        let name = try args.requiredString("id")
+        let job = try jobs.change { board throws(JobBoard.Failure) in try board.stop(name) }
+        return .text("ok: task \(job.name) stopped")
+      }
+    } catch let failure as JobBoard.Failure {
+      throw Failure(failure.words)
+    }
+  }
+
   // MARK: - The gate
 
   /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
@@ -1690,7 +1750,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     if left != nil { Task { await showPlan() } }
     let notes = [
       left?.carriedNote, Self.approvalsNote(parts.approvals.current), screenLine(),
-      parts.notes.turnLine(displays: parts.displays()),
+      parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line,
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")

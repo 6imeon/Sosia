@@ -12,13 +12,14 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentyFourToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentyFiveToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
         "clear_marks",
-        "media", "transcript", "plan", "pace", "wait_for_user", "replies", "diagram", "ask_confirm", "screenshot",
+        "media", "transcript", "plan", "task", "pace", "wait_for_user", "replies", "diagram", "ask_confirm",
+        "screenshot",
         "click", "type",
         "key",
         "scroll",
@@ -158,7 +159,7 @@ final class HostRig {
     notes: NotesShown = NotesShown(), canWatch: Bool = true,
     displays: [DisplayInfo] = [DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))],
     fence: ScreenFenceSetting = ScreenFenceSetting(), screenDetails: ScreenDetails = ScreenDetails(),
-    here: CGPoint? = nil
+    here: CGPoint? = nil, jobs: JobDesk = JobDesk()
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -213,7 +214,7 @@ final class HostRig {
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
         recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
-        displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }))
+        displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

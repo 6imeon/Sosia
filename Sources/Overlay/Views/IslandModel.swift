@@ -55,8 +55,19 @@ final class IslandModel {
   /// Replies are shown, not spoken: the island is the orb, Mute and Stop, and its words go in a card under it
   /// (plan 22).
   var quiet = false
+  /// The width of the screen the island is on, so a task card stays on it.
+  var screenWidth: CGFloat = .infinity
+
+  /// The tasks beside the island (plan 29), the one whose card is open, and their apps' icons by bundle ID.
+  var jobs: [JobCard] = []
+  var openJob: Int?
+  var jobIcons: [String: NSImage] = [:]
 
   var onStop: () -> Void = {}
+  /// A click on a task's icon (toggles its card), on its card's close, or on one of its buttons.
+  var onJobIcon: (Int) -> Void = { _ in }
+  var onJobClose: () -> Void = {}
+  var onJobAction: (Int, JobAction) -> Void = { _, _ in }
   var onMute: () -> Void = {}
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
@@ -98,24 +109,63 @@ final class IslandModel {
   /// The card's size, when it shows.
   var cardSize: CGSize? { card.map { IslandMetrics.card($0.text, question: $0.isQuestion) } }
 
-  /// The island and its card together, as placed on the screen: the card hangs under the island, both centred.
-  var groupSize: CGSize {
+  /// The island and its card together: the card hangs under the island, both centred.
+  private var baseSize: CGSize {
     guard let cardSize else { return CGSize(width: width, height: height) }
     return CGSize(
       width: max(width, cardSize.width), height: height + Tokens.Island.cardGap + cardSize.height)
   }
 
-  /// What can take a click inside the group's frame on screen (AppKit, origin bottom left): the island, and the card
-  /// under it. The space round them lets clicks through (plan 22's review).
-  func hitRects(in group: CGRect) -> [CGRect] {
+  /// The middle of the island's row, from its top: where the task icons line up.
+  var rowMiddle: CGFloat {
+    showsPill
+      ? Tokens.Island.padding.top + Tokens.Island.orbCell + Tokens.Pill.gap + Tokens.Pill.height / 2
+      : Tokens.Island.padding.top + Tokens.Island.rowHeight / 2
+  }
+
+  /// Where the task icons and the open card go (plan 29): beside the island, or beside the pill when speech is off.
+  var jobLayout: JobLayout {
+    JobLayout.make(
+      jobs: jobs, open: openJob, small: showsPill, island: width, row: rowMiddle, clear: baseSize,
+      screenHalf: screenWidth / 2)
+  }
+
+  /// The island, its card and the tasks beside it, as placed on the screen: the island stays in the middle, so
+  /// the group grows the same on both sides.
+  var groupSize: CGSize {
+    let base = baseSize
+    guard !jobs.isEmpty else { return base }
+    let reach = jobLayout.reach
+    return CGSize(width: max(base.width, 2 * reach.width), height: max(base.height, reach.height))
+  }
+
+  /// What can take a click inside the group's frame on screen (AppKit, origin bottom left): the island, the card
+  /// under it, the task icons and the open task card. The space round them lets clicks through (plan 22's review).
+  /// `withJobs` false leaves the task icons and card out, for Sosia's own pointer.
+  func hitRects(in group: CGRect, withJobs: Bool = true) -> [CGRect] {
     var island = CGRect(x: group.midX - width / 2, y: group.maxY - height, width: width, height: height)
     // With the pill, the orb above it lets clicks through.
     if showsPill { island.size.height = Tokens.Pill.height }
-    guard let cardSize else { return [island] }
-    let card = CGRect(
-      x: group.midX - cardSize.width / 2, y: island.minY - Tokens.Island.cardGap - cardSize.height,
-      width: cardSize.width, height: cardSize.height)
-    return [island, card]
+    var rects = [island]
+    if let cardSize {
+      rects.append(
+        CGRect(
+          x: group.midX - cardSize.width / 2, y: island.minY - Tokens.Island.cardGap - cardSize.height,
+          width: cardSize.width, height: cardSize.height))
+    }
+    guard withJobs, !jobs.isEmpty else { return rects }
+    let layout = jobLayout
+    // From the group's top middle, y down, to AppKit.
+    func onScreen(_ rect: CGRect) -> CGRect {
+      CGRect(x: group.midX + rect.minX, y: group.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+    for spot in layout.spots {
+      let outer = layout.outer
+      rects.append(
+        onScreen(CGRect(x: spot.centre.x - outer / 2, y: spot.centre.y - outer / 2, width: outer, height: outer)))
+    }
+    if let card = layout.card { rects.append(onScreen(card)) }
+    return rects
   }
 }
 

@@ -253,6 +253,23 @@ actor Conversation {
     showNotice(text)
   }
 
+  /// The owner clicked an answer on a task's card (plan 29): `text` says which, for the brain. It steers a task under
+  /// way, or starts a turn. A click is the owner's choice, but its words came from the model, so they don't count as
+  /// words the owner said: no approval or screen limit is changed by them. While a step waits for Return, it is
+  /// dropped, as speech is.
+  func chose(_ text: String) async {
+    guard awake, confirming == nil else { return }
+    if steerable, await steer(text, said: false) { return }
+    await startTurn(text, timing: TurnTiming(speechEnd: .now), said: false)
+  }
+
+  /// Open tasks stopped holding Sosia awake, or held it through an idle wait (plan 29): with nothing else under way,
+  /// the idle timer starts again, so Sosia sleeps once no task holds it.
+  func tasksSettled() {
+    guard awake, !replyActive, !userSpeaking else { return }
+    startIdle()
+  }
+
   /// A step is waiting for Return or Esc (`summary`), or no longer is (nil). A new question is said once: the
   /// answer is a key, never a word.
   func confirm(pending summary: String?) async {
@@ -415,7 +432,8 @@ actor Conversation {
 
   // MARK: - Turns
 
-  private func startTurn(_ text: String, timing turnTiming: TurnTiming) async {
+  /// `said`: the owner spoke the words, so they count as theirs for approvals (SPEC §11).
+  private func startTurn(_ text: String, timing turnTiming: TurnTiming, said: Bool = true) async {
     // A turn while a reply is under way supersedes it, as talking over it would.
     await cutReply(.superseded)
     pace.turnStarted()
@@ -429,7 +447,8 @@ actor Conversation {
     questionAnswering = nil
     let recap = transcript.recap
     transcript.user(text)
-    heard.add(text)
+    // A turn the owner didn't speak still moves the "last two turns" window on, so spoken words age out as usual.
+    heard.add(said ? text : "")
     let reply = await speaker.beginReply()
     guard mine == turns, awake else { return }
     self.reply = reply
@@ -481,7 +500,7 @@ actor Conversation {
 
   /// Sends the user's words to the brain for its next tool boundary, without stopping the turn. Returns false if
   /// the turn ended meanwhile: the words then start a new one.
-  private func steer(_ text: String) async -> Bool {
+  private func steer(_ text: String, said: Bool = true) async -> Bool {
     let mine = turns
     let note = [replies.current.note, TalkWords.steerNote, cutOffNote].compactMap { $0 }.joined(separator: "\n")
     // A takeover's pause isn't lifted here: a step on its way stays checked against it (SPEC §11). The user's next
@@ -492,7 +511,7 @@ actor Conversation {
     cutOffNote = nil
     narration.steered()
     transcript.user(text)
-    heard.add(text, newTurn: false)
+    if said { heard.add(text, newTurn: false) }
     // The turn stands: its waiting tools go on, and a reply held while the user spoke goes on too.
     gate.speechCameToNothing()
     quietSince = .now

@@ -2,6 +2,7 @@ import AXKit
 import AppKit
 import AudioIO
 import Brain
+import Hands
 import Listener
 import Overlay
 import Safety
@@ -82,6 +83,59 @@ final class Talk {
     screensObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
+    overlay.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
+  }
+
+  // MARK: - Tasks (plan 29)
+
+  /// Open tasks keep Sosia awake for a while: an idle session doesn't sleep while one changed in the last ten
+  /// minutes, as sleeping ends them.
+  var tasksHoldAwake: Bool { tools.jobs.current.holdsAwake() }
+
+  /// The idle timer fired while tasks held Sosia awake: it runs again, so Sosia sleeps once they stop holding.
+  func idleAgain() {
+    let conversation = conversation
+    Task { await conversation.tasksSettled() }
+  }
+
+  private let launcher = AppLauncher()
+
+  /// The owner clicked a button on a task's card. Show brings its app to the front; Stop ends that task, and halts
+  /// the step under way if the task was working, as its work runs in Sosia's turn (plan 29); Clear takes it off; an
+  /// answer the task still offers goes to the brain as the owner's choice.
+  private func jobClicked(_ id: Int, _ action: JobAction) {
+    let jobs = tools.jobs
+    guard let job = jobs.current.jobs.first(where: { $0.id == id }) else { return }
+    switch action {
+    case .show:
+      let url =
+        job.bundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+        ?? launcher.find(job.app)
+      guard let url else { return }
+      let launcher = launcher
+      Task {
+        do { _ = try await launcher.open(app: url) } catch { Self.log.error("show: the task's app didn't open") }
+      }
+    case .stop:
+      let wasWorking = job.state == .working
+      _ = try? jobs.change { board throws(JobBoard.Failure) in try board.stop(job.name) }
+      if wasWorking { tools.host.halt() }
+      settleIfIdle()
+    case .clear:
+      jobs.remove(id)
+    case .answer(let answer):
+      guard job.offers(answer) else { return }
+      let conversation = conversation
+      let words = TalkWords.choseAnswer(task: job.name, title: job.title, answer: answer)
+      Task { await conversation.chose(words) }
+    }
+  }
+
+  /// When no task is open any more, the idle timer may run again.
+  private func settleIfIdle() {
+    guard !tasksHoldAwake else { return }
+    let conversation = conversation
+    Task { await conversation.tasksSettled() }
   }
 
   /// Watches for screens coming and going (plan 28).
@@ -230,8 +284,10 @@ final class Talk {
   func sleep() {
     wanted = false
     muted = false
-    // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11).
+    // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). The session's tasks end with
+    // it, so none comes back stale on the next wake.
     tools.host.halt()
+    tools.jobs.clear()
     tools.pace.reset(to: store.settings.pace)
     resetFence()
     tools.watcher.stop()

@@ -16,18 +16,21 @@ struct IslandView: View {
     // The mockup's curves: opacity eases out over 300 ms, the scale and lift take the 520 ms drawer, from the
     // centre. With Reduce Motion the island only fades. The animation nearest a modifier wins, so opacity's comes
     // first.
-    VStack(spacing: Tokens.Island.cardGap) {
-      island
-        .frame(width: model.width)
-        .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
-      if let card = model.card, let size = model.cardSize {
-        // Drops in from under the island as it fades in; with Reduce Motion it only fades.
-        cardView(card, size: size)
-          .transition(
-            .opacity.combined(with: .offset(y: motion ? -6 : 0)).animation(Curves.easeOut(Tokens.Time.captionFade)))
+    ZStack(alignment: .top) {
+      VStack(spacing: Tokens.Island.cardGap) {
+        island
+          .frame(width: model.width)
+          .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
+        if let card = model.card, let size = model.cardSize {
+          // Drops in from under the island as it fades in; with Reduce Motion it only fades.
+          cardView(card, size: size)
+            .transition(
+              .opacity.combined(with: .offset(y: motion ? -6 : 0)).animation(Curves.easeOut(Tokens.Time.captionFade)))
+        }
       }
+      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.card)
+      if !model.jobs.isEmpty { jobsLayer(motion: motion) }
     }
-    .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.card)
     .opacity(model.shown ? 1 : 0)
     .animation(Curves.easeOut(Tokens.Time.fade), value: model.shown)
     .scaleEffect(model.shown || !motion ? 1 : Tokens.Island.hiddenScale)
@@ -41,6 +44,40 @@ struct IslandView: View {
   }
 
   private var wide: Bool { model.wide }
+
+  /// The task icons either side of the island, and the open task's card under its icon (plan 29). Placed from the
+  /// group's top middle, so the island stays where it is.
+  private func jobsLayer(motion: Bool) -> some View {
+    let layout = model.jobLayout
+    let size = model.groupSize
+    return ZStack(alignment: .top) {
+      ForEach(model.jobs) { job in
+        if let spot = layout.spots.first(where: { $0.id == job.id }) {
+          JobIconView(
+            job: job, size: layout.size, icon: job.bundleID.flatMap { model.jobIcons[$0] }, theme: theme,
+            motion: motion, open: model.openJob == job.id
+          ) { model.onJobIcon(job.id) }
+          .offset(x: spot.centre.x, y: spot.centre.y - layout.outer / 2)
+          .transition(.scale(scale: motion ? 0.01 : 1).combined(with: .opacity))
+        }
+      }
+      if let open = model.openJob, let job = model.jobs.first(where: { $0.id == open }), let card = layout.card,
+        let spot = layout.spots.first(where: { $0.id == open })
+      {
+        JobCardView(
+          job: job, theme: theme, glass: AnyView(glass(radius: Tokens.Job.cardRadius)),
+          caretX: spot.centre.x - card.minX, close: model.onJobClose
+        ) { model.onJobAction(open, $0) }
+        .frame(width: card.width, height: card.height, alignment: .top)
+        .offset(x: card.midX, y: card.minY)
+        .transition(.opacity.combined(with: .offset(y: motion ? -6 : 0)))
+      }
+    }
+    .frame(width: size.width, height: size.height, alignment: .top)
+    .animation(Curves.easeOut(Tokens.Job.leaveFade), value: model.jobs)
+    .animation(Curves.easeOut(Tokens.Time.captionFade), value: model.openJob)
+    .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
+  }
   private var theme: Theme { model.theme }
 
   private var island: some View {

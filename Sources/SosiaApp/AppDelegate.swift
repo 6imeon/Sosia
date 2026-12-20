@@ -159,7 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .phase(let phase, let step): overlay.setPhase(phase, step: step)
     case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
     case .announce(let text): overlay.announce(text)
-    case .idle: session.sleep()
+    // Sleeping would end the open tasks (plan 29): Sosia stays awake while they hold it, for up to ten minutes after
+    // their last change, and checks again after the next idle wait.
+    case .idle: if talk.tasksHoldAwake { talk.idleAgain() } else { session.sleep() }
     }
   }
 

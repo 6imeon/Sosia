@@ -2,11 +2,11 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's twenty-four tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's twenty-five tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
 // docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
 // docs/research/text-replies.md; diagram from docs/research/live-diagrams.md; note and `doing` from
-// docs/research/screen-notes.md; screens from docs/research/long-tasks.md). Every coordinate is in model
+// docs/research/screen-notes.md; screens and task from docs/research/long-tasks.md). Every coordinate is in model
 // space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
@@ -283,6 +283,33 @@ nonisolated enum ToolSchemas {
         ],
         "clear": ["type": "boolean"],
       ])),
+    ToolSpec(
+      name: "task",
+      description:
+        "A long piece of work that goes on in another app after this step, such as a coding agent, an export or a render, shown to the user as the app's icon beside the island. start (title, app) when the user asks for one; update (id, step, state) as it moves on: working, waiting_on_app, or needs_you with the question they must answer and up to four short answers for its card; done (id, step: how it ended); stop (id). The turn note lists open tasks, so answer \"how's it going?\" from it without looking. Never wait or look just to watch a task.",
+      inputSchema: object(
+        [
+          "action": oneOf(JobToolAction.self),
+          "title": [
+            "type": "string", "maxLength": .number(Double(JobBoard.titleLimit)),
+            "description": "start: a few words, such as Build the landing page",
+          ],
+          "app": ["type": "string", "description": "start: the app it runs in, by name"],
+          "id": ["type": "string", "pattern": "^[tT]?[0-9]+$", "description": "The task, such as t1"],
+          "step": [
+            "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
+            "description": "What it is doing now, or how it ended",
+          ],
+          "state": oneOf(JobToolState.self),
+          "question": [
+            "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
+            "description": "needs_you: what the user must answer",
+          ],
+          "answers": [
+            "type": "array", "maxItems": .number(Double(JobBoard.answerLimit)),
+            "items": ["type": "string", "maxLength": .number(Double(JobBoard.answerLength))],
+          ],
+        ], required: ["action"])),
     ToolSpec(
       name: "pace",
       description:
