@@ -146,8 +146,8 @@ nonisolated final class JobRunner: Sendable {
     for session in sessions { await session.end() }
   }
 
-  /// A session ended. Only that session leaves: after sleep, ids start again, so a new task may have its id. A
-  /// research that ends, however it ends, wakes the task that asked for it (plan 32).
+  /// A session ended. Only that session leaves: once a sleep forgets the board, ids start again, so a new task may
+  /// have its id. A research that ends, however it ends, wakes the task that asked for it (plan 32).
   private func left(_ session: JobSession) {
     state.withLock { state in
       guard state.sessions[session.spec.id] === session else { return }
@@ -173,7 +173,8 @@ nonisolated final class TaskPauses: Sendable {
 
   func add(_ id: Int, _ stop: StopController) { stops.withLock { $0[id] = stop } }
 
-  /// Removes a task's controller, only if it is still that one: a new task may have its id after sleep.
+  /// Removes a task's controller, only if it is still that one: a new task may have its id once a sleep forgets the
+  /// board.
   func remove(_ id: Int, _ stop: StopController) {
     stops.withLock { stops in
       guard stops[id] === stop else { return }

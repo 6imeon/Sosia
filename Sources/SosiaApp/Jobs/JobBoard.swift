@@ -191,6 +191,24 @@ nonisolated struct JobBoard: Sendable, Equatable {
     return try update(name, state: .stopped, now: now)
   }
 
+  /// The step a task shows once sleep stopped it before it had one (plan 36).
+  static let sleptStep = "Stopped when Sosia slept"
+
+  /// Sosia went to sleep remembering the conversation (plan 36): every open task is stopped, and stays on the board
+  /// so the next wake shows it. Its last step stays, as how far it got. Returns their names, in board order.
+  mutating func stopForSleep(now: ContinuousClock.Instant = .now) -> [String] {
+    var names: [String] = []
+    for index in jobs.indices where jobs[index].state.isOpen {
+      jobs[index].state = .stopped
+      if jobs[index].step == nil { jobs[index].step = Self.sleptStep }
+      jobs[index].question = nil
+      jobs[index].answers = []
+      jobs[index].changed = now
+      names.append(jobs[index].name)
+    }
+    return names
+  }
+
   /// How long open tasks hold off the idle sleep after their last change: a task the model never finishes can't keep
   /// the microphone on for ever.
   static let awakeHold: Duration = .seconds(600)

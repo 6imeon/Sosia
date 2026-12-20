@@ -296,7 +296,17 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
 
 - **One process per conversation.** At wake, start one unmodified `claude -p` with
   `--input-format stream-json --output-format stream-json --include-partial-messages`, and keep it running
-  for the whole conversation. Each recognised turn is written as one user frame. Text deltas go straight to the
+  for the whole conversation.
+- **A conversation lasts across sleep (plan 36).** Settings → Conversation sets how long: Off, 10 minutes,
+  1 hour (the default) or 8 hours.
+  - Sleep still halts everything first (§11), and background task sessions end. Their cards stay, marked stopped.
+  - A wake within the time carries on with the same process. Its first turn says how long Sosia slept, why, and
+    what sleeping stopped. Stopped work goes on only when the owner asks.
+  - The checklist, the mark count, the whiteboard and the screen text stay with the conversation.
+  - If the process was replaced meanwhile (a brain setting changed, or path B, which starts over at every sleep),
+    that turn carries the recap.
+  - When the time runs out asleep, all of it goes and the process starts over, warm. The next wake is a new
+    conversation. Each recognised turn is written as one user frame. Text deltas go straight to the
   `Speaker`.
 - **Only Sosia's tools.**
   - Claude Code's own tools are off: `--tools ""`, plus `--restricted` as a second fence.

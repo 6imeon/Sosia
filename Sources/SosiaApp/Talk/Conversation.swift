@@ -153,6 +153,17 @@ actor Conversation {
   /// Where the user cut in on the last reply, for the next turn.
   private var cutOffNote: String?
   private var transcript = Transcript()
+
+  /// The last sleep, while it kept the conversation (plan 36). The next wake turns it into `wakeNote`.
+  private var slept: SleepRecord?
+  /// What the first turn after a wake tells the model about the sleep (plan 36). It stays until the brain answers a
+  /// turn that carried it, so a turn replaced before the brain had it doesn't lose it.
+  private var wakeNote: String?
+  /// The brain was replaced while the conversation was kept: the next turn carries the recap (plan 36). It stays
+  /// as `wakeNote` does.
+  private var recapOwed = false
+  /// The turn that carries the wake note and the recap, until the brain answers it.
+  private var afterWakeTurn: Int?
   /// The last transcript line's id; each utterance and each reply takes the next.
   private var lineSerial = 0
   /// The line of what the user is saying now, and of the reply under way.
@@ -238,6 +249,13 @@ actor Conversation {
     notify(nil)
     publish()
     startIdle()
+    // Back within the time the conversation is kept (plan 36): the model hears about the sleep with the next turn,
+    // and the owner hears that the work that was stopped can go on.
+    if let slept {
+      self.slept = nil
+      wakeNote = TalkWords.afterSleep(slept)
+      if slept.stoppedAnything { showNotice(TalkWords.remembered) }
+    }
   }
 
   /// The microphone switched from listening for the name to the full voice (plan 35). A turn the listener had begun
@@ -257,11 +275,16 @@ actor Conversation {
   }
 
   /// Ends the session: Stop, Esc-Esc, the shortcut or idle. Speech stops at once and the brain is interrupted,
-  /// without asking the model (SPEC §11). Returns whether anything was said to the brain, so the caller knows the
-  /// conversation needs a fresh one.
+  /// without asking the model (SPEC §11).
+  ///
+  /// With `remember`, the conversation is kept for the next wake (plan 36). `why` and `stoppedTasks` go in the note
+  /// the model gets then. Without it, the next wake is a new conversation. Returns whether anything was said to the
+  /// brain, so the caller knows a forgotten conversation needs a fresh one.
   @discardableResult
-  func sleep() async -> Bool {
+  func sleep(remember: Bool = false, why: SleepReason = .other, stoppedTasks: [String] = []) async -> Bool {
     guard awake else { return false }
+    // Recorded before the first wait, so a quick wake meanwhile still finds it.
+    if remember { slept = SleepRecord(at: .now, why: why, stoppedTurn: replyActive, tasks: stoppedTasks) }
     awake = false
     userSpeaking = false
     idleTask?.cancel()
@@ -277,18 +300,48 @@ actor Conversation {
     await cutReply(.stopped)
     // A turn still waiting for the brain to stop belongs to this session, not the next.
     turns += 1
-    // The next wake is a new conversation (SPEC §7.2).
     let talked = transcript.recap != nil
-    cutOffNote = nil
     confirming = nil
+    // Words the owner said count for approvals only in the session they were said in (SPEC §11).
     heard.clear()
-    transcript = Transcript()
+    if remember {
+      // The transcript stays for the next wake (plan 36). The cut was the sleep, not the owner talking over Sosia:
+      // the wake note says what it stopped.
+      cutOffNote = nil
+    } else {
+      // The next wake is a new conversation (SPEC §7.2).
+      forgetConversation()
+    }
     finishUserLine("")
     replyLine = nil
     replyLineFrom = 0
     notify(nil)
     publish()
     return talked
+  }
+
+  /// The time the conversation is kept ran out asleep (plan 36): the next wake is a new conversation. Returns
+  /// whether there was anything to forget, so the caller knows the brain needs starting over.
+  @discardableResult
+  func forget() -> Bool {
+    guard !awake else { return false }
+    let had = transcript.recap != nil || slept != nil
+    forgetConversation()
+    return had
+  }
+
+  /// The brain was replaced while the conversation was kept (plan 36), so the next turn gives it the recap.
+  func oweRecap() {
+    recapOwed = transcript.recap != nil
+  }
+
+  private func forgetConversation() {
+    transcript = Transcript()
+    cutOffNote = nil
+    slept = nil
+    wakeNote = nil
+    recapOwed = false
+    afterWakeTurn = nil
   }
 
   /// Shows `text` on the island while awake, without saying it.
@@ -604,11 +657,14 @@ actor Conversation {
     // The turn note, with the front window's snapshot (plan 33): a newer turn or sleep meanwhile wins.
     let left = await onTurn()
     guard mine == turns, awake else { return }
-    let note = [replies.current.note, calling.current.note, cutOffNote, left].compactMap { $0 }
+    let recap = transcript.recap
+    // After a wake (plan 36): the recap if the brain was replaced, then what the sleep stopped.
+    let restarted = recapOwed ? recap.map(TalkWords.recapAfterSleep) : nil
+    let note = [restarted, wakeNote, replies.current.note, calling.current.note, cutOffNote, left].compactMap { $0 }
       .joined(separator: "\n")
     cutOffNote = nil
+    if wakeNote != nil || restarted != nil { afterWakeTurn = mine }
     questionAnswering = nil
-    let recap = transcript.recap
     transcript.user(text)
     // A turn the owner didn't speak still moves the "last two turns" window on, so spoken words age out as usual.
     heard.add(said ? text : "")
@@ -754,8 +810,23 @@ actor Conversation {
 
   // MARK: - The brain's events
 
+  /// The event shows the model read the turn: it said or did something, or finished. An interrupted or failed turn
+  /// may never have reached it.
+  private static func answered(_ event: BrainEvent) -> Bool {
+    switch event {
+    case .words, .toolStarted, .toolFinished, .done(.completed), .done(.refused): true
+    case .usage, .retrying, .done(.interrupted), .done(.failed): false
+    }
+  }
+
   private func brainSaid(_ event: BrainEvent, turn: Int) async {
     guard turn == turns, replyActive else { return }
+    // The brain answered the turn that carried the wake note and the recap (plan 36): they are delivered.
+    if afterWakeTurn == turn, Self.answered(event) {
+      afterWakeTurn = nil
+      wakeNote = nil
+      recapOwed = false
+    }
     let reply = self.reply
     switch event {
     case .words(let text):

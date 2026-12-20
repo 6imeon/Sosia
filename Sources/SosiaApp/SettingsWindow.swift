@@ -25,6 +25,7 @@ final class SettingsModel {
   private let showColour: (OrbColour) -> Void
   /// Hands the new approval choices to the tools at once.
   private let useApprovals: (Approvals) -> Void
+  private let useRemember: () -> Void
   /// Claude Code's hook (plan 31); nil hides its section.
   private let hookOffer: () -> HookOffer?
   /// Hands a new name or call by name to the talk loop at once (plan 35).
@@ -55,6 +56,16 @@ final class SettingsModel {
   /// The pace at each wake; saved now, used from the next wake or sleep.
   var pace: Pace {
     didSet { if pace != oldValue { store.settings.pace = pace } }
+  }
+
+  /// How long the conversation lasts after Sosia sleeps (plan 36): saved now. Asleep, a shorter time or Off applies
+  /// at once.
+  var remember: RememberAfterSleep {
+    didSet {
+      guard remember != oldValue else { return }
+      store.settings.remember = remember
+      useRemember()
+    }
   }
 
   /// Spoken or on-screen replies at each wake. The model's `replies` tool saves it too, so `refresh` reads it again.
@@ -143,11 +154,12 @@ final class SettingsModel {
     transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
-    calling useCalling: @escaping (Calling) -> Void = { _ in },
+    calling useCalling: @escaping (Calling) -> Void = { _ in }, remember useRemember: @escaping () -> Void = {},
     hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
   ) {
     self.store = store
     self.guides = guides
+    self.useRemember = useRemember
     self.keys = keys
     self.loginItem = loginItem
     self.checkPermission = checkPermission
@@ -165,6 +177,7 @@ final class SettingsModel {
     fast = settings.fast
     voice = settings.voiceChoice
     pace = settings.pace
+    remember = settings.remember
     replies = settings.replies
     orbColour = settings.orbColour
     approvals = settings.approvals
@@ -528,6 +541,17 @@ struct SettingsView: View {
           .font(.footnote).foregroundStyle(.secondary)
       }
 
+      Section("Conversation") {
+        Picker("Remember after sleep", selection: $model.remember) {
+          ForEach(RememberAfterSleep.allCases, id: \.self) { Text($0.name).tag($0) }
+        }
+        Text(
+          "Wake Sosia again within this time and it carries on where you left off. Anything under way still stops "
+            + "when it sleeps; say “carry on” to pick it up. Off starts a new conversation at every wake."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
+      }
+
       Section("Transcript") {
         Toggle(
           "Show what is said in a box under the island",
@@ -602,6 +626,7 @@ final class SettingsWindow {
   private let approvals: (Approvals) -> Void
   private let hookOffer: () -> HookOffer?
   private let calling: (Calling) -> Void
+  private let remember: () -> Void
   private let guides: AppGuides?
   private var window: NSWindow?
   private var model: SettingsModel?
@@ -610,10 +635,11 @@ final class SettingsWindow {
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
     transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
-    hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
+    remember: @escaping () -> Void = {}, hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
   ) {
     self.store = store
     self.calling = calling
+    self.remember = remember
     self.hookOffer = hookOffer
     self.guides = guides
     self.shortcut = shortcut
@@ -640,7 +666,7 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
-      approvals: approvals, calling: calling, hookOffer: hookOffer, guides: guides)
+      approvals: approvals, calling: calling, remember: remember, hookOffer: hookOffer, guides: guides)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

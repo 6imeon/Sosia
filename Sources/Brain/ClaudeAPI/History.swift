@@ -1,6 +1,8 @@
 import Foundation
 
-// The conversation on Path B (docs/research/claude-api-brain.md §5). Sosia owns it, and it lasts one wake.
+// The conversation on Path B (docs/research/claude-api-brain.md §5). Sosia owns it, and it lasts one wake: it isn't
+// trimmed, so the brain starts over at every sleep, and a conversation kept across sleep reaches the new one through
+// the recap (plan 36).
 // Append-only: on Opus 5.5 thinking blocks are bound to what came before them, so no message is ever edited or
 // removed, and every block goes back exactly as it came.
 

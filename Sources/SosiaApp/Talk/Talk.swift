@@ -43,6 +43,13 @@ final class Talk {
   var wakeByName: (() -> Void)?
   /// The user pressed Mute on the island: the listener hears nothing until they press it again or Sosia sleeps.
   private var muted = false
+  /// How Sosia is going to sleep, for the note the model gets on the next wake (plan 36). The app delegate sets it
+  /// just before each sleep; the sleep reads it and puts it back.
+  var sleepReason: SleepReason = .other
+  /// When Sosia last slept keeping the conversation, while it is still kept (plan 36).
+  private var keptSince: ContinuousClock.Instant?
+  /// Forgets the kept conversation once the time set in Settings runs out asleep (plan 36).
+  private var forgetTask: Task<Void, Never>?
   /// The voices' raw levels for the overlay: the microphone's and Sosia's own.
   let levels: () -> (mic: Float, playback: Float)
   private nonisolated static let log = Logger(subsystem: "app.sosia", category: "talk")
@@ -314,8 +321,23 @@ final class Talk {
       brainStale = true
       return
     }
-    let brain = brain
-    Task.detached { await brain.startOver() }
+    // A kept conversation (plan 36): the new brain gets the recap. One kept past its time goes now. In the serial
+    // queue, so the next wake's first turn goes to the new brain.
+    let (conversation, brain) = (conversation, brain)
+    if keptSince != nil {
+      if keptRemaining != nil {
+        run { await conversation.oweRecap() }
+      } else {
+        dropKept()
+        run { await conversation.forget() }
+      }
+    }
+    run { await brain.startOver() }
+  }
+
+  /// "Remember after sleep" changed (plan 36). Asleep, a shorter time or Off applies at once; a longer one waits.
+  func rememberChanged() {
+    forgetNow()
   }
 
   /// Mute on the island. Muted, the listener drops what it has heard and hears nothing more.
@@ -362,6 +384,9 @@ final class Talk {
   }
 
   func wake() {
+    // A conversation kept past its time (the timer didn't get to run, say with the Mac asleep) is forgotten first.
+    let expired = keptSince != nil && keptRemaining == nil
+    if expired { dropKept() } else { stopForgetTimer() }
     wanted = true
     let first = calledWith
     calledWith = nil
@@ -370,6 +395,8 @@ final class Talk {
     replies.reset(to: store.settings.replies)
     overlay.setQuiet(store.settings.replies == .onScreen)
     run { [self] in
+      // Before the guard, so a sleep meanwhile can't skip it.
+      if expired { await forgetAndStartOver() }
       // A sleep may have come while this waited its turn.
       guard wanted else { return }
       await conversation.wake()
@@ -401,9 +428,10 @@ final class Talk {
   }
 
   /// Stops speech and the brain at once, without waiting for a wake still under way (it may be asking for the
-  /// microphone), then turns the microphone off. A conversation that had turns, or whose settings changed, gets a
-  /// fresh, warm Claude for the next wake.
+  /// microphone), then turns the microphone off. The conversation is kept for the time set in Settings (plan 36);
+  /// otherwise one that had turns, or whose settings changed, gets a fresh, warm Claude for the next wake.
   func sleep() {
+    let wasAwake = wanted
     wanted = false
     muted = false
     calledWith = nil
@@ -414,20 +442,106 @@ final class Talk {
     tools.foreground.conductor(busy: false)
     let runner = tools.runner
     Task { await runner.endAll() }
-    tools.jobs.clear()
+    let why = sleepReason
+    sleepReason = .other
     tools.pace.reset(to: store.settings.pace)
     resetFence()
     tools.watcher.stop()
     tools.warmer.sleep()
     let host = tools.host
-    inToolsOrder { await host.sleep() }
+    // A wake that failed (no screen for the island) never woke the conversation: what is kept stays as it was, and
+    // its time still runs from the sleep before (plan 36).
+    guard wasAwake else {
+      let keeping = keptSince != nil
+      inToolsOrder { await host.sleep(keeping: keeping) }
+      run { [self] in await listenAsleep() }
+      return
+    }
+    // Kept for the time set in Settings (plan 36): open tasks stay on the board, stopped. Otherwise they go.
+    let keep = keptFor
+    var stoppedTasks: [String] = []
+    if keep != nil {
+      stoppedTasks = (try? tools.jobs.change { $0.stopForSleep() }) ?? []
+    } else {
+      tools.jobs.clear()
+    }
+    inToolsOrder { await host.sleep(keeping: keep != nil) }
     let (conversation, brain, stale) = (conversation, brain, brainStale)
     brainStale = false
-    Task {
-      if await conversation.sleep() || stale { Task.detached { await brain.startOver() } }
+    if let keep {
+      Task { await conversation.sleep(remember: true, why: why, stoppedTasks: stoppedTasks) }
+      // The same brain carries on at the next wake, unless a setting changed: then a new one gets the recap. Path
+      // B's history isn't trimmed, so it starts over at every sleep and gets the recap too. In the serial queue, so
+      // the next wake's first turn goes to the new brain.
+      if stale || store.settings.brain == .claudeAPI {
+        run {
+          await conversation.oweRecap()
+          await brain.startOver()
+        }
+      }
+      keptSince = .now
+      scheduleForget(after: keep)
+    } else {
+      Task {
+        if await conversation.sleep() || stale { Task.detached { await brain.startOver() } }
+      }
     }
     // Off, or listening for the name with call by name on (plan 35).
     run { [self] in await listenAsleep() }
+  }
+
+  /// How long a conversation is kept after sleep (plan 36), or nil when it isn't.
+  private var keptFor: Duration? { store.settings.remember.duration }
+
+  /// What is left of the time the conversation is kept, or nil when none is kept or the time has run out.
+  private var keptRemaining: Duration? {
+    guard let since = keptSince, let keep = keptFor else { return nil }
+    let left = keep - (.now - since)
+    return left > .zero ? left : nil
+  }
+
+  private func scheduleForget(after wait: Duration) {
+    forgetTask?.cancel()
+    forgetTask = Task { [weak self] in
+      // The continuous clock counts time the Mac is asleep, so this comes due on time across a closed lid.
+      try? await Task.sleep(for: wait)
+      guard !Task.isCancelled else { return }
+      self?.forgetNow()
+    }
+  }
+
+  /// The time set ran out asleep (plan 36): the board and the conversation go, and the brain starts over, warm for
+  /// the next wake, which is a new conversation. The owner may have changed the time since the sleep: a longer one
+  /// waits again.
+  private func forgetNow() {
+    guard !wanted, keptSince != nil else { return }
+    if let left = keptRemaining {
+      scheduleForget(after: left)
+      return
+    }
+    dropKept()
+    run { [self] in await forgetAndStartOver() }
+  }
+
+  private func stopForgetTimer() {
+    forgetTask?.cancel()
+    forgetTask = nil
+    keptSince = nil
+  }
+
+  /// No conversation is kept any more: the timer, the board and what the tools kept for it go.
+  private func dropKept() {
+    stopForgetTimer()
+    tools.jobs.clear()
+    let host = tools.host
+    inToolsOrder { host.forget() }
+  }
+
+  /// Forgets what the conversation kept and, if there was anything, starts the brain over. Awaited in the serial
+  /// queue, so the next wake's first turn goes to the new brain.
+  private func forgetAndStartOver() async {
+    guard await conversation.forget() else { return }
+    await brain.startOver()
   }
 
   /// The frame stream, and the tap that notices the user's own input (asked for on the first wake without it).

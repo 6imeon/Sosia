@@ -260,17 +260,35 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
-  /// Ends the session: everything Sosia changed or kept for it goes.
-  func sleep() async {
+  /// Ends the session: everything Sosia changed or kept for it goes. With `keeping` (plan 36), what a kept
+  /// conversation refers to stays for the next wake: the checklist (hidden until the model takes it up, as after a
+  /// cut turn), the mark count, so an id is never reused, the whiteboard diagram, and the screen text, so an
+  /// address seen before the sleep still counts as from the screen after it (SPEC §11). `forget` drops them.
+  func sleep(keeping: Bool = false) async {
     halt()
     wakes.withLock { $0 += 1 }
-    state.withLock { $0 = State() }
+    state.withLock { state in
+      var fresh = State()
+      if keeping {
+        fresh.lastMark = state.lastMark
+        fresh.plan = state.plan
+        fresh.planCarried = state.plan != nil
+        fresh.whiteboard = state.whiteboard
+        fresh.screenText = state.screenText
+      }
+      state = fresh
+    }
     parts.notes.clear()
     await showPlan()
     await parts.capture.stop()
     await parts.ax.reset()
     await parts.snapshotter.restoreTrees()
     await parts.screen.clearMarks()
+  }
+
+  /// The kept conversation was forgotten (plan 36): what `sleep(keeping:)` kept for it goes.
+  func forget() {
+    state.withLock { $0 = State() }
   }
 
   // MARK: - Calls

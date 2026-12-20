@@ -36,6 +36,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var name: String = CallName.standard
   /// Answer only when called by name, and wake by name while asleep (plan 35). Off unless the owner turns it on.
   var byName = false
+  /// How long the conversation lasts after Sosia sleeps (plan 36). A wake within it carries on.
+  var remember: RememberAfterSleep = .hour
 
   init() {}
 
@@ -60,7 +62,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
-    case screenFence, claudeHook, name, byName
+    case screenFence, claudeHook, name, byName, remember
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -91,6 +93,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // A saved name that is no longer valid is kept as it is; `Calling.matcher` listens for the standard one instead.
     name = (try? container.decodeIfPresent(String.self, forKey: .name)) ?? defaults.name
     byName = (try? container.decodeIfPresent(Bool.self, forKey: .byName)) ?? defaults.byName
+    // As with the pace, a length this build doesn't know falls back to the default.
+    remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
   }
 }
 

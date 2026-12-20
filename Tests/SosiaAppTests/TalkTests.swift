@@ -315,7 +315,8 @@ struct ConversationTests {
     rig.listen.yield(.speechStarted(atMs: 0))
     rig.listen.yield(.interrupted(atMs: 0))
     await rig.until("the interrupt") { rig.brain.interrupts == 1 }
-    #expect(rig.phases.last == .hearing)
+    // The phase comes through the update stream, which may lag the interrupt under load.
+    await rig.until("hearing") { rig.phases.last == .hearing }
     #expect(!rig.playback.isPlaying)
 
     rig.listen.yield(.turnEnded(atMs: 0, text: "Stop there", reason: .smartTurn))
@@ -575,6 +576,8 @@ struct ConversationTests {
     await rig.until("the slow words") { rig.voice.text == TalkWords.slow }
     rig.say("Second")
     await rig.until("the second turn") { rig.brain.inputs.count == 2 }
+    // The notice comes through the update stream, which may lag under load; then nothing more may come.
+    await rig.until("the warning") { rig.updates.contains(.notice(TalkWords.usageWarning(warning))) }
     try? await Task.sleep(for: .milliseconds(50))
     #expect(rig.voice.text == TalkWords.slow)
     #expect(rig.updates.filter { $0 == .notice(TalkWords.usageWarning(warning)) }.count == 1)

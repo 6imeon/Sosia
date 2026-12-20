@@ -52,6 +52,51 @@ nonisolated enum TalkWords {
     return "The user cut in. They heard your last reply up to: \"\(lead)\(tail)\". They didn't hear the rest."
   }
 
+  /// The island's line on a wake when the sleep stopped something and the conversation was kept (plan 36).
+  static let remembered = "I remember where we were. Say “carry on” to pick up."
+
+  /// The first turn after a wake within the time the conversation is kept (plan 36): how long Sosia slept, why, and
+  /// what sleeping stopped. Nothing ran meanwhile, so the model looks again and goes on only when asked.
+  static func afterSleep(_ record: SleepRecord, now: ContinuousClock.Instant = .now) -> String {
+    let reason: String =
+      switch record.why {
+      case .stop: ", after the owner stopped it"
+      case .shortcut: ", after the owner put it to sleep"
+      case .idle: ", after a quiet spell"
+      case .other: ""
+      }
+    var stopped: [String] = []
+    if record.stoppedTurn { stopped.append("stopped what you were doing") }
+    if !record.tasks.isEmpty {
+      stopped.append("stopped task" + (record.tasks.count == 1 ? " " : "s ") + record.tasks.joined(separator: ", "))
+    }
+    var words = "Sosia slept for \(span(now - record.at))\(reason), and has just been woken. "
+    if !stopped.isEmpty { words += "Sleeping " + listed(stopped) + ". " }
+    words += "Nothing ran while it slept, and the screen may have changed: look before you act."
+    if !stopped.isEmpty { words += " Go on with what was stopped only if the owner asks." }
+    return words
+  }
+
+  /// The recap, for a brain replaced while the conversation was kept (plan 36).
+  static func recapAfterSleep(_ recap: String) -> String {
+    "Claude was restarted while Sosia slept, so you don't have the conversation so far. It went like this:\n\(recap)"
+  }
+
+  /// "less than a minute", "about 4 minutes", "about 2 hours".
+  static func span(_ duration: Duration) -> String {
+    let minutes = Int((Double(duration.components.seconds) / 60).rounded())
+    if minutes < 1 { return "less than a minute" }
+    if minutes < 90 { return "about \(minutes) minute" + (minutes == 1 ? "" : "s") }
+    let hours = Int((Double(minutes) / 60).rounded())
+    return "about \(hours) hours"
+  }
+
+  /// "a", "a and b", "a, b and c".
+  private static func listed(_ items: [String]) -> String {
+    guard items.count > 1, let last = items.last else { return items.first ?? "" }
+    return items.dropLast().joined(separator: ", ") + " and " + last
+  }
+
   /// Said after 12 s of quiet while working, at most three times a turn. Built from the step's summary, never from
   /// a model call, as in Spark (Spark/docs/design/voice.md, "Words").
   static func progress(step: String?) -> String {

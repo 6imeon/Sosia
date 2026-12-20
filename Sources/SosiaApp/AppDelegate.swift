@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var transcriptItem: NSMenuItem?
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
-  private lazy var stopKeys = StopKeys { [weak self] in self?.session.sleep() }
+  private lazy var stopKeys = StopKeys { [weak self] in self?.sleep(.stop) }
   private lazy var talk = Talk(
     store: settingsStore, overlay: overlay, transcript: { [weak self] shown in self?.setTranscript(shown) })
   private lazy var settingsWindow = SettingsWindow(
@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     colour: { [weak self] colour in self?.setOrbColour(colour) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
+    remember: { [weak self] in self?.talk.rememberChanged() },
     hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard)
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before the menu bar orb is drawn, so it is drawn in the owner's colour.
     overlay.setOrbColour(settingsStore.settings.orbColour)
     buildStatusItem()
-    overlay.onStop = { [weak self] in self?.session.sleep() }
+    overlay.onStop = { [weak self] in self?.sleep(.stop) }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
     overlay.levelSource = talk.levels
     // Asleep with call by name on, the name wakes Sosia (plan 35).
@@ -115,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func registerWakeShortcut() {
     let combo = settingsStore.settings.wakeShortcut
     do {
-      try HotKeyCenter.shared.register(combo, id: Self.wakeHotKeyID) { [weak self] in self?.session.toggle() }
+      try HotKeyCenter.shared.register(combo, id: Self.wakeHotKeyID) { [weak self] in self?.toggle() }
     } catch {
       Log.keys.error("could not register the wake shortcut: \(String(describing: error), privacy: .public)")
       workingShortcut = nil
@@ -134,7 +135,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func toggleFromMenu() {
-    session.toggle()
+    toggle()
+  }
+
+  /// The shortcut or the menu: wakes, or sleeps.
+  private func toggle() {
+    if session.state == .awake { sleep(.shortcut) } else { session.wake() }
+  }
+
+  /// Every sleep goes through here, so the next wake can tell the model how Sosia went to sleep (plan 36).
+  private func sleep(_ why: SleepReason) {
+    talk.sleepReason = why
+    session.sleep()
   }
 
   private func updateWakeTitle() {
@@ -167,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .announce(let text): overlay.announce(text)
     // Sleeping would end the open tasks (plan 29): Sosia stays awake while they hold it, for up to ten minutes after
     // their last change, and checks again after the next idle wait.
-    case .idle: if talk.tasksHoldAwake { talk.idleAgain() } else { session.sleep() }
+    case .idle: if talk.tasksHoldAwake { talk.idleAgain() } else { sleep(.idle) }
     }
   }
 
@@ -176,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .awake:
       // No screen to show the island (and its Stop) on: don't stay awake without a visible Stop (SPEC §10).
       guard overlay.wake() else {
-        session.sleep()
+        sleep(.other)
         return
       }
       stopKeys.arm()
