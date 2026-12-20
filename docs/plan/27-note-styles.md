@@ -1,7 +1,7 @@
 # Plan 27: Note styles on request
 
 **Date:** 2026-12-20
-**Status:** done; owner checks by hand to come.
+**Status:** done.
 **Based on:** `docs/research/note-styles.md`, from the owner's check of plan 24: "it should be picked auto but if i
 ask it to change colour font style it should change it", and "any colour! stop putting limits".
 
@@ -73,8 +73,8 @@ written words or a drawing any colour, any installed font, bold or italic, and a
 - [x] SPEC §7 rows for `note`, `write`, `draw`, `change_marks` updated
 - [x] format, lint, `swift test` twice, `build-app.sh`
 - [x] Code review (`sosia-code-review`), fixes, commit and push
-- [ ] Owner checks by hand: "make that note yellow"; "use Georgia, bold"; "make it 40 point"; "back to normal";
-      written words in a hex colour
+- [x] Owner checks by hand: "make that note yellow"; "use Georgia, bold"; "make it 40 point"; "back to normal";
+      written words in a hex colour (20 December 2026: all five passed on the Claude Code brain)
 
 ## What changed from the plan, and why
 
