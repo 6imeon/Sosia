@@ -1,7 +1,7 @@
 # Plan 23: approval choices
 
 **Date:** 2026-12-19
-**Status:** done, except the owner's checks by hand.
+**Status:** done.
 **Based on:** `docs/research/approval-choices.md`.
 
 ## Goal
@@ -102,7 +102,8 @@ None added.
 - [x] SPEC §11 and CLAUDE.md wording
 - [x] `swift format`, lint, `swift test` twice, `build-app.sh`
 - [x] Code review (`sosia-code-review`), fixes, commit, push
-- [ ] Owner checks by hand: a message sent when asked; one not asked for asks; a delete; pay still asks
+- [x] Owner checks by hand: a message sent when asked; one not asked for asks; a delete; pay still asks
+      (20 December 2026: all four passed on the Claude Code brain)
 
 ## Code review — 2026-12-19, against fcc9815
 
