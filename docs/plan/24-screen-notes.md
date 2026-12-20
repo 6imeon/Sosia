@@ -1,7 +1,7 @@
 # Plan 24: screen notes and the status pill
 
 **Date:** 2026-12-19
-**Status:** done, except the owner's checks by hand.
+**Status:** done.
 **Based on:** `docs/research/screen-notes.md` (§1–9). The owner chose mockup D (an × on each note, and Sosia
 clears notes itself) and F2 (a small pill under the orb).
 
@@ -150,8 +150,9 @@ ask row.
 - [x] Tests: metrics, editor, busy map, placer, island pill, tool schema, `doing`, note args, turn note
 - [x] `swift format`, `scripts/lint.sh`, `swift test` twice, `scripts/build-app.sh`
 - [x] Code review (`sosia-code-review`), fixes, commit, push, roadmap row
-- [ ] Owner checks by hand: a note beside a game board; one in a page's margin; × closes it; Sosia removes a stale
-      one on the next question; the pill's words while it works
+- [x] Owner checks by hand: a note beside a game board; one in a page's margin; × closes it; Sosia removes a stale
+      one on the next question; the pill's words while it works (20 December 2026: all passed, after the busy map
+      and note-position fixes in e832d8a)
 
 ## What changed from the plan, and why
 
