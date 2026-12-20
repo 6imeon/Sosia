@@ -115,7 +115,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 ## Requirements
 
 - An Apple silicon Mac on macOS 26 or later.
-- Xcode 27 or later, or the matching Swift 6.4 toolchain.
+- Xcode 27 or later, or just the Command Line Tools with Swift 6.4. Without Xcode the app keeps a plain icon.
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
 - For Path B: a Claude API key.
 - About 700 MB of disk for the speech models.

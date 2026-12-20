@@ -27,6 +27,10 @@ prove the port equal.
   `8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043`.
 - `scripts/fetch-onnxruntime.sh` downloads it, checks the hash, and wraps the dylib and headers as
   `Vendor/onnxruntime.xcframework` (git-ignored). It is used as a SwiftPM `binaryTarget` (`OnnxRuntime`).
+  The script writes the xcframework's folder and `Info.plist` itself, laid out as
+  `xcodebuild -create-xcframework` writes them. `xcodebuild` comes only with Xcode, and a Mac with just the
+  Command Line Tools couldn't run the script. The output is the same, byte for byte, so speed is unchanged
+  (2026-12-20).
 - Fallback: 1.31.1, published 2026-10-26.
 - The app bundle gets the dylib in `Contents/Frameworks`, signed inside out. Library validation is off
   (plan 01).

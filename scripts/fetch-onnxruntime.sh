@@ -56,10 +56,44 @@ module onnxruntime {
 }
 EOF
 
+# The xcframework is written by hand, laid out as `xcodebuild -create-xcframework` lays it out: that tool comes
+# only with Xcode, and the Command Line Tools are enough for everything else.
 rm -rf "$out"
-mkdir -p "$root/Vendor"
-xcodebuild -create-xcframework -library "$work/lib/libonnxruntime.dylib" -headers "$work/Headers" -output "$out" \
-  >/dev/null
+mkdir -p "$out/macos-arm64"
+cp "$work/lib/libonnxruntime.dylib" "$out/macos-arm64/"
+cp -R "$work/Headers" "$out/macos-arm64/Headers"
+cat >"$out/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AvailableLibraries</key>
+	<array>
+		<dict>
+			<key>BinaryPath</key>
+			<string>libonnxruntime.dylib</string>
+			<key>HeadersPath</key>
+			<string>Headers</string>
+			<key>LibraryIdentifier</key>
+			<string>macos-arm64</string>
+			<key>LibraryPath</key>
+			<string>libonnxruntime.dylib</string>
+			<key>SupportedArchitectures</key>
+			<array>
+				<string>arm64</string>
+			</array>
+			<key>SupportedPlatform</key>
+			<string>macos</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key>
+	<string>XFWK</string>
+	<key>XCFrameworkFormatVersion</key>
+	<string>1.0</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$out/Info.plist" >/dev/null
 # The licence and notices travel with the library (MIT).
 mkdir -p "$root/Vendor/onnxruntime-licences"
 cp "$release/LICENSE" "$release/ThirdPartyNotices.txt" "$root/Vendor/onnxruntime-licences/"
