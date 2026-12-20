@@ -46,8 +46,9 @@ public struct Snapshotter: Sendable {
   }
 
   public func snapshot(of app: AppInfo, scope: SnapshotScope = .window) async throws(SnapshotError) -> UISnapshot {
-    guard AXIsProcessTrusted() else { throw .notTrusted }
+    // The exclusion list first: an excluded app is refused the same way with or without Accessibility.
     if let bundle = app.bundleID, excluded().contains(bundle) { throw .excluded }
+    guard AXIsProcessTrusted() else { throw .notTrusted }
     let result = await ax.run { service in
       Result { () throws(SnapshotError) -> UISnapshot in try take(app: app, scope: scope, service: service) }
     }

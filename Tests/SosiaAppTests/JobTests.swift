@@ -172,7 +172,7 @@ nonisolated final class ShownBoards: Sendable {
     #expect(asks.firstText?.contains("needs the user") == true)
     #expect(jobs.current.jobs.first?.answers == ["Yes", "No"])
 
-    let note = rig.host.newTurn()
+    let note = await rig.host.newTurn()
     #expect(note?.contains("Tasks: t1 “Build the landing page”") == true)
 
     let done = await rig.call("task", ["action": "done", "id": "1", "step": "Built and running"])

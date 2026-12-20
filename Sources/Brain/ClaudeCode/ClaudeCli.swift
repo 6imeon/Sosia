@@ -111,7 +111,14 @@ public enum ClaudeCli {
 
   /// The allowlist, plus `PATH` with the CLI's folder first. The CLI reads the keychain through system programs,
   /// and an app opened from Finder has almost no `PATH`.
-  public static func environment(parent: [String: String], cli: String) -> [String: String] {
+  ///
+  /// `terminalTools` are Sosia's tools after which a turn may end without words (plan 33). The CLI otherwise adds
+  /// a "no visible output" prompt when a turn ends silently after a step, which costs a model round of about a
+  /// second (docs/research/latency.md §4). The variable is not in Claude Code's published docs; an older or newer
+  /// CLI that ignores it only brings the extra round back.
+  public static func environment(
+    parent: [String: String], cli: String, terminalTools: [String] = []
+  ) -> [String: String] {
     var environment: [String: String] = [:]
     for name in inherited {
       if let value = parent[name], !value.isEmpty { environment[name] = value }
@@ -121,6 +128,10 @@ public enum ClaudeCli {
       directory + ":" + (parent["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? "/usr/bin:/bin:/usr/sbin:/sbin")
     // Less traffic of the CLI's own (telemetry, update checks). Not an ANTHROPIC_* variable.
     environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    if !terminalTools.isEmpty {
+      environment["CLAUDE_CODE_TERMINAL_MCP_TOOLS"] = terminalTools.map { "mcp__\(serverName)__\($0)" }
+        .joined(separator: ",")
+    }
     return environment
   }
 
@@ -190,9 +201,11 @@ public enum ClaudeCli {
     var directory: String
   }
 
-  static func launch(cli: String, parent: [String: String], folder: BrainFolder) throws -> Launch {
+  static func launch(
+    cli: String, parent: [String: String], folder: BrainFolder, terminalTools: [String] = []
+  ) throws -> Launch {
     Launch(
-      executable: cli, environment: environment(parent: parent, cli: cli),
+      executable: cli, environment: environment(parent: parent, cli: cli, terminalTools: terminalTools),
       directory: try folder.workingDirectory().path)
   }
 }

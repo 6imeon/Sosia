@@ -47,7 +47,8 @@ public enum Pruning {
       return value == "0" ? "off" : value == "1" ? "on" : "mixed"
     }
     if ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(raw.axRole) {
-      return truncate(value.replacingOccurrences(of: "\n", with: " "), limit: limit)
+      // Every line separator, not only "\n": a value can't start a line of its own in the render (plan 33).
+      return truncate(String(value.map { $0.isNewline ? " " : $0 }), limit: limit)
     }
     return clean(value, limit: limit)
   }

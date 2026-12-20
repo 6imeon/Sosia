@@ -32,6 +32,26 @@ struct TurnTimingTests {
     #expect(line.session == 900)
   }
 
+  @Test func toolTimeCountsOverlappingToolsOnceAndTheFirstTextIsInTheLine() {
+    let start = ContinuousClock.now
+    var timing = TurnTiming(speechEnd: start)
+    timing.mark(.firstText, at: start + .milliseconds(1_200))
+    // Two tools overlap from 1,000 to 1,500 ms, then a third runs 300 ms; a finish without a start counts nothing.
+    timing.toolStarted("a", at: start + .milliseconds(1_000))
+    timing.toolStarted("b", at: start + .milliseconds(1_200))
+    timing.toolFinished("a", at: start + .milliseconds(1_400))
+    timing.toolFinished("b", at: start + .milliseconds(1_500))
+    timing.toolFinished("never", at: start + .milliseconds(1_600))
+    timing.toolStarted("c", at: start + .milliseconds(2_000))
+    timing.toolFinished("c", at: start + .milliseconds(2_300))
+    let line = timing.line(at: Date(), session: 1)
+    #expect(line.toolMs == 800)
+    #expect(line.firstTextMs == 1_200)
+    // A tool still running when the turn ends isn't counted.
+    timing.toolStarted("d", at: start + .milliseconds(3_000))
+    #expect(timing.line(at: Date(), session: 1).toolMs == 800)
+  }
+
   @Test func looksAndClearingMarksAreNotTheFirstThingSeen() {
     #expect(!TurnTiming.isSeen("ui_snapshot"))
     #expect(!TurnTiming.isSeen("screenshot"))

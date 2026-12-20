@@ -2,23 +2,28 @@
 """Prints where Sosia's turns spend their time, from ~/Library/Logs/Sosia/timings.jsonl (docs/plan/08-feel.md).
 
 Each line of the file is one turn: milliseconds from the moment the user stopped speaking to each stage, the
-number of tools, and how the turn ended. Numbers only: the file never holds words.
+number of tools, how long they ran, and how the turn ended. Numbers only: the file never holds words. The
+action logs' "after" lines (plan 33) say what each done step's result waited for: the screen settling, the fresh
+look and the frame.
 
     scripts/timings.py                 # every turn in the file
-    scripts/timings.py --last 20       # the last 20 turns
+    scripts/timings.py --last 20       # the last 20 turns, and the steps since the first of them
     scripts/timings.py --file path     # another file
 """
 
 import argparse
+import glob
 import json
 import math
 import os
 import sys
 from collections import Counter
+from datetime import datetime, timezone
 
 STAGES = [
     ("turnEndMs", "turn ended", None),
     ("sentMs", "sent to Claude", None),
+    ("firstTextMs", "first text", None),
     ("firstWordMs", "first word", None),
     ("firstAudioMs", "starts speaking", 800),
     ("firstToolMs", "first tool", None),
@@ -35,10 +40,42 @@ def percentile(values, fraction):
     return values[rank - 1]
 
 
+def row(name, values, target=None):
+    """One line of the table: how many, the median and the p90, against the target if there is one."""
+    values = sorted(values)
+    if not values:
+        print(f"{name:<22}{0:>7}{'-':>9}{'-':>8}{target or '':>9}")
+        return
+    median = percentile(values, 0.5)
+    p90 = percentile(values, 0.9)
+    flag = " over" if target and median > target else ""
+    print(f"{name:<22}{len(values):>7}{median:>9}{p90:>8}{target or '':>9}{flag}")
+
+
+def number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def after_steps(folder, since):
+    """The "after" lines of the action logs, from `since` (an ISO time) on, or all of them."""
+    steps = []
+    for path in sorted(glob.glob(os.path.join(folder, "actions-*.jsonl"))):
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if entry.get("kind") == "after" and (since is None or entry.get("ts", "") >= since):
+                    steps.append(entry.get("after") or {})
+    return steps
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--file", default=os.path.expanduser("~/Library/Logs/Sosia/timings.jsonl"))
     parser.add_argument("--last", type=int, default=0, help="only the last N turns")
+    parser.add_argument("--actions", default=os.path.expanduser("~/Library/Logs/Sosia"), help="the action logs' folder")
     args = parser.parse_args()
 
     try:
@@ -54,14 +91,29 @@ def main():
     print(f"{len(turns)} turns, from the user's last word (ms)\n")
     print(f"{'stage':<22}{'turns':>7}{'median':>9}{'p90':>8}{'target':>9}")
     for key, name, target in STAGES:
-        values = sorted(turn[key] for turn in turns if isinstance(turn.get(key), (int, float)))
-        if not values:
-            print(f"{name:<22}{0:>7}{'-':>9}{'-':>8}{target or '':>9}")
-            continue
-        median = percentile(values, 0.5)
-        p90 = percentile(values, 0.9)
-        flag = " over" if target and median > target else ""
-        print(f"{name:<22}{len(values):>7}{median:>9}{p90:>8}{target or '':>9}{flag}")
+        row(name, [turn[key] for turn in turns if number(turn.get(key))], target)
+
+    # Where a turn's time went once it was sent: Sosia's tools, and the rest, which is the model and the waiting for
+    # it (plan 33). Only turns that finished, with the tool time written.
+    timed = [t for t in turns if all(number(t.get(k)) for k in ("sentMs", "doneMs", "toolMs"))]
+    print()
+    print(f"{'after sending':<22}{'turns':>7}{'median':>9}{'p90':>8}")
+    row("tools running", [t["toolMs"] for t in timed])
+    row("model and waiting", [t["doneMs"] - t["sentMs"] - t["toolMs"] for t in timed])
+
+    since = None
+    if args.last > 0 and number(turns[0].get("at")):
+        # A line is written as its turn ends: the turn began its doneMs before that, and the speech before it.
+        took = turns[0]["doneMs"] / 1000 if number(turns[0].get("doneMs")) else 60
+        start = datetime.fromtimestamp(turns[0]["at"] - took - 5, tz=timezone.utc)
+        since = start.strftime("%Y-%m-%dT%H:%M:%S")
+    steps = after_steps(args.actions, since)
+    if steps:
+        print()
+        print(f"{'after each step':<22}{'steps':>7}{'median':>9}{'p90':>8}")
+        row("screen settling", [s["settleMs"] for s in steps if number(s.get("settleMs"))])
+        row("fresh look", [s["lookMs"] for s in steps if number(s.get("lookMs"))])
+        row("frame", [s["frameMs"] for s in steps if number(s.get("frameMs"))])
 
     ends = Counter(turn.get("end", "?") for turn in turns)
     wasted = sum(1 for turn in turns if turn.get("wasted"))

@@ -21,6 +21,8 @@ public actor ClaudeCodeBrain: Brain {
     public var steerWait: Duration
     /// A research session's web search and web fetch (plan 32). Off for every other session.
     public var webTools = false
+    /// Sosia's tools after which a turn may end without words, so the CLI adds no extra round (plan 33).
+    public var terminalTools: [String] = []
 
     public init(
       model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 60,
@@ -128,7 +130,8 @@ public actor ClaudeCodeBrain: Brain {
     let promptFile = try folder.writeSystemPrompt(try BrainFolder.bundledPrompt(named: prompt))
     let parent = ProcessInfo.processInfo.environment
     return ClaudeCodeBrain(configuration: configuration, host: host, systemPromptFile: promptFile) { arguments in
-      let spec = try ClaudeCli.launch(cli: cli, parent: parent, folder: folder)
+      let spec = try ClaudeCli.launch(
+        cli: cli, parent: parent, folder: folder, terminalTools: configuration.terminalTools)
       return try ChildProcess(
         executable: spec.executable, arguments: arguments, environment: spec.environment, directory: spec.directory)
     }

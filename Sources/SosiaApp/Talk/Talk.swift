@@ -77,7 +77,7 @@ final class Talk {
       replies: replies,
       onTurn: { [host = tools.host] in
         stop.resume()
-        return host.newTurn()
+        return await host.newTurn()
       },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() })
@@ -207,13 +207,7 @@ final class Talk {
   ) async throws -> any Brain {
     switch settings.brain {
     case .claudeCode:
-      var configuration = ClaudeCodeBrain.Configuration()
-      configuration.model = settings.model
-      configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
-      if prompt == "research" {
-        configuration.webTools = true
-        configuration.maxTurns = researchTurns
-      }
+      let configuration = codeConfiguration(settings: settings, tools: host.tools.map(\.name), prompt: prompt)
       return try await ClaudeCodeBrain.live(configuration: configuration, host: host, prompt: prompt)
     case .claudeAPI:
       var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fastApplies)
@@ -229,6 +223,23 @@ final class Talk {
         configuration: configuration, host: host,
         systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(named: prompt), key: { APIKeyStore.standard.read() })
     }
+  }
+
+  /// The Claude Code brain's settings for a session. Only the conductor's turns may end silently after a step
+  /// without the CLI's extra round (plan 33): that is what was measured, and a task or research session that ends
+  /// silently may have stopped without reporting.
+  nonisolated static func codeConfiguration(
+    settings: SosiaSettings, tools: [String], prompt: String
+  ) -> ClaudeCodeBrain.Configuration {
+    var configuration = ClaudeCodeBrain.Configuration()
+    configuration.model = settings.model
+    configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
+    if prompt == "research" {
+      configuration.webTools = true
+      configuration.maxTurns = researchTurns
+    }
+    if prompt == "system" { configuration.terminalTools = SosiaToolHost.terminalTools(tools) }
+    return configuration
   }
 
   /// A research session's model turns at most (plan 32): its time limit, with the card's Stop.

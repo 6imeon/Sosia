@@ -135,6 +135,18 @@ struct ClaudeCliTests {
     #expect(environment["AWS_SECRET_ACCESS_KEY"] == nil)
   }
 
+  @Test func theTerminalToolsAreNamedForTheCliOnlyWhenGiven() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "sosia-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let parent = ["HOME": "/Users/me", "CLAUDE_CODE_TERMINAL_MCP_TOOLS": "mcp__other__x"]
+    let none = ClaudeCli.environment(parent: parent, cli: "/opt/homebrew/bin/claude")
+    #expect(none["CLAUDE_CODE_TERMINAL_MCP_TOOLS"] == nil)
+    let launch = try ClaudeCli.launch(
+      cli: "/opt/homebrew/bin/claude", parent: parent, folder: BrainFolder(root: root),
+      terminalTools: ["click", "type"])
+    #expect(launch.environment["CLAUDE_CODE_TERMINAL_MCP_TOOLS"] == "mcp__sosia__click,mcp__sosia__type")
+  }
+
   @Test func pathFallsBackWhenTheAppHasNone() {
     let environment = ClaudeCli.environment(parent: [:], cli: "/opt/homebrew/bin/claude")
     #expect(environment["PATH"] == "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")

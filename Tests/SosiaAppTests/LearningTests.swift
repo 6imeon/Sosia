@@ -341,7 +341,7 @@ struct ResearchToolTests {
     #expect(lab.desk.current.jobs.isEmpty)
   }
 
-  @Test func theFrontAppsGuideIsInTheTurnNoteOncePerVersion() throws {
+  @Test func theFrontAppsGuideIsInTheTurnNoteOncePerVersion() async throws {
     let scratch = try GuideScratch()
     let guides = scratch.guides
     try guides.save(
@@ -350,21 +350,21 @@ struct ResearchToolTests {
     let rig = HostRig(
       answer: .confirmed, researcher: Researcher(guides: guides, desk: JobDesk()),
       frontApp: { ("com.image-line.flstudio", "FL Studio") })
-    #expect(rig.host.newTurn()?.contains("<guide>\nF9 opens the mixer.\n</guide>") == true)
-    #expect(rig.host.newTurn()?.contains("<guide>") != true)
+    #expect(await rig.host.newTurn()?.contains("<guide>\nF9 opens the mixer.\n</guide>") == true)
+    #expect(await rig.host.newTurn()?.contains("<guide>") != true)
     try guides.save(
       key: "com.image-line.flstudio", app: "FL Studio", text: "F9 opens the mixer. F5 the playlist.", sources: [],
       now: Date(timeIntervalSince1970: 2_000))
-    #expect(rig.host.newTurn()?.contains("F5 the playlist") == true)
+    #expect(await rig.host.newTurn()?.contains("F5 the playlist") == true)
   }
 
-  @Test func aGuideSavedByNameIsFoundOnceTheAppIs() throws {
+  @Test func aGuideSavedByNameIsFoundOnceTheAppIs() async throws {
     let scratch = try GuideScratch()
     try scratch.guides.save(key: "app.fl-studio", app: "FL Studio", text: "F9 opens the mixer.", sources: [])
     let rig = HostRig(
       answer: .confirmed, researcher: Researcher(guides: scratch.guides, desk: JobDesk()),
       frontApp: { ("com.image-line.flstudio", "FL Studio") })
-    #expect(rig.host.newTurn()?.contains("F9 opens the mixer.") == true)
+    #expect(await rig.host.newTurn()?.contains("F9 opens the mixer.") == true)
   }
 
   @Test func aQuestionNamesNoWebAddress() async throws {

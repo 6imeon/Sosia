@@ -392,6 +392,17 @@ struct SettingsTests {
     #expect(brain is ClaudeAPIBrain)
   }
 
+  @Test func everyConductorToolButALookOrTheWaitMayEndATurnSilently() {
+    let names = ["click", "ui_snapshot", "type", "screenshot", "wait_for_user", "reply"]
+    #expect(SosiaToolHost.terminalTools(names) == ["click", "type", "reply"])
+    let settings = SosiaSettings()
+    #expect(Talk.codeConfiguration(settings: settings, tools: names, prompt: "system").terminalTools.count == 3)
+    #expect(Talk.codeConfiguration(settings: settings, tools: names, prompt: "task").terminalTools.isEmpty)
+    let research = Talk.codeConfiguration(settings: settings, tools: names, prompt: "research")
+    #expect(research.terminalTools.isEmpty)
+    #expect(research.webTools)
+  }
+
   @Test func badDataFallsBackToDefaults() {
     let defaults = freshDefaults()
     defaults.set(Data("not json".utf8), forKey: SettingsStore.key)

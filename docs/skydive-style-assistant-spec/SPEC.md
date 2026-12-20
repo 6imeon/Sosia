@@ -307,6 +307,12 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
     `--allowedTools mcp__sosia__*`, `--permission-prompts none`, `--system-prompt-file`.
   - A research session (plan 32) is the one exception: `--tools WebSearch,WebFetch` and
     `--allowedTools WebSearch,WebFetch,mcp__sosia__*`, with a limit of 30 turns. It has no screen tools.
+- **No extra round after a silent step (plan 33).** When a turn ends without words after a step, the CLI adds a
+  "no visible output" prompt, which costs a model round of about a second. The conductor's CLI gets
+  `CLAUDE_CODE_TERMINAL_MCP_TOOLS`, naming every Sosia tool but the two looks and `wait_for_user`, so a turn may
+  end silently after a step and the done knock says it is done. The variable is not in Claude Code's published
+  docs (`docs/research/latency.md` §4b); a CLI that ignores it only brings the extra round back. Tasks and
+  research keep the prompt.
 - **The login stays in Claude Code.** Sosia never reads, stores or forwards it. Sosia does **not** use Lathe's
   relay design (`ANTHROPIC_BASE_URL` pointed at a local server).
 - **Taken from Lathe** (`~/Downloads/lathe/shell/Sources/LatheCore/ClaudeCli.swift`):
@@ -459,6 +465,19 @@ Where Skydive gets speed from the model, we get it from not waiting:
 12. **Diagrams as you explain (plan 20).** Each sentence adds a box or two to the drawing while the task runs.
    New boxes go in with one paste in a whiteboard app, or straight onto the overlay; a change touches only its
    box.
+13. **The screen in the first message (plan 33).** The conductor's turn note ends with a snapshot of the front
+   window, taken when the user stopped speaking, inside a `<screen>` fence marked as data. The model can act on
+   its ids at once instead of looking first: measured, the first real step came 1.1–1.4 s sooner and quality rose
+   (`docs/research/latency.md` §3). No snapshot for a task, an excluded app, a window off the screen Sosia is
+   limited to, or without Accessibility (it never asks for it here). The turn waits at most 800 ms for it, then
+   goes without. A window that renders as in the last note is said in one line. Its text counts as seen, for the
+   provenance rule.
+14. **Measure where the time goes (plan 33).** Each line of `timings.jsonl` also has the first text from the
+   model (`firstTextMs`) and how long Sosia's tools ran (`toolMs`, overlapping tools once; the owner's own step
+   is left out, but a wait for Return or a click on a confirm is in it). After each done step the action log has a
+   line of kind `after` with the tool, the action, and the settle, look and frame times in milliseconds; no app,
+   control or text. `scripts/timings.py` shows them, and the rest of the turn as "model and
+   waiting".
 
 Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
 slower, a step every second or two where the model has to look, and near-instant where a batch runs.

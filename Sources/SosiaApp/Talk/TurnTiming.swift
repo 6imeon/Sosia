@@ -11,6 +11,8 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     case turnEnd
     /// The turn went to the brain.
     case sent
+    /// The brain's first text arrived, before narration decides whether to say it (plan 33).
+    case firstText
     case firstWord
     case firstAudio
     /// The first tool of any kind started.
@@ -26,7 +28,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
       case .firstWord: "first word"
       case .firstAudio: "first audio"
       case .firstAction: "first action"
-      case .turnEnd, .sent, .firstTool, .done: nil
+      case .turnEnd, .sent, .firstText, .firstTool, .done: nil
       }
     }
   }
@@ -60,6 +62,11 @@ nonisolated struct TurnTiming: Sendable, Equatable {
   let speechEnd: ContinuousClock.Instant
   private(set) var marks: [Stage: Duration] = [:]
   var tools = 0
+  /// How long at least one of Sosia's tools was running (plan 33). Overlapping tools count once, and the wait for
+  /// the owner's own step isn't passed in, so the rest of the turn is the model and the waiting for it.
+  private(set) var toolTime: Duration = .zero
+  private var running: Set<String> = []
+  private var busySince: ContinuousClock.Instant?
   var end: End?
   /// The pace as the turn ended (plan 18).
   var pace: Pace?
@@ -87,6 +94,19 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     return true
   }
 
+  /// A tool started: the time any tool runs starts with the first of them.
+  mutating func toolStarted(_ id: String, at time: ContinuousClock.Instant = .now) {
+    if running.isEmpty { busySince = time }
+    running.insert(id)
+  }
+
+  /// A tool finished: the running time is counted when the last running one is done.
+  mutating func toolFinished(_ id: String, at time: ContinuousClock.Instant = .now) {
+    guard running.remove(id) != nil, running.isEmpty, let since = busySince else { return }
+    toolTime += time - since
+    busySince = nil
+  }
+
   /// A turn superseded before any of its audio played cost plan usage for nothing.
   var wasted: Bool { end == .superseded && marks[.firstAudio] == nil }
 
@@ -97,12 +117,15 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     var session: Int
     var turnEndMs: Int?
     var sentMs: Int?
+    var firstTextMs: Int?
     var firstWordMs: Int?
     var firstAudioMs: Int?
     var firstToolMs: Int?
     var firstActionMs: Int?
     var doneMs: Int?
     var tools: Int
+    /// How long Sosia's tools ran, owner's waits left out (plan 33).
+    var toolMs: Int
     var end: String
     var wasted: Bool
     var pace: String?
@@ -112,9 +135,10 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     func ms(_ stage: Stage) -> Int? { marks[stage].map(\.wholeMilliseconds) }
     return Line(
       at: Int(date.timeIntervalSince1970), session: session, turnEndMs: ms(.turnEnd), sentMs: ms(.sent),
-      firstWordMs: ms(.firstWord),
+      firstTextMs: ms(.firstText), firstWordMs: ms(.firstWord),
       firstAudioMs: ms(.firstAudio), firstToolMs: ms(.firstTool), firstActionMs: ms(.firstAction),
-      doneMs: ms(.done), tools: tools, end: (end ?? .completed).rawValue, wasted: wasted, pace: pace?.rawValue)
+      doneMs: ms(.done), tools: tools, toolMs: toolTime.wholeMilliseconds, end: (end ?? .completed).rawValue,
+      wasted: wasted, pace: pace?.rawValue)
   }
 }
 

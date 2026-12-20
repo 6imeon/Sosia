@@ -100,7 +100,7 @@ struct TaskHostTests {
     _ = await rig.host.perform(Self.keyStep("y", rig.seen), approved: false)
     let again = await rig.call("key", ["keys": "1", "because": "user"])
     #expect(again.firstText == SosiaToolHost.taskTypes)
-    _ = rig.host.newTurn()
+    _ = await rig.host.newTurn()
     let nextTurn = await rig.call("key", ["keys": "1", "because": "user"])
     #expect(nextTurn.firstText?.hasPrefix("unavailable") == true)
   }
@@ -139,7 +139,7 @@ struct TaskHostTests {
     #expect(rig.asked.list.withLock { $0.count } == 1)
     // A new turn forgets the typing: Return answers the other AI again.
     _ = await rig.host.perform(Self.typeStep("use the dark theme", rig.seen), approved: false)
-    _ = rig.host.newTurn()
+    _ = await rig.host.newTurn()
     _ = await rig.host.perform(Self.keyStep("return", rig.seen), approved: false)
     #expect(rig.asked.list.withLock { $0.count } == 2)
   }

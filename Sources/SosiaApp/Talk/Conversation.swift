@@ -53,7 +53,7 @@ actor Conversation {
   private let heard: SpokenWords
   /// Called as each of the user's turns starts: a halt from the turn before is lifted.
   /// A new turn (not a steer) begins: returns a note for it, if there is one, such as a checklist left open.
-  private let onTurn: @Sendable () -> String?
+  private let onTurn: @Sendable () async -> String?
   /// How fast steps go: a spoken "go faster" changes it at once (plan 18).
   private let pace: PaceSetting
   /// Spoken or shown on screen (plan 19).
@@ -175,7 +175,7 @@ actor Conversation {
     brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
     timing: Timing = Timing(), gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil,
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
-    onTurn: @escaping @Sendable () -> String? = { nil },
+    onTurn: @escaping @Sendable () async -> String? = { nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
     onUserSpoke: @escaping @Sendable () -> Void = {}
   ) {
@@ -441,7 +441,9 @@ actor Conversation {
     let mine = turns
     await brainStop?.value
     guard mine == turns, awake else { return }
-    let left = onTurn()
+    // The turn note, with the front window's snapshot (plan 33): a newer turn or sleep meanwhile wins.
+    let left = await onTurn()
+    guard mine == turns, awake else { return }
     let note = [replies.current.note, cutOffNote, left].compactMap { $0 }.joined(separator: "\n")
     cutOffNote = nil
     questionAnswering = nil
@@ -596,6 +598,7 @@ actor Conversation {
     let reply = self.reply
     switch event {
     case .words(let text):
+      mark(.firstText)
       guard let now = narration.words(text, after: replyWords) else { return }
       await sayWords(now, reply: reply)
     case .toolStarted(let call, let summary):
@@ -605,7 +608,11 @@ actor Conversation {
       // Words before the first tool are said now, while it runs (SPEC §9.5); words between tools are not.
       narration.toolStarted()
       runningTools[call.id] = .now
-      if call.name == SosiaToolHost.waitTool { ownersTurn.insert(call.id) }
+      if call.name == SosiaToolHost.waitTool {
+        ownersTurn.insert(call.id)
+      } else {
+        turnTiming?.toolStarted(call.id)
+      }
       newCaptionMessage()
       await voice(.endOfMessage, reply: reply)
       step = summary
@@ -616,6 +623,7 @@ actor Conversation {
       lastStepDone = ok
       // A call cancelled before it started finishes without a start: it changes nothing that runs.
       runningTools[id] = nil
+      turnTiming?.toolFinished(id)
       if ownersTurn.remove(id) != nil { publish() }
       // The quiet that counts towards a progress line starts when the step is over (plan 22).
       quietSince = .now

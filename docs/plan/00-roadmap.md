@@ -49,6 +49,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 30 | `30-background-tasks.md` | A session per task, watchers, the hands lock, the idle rule, answers only from the owner's words | 29, 23 | Done |
 | 31 | `31-coding-apps.md` | Claude Code, Codex and ChatGPT as tasks; the Claude Code hook with consent | 30 | Done |
 | 32 | `32-learning-apps.md` | Quiet web research, visible on request, and app guides; FL Studio as the test | 28, 30 | Done |
+| 33 | `33-quicker-turns.md` | The screen in the turn note, no extra round after a silent finish, and timing for each step | 30, 32 | Done |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

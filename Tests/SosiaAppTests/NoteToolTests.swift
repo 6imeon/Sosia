@@ -140,11 +140,11 @@ import Testing
     #expect(notes.turnLine() == nil)
   }
 
-  @Test func theHostsTurnNoteCarriesTheNotes() {
+  @Test func theHostsTurnNoteCarriesTheNotes() async {
     let notes = NotesShown()
     notes.set([ShownNote(id: 3, name: nil, text: "Hi", frame: CGRect(x: 10, y: 20, width: 100, height: 40))])
     let rig = HostRig(answer: .confirmed, notes: notes)
-    #expect(rig.host.newTurn()?.hasPrefix("Notes on screen: m3 “Hi” at [10,20,100,40].") == true)
+    #expect(await rig.host.newTurn()?.hasPrefix("Notes on screen: m3 “Hi” at [10,20,100,40].") == true)
   }
 
   /// Screenshots never show the overlay, so Sosia is told where each note is: in model space, on its display.

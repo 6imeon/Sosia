@@ -23,9 +23,24 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
     public var len: Int
   }
 
+  /// What a step's result waited for after the step itself (plan 33), in milliseconds: the screen settling, the
+  /// fresh look, and the frame. Nil: not done.
+  public struct After: Codable, Sendable, Equatable {
+    public var settleMs: Int?
+    public var lookMs: Int?
+    public var frameMs: Int?
+
+    public init(settleMs: Int? = nil, lookMs: Int? = nil, frameMs: Int? = nil) {
+      self.settleMs = settleMs
+      self.lookMs = lookMs
+      self.frameMs = frameMs
+    }
+  }
+
   public var ts: String = ""
   public var seq: Int = 0
-  /// `tool` for a tool call; `blocked`, `cancelled`, `stopped` or `pause_by_user` for the rest.
+  /// `tool` for a tool call; `blocked`, `cancelled`, `stopped` or `pause_by_user` for the rest; `after` for the
+  /// time a done step's result took after it.
   public var kind: String
   public var tool: String?
   public var action: String?
@@ -38,11 +53,12 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
   public var confirm: String?
   public var result: String
   public var ms: Int?
+  public var after: After?
 
   public init(
     kind: String = "tool", tool: String? = nil, action: String? = nil, app: String? = nil, target: Target? = nil,
     typed: String? = nil, via: String? = nil, because: String? = nil, risk: String? = nil, confirm: String? = nil,
-    result: String, ms: Int? = nil
+    result: String, ms: Int? = nil, after: After? = nil
   ) {
     self.kind = kind
     self.tool = tool
@@ -56,6 +72,7 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
     self.confirm = confirm
     self.result = result
     self.ms = ms
+    self.after = after
   }
 }
 

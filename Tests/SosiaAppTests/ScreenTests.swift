@@ -148,9 +148,9 @@ import Testing
     #expect(allowed.isError == false)
   }
 
-  @Test func eachTurnNamesTheScreens() throws {
+  @Test func eachTurnNamesTheScreens() async throws {
     let (rig, _) = rig(fence: Self.fenceRight)
-    let note = try #require(rig.host.newTurn())
+    let note = try #require(await rig.host.newTurn())
     #expect(note.contains("Displays: 1 Built-in Retina Display"))
     #expect(note.contains("Use display 2 only"))
   }

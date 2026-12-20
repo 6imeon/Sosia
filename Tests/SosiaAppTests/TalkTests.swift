@@ -133,7 +133,7 @@ final class Rig {
     timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
     gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, takesSteers: Bool = true,
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
-    onTurn: @escaping @Sendable () -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
+    onTurn: @escaping @Sendable () async -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
     script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)

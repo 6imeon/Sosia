@@ -146,6 +146,12 @@ struct SnapshotWalkerTests {
     #expect(walk(tree).nodes[1].value == String(repeating: "a", count: 60) + "…(+15)")
   }
 
+  @Test func aFieldsValueCantStartALineOfItsOwn() {
+    let value = "a\rb\u{2028}c\u{2029}d\r\ne\nf"
+    let tree = node("AXWindow", "W", frame: window, children: [node("AXTextArea", "Body", value: value)])
+    #expect(walk(tree).nodes[1].value == "a b c d e f")
+  }
+
   @Test func bigListsShowTheirSize() {
     let rows = (0..<60).map { node("AXRow", "Row \($0)") }
     let table = FakeNode(RawNode(axRole: "AXTable", title: "Messages", frame: window), rows, total: 1834)
