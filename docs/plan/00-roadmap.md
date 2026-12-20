@@ -44,6 +44,11 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 25 | `25-sosia-moves-marks.md` | Sosia moves its notes, writing and highlights to new targets and resizes notes, showing a frame as it does; callouts with a line to their control | 24 | Done |
 | 26 | `26-guided-steps.md` | Tutorials: Sosia shows a step, waits for the owner's click, checks, and moves the callout on | 25 | Done |
 | 27 | `27-note-styles.md` | Note styles on request: any colour, installed font, bold, italic and size for notes, callouts and writing | 24, 25 | Done |
+| 28 | `28-screens.md` | The display line in each turn, "use this screen only" held in code, where opened windows go, unplugged screens | 06 | Planned |
+| 29 | `29-task-icons.md` | Tasks with icons either side of the island, their cards, needs-you, automatic tick and clear | 22, 24 | Planned |
+| 30 | `30-background-tasks.md` | A session per task, watchers, the hands lock, the idle rule, answers only from the owner's words | 29, 23 | Planned |
+| 31 | `31-coding-apps.md` | Claude Code, Codex and ChatGPT as tasks; the Claude Code hook with consent | 30 | Planned |
+| 32 | `32-learning-apps.md` | Quiet web research, visible on request, and app guides; FL Studio as the test | 28, 30 | Planned |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

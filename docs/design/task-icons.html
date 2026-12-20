@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sosia: running tasks as icons, three designs</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --page:#0F1116; --pageInk:#E8EBF2; --pageInk2:#A9B0BF;
+  --wall:#1A1D25; --win:#262A34; --win2:#2B2F3A;
+  --glass:rgba(34,37,46,.82); --line:rgba(255,255,255,.12); --shadow:rgba(0,0,0,.5);
+  --ink:#F1F3F8; --ink2:#C3C9D6; --ink3:#9AA2B3; --btn:rgba(255,255,255,.09); --btnHover:rgba(255,255,255,.16);
+  --work:#8FB8FF; --wait:#8A93A6; --needs:#FFB86B; --done:#6FD894; --needsRow:rgba(255,170,80,.10);
+}
+body.day{
+  --page:#E9ECF1; --pageInk:#14171F; --pageInk2:#4A5263;
+  --wall:#C9D0DC; --win:#F3F4F7; --win2:#ECEEF2;
+  --glass:rgba(255,255,255,.86); --line:rgba(255,255,255,.7); --shadow:rgba(20,30,60,.22);
+  --ink:#14171F; --ink2:#3E4656; --ink3:#535B6C; --btn:rgba(20,23,31,.07); --btnHover:rgba(20,23,31,.13);
+  --work:#2F62B5; --wait:#6A7284; --needs:#D96F00; --done:#1E8A45; --needsRow:rgba(230,120,20,.09);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--pageInk);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:10;background:var(--page);border-bottom:1px solid var(--line);padding:14px 24px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+header h1{margin:0;font-size:17px;font-weight:700;flex:1 1 280px}
+.seg{display:flex;border-radius:9px;background:var(--btn);padding:3px}
+.seg button{border:0;background:transparent;color:var(--pageInk);font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:7px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--glass);box-shadow:0 1px 4px var(--shadow)}
+.plain{border:0;background:var(--btn);color:var(--pageInk);font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:9px;cursor:pointer}
+.plain:hover{background:var(--btnHover)}
+main{max-width:1840px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:40px}
+section h2{margin:0 0 4px;font-size:16px}
+section p.why{margin:0 0 12px;font-size:13.5px;line-height:1.5;color:var(--pageInk2);max-width:760px}
+
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media (max-width:1150px){.pair{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0;min-width:0}
+figcaption{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pageInk2);margin:0 0 8px}
+.scene{position:relative;width:100%;height:520px;border-radius:14px;overflow:hidden;background:var(--wall)}
+.w1,.w2{position:absolute;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.w1{left:7%;top:110px;width:52%;height:340px;background:var(--win)}
+.w2{left:52%;top:150px;width:41%;height:280px;background:var(--win2)}
+.top{position:absolute;top:12px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+.row{display:flex;align-items:center;gap:8px}
+.narr{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:12.5px;line-height:1.4;color:var(--ink2);padding:0 40px}
+
+.glass{background:var(--glass);backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);border:.5px solid var(--line);box-shadow:0 10px 30px var(--shadow)}
+.island{height:44px;border-radius:22px;display:flex;align-items:center;gap:6px;padding:0 6px}
+.island .words{font-size:13px;font-weight:600;color:var(--ink);padding:0 4px;white-space:nowrap}
+.orb{width:32px;height:32px;display:block;flex:none}
+.spin .orb{animation:spin 2.4s linear infinite}
+.rb{flex:none;width:32px;height:32px;border-radius:16px;border:0;background:var(--btn);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.pill{height:26px;border-radius:13px;display:flex;align-items:center;gap:4px;padding:0 3px 0 10px}
+.pill .words{font-size:11.5px;font-weight:600;color:var(--ink);white-space:nowrap}
+.pill .rb{width:20px;height:20px;border-radius:10px}
+
+/* a task icon with its state ring */
+.ti{--sz:26px;position:relative;flex:none;width:var(--sz);height:var(--sz);border-radius:50%;border:0;padding:0;background:var(--tint);color:#fff;font:inherit;font-size:calc(var(--sz)*.38);font-weight:700;letter-spacing:-.02em;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s ease,margin .35s ease}
+.ti.sm{--sz:20px}
+.ti::before{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid transparent}
+.ti.s-wait::before{border-color:var(--wait)}
+.ti.s-needs::before{border-color:var(--needs);animation:pulse 1.6s ease-in-out infinite}
+.ti.s-done::before{border-color:var(--done)}
+.ti.s-stopped{opacity:.55}
+.ti.s-stopped::before{border-color:var(--wait);border-style:dashed}
+.ti.s-work::before{background:conic-gradient(var(--work) 0 30%,transparent 30% 100%);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 2px));animation:spin 1.4s linear infinite}
+.ti.open{box-shadow:0 0 0 5px var(--btnHover)}
+.ti .badge{position:absolute;right:-5px;top:-5px;width:13px;height:13px;border-radius:7px;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--wall)}
+.ti.s-needs .badge{background:var(--needs);color:#1A1206}
+.ti.s-done .badge{background:var(--done);color:#fff}
+.ti.leaving{animation:leave .45s ease forwards}
+@keyframes leave{to{transform:scale(0);opacity:0;margin:0 -13px}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{box-shadow:0 0 0 4px rgba(255,170,80,.3)}}
+
+/* the card for one task */
+.card{position:absolute;width:320px;border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.card .caret{position:absolute;top:-6px;width:12px;height:12px;transform:rotate(45deg);background:var(--glass);border-left:.5px solid var(--line);border-top:.5px solid var(--line)}
+:is(.card,.pillcard) .head{display:flex;align-items:center;gap:8px}
+:is(.card,.pillcard) .title{font-size:13.5px;font-weight:700;color:var(--ink)}
+.chip{font-size:11px;font-weight:600;padding:2px 7px;border-radius:9px;background:var(--btn);color:var(--ink2)}
+.chip.s-needs{color:var(--needs)} .chip.s-work{color:var(--work)} .chip.s-done{color:var(--done)}
+:is(.card,.pillcard) .line{font-size:13px;line-height:1.4;color:var(--ink)}
+:is(.card,.pillcard) .app{font-size:11.5px;color:var(--ink3)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.acts button{height:28px;border-radius:14px;border:0;padding:0 12px;background:var(--btn);color:var(--ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.acts button:hover{background:var(--btnHover)}
+.acts button.go{background:#FFB86B;color:#1A1206;font-weight:700}
+.x{position:absolute;right:8px;top:8px;width:24px;height:24px;border-radius:12px;border:0;background:transparent;color:var(--ink3);font-size:16px;cursor:pointer}
+
+/* design 2: the one open pill under the row */
+.pillcard{width:380px;border-radius:20px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+/* design 3: fan labels */
+.fan{display:flex;gap:14px;padding:8px 12px 6px;border-radius:16px}
+.fan .item{display:flex;flex-direction:column;align-items:center;gap:6px;width:64px}
+.fan .lbl{font-size:10.5px;line-height:1.2;color:var(--ink2);text-align:center}
+.stack{display:flex;align-items:center;border:0;background:transparent;padding:0 4px;cursor:pointer;border-radius:14px}
+.stack .ti{pointer-events:none}
+.stack .ti + .ti{margin-left:-8px}
+.stack .ti.sm + .ti.sm{margin-left:-4px}
+.stack .ti{box-shadow:0 0 0 2px var(--glass)}
+.stack .more{font-size:11px;font-weight:700;color:var(--ink2);padding-left:6px}
+.stack:hover{background:var(--btn)}
+
+button:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){
+  .ti,.ti::before,.spin .orb{animation:none !important;transition:none !important}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Running tasks as icons: three designs</h1>
+  <div class="seg" role="group" aria-label="Theme">
+    <button id="night" aria-pressed="true">Night</button>
+    <button id="day" aria-pressed="false">Day</button>
+  </div>
+  <button class="plain" id="replay">Replay</button>
+</header>
+<main>
+  <section>
+    <h2>1 · Icons either side of the island</h2>
+    <p class="why">Where you drew the boxes. Each task is a small app icon beside the island; its ring says how it's going. Click an icon for its card. The icons are the counter, so the island needs no number. With speech off they sit beside the small pill, in the gaps you boxed.</p>
+    <div class="pair"><figure><figcaption>Speech on</figcaption><div class="scene" id="d1-on"></div></figure><figure><figcaption>Speech off</figcaption><div class="scene" id="d1-off"></div></figure></div>
+  </section>
+  <section>
+    <h2>2 · A row of icons under the island</h2>
+    <p class="why">A slim dock just under the island. Click an icon and that one task opens as a pill below; click it again to fold it away. Only one is open at a time.</p>
+    <div class="pair"><figure><figcaption>Speech on</figcaption><div class="scene" id="d2-on"></div></figure><figure><figcaption>Speech off</figcaption><div class="scene" id="d2-off"></div></figure></div>
+  </section>
+  <section>
+    <h2>3 · A stack inside the island</h2>
+    <p class="why">The smallest. The icons overlap inside the island, the one that needs you in front. Click the stack to fan them out with names, then click one for its card.</p>
+    <div class="pair"><figure><figcaption>Speech on</figcaption><div class="scene" id="d3-on"></div></figure><figure><figcaption>Speech off</figcaption><div class="scene" id="d3-off"></div></figure></div>
+  </section>
+</main>
+<script>
+const ORB = 'logo/orb.png';
+const BASE = [
+  { id: 'cc', mono: 'CC', tint: '#B85A36', title: 'Habit tracker', app: 'Claude Code in VS Code', state: 'work', line: 'Writing the database code.' },
+  { id: 'cx', mono: 'Cx', tint: '#3C4A63', title: 'Recipe website', app: 'Codex', state: 'work', line: 'Laying out the recipe cards.' },
+  { id: 'fl', mono: 'FL', tint: '#B8650F', title: 'FL Studio guide', app: 'Browser on screen 2', state: 'work', line: 'Reading the FL Studio manual.' },
+  { id: 'ml', mono: 'M', tint: '#2F6FCB', title: 'Invoice to Sam', app: 'Mail', state: 'done', line: 'Sent at 10:42.' }
+];
+const WORDS = { work: 'Working', wait: 'Waiting on app', needs: 'Needs you', done: 'Done', stopped: 'Stopped' };
+const MIC = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4.5" y="1" width="5" height="8" rx="2.5"/><path d="M2.5 6.5a4.5 4.5 0 0 0 9 0M7 11v2"/></svg>';
+const MICS = MIC.replace('width="14" height="14"', 'width="9" height="10"');
+const STOP = '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11"><rect width="11" height="11" rx="2.5" fill="currentColor"/></svg>';
+const STOPS = STOP.replace('width="11" height="11" viewBox', 'width="7" height="7" viewBox');
+const TICK = '<svg aria-hidden="true" width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2 2L8 3"/></svg>';
+
+let tasks = [], timers = [], said = '';
+const SCENES = ['d1-on', 'd1-off', 'd2-on', 'd2-off', 'd3-on', 'd3-off'];
+let ui = {};
+const get = (id) => tasks.find((t) => t.id === id);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function reset() {
+  timers.forEach(clearTimeout); timers = [];
+  tasks = BASE.map((t) => ({ ...t }));
+  ui = {}; SCENES.forEach((id) => { ui[id] = { open: null, fan: false, closed: new Set() }; });
+  said = '';
+  at(4000, () => { const t = get('cx'); if (t && t.state === 'work' && !t.answered) { t.state = 'needs'; t.line = 'Codex asks: Tailwind or plain CSS? You didn’t say.'; } });
+  at(5000, () => leave('ml'));
+  at(10000, () => { const t = get('fl'); if (t && t.state === 'work') { t.state = 'done'; t.line = 'Learned 12 piano-roll steps and saved them as an app guide.'; } });
+  at(16000, () => leave('fl'));
+  at(19000, () => { const t = get('cc'); if (t && t.state === 'work') { t.state = 'wait'; t.line = 'Claude asked “Add a dark mode?” Sosia said no: you asked to keep it simple. Waiting for Claude.'; } });
+  render();
+}
+function at(ms, fn) { timers.push(setTimeout(() => { fn(); render(); }, ms)); }
+function leave(id) {
+  const t = get(id); if (!t) return;
+  t.leaving = true; render();
+  setTimeout(() => { tasks = tasks.filter((x) => x.id !== id); Object.values(ui).forEach((u) => { if (u.open === id) u.open = null; }); render(); }, 450);
+}
+function act(scene, kind, id, choice) {
+  const t = get(id); const u = ui[scene]; if (!t) return;
+  if (kind === 'answer') { t.state = 'work'; t.answered = true; t.line = 'You said ' + choice + '. Codex carries on.'; u.open = null; u.closed.add(id); }
+  if (kind === 'stop') { t.state = 'stopped'; t.line = 'Stopped. Sosia stopped watching; ' + t.app + ' keeps its own work.'; setTimeout(() => leave(id), 1500); }
+  if (kind === 'clear') { u.open = null; leave(id); }
+  if (kind === 'show') { said = 'Sosia brings ' + t.app + ' to the front.'; setTimeout(() => { said = ''; render(); }, 2500); }
+  render();
+}
+
+const live = () => tasks.filter((t) => t.state !== 'done' && t.state !== 'stopped');
+const needing = () => tasks.find((t) => t.state === 'needs' && !t.leaving);
+
+function autoOpen(u, sp) {
+  if (sp) return;
+  const n = needing();
+  if (n && u.open == null && !u.closed.has(n.id)) u.open = n.id;
+}
+function icon(t, small, extra) {
+  const badge = t.state === 'needs' ? '<span class="badge">?</span>' : t.state === 'done' ? '<span class="badge">' + TICK + '</span>' : '';
+  return '<button class="ti s-' + t.state + (small ? ' sm' : '') + (t.leaving ? ' leaving' : '') + (extra || '') + '" data-id="' + t.id + '" style="--tint:' + t.tint + '" title="' + esc(t.title) + ' · ' + WORDS[t.state] + '" aria-label="' + esc(t.title) + ': ' + WORDS[t.state] + '">' + t.mono + badge + '</button>';
+}
+function orb() { return '<img class="orb" src="' + ORB + '" alt="">'; }
+function islandWords() {
+  const n = needing();
+  return n ? n.app + ' has a question for you' : 'Working on ' + live().length + ' things';
+}
+function island(inner) {
+  return '<div class="island glass spin">' + orb() + '<span class="words">' + islandWords() + '</span>' + (inner || '') +
+    '<button class="rb" aria-label="Mute">' + MIC + '</button><button class="rb" aria-label="Stop everything">' + STOP + '</button></div>';
+}
+function pill(inner) {
+  return '<div class="pill glass"><span class="words">' + (needing() ? 'Needs you' : 'Working') + '</span>' + (inner || '') +
+    '<button class="rb" aria-label="Mute">' + MICS + '</button><button class="rb" aria-label="Stop everything">' + STOPS + '</button></div>';
+}
+function cardBody(scene, t) {
+  let acts;
+  if (t.state === 'needs') acts = '<button class="go" data-act="answer" data-choice="plain CSS">Plain CSS</button><button data-act="answer" data-choice="Tailwind">Tailwind</button><button data-act="show">Show me</button>';
+  else if (t.state === 'done') acts = '<button data-act="show">Show</button><button data-act="clear">Clear</button>';
+  else if (t.state === 'stopped') acts = '';
+  else acts = '<button data-act="show">Show</button><button data-act="stop">Stop this task</button>';
+  return '<div class="head"><span class="title">' + esc(t.title) + '</span><span class="chip s-' + t.state + '">' + WORDS[t.state] + '</span></div>' +
+    '<span class="line">' + esc(t.line) + '</span><span class="app">' + esc(t.app) + '</span>' +
+    (acts ? '<div class="acts" data-id="' + t.id + '" data-scene="' + scene + '">' + acts + '</div>' : '');
+}
+function narr(scene, sp) {
+  if (said) return said;
+  const n = needing();
+  if (sp && n) return 'Sosia says: “' + n.app + ' has a question: Tailwind or plain CSS?” Say the answer, or click its icon.';
+  if (!sp && n) return 'Speech off: nothing is said. The icon turns orange and its card opens by itself.';
+  const hint = { d1: 'Hover an icon for its name; click it for its card.', d2: 'Click an icon to open it as a pill.', d3: 'Click the stack to fan the tasks out.' }[scene.slice(0, 2)];
+  return (sp ? 'Speech on. ' : 'Speech off. ') + hint + ' Finished tasks get a tick, then leave by themselves.';
+}
+
+function renderD1(id, sp) {
+  const u = ui[id]; autoOpen(u, sp);
+  const left = [], right = [];
+  tasks.forEach((t, i) => (i % 2 ? right : left).push(icon(t, !sp, u.open === t.id ? ' open' : '')));
+  left.reverse();
+  let top;
+  if (sp) top = '<div class="row">' + left.join('') + island() + right.join('') + '</div>';
+  else top = '<div class="spin">' + orb() + '</div><div class="row">' + left.join('') + pill() + right.join('') + '</div>';
+  const t = u.open && get(u.open);
+  return '<div class="w1"></div><div class="w2"></div><div class="top">' + top + '</div>' +
+    (t ? '<div class="card glass" data-for="' + t.id + '"><span class="caret"></span><button class="x" data-close aria-label="Close">×</button>' + cardBody(id, t) + '</div>' : '') +
+    '<div class="narr">' + narr(id, sp) + '</div>';
+}
+function renderD2(id, sp) {
+  const u = ui[id]; autoOpen(u, sp);
+  const row = '<div class="row glass" style="padding:7px 10px;border-radius:20px;gap:12px">' + tasks.map((t) => icon(t, false, u.open === t.id ? ' open' : '')).join('') + '</div>';
+  const t = u.open && get(u.open);
+  const head = sp ? island() : '<div class="spin">' + orb() + '</div>' + pill();
+  return '<div class="w1"></div><div class="w2"></div><div class="top">' + head + (tasks.length ? row : '') +
+    (t ? '<div class="pillcard glass" style="position:relative"><button class="x" data-close aria-label="Fold away">×</button>' + cardBody(id, t) + '</div>' : '') +
+    '</div><div class="narr">' + narr(id, sp) + '</div>';
+}
+function renderD3(id, sp) {
+  const u = ui[id]; autoOpen(u, sp);
+  const order = tasks.slice().sort((a, b) => (b.state === 'needs') - (a.state === 'needs'));
+  const shown = order.slice(0, 3).reverse();
+  const more = order.length > 3 ? '<span class="more">+' + (order.length - 3) + '</span>' : '';
+  const stack = tasks.length ? '<button class="stack" data-stack aria-expanded="' + u.fan + '" aria-label="' + tasks.length + ' tasks; show them">' +
+    shown.map((t) => icon(t, !sp, '')).join('').replace(/<button class="ti/g, '<span class="ti').replace(/<\/button>/g, '</span>') + more + '</button>' : '';
+  const head = sp ? island(stack) : '<div class="spin">' + orb() + '</div>' + pill(stack);
+  const fan = u.fan && tasks.length ? '<div class="fan glass">' + tasks.map((t) => '<div class="item">' + icon(t, false, u.open === t.id ? ' open' : '') + '<span class="lbl">' + esc(t.title) + '</span></div>').join('') + '</div>' : '';
+  const t = u.open && get(u.open);
+  return '<div class="w1"></div><div class="w2"></div><div class="top">' + head + fan + '</div>' +
+    (t ? '<div class="card glass" data-for="' + t.id + '"><span class="caret"></span><button class="x" data-close aria-label="Close">×</button>' + cardBody(id, t) + '</div>' : '') +
+    '<div class="narr">' + narr(id, sp) + '</div>';
+}
+
+function place(scene) {
+  const card = scene.querySelector('.card'); if (!card) return;
+  const id = card.dataset.for;
+  let anchor = scene.querySelector('.top .ti[data-id="' + id + '"]') || scene.querySelector('.stack') || scene.querySelector('.island, .pill');
+  const s = scene.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+  const centre = a.left + a.width / 2 - s.left;
+  const left = Math.max(12, Math.min(s.width - 332, centre - 160));
+  card.style.left = left + 'px';
+  card.style.top = (a.bottom - s.top + 12) + 'px';
+  card.querySelector('.caret').style.left = (centre - left - 6) + 'px';
+}
+function render() {
+  const FN = { d1: renderD1, d2: renderD2, d3: renderD3 };
+  SCENES.forEach((id) => {
+    const el = document.getElementById(id);
+    el.innerHTML = FN[id.slice(0, 2)](id, id.endsWith('-on'));
+    place(el);
+  });
+}
+
+document.querySelectorAll('.scene').forEach((el) => {
+  el.addEventListener('click', (e) => {
+    const scene = el.id, u = ui[scene];
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.act) { const box = b.closest('.acts'); act(scene, b.dataset.act, box.dataset.id, b.dataset.choice); return; }
+    if (b.hasAttribute('data-close')) { if (u.open) u.closed.add(u.open); u.open = null; render(); return; }
+    if (b.hasAttribute('data-stack')) { u.fan = !u.fan; if (!u.fan) u.open = null; render(); return; }
+    if (b.classList.contains('ti')) { const id = b.dataset.id; if (u.open === id) { u.closed.add(id); u.open = null; } else u.open = id; render(); }
+  });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui[el.id].open) { ui[el.id].closed.add(ui[el.id].open); ui[el.id].open = null; render(); } });
+});
+function setDay(on) { document.body.classList.toggle('day', on); document.getElementById('day').setAttribute('aria-pressed', on); document.getElementById('night').setAttribute('aria-pressed', !on); }
+document.getElementById('night').onclick = () => setDay(false);
+document.getElementById('day').onclick = () => setDay(true);
+document.getElementById('replay').onclick = reset;
+window.addEventListener('resize', render);
+if (location.hash.includes('day')) setDay(true);
+reset();
+</script>
+</body>
+</html>
