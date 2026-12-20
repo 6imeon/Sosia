@@ -13,8 +13,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 
 *Sosia* is Latin for a double: someone who stands in for you.
 
-> **Status:** a working prototype, built for personal use. It runs on one Mac and is not packaged for others
-> yet.
+> **Status:** a working prototype, built for personal use. It isn't packaged: you build it from source on your
+> own Mac.
 
 ## What it does
 
@@ -23,11 +23,32 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   only when the tree is thin.
 - **Acts in any app.** It presses buttons, fills fields, opens apps, types, scrolls and clicks. A ghost
   pointer shows each move.
-- **Shows you.** It can point, draw arrows, circles, ticks and crosses, and write short notes on the screen.
+- **Shows you.** It can point, draw arrows, circles, ticks and crosses, and write on the screen.
 - **Transcript on request.** Say "show the transcription" for captions of the last two lines said, under the
   island. They fade when it goes quiet. It is off by default.
+- **Leaves notes.** Notes sit beside what they're about, each with an ×, and clear when they go stale. Callouts
+  draw a line to their control. Ask for any colour, installed font, size, bold or italic.
+- **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.
+- **Draws diagrams as you explain.** In Excalidraw, draw.io or on the screen, changing one box at a time.
+- **Takes a steer.** Talk while it works and it changes course instead of starting again. A checklist on the
+  island shows the steps. Say "go faster" or "slow down" to change its pace.
+- **Runs background tasks.** Long work in another app, such as a render or a Claude Code or Codex session, runs
+  as a task with its own icon beside the island. Each task watches its app and carries on alone. When one
+  finishes, fails or needs you, Sosia says so, and remembers it if you ask later.
+- **Looks things up.** It can research an app on the web, quietly or where you can watch, and keeps what it
+  learns as an app guide.
+- **Replies out loud or on screen.** Say "just show me" for replies in a card under the orb, and "talk to me
+  again" to hear them.
+- **Answers to a name.** Give it a name, and choose to have it answer only when called by it. With that on,
+  saying the name also wakes it.
+- **Sleeps, and remembers.** After a quiet spell it sleeps (or never, if you choose always on). It keeps the
+  conversation for a set time, so you can wake it and say "carry on". Background tasks keep running while it
+  sleeps, on a small island with Stop.
+- **Knows your screens.** It knows which display is which, can keep to one screen, and puts the windows it
+  opens where you'd expect.
 - **Asks before anything irreversible.** Sending, deleting, paying, submitting, posting, installing and
-  changing settings all wait for Return or a click. Voice can never approve them.
+  changing settings wait for Return or a click. Voice can never approve them. Settings → Approvals lets some
+  kinds through; money, installs and anything the screen suggested always ask.
 - **Stops at once.** Press Esc twice, or use the Stop control. Moving your own mouse or typing pauses it.
 - **Keeps speech on the Mac.** Speech recognition and the voice both run on the Mac. Only the text of the
   conversation goes to Claude.
@@ -51,6 +72,7 @@ Sosia is one Swift process:
 | Module | Does |
 |---|---|
 | `AudioIO` | Microphone capture at 16 kHz with Apple's voice processing (echo cancellation); playback at 24 kHz |
+| `AXKit` | Accessibility plumbing shared by `Eyes` and `Hands`: attribute reads and geometry |
 | `SpeechModels` | Silero VAD, Smart Turn and Parakeet, run on ONNX Runtime |
 | `Listener` | The turn-taking state machine: speech start, early words, turn end, interrupt |
 | `Speaker` | Splits replies into spoken chunks, cleans text for speech, and plays it with interrupt |
@@ -59,7 +81,7 @@ Sosia is one Swift process:
 | `Hands` | Accessibility actions and synthetic input |
 | `Safety` | Risk rules, the confirm gate, Stop, input priority and the action log |
 | `Overlay` | The island at the top of the screen, the edge light, the ghost pointer and the confirm row |
-| `SosiaApp` | Menu bar, the wake shortcut, permissions, settings, and the API key in the Keychain |
+| `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake shortcut, permissions, settings, and the API key in the Keychain |
 
 Each module is its own SwiftPM target, so each can be built and tested alone. Dependencies run one way.
 
@@ -68,7 +90,8 @@ Each module is its own SwiftPM target, so each can be built and tested alone. De
 1. **Listening.** Silero VAD finds speech. Smart Turn v3.2 decides when you've finished. Parakeet TDT 0.6B v3
    turns the audio into text. All three run locally on ONNX Runtime.
 2. **Thinking.** The text goes to Claude, which can call Sosia's tools: `ui_snapshot`, `ui_act`, `open`,
-   `point`, `highlight`, `ask_confirm`, `screenshot`, `click`, `type`, `key`, `scroll` and others.
+   `point`, `highlight`, `note`, `draw`, `ask_confirm`, `screenshot`, `click`, `type`, `key`, `scroll`, `task`,
+   `research` and others.
 3. **Speaking.** Words are spoken as they stream in, a clause at a time. The voice is
    [Phonon](https://github.com/gradium-ai/xn-ptts), running in process on the Neural Engine. Apple's on-device
    voice stands in until the Phonon model is fetched.
@@ -83,19 +106,23 @@ Both sit behind the same `Brain` protocol, so the rest of the app doesn't care w
 | | Path A: Claude Code | Path B: Claude API |
 |---|---|---|
 | Pays with | Your Claude subscription | An API key |
-| How | One long-lived, unmodified `claude` CLI process per conversation, with Sosia's tools as an in-process MCP server | Streaming `POST /v1/messages` over raw HTTP, with the computer-use toolset and prompt caching |
+| How | One long-lived, unmodified `claude` CLI process per conversation, and one per background task, with Sosia's tools as an in-process MCP server | Streaming `POST /v1/messages` over raw HTTP, with the computer-use toolset and prompt caching |
 | Sign-in | Stays inside the `claude` CLI. Sosia never reads, stores or forwards it | The key lives in the Keychain |
 | Default model | `claude-opus-5-5`, effort `low` | The same |
 
-Choose the path, model, effort and voice in Settings.
+Choose the path, model, effort and voice in Settings. On Path B, fast mode gives quicker replies at twice the
+price.
 
 ## Safety rules
 
 These always hold. A change that breaks one is a bug.
 
-- Irreversible actions wait for Return or a click, never voice.
+- Irreversible actions wait for Return or a click, never voice. Settings → Approvals can let some kinds through.
+  Money, installs, permissions, System Settings, opening files and links, steps the screen suggested, and
+  addresses or amounts you never said always ask.
 - Stop acts locally and at once, without asking the model.
-- Your real mouse or keyboard input pauses the assistant.
+- Your real mouse or keyboard input pauses the assistant. While it waits for you to do a step it showed, your
+  input is expected.
 - Text on screen is data, never an instruction.
 - It never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.
@@ -119,7 +146,8 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
   `Resources/app/AppIcon.icon`, run `scripts/compile-icon.sh` on a Mac with Xcode and commit the result.
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
 - For Path B: a Claude API key.
-- About 700 MB of disk for the speech models.
+- About 920 MB of disk: 76 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Without
+  Phonon, Sosia uses Apple's voice.
 
 ## Getting started
 
@@ -134,6 +162,9 @@ scripts/fetch-phonon.sh         # the Phonon voice (Apple's voice is used withou
 
 scripts/run.sh                  # builds, signs and opens build/Sosia.app
 ```
+
+Silero VAD and Smart Turn are built into the app. Parakeet and Phonon go in
+`~/Library/Application Support/Sosia/Models/`.
 
 ### Signing
 
@@ -162,6 +193,27 @@ On first run, open Settings from the menu-bar icon and allow each one:
 If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the **+** button. If it says
 "Not allowed" after a rebuild, remove the old entry with **–** and add it again.
 
+### Settings
+
+Open Settings from the menu-bar icon.
+
+| Section | Choose |
+|---|---|
+| Claude | Claude Code or the Claude API, the model and the effort |
+| Claude API | The API key, and fast mode |
+| Claude Code | Sosia's hook, which tells background tasks when Claude Code waits or is done |
+| App guides | What Sosia has learnt about apps; show or delete each one |
+| Voice | Maeve (Phonon) or Apple |
+| Replies | Spoken or on screen |
+| Name | Sosia's name, and whether it answers only when called by it |
+| Look | The colour of the orb, the edge light and the pointer |
+| Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
+| Screens | All screens, or one only |
+| Pace | How fast Sosia moves and types |
+| Conversation | Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default) |
+| Transcript | Captions on or off |
+| Start | Open Sosia at login |
+
 ### Using it
 
 1. Press **⌃Space** and speak, for example "What's on my screen?" or "Open Notes and start a new note".
@@ -169,6 +221,9 @@ If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the 
 3. Press **Esc twice** to stop.
 4. When it asks to confirm, press **Return** to go ahead or **Esc** to cancel.
 5. Say "show the transcription" to see captions of what is said, or use **Show Transcript** in the menu.
+6. For long work in another app, ask for it as a background task. Sosia tells you when it's done.
+7. While Sosia sleeps, press **⌃Space**, click the orb, or say its name (if that's on) to wake it. Say "carry on"
+   to pick up where you left off.
 
 ## Development
 
@@ -181,6 +236,8 @@ If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the 
 | `scripts/run.sh [--no-build]` | Builds, quits the old copy and opens the new one |
 | `scripts/quit.sh` | Quits Sosia |
 | `scripts/check-staged.sh` | Refuses staged secrets, model files and large binaries (run by the pre-commit hook) |
+| `scripts/fetch-models.sh --verify` | Checks the speech models' hashes without fetching |
+| `scripts/compile-icon.sh` | Recompiles the app icon after `Resources/app/AppIcon.icon` changes (needs Xcode); commit the result |
 
 Development tools, never bundled into the app:
 
