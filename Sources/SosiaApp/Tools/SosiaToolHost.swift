@@ -139,14 +139,20 @@ nonisolated final class SosiaToolHost: ToolHost {
     var research: ResearchRole? = nil
     /// Brings an app to the front, waiting until it is there. Tests give their own.
     var bringForward: @Sendable (AppInfo) async -> Void = { app in await SosiaToolHost.bringForward(app) }
+
+    /// Its app, as the foreground knows it (plan 34).
+    var foregroundApp: Foreground.TaskApp { Foreground.TaskApp(name: app, bundleID: bundleID) }
   }
 
   /// The hands, shared by the conductor and every task (plan 30).
   struct HandsSharing: Sendable {
     var lock: HandsLock
     var idle: OwnerIdle
-    /// A turn of the conductor's is under way: a task waits for it to end.
-    var conductorBusy: @Sendable () -> Bool
+    /// The conductor's turn and the tasks working in front (plan 34): a task waits for the conductor's turn to end,
+    /// and a step that switches apps waits for the foreground to go quiet.
+    var foreground: Foreground
+    /// The app in front, for the foreground check. Tests give their own.
+    var front: @Sendable () -> AppInfo? = { Apps.front() }
     /// How long the owner must have used nothing before a task acts.
     var quiet: Duration = HandsSharing.ownerQuiet
 
@@ -289,8 +295,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     if call.name == "report" { return report(call, task) }
     // Research needs no hands: it starts a session of its own (plan 32).
     if call.name == "research" { return await dispatch(call) }
-    // Accessibility reads the task's app in front or not; the computer toolset's calls come back through here.
-    if call.name == "ui_snapshot" || call.toolset == ComputerToolset.name {
+    // Looking needs no hands: accessibility reads the task's app in front or not, and a picture shows only its
+    // windows, where they are (plan 34). The computer toolset's calls come back through here.
+    if Self.looks.contains(call.name) || call.toolset == ComputerToolset.name {
       return Self.pausedWords(await dispatch(call))
     }
     if let names = ToolSchemas.argumentNames[call.name] {
@@ -298,8 +305,8 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .error(Self.words(error))
       }
     }
-    // Every other tool holds the hands with the task's app in front: a point is found in the task's app, a
-    // screenshot shows it, and its question is asked only while no other session can ask.
+    // Every other tool holds the hands with the task's app in front: a point is found in the task's app, and its
+    // question is asked only while no other session can ask.
     return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
   }
 
@@ -467,12 +474,21 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private func screenshot(_ args: ToolArgs) async throws -> ToolResult {
-    let display = try display(try args.display())
+    let number = try args.display()
+    var display = try display(number)
     let region = try args.rect("region")
+    // A task sees only its own app's windows, without bringing it forward (plan 34): on the display its app is on,
+    // unless it named one or the owner limited Sosia to one.
+    let only = try task.map { _ in try frontApp() }
+    if let only, number == 0, parts.fence.current == nil, let id = await parts.capture.display(showing: only.pid),
+      let shown = parts.displays().first(where: { $0.id == id })
+    {
+      display = shown
+    }
     let frame: ScreenFrame
     do throws(CaptureError) {
-      if let region {
-        frame = try await parts.capture.capture(display: display, region: region)
+      if region != nil || only != nil {
+        frame = try await parts.capture.capture(display: display, region: region, only: only)
       } else {
         frame = try await parts.capture.frame(of: display)
       }
@@ -540,10 +556,19 @@ nonisolated final class SosiaToolHost: ToolHost {
     // A menu-bar look may be on another screen; no picture of a screen outside the limit (plan 28).
     let onLimit = parts.fence.current.map { $0.id == snapshot.display.id } ?? true
     guard Self.wantsFrame(thin: snapshot.isThin, after: after), ScreenCapture.allowed, onLimit,
-      var frame = try? await parts.capture.frame(of: snapshot.display, newerThan: after?.end)
+      var frame = try? await frame(of: snapshot, after: after)
     else { return ToolResult(content: content) }
     frame.settle = after?.settle
     return ToolResult(content: content + [.text(frame.caption), .image(frame.jpeg, mimeType: "image/jpeg")])
+  }
+
+  /// The frame for a look. A task's look outside a step shows only the looked-at app's windows, as that app may be
+  /// behind the owner's (plan 34); after a step its app is in front, and the stream's frame from after it is used.
+  private func frame(of snapshot: UISnapshot, after: AfterStep?) async throws(CaptureError) -> ScreenFrame {
+    if task != nil, after == nil {
+      return try await parts.capture.capture(display: snapshot.display, region: nil, only: snapshot.app)
+    }
+    return try await parts.capture.frame(of: snapshot.display, newerThan: after?.end)
   }
 
   /// A line about the step, then a fresh look at the front app.
@@ -2019,9 +2044,16 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard let sharing = parts.sharing, !state.withLock({ $0.holdingHands }) else { return await body() }
     let holder: HandsHolder = task.map { .task($0.job) } ?? .conductor
     let stop = parts.stop
+    let job = task?.job
     let granted = await sharing.lock.take(
       holder,
-      ready: { sharing.idle.idle(for: sharing.quiet) && !sharing.conductorBusy() },
+      ready: {
+        guard sharing.idle.idle(for: sharing.quiet), !sharing.foreground.conductorBusy else { return false }
+        // A step that brings the task's app forward waits until nobody works in front (plan 34). With no running
+        // app, the step opens it, which brings it forward too.
+        guard let job, let front = sharing.front(), front.pid != app?.pid else { return true }
+        return sharing.foreground.mayBringForward(job, over: front)
+      },
       stillWanted: { stop.halted != .stopped })
     guard granted else { return .notDone(StopController.Halt.stopped.words) }
     state.withLock { $0.holdingHands = true }
@@ -2484,8 +2516,7 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// Whether `app` is the task's own app.
   static func isOwnApp(_ app: AppInfo, of task: TaskRole) -> Bool {
-    if let bundleID = task.bundleID { return app.bundleID == bundleID }
-    return app.name.compare(task.app, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    task.foregroundApp.matches(app)
   }
 
   /// Display `number`, or (0) the one last looked at, or the main display. While the owner has limited Sosia to one

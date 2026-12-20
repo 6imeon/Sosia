@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 
 @testable import Safety
@@ -51,6 +52,33 @@ import Testing
     lock.release(.task(1))
     #expect(await lock.take(.task(2)))
     #expect(lock.holder == .task(2))
+  }
+
+  @Test func readyIsAskedOnlyWhenTheHandsCouldBeGranted() async {
+    let lock = HandsLock(poll: .milliseconds(5))
+    let asked = Mutex(0)
+    #expect(await lock.take(.conductor))
+    let waiting = Task {
+      await lock.take(
+        .task(1),
+        ready: {
+          asked.withLock { $0 += 1 }; return true
+        })
+    }
+    try? await Task.sleep(for: .milliseconds(40))
+    #expect(asked.withLock { $0 } == 0)
+    lock.release(.conductor)
+    #expect(await waiting.value)
+    #expect(asked.withLock { $0 } == 1)
+    // The conductor never asks.
+    lock.release(.task(1))
+    #expect(
+      await lock.take(
+        .conductor,
+        ready: {
+          asked.withLock { $0 += 1 }; return false
+        }))
+    #expect(asked.withLock { $0 } == 1)
   }
 
   @Test func theOwnerIsIdleOnlyAfterTheQuietTime() {

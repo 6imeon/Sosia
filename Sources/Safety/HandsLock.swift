@@ -39,6 +39,11 @@ public struct HandsQueue: Sendable, Equatable {
     }
   }
 
+  /// Whether `who` could be granted the hands now, if ready.
+  public func couldGrant(_ who: HandsHolder) -> Bool {
+    holder == who || (holder == nil && (who == .conductor || !conductorWaiting))
+  }
+
   /// The conductor stopped waiting (its step was cut).
   public mutating func gaveUp(_ who: HandsHolder) {
     if who == .conductor { conductorWaiting = false }
@@ -67,7 +72,10 @@ public final class HandsLock: Sendable {
     _ who: HandsHolder, ready: @Sendable () -> Bool = { true }, stillWanted: @Sendable () -> Bool = { true }
   ) async -> Bool {
     while true {
-      let granted = queue.withLock { $0.take(who, ready: ready()) }
+      // Asked outside the lock, and only when it could matter: it may ask the system which app is in front (plan 34).
+      let asks = who != .conductor && queue.withLock { $0.couldGrant(who) }
+      let isReady = asks && ready()
+      let granted = queue.withLock { $0.take(who, ready: isReady) }
       if granted { return true }
       if Task.isCancelled || !stillWanted() {
         queue.withLock { $0.gaveUp(who) }

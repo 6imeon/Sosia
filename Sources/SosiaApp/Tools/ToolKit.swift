@@ -28,8 +28,9 @@ struct ToolKit {
   let jobs: JobDesk
   /// The background tasks' sessions (plan 30).
   let runner: JobRunner
-  /// Whether a turn of the conductor's is under way: a background task waits for it to end (plan 30).
-  let conductorBusy: ConductorBusy
+  /// The conductor's turn and the tasks working in front: a background task waits for the conductor's turn, and
+  /// switches apps only once the foreground is quiet (plans 30 and 34).
+  let foreground: Foreground
   /// Claude Code's hook: the owner's answer, and the socket its notices come to (plan 31).
   let hookOffer: HookOffer
 
@@ -123,9 +124,8 @@ struct ToolKit {
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }
-    let conductorBusy = ConductorBusy()
-    let sharing = SosiaToolHost.HandsSharing(
-      lock: HandsLock(), idle: pauses.idle, conductorBusy: { conductorBusy.isBusy })
+    let foreground = Foreground()
+    let sharing = SosiaToolHost.HandsSharing(lock: HandsLock(), idle: pauses.idle, foreground: foreground)
     let usingPointer: @Sendable (Bool) -> Void = { using in
       if using { Task { @MainActor in presenter.usingPointer() } }
     }
@@ -172,7 +172,7 @@ struct ToolKit {
       let brain = try await makeTaskBrain(host, "task")
       let session = JobSession(
         spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
-        ended: ended)
+        foreground: foreground, ended: ended)
       pauses.add(spec.id, taskStop)
       // `task start` refuses an app Sosia never looks at, so the watcher may look at this one.
       let watching = await JobWatcher(
@@ -220,7 +220,7 @@ struct ToolKit {
     researcher.attach(runner)
     self.hookOffer = hookOffer
     self.runner = runner
-    self.conductorBusy = conductorBusy
+    self.foreground = foreground
     self.ownerTurn = ownerTurn
     self.gate = gate
     self.pace = pace
@@ -292,14 +292,4 @@ final class ToolPresenter {
     let conversation = conversation
     Task { await conversation?.notice(words) }
   }
-}
-
-/// Whether a turn of the conductor's is under way (plan 30): hearing, working or speaking. A background task waits
-/// for it to end before it takes the hands. Set on the main actor, read from the tasks' steps.
-nonisolated final class ConductorBusy: Sendable {
-  private let busy = Mutex(false)
-
-  var isBusy: Bool { busy.withLock { $0 } }
-
-  func set(_ value: Bool) { busy.withLock { $0 = value } }
 }

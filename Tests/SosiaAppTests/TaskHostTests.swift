@@ -33,10 +33,14 @@ struct TaskHostTests {
 
   static func sharing(
     _ lock: HandsLock = HandsLock(poll: .milliseconds(5)), idle: OwnerIdle = OwnerIdle(),
-    busy: @escaping @Sendable () -> Bool = { false }, quiet: Duration = .milliseconds(60)
+    foreground: Foreground = Foreground(quietAfter: .zero), quiet: Duration = .milliseconds(60),
+    front: AppInfo? = nil
   ) -> SosiaToolHost.HandsSharing {
-    SosiaToolHost.HandsSharing(lock: lock, idle: idle, conductorBusy: busy, quiet: quiet)
+    SosiaToolHost.HandsSharing(lock: lock, idle: idle, foreground: foreground, front: { front }, quiet: quiet)
   }
+
+  /// The app in front in the switching tests: never the task's.
+  static let mail = AppInfo(pid: 77, bundleID: "com.apple.mail", name: "Mail")
 
   @Test func aTaskHasOnlyTheLookingAndActingToolsAndReport() {
     let rig = HostRig(answer: .confirmed, role: Self.role())
@@ -219,10 +223,11 @@ struct TaskHostTests {
 
   @Test func aTaskWaitsUntilTheOwnerIsIdleAndTheConductorQuiet() async {
     let idle = OwnerIdle()
-    let busy = Mutex(true)
+    let foreground = Foreground(quietAfter: .zero)
+    foreground.conductor(busy: true)
     let rig = HostRig(
       answer: .confirmed, role: Self.role(),
-      sharing: Self.sharing(idle: idle, busy: { busy.withLock { $0 } }, quiet: .milliseconds(60)))
+      sharing: Self.sharing(idle: idle, foreground: foreground, quiet: .milliseconds(60)))
     idle.input()
     let start = ContinuousClock.now
     let step = GateOrderTests.step(
@@ -231,7 +236,7 @@ struct TaskHostTests {
     try? await Task.sleep(for: .milliseconds(100))
     // Idle long enough, but the conductor's turn is under way.
     #expect(!rig.seen.all.contains("run"))
-    busy.withLock { $0 = false }
+    foreground.conductor(busy: false)
     _ = await running.value
     #expect(rig.seen.all.contains("run"))
     #expect(ContinuousClock.now - start >= .milliseconds(100))
@@ -267,7 +272,9 @@ struct TaskHostTests {
     let idle = OwnerIdle()
     idle.input()
     // The owner is busy and a turn is under way: neither holds the conductor back.
-    let rig = HostRig(answer: .confirmed, sharing: Self.sharing(lock, idle: idle, busy: { true }))
+    let foreground = Foreground()
+    foreground.conductor(busy: true)
+    let rig = HostRig(answer: .confirmed, sharing: Self.sharing(lock, idle: idle, foreground: foreground))
     let step = GateOrderTests.step(
       "click", label: "Open", kind: .click(count: 1, button: "left"), presses: false, seen: rig.seen)
     let result = await rig.host.perform(step, approved: false)
@@ -290,6 +297,116 @@ struct TaskHostTests {
     }
     _ = await rig.host.perform(step, approved: false)
     #expect(brought.all.first == "forward \(app.pid)")
+  }
+
+  // MARK: - Foreground first (plan 34)
+
+  /// A click in the task's own app, which isn't the app in front; with `running` false, the app isn't open yet.
+  static func clickElsewhere(_ seen: Seen, running: Bool = true) -> SosiaToolHost.Step {
+    let app = running ? AppInfo(pid: 78, bundleID: "com.example.code", name: "Code") : nil
+    return SosiaToolHost.Step(
+      tool: "click", action: "click", kind: .click(count: 1, button: "left"),
+      facts: TargetFacts(bundleID: "com.example.code", appName: "Code", role: "AXButton", label: "Open"), app: app,
+      id: nil, frame: nil, because: .user, hashParts: ["click", "Open"], typed: nil, aim: nil, presses: false
+    ) { () throws(HandsError) in
+      seen.add("run")
+      return StepResult(via: .ax, changed: true, elapsed: .milliseconds(5))
+    }
+  }
+
+  @Test func aStepThatSwitchesAppsWaitsAWhileAfterTheConductorsTurn() async {
+    let foreground = Foreground(quietAfter: .milliseconds(150))
+    let brought = Seen()
+    let rig = HostRig(
+      answer: .confirmed, role: Self.role(brought: brought),
+      sharing: Self.sharing(foreground: foreground, front: Self.mail))
+    foreground.conductor(busy: true)
+    foreground.conductor(busy: false)
+    let start = ContinuousClock.now
+    _ = await rig.host.perform(Self.clickElsewhere(rig.seen), approved: false)
+    #expect(rig.seen.all.contains("run"))
+    #expect(ContinuousClock.now - start >= .milliseconds(150))
+  }
+
+  @Test func aStepThatSwitchesAppsWaitsWhileAnotherTaskWorksInFront() async {
+    let foreground = Foreground(quietAfter: .zero)
+    let rig = HostRig(
+      answer: .confirmed, role: Self.role(), sharing: Self.sharing(foreground: foreground, front: Self.mail))
+    foreground.turnStarted(2, in: Foreground.TaskApp(name: "Mail", bundleID: "com.apple.mail"))
+    // Its app isn't open: the step would open it, which is a switch too.
+    let running = Task { await rig.host.perform(Self.clickElsewhere(rig.seen, running: false), approved: false) }
+    try? await Task.sleep(for: .milliseconds(120))
+    #expect(!rig.seen.all.contains("run"))
+    foreground.turnEnded(2)
+    _ = await running.value
+    #expect(rig.seen.all.contains("run"))
+  }
+
+  @Test func aStepInTheAppInFrontDoesntWaitForTheForeground() async {
+    let foreground = Foreground(quietAfter: .seconds(30))
+    let front = AppInfo(pid: 78, bundleID: "com.example.code", name: "Code")
+    let rig = HostRig(
+      answer: .confirmed, role: Self.role(), sharing: Self.sharing(foreground: foreground, front: front))
+    foreground.conductor(busy: true)
+    foreground.conductor(busy: false)
+    _ = await rig.host.perform(Self.clickElsewhere(rig.seen), approved: false)
+    #expect(rig.seen.all.contains("run"))
+  }
+
+  @Test func aTaskLooksWithoutTheHandsOrBringingItsAppForward() async {
+    let lock = HandsLock(poll: .milliseconds(5))
+    let brought = Seen()
+    let rig = HostRig(answer: .confirmed, role: Self.role(brought: brought), sharing: Self.sharing(lock))
+    // The conductor holds the hands: a look that needed them would wait past the suite's time limit.
+    #expect(await lock.take(.conductor))
+    _ = await rig.call("screenshot", [:])
+    _ = await rig.call("ui_snapshot", [:])
+    #expect(brought.all.isEmpty)
+    lock.release(.conductor)
+  }
+}
+
+/// Who works in front (plan 34).
+@Suite struct ForegroundTests {
+  static let code = AppInfo(pid: 10, bundleID: "com.microsoft.VSCode", name: "Code")
+
+  @Test func theConductorsTurnAndAWhileAfterHoldBackASwitch() {
+    let foreground = Foreground(quietAfter: .seconds(10))
+    let start = ContinuousClock.now
+    #expect(foreground.mayBringForward(1, over: Self.code, at: start))
+    foreground.conductor(busy: true, at: start)
+    #expect(foreground.conductorBusy)
+    #expect(!foreground.mayBringForward(1, over: Self.code, at: start + .seconds(30)))
+    foreground.conductor(busy: false, at: start + .seconds(30))
+    #expect(!foreground.mayBringForward(1, over: Self.code, at: start + .seconds(39)))
+    #expect(foreground.mayBringForward(1, over: Self.code, at: start + .seconds(40)))
+    // Saying not busy again doesn't move the end of the turn.
+    foreground.conductor(busy: false, at: start + .seconds(45))
+    #expect(foreground.mayBringForward(1, over: Self.code, at: start + .seconds(46)))
+  }
+
+  @Test func anotherTasksTurnInTheFrontAppAndAWhileAfterHoldBackASwitch() {
+    let foreground = Foreground(quietAfter: .seconds(10))
+    let start = ContinuousClock.now
+    foreground.turnStarted(2, in: Foreground.TaskApp(name: "Visual Studio Code", bundleID: "com.microsoft.VSCode"))
+    #expect(!foreground.mayBringForward(1, over: Self.code, at: start))
+    // Its own turn, or a turn in another app, doesn't.
+    #expect(foreground.mayBringForward(2, over: Self.code, at: start))
+    foreground.turnStarted(3, in: Foreground.TaskApp(name: "Notes", bundleID: nil))
+    foreground.turnEnded(2, at: start + .seconds(5))
+    #expect(!foreground.mayBringForward(1, over: Self.code, at: start + .seconds(14)))
+    #expect(foreground.mayBringForward(1, over: Self.code, at: start + .seconds(15)))
+    // A turn ended in another app doesn't, and a mark that is gone already changes nothing.
+    foreground.turnEnded(3, at: start + .seconds(15))
+    foreground.turnEnded(2, at: start + .seconds(15))
+    #expect(foreground.mayBringForward(1, over: Self.code, at: start + .seconds(16)))
+  }
+
+  @Test func anAppWithoutABundleIdMatchesByName() {
+    let app = Foreground.TaskApp(name: "code", bundleID: nil)
+    #expect(app.matches(Self.code))
+    #expect(!app.matches(AppInfo(pid: 11, bundleID: nil, name: "Notes")))
+    #expect(!Foreground.TaskApp(name: "Code", bundleID: "com.example.other").matches(Self.code))
   }
 }
 

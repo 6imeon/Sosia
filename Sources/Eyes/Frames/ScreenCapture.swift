@@ -21,6 +21,8 @@ public struct ScreenFrame: Sendable, Equatable {
   public var takenAt: ContinuousClock.Instant
   /// How the screen behaved after the step this frame follows, if it follows one (plan 16).
   public var settle: SettleRule.Outcome?
+  /// Set when the frame shows only this app's windows, where they are on the display (plan 34).
+  public var onlyApp: String? = nil
 
   /// The text that goes with the image: its size and space.
   public var caption: String {
@@ -32,7 +34,13 @@ public struct ScreenFrame: Sendable, Equatable {
     }
     let space =
       display.scale == 1 ? "model px = screen points" : String(format: "model px = %.2f × screen points", display.scale)
-    return base + " (\(space))" + (settle.map { ", " + Self.words($0) } ?? "")
+    return base + " (\(space))" + (settle.map { ", " + Self.words($0) } ?? "") + (onlyApp.map(Self.onlyWords) ?? "")
+  }
+
+  /// The words for a frame of one app: what is left out, and that its places are the screen's.
+  static func onlyWords(_ app: String) -> String {
+    "; only \(app)'s windows, where they are on the display: other apps are left out, and \(app) may be behind "
+      + "them on the real screen"
   }
 
   static func words(_ settle: SettleRule.Outcome) -> String {
@@ -172,8 +180,11 @@ public actor ScreenCapture {
 
   // MARK: One-off
 
-  /// One capture of `display`, or of `region` (model space) zoomed up to twice its size.
-  public func capture(display: DisplayInfo, region: CGRect?) async throws(CaptureError) -> ScreenFrame {
+  /// One capture of `display`, or of `region` (model space) zoomed up to twice its size. With `only`, just that
+  /// app's windows, in place, as the screen would show them with nothing over them (plan 34).
+  public func capture(display: DisplayInfo, region: CGRect?, only: AppInfo? = nil) async throws(CaptureError)
+    -> ScreenFrame
+  {
     guard Self.allowed else { throw .notAllowed }
     var size = display.modelSize
     var source: CGRect?
@@ -189,7 +200,7 @@ public actor ScreenCapture {
       let zoom = min(2, Geometry.modelLongEdge / max(points.width, points.height))
       size = CGSize(width: (points.width * zoom).rounded(), height: (points.height * zoom).rounded())
     }
-    let (filter, configuration) = try await setup(display: display, size: size)
+    let (filter, configuration) = try await setup(display: display, size: size, only: only)
     if let source { configuration.sourceRect = source }
     let image: CGImage
     do {
@@ -200,7 +211,19 @@ public actor ScreenCapture {
     guard let jpeg = ImageEncoder.jpeg(image) else { throw .failed("JPEG encoding failed") }
     return ScreenFrame(
       jpeg: jpeg, size: CGSize(width: image.width, height: image.height), display: display, region: region,
-      takenAt: .now)
+      takenAt: .now, onlyApp: only?.name)
+  }
+
+  /// The display an app's largest window is on, for a picture of that app (plan 34); nil when it has none on screen.
+  public func display(showing pid: pid_t) async -> CGDirectDisplayID? {
+    guard Self.allowed,
+      let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    else { return nil }
+    let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }
+    guard let window = windows.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
+    else { return nil }
+    let centre = CGPoint(x: window.frame.midX, y: window.frame.midY)
+    return content.displays.first { $0.frame.contains(centre) }?.displayID
   }
 
   // MARK: -
@@ -227,7 +250,7 @@ public actor ScreenCapture {
     }
   }
 
-  func setup(display: DisplayInfo, size: CGSize) async throws(CaptureError) -> (
+  func setup(display: DisplayInfo, size: CGSize, only: AppInfo? = nil) async throws(CaptureError) -> (
     SCContentFilter, SCStreamConfiguration
   ) {
     let content: SCShareableContent
@@ -237,7 +260,20 @@ public actor ScreenCapture {
       throw CGPreflightScreenCaptureAccess() ? .failed(String(describing: error)) : .notAllowed
     }
     guard let scDisplay = content.displays.first(where: { $0.displayID == display.id }) else { throw .noDisplay }
-    let filter = CaptureFilter.make(display: scDisplay, apps: content.applications, excluded: excluded())
+    let filter: SCContentFilter
+    if let only {
+      guard let app = CaptureFilter.app(only.pid, in: content.applications, excluded: excluded()),
+        content.windows.contains(where: {
+          $0.owningApplication?.processID == only.pid && $0.isOnScreen && $0.frame.intersects(scDisplay.frame)
+        })
+      else {
+        throw .failed(
+          "\(only.name) has no window on screen on that display: it may be minimised, hidden or on another Space")
+      }
+      filter = SCContentFilter(display: scDisplay, including: [app], exceptingWindows: [])
+    } else {
+      filter = CaptureFilter.make(display: scDisplay, apps: content.applications, excluded: excluded())
+    }
     let configuration = SCStreamConfiguration()
     configuration.width = Int(size.width)
     configuration.height = Int(size.height)
@@ -262,6 +298,14 @@ public enum CaptureFilter {
     let own = Int32(ProcessInfo.processInfo.processIdentifier)
     let left = apps.filter { $0.processID == own || excluded.contains($0.bundleIdentifier) }
     return SCContentFilter(display: display, excludingApplications: left, exceptingWindows: [])
+  }
+
+  /// The one app a frame of only that app shows: never Sosia, never an excluded app.
+  public static func app(_ pid: pid_t, in apps: [SCRunningApplication], excluded: Set<String>)
+    -> SCRunningApplication?
+  {
+    guard pid != ProcessInfo.processInfo.processIdentifier else { return nil }
+    return apps.first { $0.processID == pid && !excluded.contains($0.bundleIdentifier) }
   }
 }
 

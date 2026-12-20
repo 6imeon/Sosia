@@ -102,7 +102,7 @@ final class Talk {
   /// The conductor's phase: a background task waits while it hears, works or speaks, and while it waits on the
   /// owner, for a question or a step it showed (plan 30).
   func conductorPhase(_ phase: OverlayPhase) {
-    tools.conductorBusy.set([.hearing, .working, .speaking, .waiting].contains(phase))
+    tools.foreground.conductor(busy: [.hearing, .working, .speaking, .waiting].contains(phase))
   }
 
   /// The idle timer fired while tasks held Sosia awake: it runs again, so Sosia sleeps once they stop holding.
@@ -344,7 +344,7 @@ final class Talk {
     // it, so none comes back stale on the next wake.
     tools.host.halt()
     tools.runner.haltAll()
-    tools.conductorBusy.set(false)
+    tools.foreground.conductor(busy: false)
     let runner = tools.runner
     Task { await runner.endAll() }
     tools.jobs.clear()

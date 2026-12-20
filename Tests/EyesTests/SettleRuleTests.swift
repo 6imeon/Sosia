@@ -1,3 +1,6 @@
+import AXKit
+import CoreGraphics
+import Foundation
 import Testing
 
 @testable import Eyes
@@ -53,5 +56,14 @@ struct SettleRuleTests {
     #expect(ScreenFrame.words(.settled).contains("settled"))
     #expect(ScreenFrame.words(.stillChanging).contains("still changing"))
     #expect(ScreenFrame.words(.unchanged).contains("didn't change"))
+  }
+  @Test func aFrameOfOneAppSaysWhatIsLeftOut() {
+    let display = DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))
+    var frame = ScreenFrame(
+      jpeg: Data(), size: CGSize(width: 1440, height: 900), display: display, region: nil, takenAt: .now)
+    #expect(!frame.caption.contains("only"))
+    frame.onlyApp = "Claude"
+    #expect(frame.caption.contains("only Claude's windows"))
+    #expect(frame.caption.contains("model px"))
   }
 }

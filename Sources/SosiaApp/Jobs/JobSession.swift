@@ -40,6 +40,9 @@ actor JobSession {
   private let brain: any Brain
   private let desk: JobDesk
   private let usage: @Sendable (PlanUsage) -> Void
+  /// Told when this task's turns run (plan 34), so a task in another app doesn't switch away while this one works
+  /// in front.
+  private let foreground: Foreground?
   private let ended: @Sendable (JobSession) -> Void
   private var turn: Task<Void, Never>?
   /// Turns asked for while one runs and couldn't steer it: sent once it ends, oldest first.
@@ -61,7 +64,7 @@ actor JobSession {
 
   init(
     spec: JobSpec, brain: any Brain, host: SosiaToolHost, stop: StopController, record: OwnerRecord, desk: JobDesk,
-    usage: @escaping @Sendable (PlanUsage) -> Void = { _ in },
+    usage: @escaping @Sendable (PlanUsage) -> Void = { _ in }, foreground: Foreground? = nil,
     ended: @escaping @Sendable (JobSession) -> Void = { _ in }
   ) {
     self.spec = spec
@@ -71,6 +74,7 @@ actor JobSession {
     self.record = record
     self.desk = desk
     self.usage = usage
+    self.foreground = foreground
     self.ended = ended
   }
 
@@ -176,6 +180,7 @@ actor JobSession {
     host.halt()
     turn?.cancel()
     turn = nil
+    foreground?.turnEnded(spec.id)
     await brain.shutdown()
     await host.sleep()
     for cleanup in cleanups { await cleanup() }
@@ -194,6 +199,7 @@ actor JobSession {
       return
     }
     missedWake = false
+    if spec.research == nil { foreground?.turnStarted(spec.id, in: spec.foregroundApp) }
     let stream = brain.send(TurnInput(text: text))
     let usage = usage
     turn = Task {
@@ -211,7 +217,9 @@ actor JobSession {
 
   private func turnEnded(_ end: TurnEnd) async {
     turn = nil
+    // Over already: `end()` took the mark away, and a new task may have this id by now.
     guard !isOver else { return }
+    foreground?.turnEnded(spec.id)
     // A research session that saved its guide is done, however its turn ended (plan 32).
     let savedGuide = spec.research != nil && state?.isOpen == true && host.task?.research?.saved == true
     switch end {
@@ -257,6 +265,9 @@ actor JobSession {
 nonisolated extension JobSpec {
   /// "t1": the task's name on the board.
   var name: String { Job.name(id: id) }
+
+  /// Its app, as the foreground knows it (plan 34).
+  var foregroundApp: Foreground.TaskApp { Foreground.TaskApp(name: app, bundleID: bundleID) }
 }
 
 /// What a background task's brain is told at each turn (plan 30). The owner's words are quoted, as data for the

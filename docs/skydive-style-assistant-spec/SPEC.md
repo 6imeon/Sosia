@@ -559,7 +559,10 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **Background tasks share one mouse and keyboard (plan 30).** One session acts at a time; the conductor, which
   hears the owner, goes first. A background task acts only once the owner has used nothing for 4 s and no turn of
   the conductor's is under way, nor a question or a step it showed: it brings its app forward, acts only in that
-  app, and puts the owner's app back. The owner's input pauses it at once, even while its app comes forward. A
+  app, and puts the owner's app back. The owner's input pauses it at once, even while its app comes forward.
+  Foreground first (plan 34): a step that brings a task's app forward also waits until 10 s after the conductor's
+  last turn, and until no other task has had a turn in the app in front for 10 s. A task looks without the hands
+  and without switching: its pictures show only the looked-at app's windows, where they are. A
   question is asked only by the session holding the hands. A task types into the other app only text built on
   the owner's own words, quoting them, and as a key presses only y, n or a digit, once; it asks on its card about
   anything else. A permission prompt from another app's AI is an approval: it asks for Return unless the owner
