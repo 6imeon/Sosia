@@ -60,9 +60,17 @@ The prototype counts as working once plan 06 is done: talk, see, act and confirm
 and feel right.
 
 **Later, not yet planned:**
-- Launch at login.
-- Onboarding polish.
+- Onboarding polish, beyond plan 10's first-run welcome. (Launch at login came with plan 10.)
+- Music that sounds right while Sosia is awake (plan 15, `quiet-replies.md` §3.5).
 - Developer ID signing, if Sosia is ever handed to others.
+
+**Changes outside the plans:**
+
+| Date | Change | Noted in |
+|---|---|---|
+| 2026-12-20 | `fetch-onnxruntime.sh` writes the xcframework itself instead of calling `xcodebuild`, so a Mac with only the Command Line Tools can set up | `03-listening.md` |
+| 2026-12-20 | The compiled app icon is committed (`scripts/compile-icon.sh`), so a build without Xcode keeps the orb icon | `12-transcript-voice-icon.md` |
+| 2026-12-20 | The README brought up to date with plans 14 to 38 | — |
 
 ## Decisions taken while planning (2026-12-17)
 
@@ -79,5 +87,7 @@ and feel right.
   absent. Ported vocabulary tests use neutral words with the same rule coverage.
 - **Text-to-speech.** Plan 04 starts with Apple's on-device voice behind a `TextToSpeech` protocol, so the talk
   loop works early. Phonon follows once the speaking research says how to run it on the Mac.
+- **No Xcode needed (2026-12-20).** Building and running Sosia needs only the Command Line Tools with Swift 6.4.
+  Only recompiling the app icon needs Xcode.
 - **Recogniser.** Parakeet first, for parity with Spark. Apple's SpeechAnalyzer is benchmarked in plan 03 but
   is not a drop-in (`listening.md` §4).
