@@ -218,20 +218,19 @@ struct QuietSpellTests {
   }
 
   @Test func aQuietSpellWaitsWhileAQuestionWaits() async throws {
-    var timing = Conversation.Timing()
-    timing.idleAfter = .milliseconds(30)
-    let rig = Rig(timing: timing, script: FakeBrain.replying("Hi."))
+    let rig = Rig(script: FakeBrain.replying("Hi."))
+    await rig.conversation.sleepWhenQuiet(after: nil)
     await rig.conversation.wake()
     rig.say("Hello")
     await rig.until("the reply") { rig.phases.last == .listening && rig.voice.text.contains("Hi") }
     // A task's step waits for Return: Sosia stays awake however long it takes.
     await rig.conversation.confirm(pending: "Send the email")
-    let before = rig.updates.count
+    await rig.conversation.sleepWhenQuiet(after: .milliseconds(30))
     try await Task.sleep(for: .milliseconds(150))
-    #expect(!rig.updates[before...].contains(.idle))
+    #expect(!rig.updates.contains(.idle))
     // Answered, the quiet spell starts again.
     await rig.conversation.confirm(pending: nil)
-    await rig.until("idle after the answer") { rig.updates[before...].contains(.idle) }
+    await rig.until("idle after the answer") { rig.updates.contains(.idle) }
     await rig.close()
   }
 

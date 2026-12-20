@@ -89,6 +89,45 @@ nonisolated enum TalkWords {
     "Background tasks ran on while Sosia slept. Where they are now: \(tasks)."
   }
 
+  /// What Sosia says of a task's news (plan 38), in its own words, not the model's.
+  static func taskNews(_ news: JobNews) -> String {
+    let task = "\(news.title) in \(news.app)"
+    switch news.kind {
+    case .done: return "\(task) is done."
+    case .failed: return "\(task) failed."
+    case .needsYou:
+      guard let question = news.question?.trimmingCharacters(in: .whitespaces), !question.isEmpty else {
+        return "\(task) needs you."
+      }
+      let ends = question.last.map { ".?!".contains($0) } ?? false
+      return "\(task) needs you: \(question)\(ends ? "" : ".")"
+    }
+  }
+
+  /// The turn note's line for task news (plan 38). `told`: Sosia has said it; otherwise the model says it briefly.
+  /// Titles, steps and questions may quote another app's screen, so they are quoted as data.
+  static func taskNewsNote(_ news: [JobNews], told: Bool) -> String {
+    let each = news.map { news in
+      var words = "\(news.name) “\(news.title)” in \(news.app), "
+      switch news.kind {
+      case .done: words += "done"
+      case .failed: words += "failed"
+      case .needsYou: words += "needs the user"
+      }
+      if let question = news.question {
+        words += ": asked “\(question)”"
+      } else if let step = news.step {
+        words += ": last step “\(step)”"
+      }
+      return words
+    }
+    let lead =
+      told
+      ? "Task news since the last turn, which Sosia has already told the user: "
+      : "Task news the user hasn't heard yet; tell them briefly, first: "
+    return lead + each.joined(separator: " · ") + "."
+  }
+
   /// The recap, for a brain replaced while the conversation was kept (plan 36).
   static func recapAfterSleep(_ recap: String) -> String {
     "Claude was restarted while Sosia slept, so you don't have the conversation so far. It went like this:\n\(recap)"

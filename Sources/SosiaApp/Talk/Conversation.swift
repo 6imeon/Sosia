@@ -164,6 +164,20 @@ actor Conversation {
   private var recapOwed = false
   /// The turn that carries the wake note and the recap, until the brain answers it.
   private var afterWakeTurn: Int?
+  /// Background task news not said yet (plan 38): said at the next quiet moment, or given to the next turn to say.
+  private var unsaid: [JobNews] = []
+  /// Task news being said, and the speaker's reply saying it: one line at a time, told once heard to the end.
+  private var saying: [JobNews] = []
+  private var newsReply: Int?
+  /// Clears the news from the island once read.
+  private var newsShown: Task<Void, Never>?
+  /// Turns on their way, before their replies are: no news starts meanwhile. A count, as a newer turn can start
+  /// while an older one is still getting ready.
+  private var startingTurns = 0
+  /// Task news for the model, in the turn notes until the brain answers a turn that carried it.
+  private var newsNotes: [String] = []
+  /// The turn that carries `newsNotes`, and how many of them, until the brain answers it.
+  private var newsTurn: (turn: Int, count: Int)?
   /// The last transcript line's id; each utterance and each reply takes the next.
   private var lineSerial = 0
   /// The line of what the user is saying now, and of the reply under way.
@@ -304,6 +318,11 @@ actor Conversation {
     startedAsleep = false
     speechStoppedMs = nil
     await cutReply(.stopped)
+    // News stops with the rest, and what wasn't said would be stale at the next wake: the wake note says where each
+    // task is (plan 37).
+    await stopNews()
+    unsaid = []
+    newsShown?.cancel()
     // A turn still waiting for the brain to stop belongs to this session, not the next.
     turns += 1
     let talked = transcript.recap != nil
@@ -348,6 +367,89 @@ actor Conversation {
     wakeNote = nil
     recapOwed = false
     afterWakeTurn = nil
+    unsaid = []
+    saying = []
+    newsNotes = []
+    newsTurn = nil
+  }
+
+  /// A background task finished, failed or needs the owner (plan 38). Sosia tells them at the next quiet moment.
+  func taskNews(_ news: [JobNews]) async {
+    guard awake else { return }
+    unsaid += news
+    await tellNews()
+  }
+
+  /// Whether a news line is playing (plan 38).
+  var sayingNews: Bool { newsReply != nil }
+
+  /// Whether news can be said now: nothing else going on, no reply under way or on its way, the owner not
+  /// speaking, no step waiting for Return, and no news line still playing.
+  private var newsCanStart: Bool {
+    awake && !unsaid.isEmpty && !replyActive && startingTurns == 0 && !userSpeaking && confirming == nil
+      && newsReply == nil
+  }
+
+  /// Says the news not said yet, in Sosia's own words, at a quiet moment. Shown on the island either way; with
+  /// replies spoken, said on a speaker reply of its own, and told to the model once heard to the end.
+  private func tellNews() async {
+    guard newsCanStart else { return }
+    let news = unsaid
+    unsaid = []
+    let words = news.map(TalkWords.taskNews).joined(separator: " ")
+    transcript.sosia(words)
+    sink.yield(.line(TranscriptLine(id: nextLine(), source: .sosia, text: words)))
+    showNotice(words)
+    newsShown?.cancel()
+    newsShown = nil
+    // With no reply's caption to come back to, the news goes from the island once read.
+    if replyCaption == nil {
+      let wait = timing.readingTime(words)
+      newsShown = Task {
+        try? await Task.sleep(for: wait)
+        if Task.isCancelled { return }
+        if self.lastNotice == words { self.notify(nil) }
+      }
+    }
+    guard replies.current == .spoken else {
+      // Shown is as good as heard.
+      sink.yield(.announce(words))
+      newsNotes.append(TalkWords.taskNewsNote(news, told: true))
+      return
+    }
+    saying = news
+    let reply = await speaker.beginReply()
+    // A turn, the owner's voice or sleep came while the speaker was asked: the news waits again.
+    guard awake, !replyActive, startingTurns == 0, !userSpeaking else {
+      unsaid = news + unsaid
+      saying = []
+      return
+    }
+    newsReply = reply
+    await matchVoice()
+    await speaker.text(words + " ", reply: reply)
+    await speaker.endOfMessage(reply: reply)
+    await speaker.endOfReply(reply: reply)
+  }
+
+  /// The news line has been heard to the end: the model is told, and the next news, if any, follows.
+  private func newsPlayed(_ reply: Int) {
+    guard reply == newsReply else { return }
+    newsReply = nil
+    newsNotes.append(TalkWords.taskNewsNote(saying, told: true))
+    saying = []
+    guard awake, !replyActive, startingTurns == 0, !userSpeaking else { return }
+    startIdle()
+  }
+
+  /// The news line stops at once: the owner talked over it, a turn or a knock came, or Sosia slept. What wasn't
+  /// heard to the end waits to be said again, or goes to the model to say.
+  private func stopNews() async {
+    guard let mine = newsReply else { return }
+    newsReply = nil
+    unsaid = saying + unsaid
+    saying = []
+    if await speaker.reply == mine { await speaker.interrupt() }
   }
 
   /// Shows `text` on the island while awake, without saying it.
@@ -551,6 +653,7 @@ actor Conversation {
   /// Stop speaking now; the user's turn goes on and ends as usual. Mid-task the work goes on too: what they say may
   /// only change its course.
   private func cutIn() async {
+    await stopNews()
     if steerable {
       await cutSpeech()
     } else {
@@ -659,8 +762,11 @@ actor Conversation {
 
   /// `said`: the owner spoke the words, so they count as theirs for approvals (SPEC §11).
   private func startTurn(_ text: String, timing turnTiming: TurnTiming, said: Bool = true) async {
-    // A turn while a reply is under way supersedes it, as talking over it would.
+    startingTurns += 1
+    defer { startingTurns -= 1 }
+    // A turn while a reply is under way supersedes it, as talking over it would; news being said stops too.
     await cutReply(.superseded)
+    await stopNews()
     nextTurnFree = false
     pace.turnStarted()
     turns += 1
@@ -673,10 +779,17 @@ actor Conversation {
     let recap = transcript.recap
     // After a wake (plan 36): the recap if the brain was replaced, then what the sleep stopped.
     let restarted = recapOwed ? recap.map(TalkWords.recapAfterSleep) : nil
-    let note = [restarted, wakeNote, replies.current.note, calling.current.note, cutOffNote, left].compactMap { $0 }
-      .joined(separator: "\n")
+    // Task news not said yet goes to the model to say (plan 38).
+    if !unsaid.isEmpty {
+      newsNotes.append(TalkWords.taskNewsNote(unsaid, told: false))
+      unsaid = []
+    }
+    let news = newsNotes.isEmpty ? nil : newsNotes.joined(separator: "\n")
+    let note = [restarted, wakeNote, news, replies.current.note, calling.current.note, cutOffNote, left]
+      .compactMap { $0 }.joined(separator: "\n")
     cutOffNote = nil
     if wakeNote != nil || restarted != nil { afterWakeTurn = mine }
+    if !newsNotes.isEmpty { newsTurn = (mine, newsNotes.count) }
     questionAnswering = nil
     transcript.user(text)
     // A turn the owner didn't speak still moves the "last two turns" window on, so spoken words age out as usual.
@@ -764,6 +877,7 @@ actor Conversation {
       await release()
       return
     }
+    await stopNews()
     let knock = await speaker.beginReply()
     // Stop, sleep or a new turn may have come while the speaker was asked: then no knock.
     guard awake, !replyActive else { return }
@@ -839,6 +953,11 @@ actor Conversation {
       afterWakeTurn = nil
       wakeNote = nil
       recapOwed = false
+    }
+    // The same for task news (plan 38): news that came since stays for the next turn.
+    if let carried = newsTurn, carried.turn == turn, Self.answered(event) {
+      newsTurn = nil
+      newsNotes.removeFirst(min(carried.count, newsNotes.count))
     }
     let reply = self.reply
     switch event {
@@ -1130,6 +1249,12 @@ actor Conversation {
       if voiceOn { talking = true } else { self.mark(.firstAudio) }
       quietSince = .now
       publish()
+    case .replyQueued(let reply, let mark) where reply == newsReply:
+      let playback = playback
+      Task {
+        await playback.waitUntilPlayed(mark)
+        self.newsPlayed(reply)
+      }
     case .replyQueued(let reply, let mark):
       guard reply == self.reply, replyActive else { return }
       chunks.finished(mark: mark)
@@ -1214,6 +1339,8 @@ actor Conversation {
   }
 
   private func startIdle() {
+    // Sosia came to rest: task news waiting is said now (plan 38).
+    if !unsaid.isEmpty { Task { await tellNews() } }
     idleTask?.cancel()
     guard let wait = idleAfter else { return }
     idleTask = Task {

@@ -84,6 +84,7 @@ final class Talk {
     self.calling = calling
     let (called, callSink) = AsyncStream.makeStream(of: NameCall.self)
     let (tasksLeft, leftSink) = AsyncStream.makeStream(of: (id: Int, byItself: Bool).self)
+    let (taskNews, newsSink) = AsyncStream.makeStream(of: [JobNews].self)
     // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30); a research
     // session's has the research prompt and web tools (plan 32).
     let tools = ToolKit(
@@ -94,7 +95,8 @@ final class Talk {
       },
       claudeHook: settings.claudeHook,
       saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } },
-      tasksLeft: { id, byItself in leftSink.yield((id: id, byItself: byItself)) })
+      tasksLeft: { id, byItself in leftSink.yield((id: id, byItself: byItself)) },
+      taskNews: { news in newsSink.yield(news) })
     self.tools = tools
     self.replies = replies
     voice = settings.voiceChoice.make()
@@ -129,6 +131,17 @@ final class Talk {
     Task { [weak self] in
       for await left in tasksLeft { self?.taskLeft(left.id, byItself: left.byItself) }
     }
+    // One loop, each batch awaited, so news keeps its order.
+    Task { [weak self] in
+      for await news in taskNews { await self?.taskNewsArrived(news) }
+    }
+  }
+
+  /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next
+  /// turn's note. Asleep, the card opens by itself and the wake note says where each task is (plan 37).
+  private func taskNewsArrived(_ news: [JobNews]) async {
+    guard wanted else { return }
+    await conversation.taskNews(news)
   }
 
   // MARK: - Call by name (plan 35)

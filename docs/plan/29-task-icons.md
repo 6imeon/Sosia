@@ -80,7 +80,7 @@ sessions. That split lets the look and the task model be checked first.
 
 | Change | Why |
 |---|---|
-| With speech on, the question is said in the model's own reply, not as a separate notice. The tool's answer tells the model to say it once. | Tasks run inside the turn in this plan, so the reply is where Sosia speaks. Plan 30 adds a notice for tasks that run on their own. |
+| With speech on, the question is said in the model's own reply, not as a separate notice. The tool's answer tells the model to say it once. | Tasks run inside the turn in this plan, so the reply is where Sosia speaks. Plan 30 adds a notice for tasks that run on their own. (Plan 30 didn't; plan 38 does.) |
 | A clicked answer goes to the model as the owner's choice (`Conversation.chose`), but is not counted as words the owner said. | Approvals and the screen limit (plan 28) look at the owner's words. A click on a card must not widen either. |
 | Stop on a card also halts the step under way, but only while that task is working. | A working task's work runs in Sosia's own turn, so stopping it means stopping that turn too. A task waiting on its app, or needing the owner, isn't the turn under way, so other work goes on (review). |
 | An idle session does not go to sleep while an open task changed in the last ten minutes. | Going to sleep ends every task, and a quiet wait for another app is not the owner leaving. The limit stops a task the model forgot to finish keeping the microphone on for ever (review). Plan 37 removed the hold: sleep no longer ends a background task. |

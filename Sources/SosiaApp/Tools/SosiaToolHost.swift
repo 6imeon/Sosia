@@ -1971,7 +1971,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       let question = try args.string("question")
       let answers = try args.strings("answers") ?? []
       let name = Job.name(id: task.job)
-      let job = try parts.jobs.change { board throws(JobBoard.Failure) in
+      let job = try parts.jobs.change(telling: true) { board throws(JobBoard.Failure) in
         switch reported {
         case .done: try board.finish(name, step: step)
         default:

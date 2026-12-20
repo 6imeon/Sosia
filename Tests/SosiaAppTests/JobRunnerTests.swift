@@ -11,13 +11,17 @@ import Testing
 struct JobRunnerTests {
   /// Sessions made with fake brains and the test host; each brain is kept so the test can read what it was sent.
   nonisolated final class Lab: Sendable {
-    let desk = JobDesk()
+    let desk: JobDesk
     let brains = Mutex<[Int: FakeBrain]>([:])
     let rigs = Mutex<[HostRig]>([])
     let script: FakeBrain.Script
     let usage = Mutex<[PlanUsage]>([])
 
-    init(script: @escaping FakeBrain.Script = FakeBrain.replying("ok")) {
+    init(
+      script: @escaping FakeBrain.Script = FakeBrain.replying("ok"),
+      news: @escaping @Sendable ([JobNews]) -> Void = { _ in }
+    ) {
+      desk = JobDesk(news: news)
       self.script = script
     }
 

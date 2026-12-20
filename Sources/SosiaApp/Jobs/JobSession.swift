@@ -243,7 +243,7 @@ actor JobSession {
   }
 
   private func change(_ body: (inout JobBoard) throws(JobBoard.Failure) -> Job) {
-    do { _ = try desk.change(body) } catch { Self.log.debug("a task's card didn't change: it is over") }
+    do { _ = try desk.change(telling: true, body) } catch { Self.log.debug("a task's card didn't change: it is over") }
   }
 }
 

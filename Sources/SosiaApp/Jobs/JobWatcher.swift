@@ -2,28 +2,32 @@ import AXKit
 import Eyes
 import Foundation
 
-/// When to wake a waiting task (plan 30): once its app's changes have stopped for `quiet`, so a reply still being
-/// written wakes it once, at the end, not at every word. Pure, so it is tested.
+/// When to wake a waiting task (plan 30): once its app's changes have stopped for a while, so a reply still being
+/// written wakes it once, at the end, not at every word. Each change says how long to wait after it: a change seen
+/// only in a picture waits long enough for the next picture to look the same (plan 38). Pure, so it is tested.
 nonisolated struct ChangeSettler: Sendable, Equatable {
   static let standardQuiet: Duration = .seconds(2)
   let quiet: Duration
-  private(set) var lastChange: ContinuousClock.Instant?
+  /// When the wait after the changes so far ends; the latest end wins.
+  private(set) var dueAt: ContinuousClock.Instant?
 
   init(quiet: Duration = standardQuiet) {
     self.quiet = quiet
   }
 
-  mutating func changed(at now: ContinuousClock.Instant = .now) {
-    lastChange = now
+  /// A change, after which nothing more may come for `wait` (`quiet` when nil).
+  mutating func changed(at now: ContinuousClock.Instant = .now, wait: Duration? = nil) {
+    let end = now + (wait ?? quiet)
+    dueAt = max(dueAt ?? end, end)
   }
 
-  /// A change came, and nothing since for `quiet`.
+  /// A change came, and nothing since for its wait.
   func due(now: ContinuousClock.Instant = .now) -> Bool {
-    lastChange.map { now - $0 >= quiet } ?? false
+    dueAt.map { now >= $0 } ?? false
   }
 
   mutating func fired() {
-    lastChange = nil
+    dueAt = nil
   }
 }
 
@@ -34,6 +38,9 @@ nonisolated struct ChangeSettler: Sendable, Equatable {
 final class JobWatcher {
   static let tick: Duration = .milliseconds(500)
   static let pictureEvery: Duration = .seconds(3)
+  /// A change seen only in a picture waits two picture gaps, so the next picture must look the same: an app drawing
+  /// progress (a render, say) wakes its task once, at the end, not at every picture (plan 38).
+  static let pictureQuiet: Duration = pictureEvery * 2
 
   private let find: @Sendable () -> pid_t?
   private let settled: @Sendable () -> Void
@@ -92,7 +99,7 @@ final class JobWatcher {
 
   private func picture(_ pid: pid_t) async {
     guard let picture = await WindowPicture.take(pid: pid) else { return }
-    if Self.changed(picture, since: lastPictures) { changed() }
+    if Self.changed(picture, since: lastPictures) { settler.changed(wait: Self.pictureQuiet) }
     lastPictures = Array((lastPictures + [picture]).suffix(2))
   }
 

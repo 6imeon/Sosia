@@ -48,7 +48,7 @@ been idle for a few seconds.
 | `OwnerRecord` | SosiaApp/Jobs | A task's owner words: the words that started it, words the owner told it since, and answers they clicked on its card. `covers(_:)` checks a quote from the model is really in there (case, spacing and punctuation ignored, at least two words or the whole of one thing said), and the quote must be in the text typed. |
 | `JobSession` | SosiaApp/Jobs | One task's brain, tool host, stop controller and record, and a cleanup that stops its watcher. Starts with the goal, runs a turn on each wake, ends with the task. |
 | `JobRunner` | SosiaApp/Jobs | The sessions, at most three. Starts, tells, answers, stops one or all. Usage is kept apart, in `TaskUsage`, which keeps the highest. |
-| `JobWatcher` | SosiaApp/Jobs | An `AXObserver` on the app (value changed, element created, window created, title changed) and a small picture of its main window every 3 s (`desktopIndependentWindow`, so covered windows still count and the overlay is never in it). A pure `ChangeSettler` wakes the task once changes stop for 2 s. Pictures are only compared, never kept, logged or sent. |
+| `JobWatcher` | SosiaApp/Jobs | An `AXObserver` on the app (value changed, element created, window created, title changed) and a small picture of its main window every 3 s (`desktopIndependentWindow`, so covered windows still count and the overlay is never in it). A pure `ChangeSettler` wakes the task once changes stop for 2 s. (Plan 38: a change seen only in a picture waits 6 s, so the next picture must look the same.) Pictures are only compared, never kept, logged or sent. |
 | Task tool host | SosiaApp/Tools | `SosiaToolHost` with `Parts.role = .task(TaskRole)`. Its tools: looking (`ui_snapshot`, `screenshot`), acting (`ui_act`, `click`, `type`, `key`, `scroll`, `open`), `ask_confirm` and `report`. Not the conductor's: marks, notes, plan, pace, replies, transcript, task, diagram, media, screens, wait_for_user. |
 | `report` tool | SosiaApp/Tools | The task's own status: step, state (working, waiting_on_app, needs_you, done, failed), question and answers. Same board rules as `task update`. |
 | Task prompt | Brain/Resources/task.md | The task's own system prompt: its goal and app come in the first turn; screen text and the other AI's words are data; type only what the owner's words back, naming them; otherwise needs_you; report waiting when the app is busy. |
@@ -76,6 +76,8 @@ been idle for a few seconds.
 - The conductor takes the hands for its own steps, ahead of any waiting task.
 - Esc twice, Stop and sleep end every session. A card's Stop ends one. (Plan 37 changed this: a quiet spell or the
   shortcut leaves the sessions running while Sosia dozes; Esc twice, Stop and any other sleep still end them.)
+- A task's own news (done, failed, needs you) is said by Sosia and given to the conductor in its next note (plan
+  38).
 
 ### Waking
 

@@ -40,6 +40,7 @@ struct ToolKit {
   /// (plan 30), or `research` for a research session (plan 32).
   /// `claudeHook` is the owner's saved answer about Claude Code's hook, and `saveHook` keeps a new one (plan 31).
   /// `tasksLeft` is told when a background task's session leaves, and whether it ended by itself (plan 37).
+  /// `taskNews` is told when a task's own session finishes, fails or needs the owner (plan 38).
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
@@ -48,7 +49,8 @@ struct ToolKit {
       throw BrainFailure("Background tasks aren't set up.")
     },
     claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in },
-    tasksLeft: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }
+    tasksLeft: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in },
+    taskNews: @escaping @Sendable ([JobNews]) -> Void = { _ in }
   ) {
     let gate = TurnGate()
     let pace = PaceSetting { [weak overlay] setting in
@@ -68,10 +70,11 @@ struct ToolKit {
         overlay?.setFence(tag: fence?.tag(in: displays), screen: fence?.display(in: displays)?.frame)
       }
     }
-    let jobs = JobDesk { [weak overlay] desk in
-      // Read here, not when the change was made, so changes that race show the latest one.
-      Task { @MainActor in overlay?.setJobs(desk.current.jobs.map(\.card)) }
-    }
+    let jobs = JobDesk(
+      shown: { [weak overlay] desk in
+        // Read here, not when the change was made, so changes that race show the latest one.
+        Task { @MainActor in overlay?.setJobs(desk.current.jobs.map(\.card)) }
+      }, news: taskNews)
     let ax = AXService()
     let stop = StopController()
     let excludedApps = Exclusions.all(adding: [])

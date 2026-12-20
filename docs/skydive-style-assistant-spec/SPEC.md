@@ -521,6 +521,10 @@ Shared rules, whichever look:
   task's step waits for Return, as the cue to look. A task that needs the owner,
   finishes or fails opens its card. A click on the orb wakes Sosia. It goes once no task runs and no card that
   ended asleep is left.
+- **Task news (plan 38)**: awake, when a background task finishes, fails or needs the owner, Sosia says one short
+  line in its own words ("Render in Blender is done.") at the next quiet moment, never over a reply, the owner's
+  speech or a step waiting for Return. It shows on the island too; with replies on screen it is only shown. The
+  next turn's note gives the model the news.
 - **Sleep when quiet (plan 37)**: Settings → Conversation. After 30 seconds (the default), 2 minutes, 10 minutes,
   or Never (always on), when only the shortcut, the menu or Stop put Sosia to sleep.
 - **Notes (plan 24)**: boxes of text the model puts beside what they are about, or in empty space, never over

@@ -310,26 +310,37 @@ nonisolated final class JobDesk: Sendable {
   private let board = Mutex(JobBoard())
   private let linger: Duration
   private let shown: @Sendable (JobDesk) -> Void
+  /// A task's own news (plan 38), from changes made with `telling`.
+  private let news: @Sendable ([JobNews]) -> Void
 
   /// While Sosia dozes (plan 37), done tasks stay, so the owner sees them; let go, they leave after `linger`.
   private let holding = Mutex(false)
 
-  init(linger: Duration = .seconds(3), shown: @escaping @Sendable (JobDesk) -> Void = { _ in }) {
+  init(
+    linger: Duration = .seconds(3), shown: @escaping @Sendable (JobDesk) -> Void = { _ in },
+    news: @escaping @Sendable ([JobNews]) -> Void = { _ in }
+  ) {
     self.linger = linger
+    self.news = news
     self.shown = shown
   }
 
   var current: JobBoard { board.withLock { $0 } }
 
-  /// Changes the board and shows it. A task that is done now leaves after `linger`.
+  /// Changes the board and shows it. A task that is done now leaves after `linger`. `telling`: a task's own change,
+  /// whose news goes to the owner (plan 38); the conductor's changes come from the owner's words, so aren't news.
   @discardableResult
-  func change<Result: Sendable>(_ body: (inout JobBoard) throws(JobBoard.Failure) -> Result) throws(JobBoard.Failure)
-    -> Result
-  {
-    let (result, done) = try board.withLock { board throws(JobBoard.Failure) in
-      (try body(&board), board.jobs.contains { $0.state == .done })
+  func change<Result: Sendable>(
+    telling: Bool = false, _ body: (inout JobBoard) throws(JobBoard.Failure) -> Result
+  ) throws(JobBoard.Failure) -> Result {
+    let (result, done, told) = try board.withLock { board throws(JobBoard.Failure) in
+      let before = board.jobs
+      let result = try body(&board)
+      let told = telling ? JobNews.between(before: before, after: board.jobs) : []
+      return (result, board.jobs.contains { $0.state == .done }, told)
     }
     shown(self)
+    if !told.isEmpty { news(told) }
     if done { scheduleAgeOut() }
     return result
   }
