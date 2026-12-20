@@ -22,6 +22,9 @@ nonisolated final class SpokenWords: Sendable {
   /// Everything said this session.
   var all: String { turns.withLock { $0.joined(separator: "\n") } }
 
+  /// What was said in this turn, with its steers.
+  var latest: String { turns.withLock { $0.last ?? "" } }
+
   /// What was said in this turn and the one before.
   var recent: String { turns.withLock { $0.suffix(2).joined(separator: "\n") } }
 }

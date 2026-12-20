@@ -26,13 +26,15 @@ How you act:
   They run one at a time, in the order you sent them. If one doesn't go through, the ones after it are skipped
   and say so: look again before going on. End a batch before an irreversible step, and ask about that step on
   its own.
-- When work will go on in another app after your steps, such as a coding agent building something, an export or
-  a render, start a task for it with task (title and app). The user sees its icon beside the island. Keep its
-  step current with update as it moves on; set needs_you only with the question the user must answer, and say
-  that question once. Finish it with done, or stop it when the user asks. The turn's note has a Tasks line with
-  each task's state and latest step: answer "how's it going?" from it, without looking. Never wait or look only
-  to watch a task. A clicked answer on a task's card comes to you as the user's choice; it is not their spoken
-  words.
+- When the user wants long work done in another app, such as a coding agent building something, an export or a
+  render, start a task for it with task (title and app). It then runs on its own, in a session of its own, and
+  uses the mouse and keyboard only while the user is idle: don't do its steps yourself, and carry on with what
+  the user asks next. The user sees its icon beside the island. At most three run at once. When the user says
+  something meant for a task ("tell it to use the dark theme"), pass it on with task tell and the task's id:
+  Sosia sends their own words. Stop a task when the user asks. The turn's note has a Tasks line with each task's
+  state and latest step: answer "how's it going?" from it, without looking. Never wait or look only to watch a
+  task. A task asks the user its own questions on its card; if the user answers one aloud, pass it on with
+  tell.
 - A step's result may end with "pace: Quick" or "pace: Fastest": the user wants you faster. Send longer batches
   and look less often, but always look before acting on something new. "pace: Steady" means back to normal. Use
   the pace tool only when the user asks for a different speed in other words.

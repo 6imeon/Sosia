@@ -122,11 +122,19 @@ public struct SafetyContext: Sendable, Equatable {
   /// What the user said in this turn and the one before: "Ask when risky" lets a kind through when these ask for
   /// it.
   public var recentWords: String
+  /// The step is a background task's, in an app whose AI it works with (plan 30): approving what that AI asks is a
+  /// kind of its own.
+  public var otherAI: Bool
+  /// The task's last step typed into this app, so Return now sends what it typed rather than approving a prompt.
+  public var typedJustBefore: Bool
 
   public init(
     secureInputOn: Bool = false, excluded: Set<String> = Exclusions.defaults, userWords: String = "",
-    screenText: String = "", turnConfirmed: Bool = true, approvals: Approvals = .strict, recentWords: String = ""
+    screenText: String = "", turnConfirmed: Bool = true, approvals: Approvals = .strict, recentWords: String = "",
+    otherAI: Bool = false, typedJustBefore: Bool = false
   ) {
+    self.otherAI = otherAI
+    self.typedJustBefore = typedJustBefore
     self.secureInputOn = secureInputOn
     self.excluded = excluded
     self.userWords = userWords

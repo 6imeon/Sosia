@@ -93,13 +93,65 @@ nonisolated enum ToolSchemas {
   ]
 
   /// Every tool, each also taking `doing` (plan 24).
-  static let all: [ToolSpec] = base.map { spec in
-    var spec = spec
-    if case .object(var schema) = spec.inputSchema, case .object(var properties) = schema["properties"] {
-      properties["doing"] = doing
-      schema["properties"] = .object(properties)
-      spec.inputSchema = .object(schema)
+  static let all: [ToolSpec] = base.map { withProperties($0, ["doing": doing]) }
+
+  /// A background task's tools (plan 30): looking, acting, `ask_confirm` and `report`. Not the conductor's marks,
+  /// notes, checklist, settings or tasks. Its `type` needs the owner's words that back the text.
+  static let taskTools: Set<String> = [
+    "ui_snapshot", "screenshot", "ui_act", "click", "type", "key", "scroll", "open", "ask_confirm", "report",
+  ]
+
+  static let forTask: [ToolSpec] = (all + [report]).filter { taskTools.contains($0.name) }.map { spec in
+    switch spec.name {
+    case "type": withProperties(spec, ["owner_words": ownerWords], required: ["owner_words"])
+    case "ui_act": withProperties(spec, ["owner_words": ownerWords])
+    default: spec
     }
+  }
+
+  static let ownerWords: JSONValue = [
+    "type": "string", "maxLength": 400,
+    "description":
+      "The user's exact words that back this text (for ui_act, set_value's value), copied from what they said",
+  ]
+
+  /// A background task's own status (plan 30), shown on its card.
+  static let report = withProperties(
+    ToolSpec(
+      name: "report",
+      description:
+        "Tells the user how your task is going, on its card beside Sosia's island: step (a few words on what is happening now) and state: working, waiting_on_app (the app is busy; end your turn and Sosia wakes you when it changes), needs_you (with the question the user's words don't settle, and up to four short answers), done (with how it ended) or failed (with why).",
+      inputSchema: object(
+        [
+          "step": [
+            "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
+            "description": "What is happening now, or how it ended",
+          ],
+          "state": oneOf(JobReportState.self),
+          "question": [
+            "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
+            "description": "needs_you: what the user must answer",
+          ],
+          "answers": [
+            "type": "array", "maxItems": .number(Double(JobBoard.answerLimit)),
+            "items": ["type": "string", "maxLength": .number(Double(JobBoard.answerLength))],
+          ],
+        ], required: ["state"])), ["doing": doing])
+
+  /// The spec with these properties added, and these names required too.
+  static func withProperties(_ spec: ToolSpec, _ added: [String: JSONValue], required: [String] = []) -> ToolSpec {
+    var spec = spec
+    guard case .object(var schema) = spec.inputSchema, case .object(var properties) = schema["properties"] else {
+      return spec
+    }
+    properties.merge(added) { _, new in new }
+    schema["properties"] = .object(properties)
+    if !required.isEmpty {
+      var names: [JSONValue] = []
+      if case .array(let old) = schema["required"] { names = old }
+      schema["required"] = .array(names + required.map { .string($0) })
+    }
+    spec.inputSchema = .object(schema)
     return spec
   }
 
@@ -286,7 +338,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "task",
       description:
-        "A long piece of work that goes on in another app after this step, such as a coding agent, an export or a render, shown to the user as the app's icon beside the island. start (title, app) when the user asks for one; update (id, step, state) as it moves on: working, waiting_on_app, or needs_you with the question they must answer and up to four short answers for its card; done (id, step: how it ended); stop (id). The turn note lists open tasks, so answer \"how's it going?\" from it without looking. Never wait or look just to watch a task.",
+        "A long piece of work that goes on in another app after this step, such as a coding agent, an export or a render, shown to the user as the app's icon beside the island. start (title, app) when the user asks for one: the task then runs on its own, in a session of its own that uses the mouse and keyboard only while the user is idle, so don't do its steps yourself. tell (id) passes what the user just said about it to the task: Sosia sends their own words, not yours. update (id, step, state: working, waiting_on_app, or needs_you with a question and up to four short answers) and done (id, step: how it ended) only for a task the user says has moved on; stop (id). The turn note lists open tasks, so answer \"how's it going?\" from it without looking. Never wait or look just to watch a task.",
       inputSchema: object(
         [
           "action": oneOf(JobToolAction.self),

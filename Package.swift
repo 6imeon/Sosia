@@ -35,7 +35,11 @@ let package = Package(
     .target(name: "Eyes", dependencies: ["AXKit"], swiftSettings: strict),
     .target(name: "Hands", dependencies: ["AXKit", "Safety"], swiftSettings: strict),
     .target(
-      name: "Brain", resources: [.copy("Resources/system.md"), .copy("Resources/system-api.md")],
+      name: "Brain",
+      resources: [
+        .copy("Resources/system.md"), .copy("Resources/system-api.md"), .copy("Resources/task.md"),
+        .copy("Resources/task-api.md"),
+      ],
       swiftSettings: strict),
     .target(name: "Overlay", dependencies: ["Safety"], swiftSettings: ui),
     .target(

@@ -111,6 +111,18 @@ public final class StopController: Sendable {
     }
   }
 
+  /// A background task takes the hands once the owner is idle again (plan 30): a pause from their input is lifted, so
+  /// the step can go, and their input from now on pauses it, even before it acts (while its app comes forward).
+  /// Stop stays latched.
+  public func liftTakeover() {
+    state.withLock { state in
+      state.actedThisTurn = true
+      guard state.latched == .userTookOver else { return }
+      state.latched = nil
+      state.resumes += 1
+    }
+  }
+
   /// The user's next turn, or a new wake: steps may start again.
   public func resume() {
     state.withLock { state in

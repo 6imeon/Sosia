@@ -156,7 +156,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard session.state == .awake else { return }
     switch update {
     case .line, .dropLine: break
-    case .phase(let phase, let step): overlay.setPhase(phase, step: step)
+    case .phase(let phase, let step):
+      overlay.setPhase(phase, step: step)
+      talk.conductorPhase(phase)
     case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
     case .announce(let text): overlay.announce(text)
     // Sleeping would end the open tasks (plan 29): Sosia stays awake while they hold it, for up to ten minutes after

@@ -99,6 +99,46 @@ nonisolated final class SosiaToolHost: ToolHost {
     var here: @Sendable () -> CGPoint? = { ScreenDetails.pointer() }
     /// The tasks beside the island (plan 29).
     var jobs = JobDesk()
+    /// Who this host works for (plan 30): the conductor, which hears the owner, or a background task.
+    var role = Role.conductor
+    /// The hands shared with the other sessions (plan 30). Nil: no other session acts, so nothing is waited for.
+    var sharing: HandsSharing? = nil
+    /// The background tasks' sessions (plan 30), for the conductor's `task` tool. Nil: tasks are only tracked.
+    var runner: JobRunner? = nil
+    /// What the user said in this turn, for `task tell`: their own words go to the task, never the model's.
+    var latestWords: @Sendable () -> String = { "" }
+    /// The tasks' plan usage, for the turn note (plan 30).
+    var taskUsage = TaskUsage()
+  }
+
+  /// Who a host works for (plan 30).
+  enum Role: Sendable {
+    case conductor
+    case task(TaskRole)
+  }
+
+  /// A background task's host (plan 30): its own app, the owner's words it may act on, and how its app is brought
+  /// forward.
+  struct TaskRole: Sendable {
+    /// The task's board id.
+    var job: Int
+    var app: String
+    var bundleID: String?
+    var record: OwnerRecord
+    /// Brings an app to the front, waiting until it is there. Tests give their own.
+    var bringForward: @Sendable (AppInfo) async -> Void = { app in await SosiaToolHost.bringForward(app) }
+  }
+
+  /// The hands, shared by the conductor and every task (plan 30).
+  struct HandsSharing: Sendable {
+    var lock: HandsLock
+    var idle: OwnerIdle
+    /// A turn of the conductor's is under way: a task waits for it to end.
+    var conductorBusy: @Sendable () -> Bool
+    /// How long the owner must have used nothing before a task acts.
+    var quiet: Duration = HandsSharing.ownerQuiet
+
+    static let ownerQuiet: Duration = .seconds(4)
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -110,8 +150,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     "point", "highlight", "draw", "write", "note", "change_marks", "clear_marks", "transcript",
   ]
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
-  /// checklist and the pace. The reply mode is saved, so it waits for the turn like a step.
-  static let readOnly = looks.union(marks).union(["plan", "pace", "task", waitTool])
+  /// checklist and the pace. The reply mode is saved, and a task's start and tell set a session working (plan 30),
+  /// so `replies` and `task` wait for the turn like a step.
+  static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = ["clear_marks", "transcript", "plan", "pace", "replies", "task", waitTool]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
@@ -135,6 +176,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     var whiteboard: DiagramBoard?
     /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
     var overlayDiagram: DiagramBoard?
+    /// The last step typed text, so a Return now sends it rather than answering another app's AI (plan 30).
+    var typedLast = false
+    /// The last step pressed a character key: a task presses one at a time, never a run of them (plan 30).
+    var keyedLast = false
+    /// This host holds the shared hands now, so a step inside (a confirmed `ask_confirm`) doesn't take them again.
+    var holdingHands = false
   }
 
   /// How much screen text the provenance rule keeps.
@@ -147,7 +194,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     self.parts = parts
   }
 
-  var tools: [ToolSpec] { ToolSchemas.all }
+  var tools: [ToolSpec] { task == nil ? ToolSchemas.all : ToolSchemas.forTask }
+
+  /// The task this host works for, or nil for the conductor.
+  var task: TaskRole? {
+    if case .task(let task) = parts.role { return task }
+    return nil
+  }
 
   // MARK: - Session
 
@@ -166,7 +219,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   func halt() {
     let busy = parts.stop.isActing || parts.broker.pending != nil
     parts.stop.stop()
-    parts.broker.cancelAll()
+    // The confirm row is shared with the other sessions (plan 30): a task's own question ends with its tool call,
+    // which its brain cancels as it shuts down; the conductor's Stop cancels every question.
+    if task == nil { parts.broker.cancelAll() }
     parts.ownerTurn.stopped()
     if busy {
       let log = parts.log
@@ -189,9 +244,48 @@ nonisolated final class SosiaToolHost: ToolHost {
   // MARK: - Calls
 
   func call(_ call: ToolCall) async -> ToolResult {
+    guard let task else {
+      // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
+      // session's question never replaces another's.
+      if call.name == "ask_confirm" { return await withHands(bringing: nil) { await self.dispatch(call) } }
+      return await dispatch(call)
+    }
+    // A task has its own tools; the conductor's marks, notes and settings aren't for it.
+    guard call.toolset == ComputerToolset.name || ToolSchemas.taskTools.contains(call.name) else {
+      return .error("unknown_tool: \(call.name) isn't a background task's tool")
+    }
+    if call.name == "report" { return report(call, task) }
+    // Accessibility reads the task's app in front or not; the computer toolset's calls come back through here.
+    if call.name == "ui_snapshot" || call.toolset == ComputerToolset.name {
+      return Self.pausedWords(await dispatch(call))
+    }
+    if let names = ToolSchemas.argumentNames[call.name] {
+      do { try checkOwnerWords(call.name, ToolArgs(call.arguments, known: names)) } catch {
+        return .error(Self.words(error))
+      }
+    }
+    // Every other tool holds the hands with the task's app in front: a point is found in the task's app, a
+    // screenshot shows it, and its question is asked only while no other session can ask.
+    return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
+  }
+
+  /// A task's halt words: the owner's input pauses its step, and the next step waits until they are idle again.
+  static func pausedWords(_ result: ToolResult) -> ToolResult {
+    guard result.endsBatch, !result.isError, result.content == [.text(StopController.Halt.userTookOver.words)] else {
+      return result
+    }
+    return .notDone(Self.taskPaused)
+  }
+
+  static let taskPaused =
+    "paused: the user used the mouse or keyboard, so this step didn't finish. Sosia waits until they're idle before "
+    + "your next step; look again, then carry on"
+
+  private func dispatch(_ call: ToolCall) async -> ToolResult {
     if call.toolset == ComputerToolset.name {
       // Claude's computer toolset (Path B): translated into Sosia's own call, which then takes the usual path.
       switch ComputerToolset.translate(call) {
+      // Through `call` again, so a task's own tool list holds for the translated call too.
       case .call(let sosia): return await self.call(sosia)
       case .refuse(let words): return .error(words)
       case .wait(let duration):
@@ -244,7 +338,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "wait_for_user": return try await waitForUser(args)
       case "diagram": return try await diagram(args)
       case "screens": return try await screens(args)
-      case "task": return try task(args)
+      case "task": return try await task(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
@@ -905,6 +999,8 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private func step(_ tool: String, _ args: ToolArgs) async throws -> Step {
+    try checkOwnerWords(tool, args)
+    try checkTaskKeys(tool, args)
     let hands = try await readyHands()
     switch tool {
     case "ui_act": return try await uiAct(args, hands)
@@ -1526,9 +1622,10 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   // MARK: - Tasks (plan 29)
 
-  /// Starts, updates, finishes or stops a task: a long piece of work in another app, shown as an icon beside the
-  /// island. It changes nothing in any app. A task needs the user only with a question.
-  private func task(_ args: ToolArgs) throws -> ToolResult {
+  /// Starts, tells, updates, finishes or stops a task: a long piece of work in another app, shown as an icon beside
+  /// the island. With a runner (plan 30), a started task runs in a session of its own, and tell passes it the user's
+  /// own words. A task needs the user only with a question.
+  private func task(_ args: ToolArgs) async throws -> ToolResult {
     let action = try args.required("action", of: JobToolAction.self)
     let jobs = parts.jobs
     do {
@@ -1538,13 +1635,42 @@ nonisolated final class SosiaToolHost: ToolHost {
         if let halt = parts.stop.halted { return .notDone(halt.words) }
         let title = try args.requiredString("title")
         let app = try args.requiredString("app")
+        if let runner = parts.runner, runner.count >= JobRunner.cap { throw Failure(JobRunner.Failure.full.words) }
         let found = parts.hands?.launcher.find(app)
         let bundleID = found.flatMap { Bundle(url: $0)?.bundleIdentifier }
-        let name = Apps.running(named: app)?.name ?? found.map { $0.deletingPathExtension().lastPathComponent } ?? app
-        let job = try jobs.change { board throws(JobBoard.Failure) in
-          try board.start(title: title, app: name, bundleID: bundleID, startedBy: parts.recentWords())
+        if let bundleID, parts.excluded().contains(bundleID) {
+          throw Failure("refused: \(app) is an app Sosia never looks at or acts in, so a task can't run there")
         }
-        return .text("ok: task \(job.name) started: “\(job.title)” in \(job.app). Keep its step current with update.")
+        let name = Apps.running(named: app)?.name ?? found.map { $0.deletingPathExtension().lastPathComponent } ?? app
+        let words = parts.recentWords()
+        let job = try jobs.change { board throws(JobBoard.Failure) in
+          try board.start(title: title, app: name, bundleID: bundleID, startedBy: words)
+        }
+        guard let runner = parts.runner else {
+          return .text("ok: task \(job.name) started: “\(job.title)” in \(job.app). Keep its step current with update.")
+        }
+        do {
+          try await runner.start(
+            JobSpec(id: job.id, title: job.title, app: job.app, bundleID: job.bundleID, words: words))
+        } catch {
+          _ = try? jobs.change { board throws(JobBoard.Failure) in
+            try board.update(job.name, step: "Didn't start", state: .failed)
+          }
+          throw Failure(error.words)
+        }
+        return .text(
+          "ok: task \(job.name) started: “\(job.title)” in \(job.app). It runs on its own now, in a session of its own: "
+            + "don't do its steps yourself. Pass on what the user says about it with tell.")
+      case .tell:
+        let name = try args.requiredString("id")
+        guard let job = jobs.current.job(named: name) else {
+          throw Failure(JobBoard.Failure.unknown(name).words)
+        }
+        let words = parts.latestWords()
+        guard !words.isEmpty, let runner = parts.runner, await runner.tell(job.id, words) else {
+          throw Failure("not_running: task \(job.name) isn't running on its own; start a new one if the user wants")
+        }
+        return .text("ok: task \(job.name) has the user's words")
       case .update:
         let name = try args.requiredString("id")
         let state = try args.choice("state", of: JobToolState.self).flatMap { Job.State(rawValue: $0.rawValue) }
@@ -1569,10 +1695,12 @@ nonisolated final class SosiaToolHost: ToolHost {
         let name = try args.requiredString("id")
         let step = try args.string("step")
         let job = try jobs.change { board throws(JobBoard.Failure) in try board.finish(name, step: step) }
+        await parts.runner?.end(job.id)
         return .text("ok: task \(job.name) is done; its icon ticks, then leaves")
       case .stop:
         let name = try args.requiredString("id")
         let job = try jobs.change { board throws(JobBoard.Failure) in try board.stop(name) }
+        await parts.runner?.end(job.id)
         return .text("ok: task \(job.name) stopped")
       }
     } catch let failure as JobBoard.Failure {
@@ -1580,11 +1708,162 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
+  // MARK: - A background task (plan 30)
+
+  /// A task's text needs the owner's words behind it: a quote of what they said, found in its record and in the
+  /// text itself. Without them, the task asks the owner instead.
+  private func checkOwnerWords(_ tool: String, _ args: ToolArgs) throws {
+    guard let task else { return }
+    let text: String?
+    if tool == "type" {
+      text = try args.string("text")
+    } else if tool == "ui_act", try args.string("action") == "set_value" {
+      text = try args.string("value")
+    } else {
+      return
+    }
+    // No text at all is refused by the tool itself.
+    guard let text else { return }
+    guard let quote = try args.string("owner_words"), !quote.isEmpty else {
+      throw Failure(Self.notBacked("owner_words is required: quote the user's words that back this text"))
+    }
+    guard task.record.covers(quote) else {
+      throw Failure(Self.notBacked("those aren't the user's words; quote exactly what they said"))
+    }
+    guard OwnerRecord.contains(text, quote) else {
+      throw Failure(Self.notBacked("the quote must be part of the text, so the text is built on the user's words"))
+    }
+  }
+
+  /// A task's text goes through type, with the owner's words: as a key it presses only y, n or a digit, once, to
+  /// answer a prompt, and never a character in a sequence.
+  private func checkTaskKeys(_ tool: String, _ args: ToolArgs) throws {
+    guard task != nil, tool == "key" else { return }
+    if let sequence = try args.strings("sequence") {
+      if try sequence.map(Self.chord).contains(where: \.typesCharacter) { throw Failure(Self.taskTypes) }
+      return
+    }
+    guard let keys = try args.string("keys") else { return }
+    let chord = try Self.chord(keys)
+    guard chord.typesCharacter else { return }
+    let times = try args.int("repeat", in: 1...20, default: 1)
+    guard chord.answersPrompt, times == 1, !state.withLock({ $0.keyedLast }) else { throw Failure(Self.taskTypes) }
+  }
+
+  static func notBacked(_ why: String) -> String {
+    "not_backed: \(why). If nothing they said covers it, report needs_you with the question, and wait for their answer"
+  }
+
+  static let taskTypes =
+    "bad_args: a task's text goes through type, with the user's words that back it; as a key, a task presses only "
+    + "y, n or a digit to answer a prompt, once"
+
+  /// The task's own status on its card. It changes nothing in any app.
+  private func report(_ call: ToolCall, _ task: TaskRole) -> ToolResult {
+    do {
+      guard let names = ToolSchemas.argumentNames["report"] else { return .error("unknown_tool: report") }
+      let args = try ToolArgs(call.arguments, known: names)
+      let reported = try args.required("state", of: JobReportState.self)
+      let step = try args.string("step")
+      let question = try args.string("question")
+      let answers = try args.strings("answers") ?? []
+      let name = Job.name(id: task.job)
+      let job = try parts.jobs.change { board throws(JobBoard.Failure) in
+        switch reported {
+        case .done: try board.finish(name, step: step)
+        default:
+          try board.update(
+            name, step: step, state: Job.State(rawValue: reported.rawValue), question: question, answers: answers)
+        }
+      }
+      switch job.state {
+      case .needsYou:
+        return .text("ok: the user sees your question on your card; end your turn, and their answer comes to you")
+      case .waitingOnApp:
+        return .text("ok: end your turn; Sosia wakes you when \(task.app) changes")
+      case .done, .failed, .stopped:
+        return .text("ok: your task is \(job.state.words); end your turn")
+      case .working:
+        return .text("ok")
+      }
+    } catch let failure as JobBoard.Failure {
+      return .error(failure.words)
+    } catch {
+      return .error(Self.words(error))
+    }
+  }
+
+  /// Brings an app to the front through Launch Services, which a background agent's `activate()` can't, and waits
+  /// until it is there.
+  static func bringForward(_ app: AppInfo) async {
+    guard let url = NSRunningApplication(processIdentifier: app.pid)?.bundleURL else { return }
+    do {
+      _ = try await AppLauncher().open(app: url)
+    } catch {
+      log.error("couldn't bring an app forward: \(error.localizedDescription, privacy: .private)")
+    }
+  }
+
   // MARK: - The gate
+
+  /// The hands first, when they are shared (plan 30), then the gate. The conductor goes ahead of any waiting task. A
+  /// task waits until the owner has been idle a while and the conductor has no turn under way; a pause from the
+  /// owner's input is then lifted. Its app comes forward for the step, and the owner's app goes back after.
+  func perform(_ step: Step, approved: Bool) async -> ToolResult {
+    // A task acts only in its own app: a point that lands in another app is refused.
+    if let task, let app = step.app, !Self.isOwnApp(app, of: task) {
+      return .error("outside: that is in \(app.name), not \(task.app); a task acts only in its own app")
+    }
+    let result = await withHands(bringing: step.app) { await self.gate(step, approved: approved) }
+    let keyed: Bool
+    if case .key(let chord) = step.kind { keyed = chord.typesCharacter } else { keyed = false }
+    state.withLock { state in
+      state.typedLast = step.typed != nil && !result.endsBatch
+      state.keyedLast = keyed && !result.endsBatch
+    }
+    return result
+  }
+
+  /// Runs `body` holding the hands, when they are shared. A task's `app` comes forward first, and the owner's goes
+  /// back after unless their own input paused the step: then they are working where they are. A host that holds
+  /// the hands already (a confirmed `ask_confirm` runs its step inside) runs the body as it is.
+  private func withHands(bringing app: AppInfo?, _ body: () async -> ToolResult) async -> ToolResult {
+    guard let sharing = parts.sharing, !state.withLock({ $0.holdingHands }) else { return await body() }
+    let holder: HandsHolder = task.map { .task($0.job) } ?? .conductor
+    let stop = parts.stop
+    let granted = await sharing.lock.take(
+      holder,
+      ready: { sharing.idle.idle(for: sharing.quiet) && !sharing.conductorBusy() },
+      stillWanted: { stop.halted != .stopped })
+    guard granted else { return .notDone(StopController.Halt.stopped.words) }
+    state.withLock { $0.holdingHands = true }
+    var ownersApp: AppInfo?
+    if let task {
+      // From here the owner's input pauses the step, even while its app comes forward.
+      stop.liftTakeover()
+      if let front = Apps.front(), front.pid != app?.pid {
+        ownersApp = front
+        if let app { await task.bringForward(app) }
+      }
+    }
+    let result = await body()
+    if let ownersApp, let task, stop.halted != .userTookOver, Apps.front()?.pid != ownersApp.pid {
+      await task.bringForward(ownersApp)
+    }
+    state.withLock { $0.holdingHands = false }
+    sharing.lock.release(holder)
+    return result
+  }
+
+  /// The confirm row's words: a background task's question names its app, so the owner knows which one asks.
+  private func confirmSummary(_ summary: String) -> String {
+    guard let task else { return summary }
+    return "\(task.app) task: \(summary)"
+  }
 
   /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
   /// exact step (ask_confirm with an action), so a confirm verdict doesn't ask again; a block still blocks.
-  func perform(_ step: Step, approved: Bool) async -> ToolResult {
+  private func gate(_ step: Step, approved: Bool) async -> ToolResult {
     let action = ProposedAction(step.kind, target: step.facts, because: step.because)
     let context = safetyContext()
     let verdict = RiskRules.evaluate(action, context)
@@ -1624,7 +1903,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         confirm = ConfirmAnswer.confirmed.rawValue
       } else {
         let answer = await parts.broker.ask(
-          summary: summary, button: button, reason: reason, actionHash: ActionHash.of(step.hashParts),
+          summary: confirmSummary(summary), button: button, reason: reason, actionHash: ActionHash.of(step.hashParts),
           frame: step.frame)
         confirm = answer.rawValue
         guard answer == .confirmed else {
@@ -1742,6 +2021,11 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// A new turn that isn't a steer (plan 17): a checklist left from an earlier one is hidden and kept off results
   /// until the model takes it up again. Returns the note that tells the model it is there.
   func newTurn() -> String? {
+    // What the last step typed or pressed belongs to the turn before.
+    state.withLock { state in
+      state.typedLast = false
+      state.keyedLast = false
+    }
     let left = state.withLock { state -> TaskPlan? in
       guard let plan = state.plan else { return nil }
       state.planCarried = true
@@ -1750,7 +2034,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     if left != nil { Task { await showPlan() } }
     let notes = [
       left?.carriedNote, Self.approvalsNote(parts.approvals.current), screenLine(),
-      parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line,
+      parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line,
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
@@ -1830,7 +2114,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     if let halt = parts.stop.halted { return .notDone(halt.words) }
     let answer = await parts.broker.ask(
-      summary: shown, button: button, reason: "Claude asked first",
+      summary: confirmSummary(shown), button: button, reason: "Claude asked first",
       actionHash: ActionHash.of(["ask_confirm", summary] + (step?.hashParts ?? [])), frame: step?.frame)
     let asked = RiskVerdict.confirm(summary: shown, button: button, reason: risk)
     guard answer == .confirmed else {
@@ -1879,7 +2163,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     SafetyContext(
       secureInputOn: IsSecureEventInputEnabled(), excluded: parts.excluded(), userWords: parts.userWords(),
       screenText: state.withLock { $0.screenText }, turnConfirmed: true, approvals: parts.approvals.current,
-      recentWords: parts.recentWords())
+      recentWords: parts.recentWords(), otherAI: task != nil, typedJustBefore: state.withLock { $0.typedLast })
   }
 
   private func log(
@@ -1904,8 +2188,26 @@ nonisolated final class SosiaToolHost: ToolHost {
   // MARK: - Helpers
 
   private func frontApp() throws -> AppInfo {
+    if let task {
+      // A task works in its own app, in front or not.
+      guard let app = Self.runningApp(task) else {
+        throw Failure("not_found: \(task.app) isn't open; open it first")
+      }
+      return app
+    }
     guard let app = Apps.front() else { throw Failure("not_found: no app is in front") }
     return app
+  }
+
+  /// A task's app while it runs: by bundle id, or by name.
+  static func runningApp(_ task: TaskRole) -> AppInfo? {
+    task.bundleID.flatMap(Apps.running(named:)) ?? Apps.running(named: task.app)
+  }
+
+  /// Whether `app` is the task's own app.
+  static func isOwnApp(_ app: AppInfo, of task: TaskRole) -> Bool {
+    if let bundleID = task.bundleID { return app.bundleID == bundleID }
+    return app.name.compare(task.app, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
   }
 
   /// Display `number`, or (0) the one last looked at, or the main display. While the owner has limited Sosia to one

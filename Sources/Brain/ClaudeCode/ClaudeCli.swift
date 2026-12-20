@@ -221,7 +221,12 @@ public final class BrainFolder: Sendable {
 
   /// The system prompt bundled with the brain.
   public static func bundledSystemPrompt() throws -> String {
-    guard let url = Bundle.module.url(forResource: "system", withExtension: "md") else {
+    try bundledPrompt(named: "system")
+  }
+
+  /// A prompt bundled with the brain: `system` for the conductor, `task` for a background task (plan 30).
+  public static func bundledPrompt(named name: String) throws -> String {
+    guard let url = Bundle.module.url(forResource: name, withExtension: "md") else {
       throw BrainFailure("The brain's system prompt is missing from the app.")
     }
     return try String(contentsOf: url, encoding: .utf8)

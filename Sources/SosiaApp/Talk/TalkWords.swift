@@ -73,6 +73,9 @@ nonisolated enum TalkWords {
     "Heads up: you've used most of your \(usage.windowWords) Claude limit."
   }
 
+  /// Background tasks have used most of the plan (plan 30), shown once.
+  static let tasksUsage = "Heads up: your background tasks have used most of your Claude limit."
+
   /// When the audio stops working, said on screen (it can't be heard).
   static let audioStopped = "Sosia can't use the microphone or speakers right now."
 

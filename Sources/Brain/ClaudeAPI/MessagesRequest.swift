@@ -35,8 +35,9 @@ enum MessagesRequest {
 
   /// The tools entry: Sosia's own tools in the host's order, then the computer toolset. Built once per brain, so
   /// it is the same bytes on every request and stays cached.
-  static func tools(_ specs: [ToolSpec]) -> [JSONValue] {
-    let own: [JSONValue] = specs.filter { !replacedByToolset.contains($0.name) }.map { spec in
+  static func tools(_ specs: [ToolSpec], keeping kept: Set<String> = []) -> [JSONValue] {
+    let replaced = replacedByToolset.subtracting(kept)
+    let own: [JSONValue] = specs.filter { !replaced.contains($0.name) }.map { spec in
       ["name": .string(spec.name), "description": .string(spec.description), "input_schema": spec.inputSchema]
     }
     let configs = Dictionary(uniqueKeysWithValues: membersOff.map { ($0, ["enabled": false] as JSONValue) })

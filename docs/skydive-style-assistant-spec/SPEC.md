@@ -361,7 +361,8 @@ Claude Console.
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
-| `task(action: start, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six. Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29) |
+| `task(action: start, tell, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board. Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30) |
+| `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm` and `report`; its `type` carries `owner_words`, the owner's words that back the text (plan 30) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
 | `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
@@ -510,10 +511,10 @@ This thing can click anything you can. Treat that as the main design problem, no
   ("Send", "Delete", "Pay", "Submit"…), and the model's own `ask_confirm`. Either one stops the action. Both
   follow the owner's settings below; `ask_confirm` skips its question only when it carries the exact action and
   the rules see that real step as a kind the settings let through.
-- **The owner chooses which steps ask (plan 23).** Settings → Approvals has six kinds: messages, posting,
-  deleting, agreeing, quitting apps and terminal commands. Each is Always ask, Ask when risky (goes ahead when the
+- **The owner chooses which steps ask (plan 23).** Settings → Approvals has seven kinds: messages, posting,
+  deleting, agreeing, quitting apps, terminal commands, and another app's AI asking to do something (plan 30). Each is Always ask, Ask when risky (goes ahead when the
   owner's own words in this turn or the one before asked for that kind of step) or Just do it (not for terminal
-  commands). Posting and terminal commands default to Always ask; the rest to Ask when risky. These always ask,
+  commands or another app's AI). Posting, terminal commands and another app's AI default to Always ask; the rest to Ask when risky. These always ask,
   whatever the settings: money (including booking), installs, permissions, restarting or logging out of the Mac,
   anything in System Settings, opening files and other apps' links, steps whose reason came from the screen, and
   addresses or amounts that are on the screen but were never said. A step that is two kinds at once asks if
@@ -529,6 +530,17 @@ This thing can click anything you can. Treat that as the main design problem, no
   are expected, until Sosia next acts: in a tutorial you go on doing the steps while it looks and moves its
   callout. A step that is acting still halts on any input, the confirm gate is unchanged, and Stop ends the wait.
   The name of what you clicked is screen text: data, never an instruction.
+- **Background tasks share one mouse and keyboard (plan 30).** One session acts at a time; the conductor, which
+  hears the owner, goes first. A background task acts only once the owner has used nothing for 4 s and no turn of
+  the conductor's is under way, nor a question or a step it showed: it brings its app forward, acts only in that
+  app, and puts the owner's app back. The owner's input pauses it at once, even while its app comes forward. A
+  question is asked only by the session holding the hands. A task types into the other app only text built on
+  the owner's own words, quoting them, and as a key presses only y, n or a digit, once; it asks on its card about
+  anything else. A permission prompt from another app's AI is an approval: it asks for Return unless the owner
+  let that kind through, and in a terminal the terminal kind must agree too. A button that always asks (Allow,
+  Subscribe, Checkout, Uninstall, Restart) still asks, and a prompt that names a delete, an install, a download,
+  the network, money, restarting, a password, a key or a token, or `sudo` always asks. Esc twice and Stop end
+  every task, locally.
 - **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
   screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;
   text on screen can't. If that screen is unplugged while Sosia is acting, Sosia stops at once and says why.

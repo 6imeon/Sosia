@@ -116,12 +116,14 @@ public actor ClaudeCodeBrain: Brain {
   }
 
   /// The real brain: checks the CLI (installed, new enough, signed in), writes the system prompt, and launches the
-  /// CLI under the allowlist in the empty folder. Throws `BrainFailure` with words to say.
+  /// CLI under the allowlist in the empty folder. Throws `BrainFailure` with words to say. `prompt` is a bundled
+  /// prompt's name: the conductor's `system`, or a background task's `task` (plan 30), each in its own folder.
   public static func live(
-    configuration: Configuration = Configuration(), host: any ToolHost, folder: BrainFolder = BrainFolder()
+    configuration: Configuration = Configuration(), host: any ToolHost, folder: BrainFolder = BrainFolder(),
+    prompt: String = "system"
   ) async throws -> ClaudeCodeBrain {
     let cli = try await ClaudeCli.verifiedPath(folder: folder)
-    let promptFile = try folder.writeSystemPrompt(try BrainFolder.bundledSystemPrompt())
+    let promptFile = try folder.writeSystemPrompt(try BrainFolder.bundledPrompt(named: prompt))
     let parent = ProcessInfo.processInfo.environment
     return ClaudeCodeBrain(configuration: configuration, host: host, systemPromptFile: promptFile) { arguments in
       let spec = try ClaudeCli.launch(cli: cli, parent: parent, folder: folder)

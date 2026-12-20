@@ -66,6 +66,22 @@ public enum RiskRules {
     if touched.contains(where: { RiskTables.settingsApps.contains($0.bundleID ?? "") }) {
       context.approvals = .strict
     }
+    // Another app's AI asking to do something (plan 30): its own kind, and always asked when it names something
+    // that can't be taken back.
+    if context.otherAI, let approval = otherAIApproval(action, context) {
+      if let hard = approval.hard {
+        return .confirm(summary: summary, button: approval.button, reason: "another app's AI asks to \(hard)")
+      }
+      // The button's own label asks as it would anywhere: money, installs and permissions always (SPEC §11).
+      let labels = action.kind.activates ? riskyWords(in: action.target.names) : []
+      if let word = labels.first(where: { RiskTables.kind(of: $0) == nil }) {
+        return .confirm(summary: summary, button: approval.button, reason: "\(word) can't be undone")
+      }
+      if context.asks([.otherAI] + labels.map(RiskTables.kind(of:)) + landingKinds(action)) {
+        return .confirm(summary: summary, button: approval.button, reason: "another app's AI asks to do something")
+      }
+      return .allow
+    }
     if action.kind.activates, let word = riskyWord(in: target), asks(about: riskyWords(in: target.names), context) {
       return .confirm(summary: summary, button: buttonTitle(target, word), reason: "\(word) can't be undone")
     }
@@ -121,6 +137,73 @@ public enum RiskRules {
       break
     }
     return .allow
+  }
+
+  // MARK: - Another app's AI (plan 30)
+
+  /// Words on a button that approve what another app's AI asks.
+  static let approvingWords: Set<String> = [
+    "allow", "yes", "accept", "approve", "proceed", "continue", "run", "trust", "always", "dont",
+  ]
+  /// What a prompt can ask that always waits for the owner, whatever they chose: deleting, installing, the network,
+  /// money and secrets. The word is put in the reason.
+  static let hardWords: [String: String] = [
+    "delete": "delete something", "remove": "delete something", "rm": "delete something",
+    "install": "install something", "uninstall": "uninstall something", "download": "download something",
+    "curl": "use the network", "wget": "use the network", "network": "use the network",
+    "internet": "use the network", "fetch": "use the network", "pay": "spend money", "payment": "spend money",
+    "purchase": "spend money", "buy": "spend money", "checkout": "spend money", "subscribe": "spend money",
+    "subscription": "spend money", "donate": "spend money", "transfer": "spend money",
+    "restart": "restart the Mac", "reboot": "restart the Mac", "shutdown": "restart the Mac",
+    "password": "use a password", "token": "use a secret", "secret": "use a secret", "credentials": "use a secret",
+    "keychain": "use a secret", "sudo": "run as administrator",
+  ]
+  /// Phrases a prompt can ask that always wait for the owner, as lower-case words.
+  static let hardPhrases: [(words: [String], hard: String)] = [
+    (["api", "key"], "use a secret"), (["private", "key"], "use a secret"), (["ssh", "key"], "use a secret"),
+    (["shut", "down"], "restart the Mac"),
+  ]
+  /// How much of the newest screen text is read for a prompt's hard words: the prompt is near the end.
+  static let promptReach = 1_500
+
+  /// Whether a background task's step approves something another app's AI asks, and if it names something that
+  /// always asks (`hard`): a click on an approving button; a lone digit or "y", as terminals' prompts take; or
+  /// Return that doesn't send what the task just typed.
+  static func otherAIApproval(_ action: ProposedAction, _ context: SafetyContext) -> (button: String, hard: String?)? {
+    let button: String
+    switch action.kind {
+    case .element, .click:
+      guard action.kind.activates, action.target.names.flatMap(words).contains(where: approvingWords.contains),
+        let label = action.target.label ?? action.target.names.first
+      else { return nil }
+      button = label
+    case .key(let chord):
+      guard chord.modifiers.isEmpty else { return nil }
+      if chord.isReturn {
+        guard !context.typedJustBefore else { return nil }
+        button = "Return"
+      } else if chord.key == "y" || (chord.key.count == 1 && chord.key.first?.isNumber == true) {
+        button = chord.key
+      } else {
+        return nil
+      }
+    default:
+      return nil
+    }
+    let near = action.target.names + [String(context.screenText.suffix(promptReach))]
+    let tokens = near.flatMap(words)
+    let hard =
+      tokens.lazy.compactMap { hardWords[$0] }.first
+      ?? hardPhrases.first { contains(tokens, $0.words) }?.hard
+    return (button, hard)
+  }
+
+  /// What a key does where it lands, for another app's AI: Return keeps its own kinds (a command in a terminal, a
+  /// message), and an answer key in a terminal is a command too, so those kinds have their say as well.
+  private static func landingKinds(_ action: ProposedAction) -> [ApprovalKind?] {
+    guard case .key(let chord) = action.kind, let landing = returnRisk(action.target) else { return [] }
+    if chord.isReturn { return landing.kinds }
+    return landing.kinds.contains(.terminal) ? [.terminal] : []
   }
 
   /// Keys a sequence may hold (plan 16's review). A sequence is judged once, against the element in focus before it

@@ -70,6 +70,14 @@ public struct KeyChord: Sendable, Hashable, CustomStringConvertible {
 
   /// Return or keypad Enter.
   public var isReturn: Bool { key == "return" || key == "keypadenter" }
+
+  /// The key would type a character: one character with no modifier but Shift (plan 30).
+  public var typesCharacter: Bool { key.count == 1 && modifiers.isSubset(of: [.shift]) }
+
+  /// A key that answers a prompt, as many apps' AIs and terminals take one: `y`, `n` or a digit, with no modifier.
+  public var answersPrompt: Bool {
+    modifiers.isEmpty && (key == "y" || key == "n" || (key.count == 1 && key.first?.isNumber == true))
+  }
 }
 
 /// Virtual key codes (Carbon `kVK_*`). ANSI letter codes are physical positions; on a British or US layout the

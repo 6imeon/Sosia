@@ -54,8 +54,10 @@ final class Talk {
         overlay.setQuiet(mode == .onScreen)
       }
     }
+    // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30).
     let tools = ToolKit(
-      overlay: overlay, transcript: transcript, replies: replies, approvals: ApprovalsSetting(settings.approvals))
+      overlay: overlay, transcript: transcript, replies: replies, approvals: ApprovalsSetting(settings.approvals),
+      makeTaskBrain: { host in try await Self.makeBrain(settings: await store.settings, host: host, prompt: "task") })
     self.tools = tools
     self.replies = replies
     voice = settings.voiceChoice.make()
@@ -92,6 +94,12 @@ final class Talk {
   /// minutes, as sleeping ends them.
   var tasksHoldAwake: Bool { tools.jobs.current.holdsAwake() }
 
+  /// The conductor's phase: a background task waits while it hears, works or speaks, and while it waits on the
+  /// owner, for a question or a step it showed (plan 30).
+  func conductorPhase(_ phase: OverlayPhase) {
+    tools.conductorBusy.set([.hearing, .working, .speaking, .waiting].contains(phase))
+  }
+
   /// The idle timer fired while tasks held Sosia awake: it runs again, so Sosia sleeps once they stop holding.
   func idleAgain() {
     let conversation = conversation
@@ -100,9 +108,10 @@ final class Talk {
 
   private let launcher = AppLauncher()
 
-  /// The owner clicked a button on a task's card. Show brings its app to the front; Stop ends that task, and halts
-  /// the step under way if the task was working, as its work runs in Sosia's turn (plan 29); Clear takes it off; an
-  /// answer the task still offers goes to the brain as the owner's choice.
+  /// The owner clicked a button on a task's card. Show brings its app to the front; Stop ends that task: its session
+  /// (plan 30), or for a task without one, the step under way if it was working, as its work ran in Sosia's turn
+  /// (plan 29); Clear takes it off; an answer the task still offers goes to its session, or else to the brain, as
+  /// the owner's choice.
   private func jobClicked(_ id: Int, _ action: JobAction) {
     let jobs = tools.jobs
     guard let job = jobs.current.jobs.first(where: { $0.id == id }) else { return }
@@ -119,12 +128,22 @@ final class Talk {
     case .stop:
       let wasWorking = job.state == .working
       _ = try? jobs.change { board throws(JobBoard.Failure) in try board.stop(job.name) }
-      if wasWorking { tools.host.halt() }
+      let runner = tools.runner
+      if runner.session(id) != nil {
+        runner.halt(id)
+      } else if wasWorking {
+        tools.host.halt()
+      }
       settleIfIdle()
     case .clear:
       jobs.remove(id)
     case .answer(let answer):
       guard job.offers(answer) else { return }
+      let runner = tools.runner
+      if runner.session(id) != nil {
+        Task { await runner.answer(id, answer) }
+        return
+      }
       let conversation = conversation
       let words = TalkWords.choseAnswer(task: job.name, title: job.title, answer: answer)
       Task { await conversation.chose(words) }
@@ -175,20 +194,25 @@ final class Talk {
   }
 
   /// The brain the settings choose (SPEC §7.1): Claude Code on the Max plan, or the Claude API with the key from
-  /// the Keychain.
-  nonisolated static func makeBrain(settings: SosiaSettings, host: any ToolHost) async throws -> any Brain {
+  /// the Keychain. `prompt` is the bundled prompt: the conductor's `system`, or a background task's `task`, whose
+  /// Claude Code brain gets a folder of its own (plan 30).
+  nonisolated static func makeBrain(
+    settings: SosiaSettings, host: any ToolHost, prompt: String = "system"
+  ) async throws -> any Brain {
     switch settings.brain {
     case .claudeCode:
       var configuration = ClaudeCodeBrain.Configuration()
       configuration.model = settings.model
       configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
-      return try await ClaudeCodeBrain.live(configuration: configuration, host: host)
+      return try await ClaudeCodeBrain.live(configuration: configuration, host: host, prompt: prompt)
     case .claudeAPI:
       var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fastApplies)
       if let effort = ClaudeCli.Effort(rawValue: settings.effort) { configuration.effort = effort.rawValue }
+      // A background task types only with the owner's words, which Sosia's own `type` carries (plan 30).
+      if prompt == "task" { configuration.keptTools = ["type"] }
       return ClaudeAPIBrain(
-        configuration: configuration, host: host, systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(),
-        key: { APIKeyStore.standard.read() })
+        configuration: configuration, host: host,
+        systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(named: prompt), key: { APIKeyStore.standard.read() })
     }
   }
 
@@ -287,6 +311,10 @@ final class Talk {
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). The session's tasks end with
     // it, so none comes back stale on the next wake.
     tools.host.halt()
+    tools.runner.haltAll()
+    tools.conductorBusy.set(false)
+    let runner = tools.runner
+    Task { await runner.endAll() }
     tools.jobs.clear()
     tools.pace.reset(to: store.settings.pace)
     resetFence()

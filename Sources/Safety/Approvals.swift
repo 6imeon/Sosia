@@ -11,6 +11,8 @@ public enum ApprovalKind: String, CaseIterable, Codable, Sendable {
   case agreeing
   case closing
   case terminal
+  /// Another app's AI asks to do something: a permission prompt a background task meets (plan 30).
+  case otherAI
 
   /// The name in Settings.
   public var title: String {
@@ -21,6 +23,7 @@ public enum ApprovalKind: String, CaseIterable, Codable, Sendable {
     case .agreeing: "Agreeing and accepting"
     case .closing: "Quitting apps and signing out"
     case .terminal: "Terminal commands"
+    case .otherAI: "Another app's AI asks to do something"
     }
   }
 
@@ -35,12 +38,14 @@ public enum ApprovalKind: String, CaseIterable, Codable, Sendable {
     case .agreeing: ["confirm", "approve", "accept", "agree", "enable", "disable", "turn on", "turn off"]
     case .closing: ["quit", "close", "exit", "kill", "log out", "logout", "sign out", "force quit"]
     case .terminal: ["run", "execute", "command"]
+    case .otherAI: ["allow", "approve", "accept", "go ahead", "let it"]
     }
   }
 
-  /// The levels Settings offers. A terminal command can do anything, so it never goes without the owner's words.
+  /// The levels Settings offers. A terminal command can do anything, so it never goes without the owner's words;
+  /// nor does another app's AI, which mostly asks to run commands (plan 30's review).
   public var levels: [ApprovalLevel] {
-    self == .terminal ? [.alwaysAsk, .whenRisky] : ApprovalLevel.allCases
+    self == .terminal || self == .otherAI ? [.alwaysAsk, .whenRisky] : ApprovalLevel.allCases
   }
 }
 
@@ -66,10 +71,10 @@ public enum ApprovalLevel: String, CaseIterable, Codable, Sendable {
 public struct Approvals: Sendable, Equatable, Codable {
   private var chosen: [ApprovalKind: ApprovalLevel]
 
-  /// The defaults (research §4): posting and terminal commands always ask; the rest ask when risky.
+  /// The defaults (research §4): posting, terminal commands and another app's AI always ask; the rest ask when risky.
   public static let standard = Approvals([
     .messages: .whenRisky, .posting: .alwaysAsk, .deleting: .whenRisky, .agreeing: .whenRisky,
-    .closing: .whenRisky, .terminal: .alwaysAsk,
+    .closing: .whenRisky, .terminal: .alwaysAsk, .otherAI: .alwaysAsk,
   ])
 
   /// Every kind asks: the rules as they were before plan 23, for callers that don't know the owner's choice.

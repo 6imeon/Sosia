@@ -55,13 +55,15 @@ nonisolated struct Job: Sendable, Equatable {
   var changed: ContinuousClock.Instant
 
   /// "t1": how the model and the turn note name it.
-  var name: String { "t\(id)" }
+  var name: String { Self.name(id: id) }
 
-  /// What the card shows: the question while it needs the owner, else the latest step.
+  static func name(id: Int) -> String { "t\(id)" }
+
   /// Whether a click on `answer` still means something: the task needs the owner and offers it. The card may lag the
   /// board for a moment.
   func offers(_ answer: String) -> Bool { state == .needsYou && answers.contains(answer) }
 
+  /// What the card shows: the question while it needs the owner, else the latest step.
   var card: JobCard {
     let line = state == .needsYou ? question ?? "" : step ?? (state == .working ? "Starting" : state.words.capitalized)
     return JobCard(
@@ -72,7 +74,16 @@ nonisolated struct Job: Sendable, Equatable {
 
 /// What the `task` tool does.
 nonisolated enum JobToolAction: String, Sendable, CaseIterable {
-  case start, update, done, stop
+  case start, tell, update, done, stop
+}
+
+/// The states a background task reports for itself (plan 30).
+nonisolated enum JobReportState: String, Sendable, CaseIterable {
+  case working
+  case waitingOnApp = "waiting_on_app"
+  case needsYou = "needs_you"
+  case done
+  case failed
 }
 
 /// The states `update` may set: done and stopped have their own actions.
@@ -187,6 +198,22 @@ nonisolated struct JobBoard: Sendable, Equatable {
   /// Whether an open task changed within `hold`, so the session stays awake for it.
   func holdsAwake(now: ContinuousClock.Instant = .now, hold: Duration = awakeHold) -> Bool {
     jobs.contains { $0.state.isOpen && $0.changed + hold > now }
+  }
+
+  /// The task's app is busy (plan 30): an open task counts as changed, so it keeps Sosia awake while its app works.
+  mutating func touch(_ id: Int, now: ContinuousClock.Instant = .now) {
+    guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].state.isOpen else { return }
+    jobs[index].changed = now
+  }
+
+  /// The task with this id, open or not.
+  func job(id: Int) -> Job? {
+    jobs.first { $0.id == id }
+  }
+
+  /// The task the model names ("t3", "T3" or "3"), open or not.
+  func job(named name: String) -> Job? {
+    jobs.first { $0.name == Self.name(name) }
   }
 
   /// Takes a task off the board, as Clear does.

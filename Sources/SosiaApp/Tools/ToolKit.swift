@@ -1,8 +1,12 @@
 import AXKit
+import AppKit
+import Brain
 import Eyes
+import Foundation
 import Hands
 import Overlay
 import Safety
+import Synchronization
 
 /// Eyes, Hands and Safety put together for the talk loop (docs/plan/06-eyes-hands-safety.md).
 struct ToolKit {
@@ -22,12 +26,20 @@ struct ToolKit {
   let ownerTurn: OwnerTurn
   /// The tasks beside the island (plan 29).
   let jobs: JobDesk
+  /// The background tasks' sessions (plan 30).
+  let runner: JobRunner
+  /// Whether a turn of the conductor's is under way: a background task waits for it to end (plan 30).
+  let conductorBusy: ConductorBusy
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets.
+  /// `makeTaskBrain` makes a background task's brain, with the task prompt, for its own host (plan 30).
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
-    replies: ReplyModeSetting = ReplyModeSetting(), approvals: ApprovalsSetting = ApprovalsSetting()
+    replies: ReplyModeSetting = ReplyModeSetting(), approvals: ApprovalsSetting = ApprovalsSetting(),
+    makeTaskBrain: @escaping @Sendable (SosiaToolHost) async throws -> any Brain = { _ in
+      throw BrainFailure("Background tasks aren't set up.")
+    }
   ) {
     let gate = TurnGate()
     let pace = PaceSetting { [weak overlay] setting in
@@ -55,14 +67,17 @@ struct ToolKit {
     let stop = StopController()
     let excludedApps = Exclusions.all(adding: [])
     let excluded: @Sendable () -> Set<String> = { excludedApps }
-    let snapshotter = Snapshotter(
-      ax: ax,
-      isRisky: { node, app in
-        RiskRules.wouldConfirmPress(
-          TargetFacts(
-            bundleID: app.bundleID, appName: app.name, role: node.axRole, label: node.label,
-            identifier: node.identifier))
-      }, excluded: excluded)
+    let makeSnapshotter: @Sendable (AXService) -> Snapshotter = { ax in
+      Snapshotter(
+        ax: ax,
+        isRisky: { node, app in
+          RiskRules.wouldConfirmPress(
+            TargetFacts(
+              bundleID: app.bundleID, appName: app.name, role: node.axRole, label: node.label,
+              identifier: node.identifier))
+        }, excluded: excluded)
+    }
+    let snapshotter = makeSnapshotter(ax)
     let presenter = ToolPresenter(overlay: overlay)
     let broker = ConfirmBroker { request in presenter.present(request) }
     presenter.broker = broker
@@ -72,8 +87,13 @@ struct ToolKit {
     // clicks that answer a confirm question are not a takeover. During a guided step the input is also the owner's
     // answer to the wait (plan 26); the wait has handed over, so it is a takeover only if Sosia is acting.
     let ownerTurn = OwnerTurn()
+    // The background tasks pause on the owner's input too, and wait until they have been idle a while (plan 30).
+    let pauses = TaskPauses()
     let watcher = InputWatcher { input in
+      // The idle clock hears every input, even an answer to a question: a task waits until the owner is quiet.
+      pauses.idle.input()
       guard !broker.isAnswering else { return }
+      pauses.input()
       let tookOver = stop.userInput()
       ownerTurn.input(input)
       guard tookOver else { return }
@@ -98,18 +118,65 @@ struct ToolKit {
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }
+    let conductorBusy = ConductorBusy()
+    let sharing = SosiaToolHost.HandsSharing(
+      lock: HandsLock(), idle: pauses.idle, conductorBusy: { conductorBusy.isBusy })
+    let usingPointer: @Sendable (Bool) -> Void = { using in
+      if using { Task { @MainActor in presenter.usingPointer() } }
+    }
+    let taskUsage = TaskUsage()
+    // A task's host has its own accessibility service, snapshots, hands and stop controller; it shares the confirm
+    // row, the log, the settings and the ghost pointer. It draws no marks of its own.
+    let taskScreen = SosiaToolHost.Screen(
+      point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { need in presenter.needs(need) },
+      movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
+      click: { [weak overlay] in overlay?.click() })
+    let makeTaskHost: @Sendable (SosiaToolHost.TaskRole, StopController) -> SosiaToolHost = { role, taskStop in
+      let ax = AXService()
+      return SosiaToolHost(
+        parts: SosiaToolHost.Parts(
+          ax: ax, snapshotter: makeSnapshotter(ax), capture: ScreenCapture(excluded: excluded),
+          hands: Hands(ax: ax, stop: taskStop, usingPointer: usingPointer), broker: broker, log: log,
+          stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
+          canWatch: { watcher.isRunning }, screen: taskScreen, pace: pace, replies: replies, approvals: approvals,
+          recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence, screenDetails: screenDetails,
+          jobs: jobs, role: .task(role), sharing: sharing))
+    }
+    let runner = JobRunner { spec, ended in
+      let record = OwnerRecord(spec.words)
+      let taskStop = StopController()
+      let role = SosiaToolHost.TaskRole(job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record)
+      let host = makeTaskHost(role, taskStop)
+      let brain = try await makeTaskBrain(host)
+      let session = JobSession(
+        spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs,
+        usage: { usage in
+          guard taskUsage.note(usage) else { return }
+          Task { @MainActor in presenter.notice(TalkWords.tasksUsage) }
+        }, ended: ended)
+      pauses.add(spec.id, taskStop)
+      // `task start` refuses an app Sosia never looks at, so the watcher may look at this one.
+      let watching = await JobWatcher(
+        find: { SosiaToolHost.runningApp(role)?.pid },
+        busy: { Task { await session.appBusy() } }, settled: { Task { await session.wake() } })
+      await session.onEnd {
+        pauses.remove(spec.id, taskStop)
+        await watching.stop()
+      }
+      return session
+    }
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
-        hands: Hands(
-          ax: ax, stop: stop,
-          usingPointer: { using in
-            if using { Task { @MainActor in presenter.usingPointer() } }
-          }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
+        hands: Hands(ax: ax, stop: stop, usingPointer: usingPointer), broker: broker, log: log, stop: stop,
+        excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
         approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn, fence: fence,
-        screenDetails: screenDetails, jobs: jobs))
+        screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
+        taskUsage: taskUsage))
+    self.runner = runner
+    self.conductorBusy = conductorBusy
     self.ownerTurn = ownerTurn
     self.gate = gate
     self.pace = pace
@@ -175,4 +242,20 @@ final class ToolPresenter {
     let conversation = conversation
     Task { await conversation?.notice(TalkWords.usingPointer) }
   }
+
+  /// A line on the island, such as the tasks' high usage (plan 30).
+  func notice(_ words: String) {
+    let conversation = conversation
+    Task { await conversation?.notice(words) }
+  }
+}
+
+/// Whether a turn of the conductor's is under way (plan 30): hearing, working or speaking. A background task waits
+/// for it to end before it takes the hands. Set on the main actor, read from the tasks' steps.
+nonisolated final class ConductorBusy: Sendable {
+  private let busy = Mutex(false)
+
+  var isBusy: Bool { busy.withLock { $0 } }
+
+  func set(_ value: Bool) { busy.withLock { $0 = value } }
 }
