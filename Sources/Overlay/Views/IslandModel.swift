@@ -40,6 +40,8 @@ final class IslandModel {
   var plan: TaskList?
   /// The pace's name when it isn't the usual one, such as "Quick" (plan 18).
   var paceTag: String?
+  /// "Screen 2 only" while the owner has limited Sosia to one screen (plan 28).
+  var fenceTag: String?
   var caption: Caption?
   /// The question waiting for Return, shown in the ask row.
   var ask: ConfirmCard?
@@ -59,16 +61,16 @@ final class IslandModel {
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
 
-  /// What the state line says: the plan's current item or the step while working, after the pace if it isn't the
-  /// usual one; else the state's word. While waiting, the question is in the ask row, so the line says "Waiting for
-  /// you".
-  /// What Sosia is doing, after the pace when it isn't Steady.
+  /// What the state line says: the plan's current item or the step while working, else the state's word, after the
+  /// screen limit and the pace when they are set. While waiting, the question is in the ask row, so the line says
+  /// "Waiting for you".
   var label: String {
     // Quiet, the pill says "Thinking" until the first tool names what Sosia is doing (plan 24).
     let working = quiet ? "Thinking" : phase.word
     let doing = phase == .working ? plan?.label ?? step ?? working : phase.word
-    guard !doing.isEmpty, let paceTag else { return doing }
-    return "\(paceTag) · \(doing)"
+    let tags = [fenceTag, paceTag].compactMap { $0 }
+    guard !doing.isEmpty, !tags.isEmpty else { return doing }
+    return (tags + [doing]).joined(separator: " · ")
   }
 
   /// The quiet island while nothing waits for Return: the orb alone, and under it a pill with the status, Mute and

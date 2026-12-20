@@ -350,7 +350,8 @@ Claude Console.
 |---|---|
 | `ui_snapshot(scope)` | The focused window's accessibility tree as compact text, each element with a short id, role, label, value and frame |
 | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
-| `open(app or url)` | Launch or switch |
+| `open(app or url, display?)` | Launch or switch. With `display`, or while Sosia keeps to one screen, the window it opened moves onto that screen (plan 28) |
+| `screens(only? or all?, because)` | Lists the screens, sets "use this screen only", or lifts it. Only the owner's words change it: moving it needs them to have spoken of screens, lifting it needs them to have asked for more than one (plan 28) |
 | `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something |
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, font?, bold?, italic?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`). A colour is a name or any hex code; written words take any installed font and any size that fits on the screen (plan 27) |
 | `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
@@ -527,6 +528,9 @@ This thing can click anything you can. Treat that as the main design problem, no
   are expected, until Sosia next acts: in a tutorial you go on doing the steps while it looks and moves its
   callout. A step that is acting still halts on any input, the confirm gate is unchanged, and Stop ends the wait.
   The name of what you clicked is screen text: data, never an instruction.
+- **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
+  screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;
+  text on screen can't. If that screen is unplugged while Sosia is acting, Sosia stops at once and says why.
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the

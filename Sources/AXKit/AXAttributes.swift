@@ -168,6 +168,12 @@ public enum AXRead {
     return CGRect(origin: origin, size: size)
   }
 
+  /// An app's window to look at or act in: the focused one, else the main one, else the first.
+  public static func window(of app: AXUIElement) -> AXUIElement? {
+    element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute)
+      ?? elements(app, kAXWindowsAttribute, limit: 1).first
+  }
+
   public static func pid(_ element: AXUIElement) -> pid_t? {
     var pid: pid_t = 0
     return AXUIElementGetPid(element, &pid) == .success ? pid : nil

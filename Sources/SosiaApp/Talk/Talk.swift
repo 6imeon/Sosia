@@ -1,3 +1,5 @@
+import AXKit
+import AppKit
 import AudioIO
 import Brain
 import Listener
@@ -76,6 +78,46 @@ final class Talk {
     let microphone = Microphone(playback: playback, inputs: inputs)
     self.microphone = microphone
     levels = { [level = microphone.level] in (level.value, playback.level.value) }
+    // The main queue runs the block on the main thread, where this object lives.
+    screensObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+    ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
+  }
+
+  /// Watches for screens coming and going (plan 28).
+  private var screensObserver: (any NSObjectProtocol)?
+  /// Whether the screen Sosia is limited to was plugged in when the screens last changed, so its going is noticed
+  /// once, not at every later change.
+  private var fencedScreenOnline = false
+
+  /// A screen came or went: the names and the island's tag follow. If the screen Sosia is limited to was just
+  /// unplugged while awake, Sosia stops acting at once, locally, and says why; the limit stays for when it comes
+  /// back. A monitor that goes to sleep is still plugged in, so it doesn't count.
+  private func screensChanged() {
+    tools.screenDetails.refresh()
+    tools.fence.screensChanged()
+    let fence = tools.fence.current
+    let online = fence.map { ScreenDetails.online().contains($0.id) } ?? false
+    let unplugged = fencedScreenOnline && !online
+    fencedScreenOnline = online
+    guard wanted, unplugged, let fence else { return }
+    tools.host.halt()
+    let conversation = conversation
+    Task { await conversation.notice(Self.fencedScreenGone(fence.name)) }
+  }
+
+  /// The owner's default limit at a wake or sleep. A saved screen whose ID changed (after a restart or a replug) is
+  /// found again by its name, and saved so.
+  private func resetFence() {
+    let saved = store.settings.screenFence
+    let fence = saved?.rematched(names: tools.screenDetails.current.mapValues(\.name), in: Displays.current())
+    if fence != saved { store.settings.screenFence = fence }
+    tools.fence.set(fence)
+    fencedScreenOnline = fence.map { ScreenDetails.online().contains($0.id) } ?? false
+  }
+
+  static func fencedScreenGone(_ name: String) -> String {
+    "The screen \(name) was disconnected, so I've stopped. Plug it back in, or tell me to use the other screens."
   }
 
   /// The brain the settings choose (SPEC §7.1): Claude Code on the Max plan, or the Claude API with the key from
@@ -156,6 +198,7 @@ final class Talk {
   func wake() {
     wanted = true
     tools.pace.reset(to: store.settings.pace)
+    resetFence()
     replies.reset(to: store.settings.replies)
     overlay.setQuiet(store.settings.replies == .onScreen)
     run { [self] in
@@ -190,6 +233,7 @@ final class Talk {
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11).
     tools.host.halt()
     tools.pace.reset(to: store.settings.pace)
+    resetFence()
     tools.watcher.stop()
     tools.warmer.sleep()
     let host = tools.host

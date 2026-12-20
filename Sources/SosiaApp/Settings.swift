@@ -27,6 +27,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var orbColour: OrbColour = .blue
   /// Which kinds of irreversible step ask first (plan 23). Money, installs and the like always ask.
   var approvals: Approvals = .standard
+  /// The screen Sosia keeps to at each wake, or nil for every screen (plan 28). The owner's words change it until
+  /// Sosia sleeps.
+  var screenFence: ScreenFence?
 
   init() {}
 
@@ -42,6 +45,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
+    case screenFence
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -66,6 +70,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // Unknown kinds and levels inside are skipped by `Approvals` itself; a value that isn't a table at all falls
     // back here.
     approvals = (try? container.decodeIfPresent(Approvals.self, forKey: .approvals)) ?? defaults.approvals
+    // A limit that won't read means every screen, as the default does.
+    screenFence = try? container.decodeIfPresent(ScreenFence.self, forKey: .screenFence)
   }
 }
 

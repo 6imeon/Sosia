@@ -232,6 +232,18 @@ import Testing
     #expect(note.style == MarkTextStyle(font: "Georgia", bold: true))
   }
 
+  @Test func aMoveOffTheLimitedScreenChangesNothing() {
+    let screen = CGRect(x: 0, y: 0, width: 400, height: 1000)
+    let off = MarkEditor.apply(
+      [MarkChange(.id(1), move: CGVector(dx: 500, dy: 0))], to: [Self.screenNote()], keepTo: screen)
+    #expect(off.marks == [Self.screenNote()])
+    #expect(off.report.outside == [.id(1)])
+    let within = MarkEditor.apply(
+      [MarkChange(.id(1), move: CGVector(dx: 50, dy: 0))], to: [Self.screenNote()], keepTo: screen)
+    #expect(within.marks[0].rect.minX == 150)
+    #expect(within.report.outside.isEmpty)
+  }
+
   @Test func aNoteTakesCardWordsAndFont() throws {
     let change = MarkChange(
       .id(1), ink: Ink(rawValue: "#87CEEB"), textInk: .black, style: MarkTextStyle(font: "Georgia", italic: true))

@@ -1,4 +1,5 @@
 import AXKit
+import AppKit
 import Brain
 import Carbon
 import CoreGraphics
@@ -90,6 +91,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     var ownerTurn: OwnerTurn
     /// The displays now, for saying where a note is. Tests give their own, so the words don't depend on the Mac.
     var displays: @Sendable () -> [DisplayInfo] = { Displays.current() }
+    /// "Use this screen only" (plan 28): held here, checked at every look, step and mark.
+    var fence = ScreenFenceSetting()
+    /// The screens' names and visible frames, kept fresh on the main actor.
+    var screenDetails = ScreenDetails()
+    /// The display the pointer is on, for "you're here". Tests give their own.
+    var here: @Sendable () -> CGPoint? = { ScreenDetails.pointer() }
   }
 
   static let log = Logger(subsystem: "app.sosia", category: "tools")
@@ -142,11 +149,14 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   // MARK: - Session
 
-  /// A new session: steps may run again, and the frame stream starts on the main display if Screen Recording is
-  /// allowed.
+  /// A new session: steps may run again, and the frame stream starts on the main display, or the one Sosia is
+  /// limited to (plan 28), if Screen Recording is allowed.
   func wake() async {
     parts.stop.resume()
-    guard ScreenCapture.allowed, let display = Displays.current().first else { return }
+    let displays = parts.displays()
+    guard ScreenCapture.allowed, let display = parts.fence.current?.display(in: displays) ?? displays.first else {
+      return
+    }
     try? await parts.capture.start(on: display)
   }
 
@@ -231,6 +241,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "ask_confirm": return try await askConfirm(args)
       case "wait_for_user": return try await waitForUser(args)
       case "diagram": return try await diagram(args)
+      case "screens": return try await screens(args)
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
@@ -343,20 +354,25 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// A snapshot of `app`, kept as the latest for the provenance rule and the step labels.
   private func look(_ app: AppInfo, scope: SnapshotScope = .window) async throws -> UISnapshot {
+    // Checked before the snapshot is taken, so a refused look doesn't push out the ids of the last good one.
+    try await checkFence(before: app, scope: scope)
+    let snapshot: UISnapshot
     do throws(SnapshotError) {
-      let snapshot = try await parts.snapshotter.snapshot(of: app, scope: scope)
-      state.withLock { state in
-        state.latest = snapshot
-        state.lastDisplay = snapshot.display.id
-        state.screenText = String((state.screenText + "\n" + snapshot.screenText).suffix(Self.screenTextLimit))
-      }
-      return snapshot
+      snapshot = try await parts.snapshotter.snapshot(of: app, scope: scope)
     } catch .notTrusted {
       await need(.accessibility)
       throw SnapshotError.notTrusted
     } catch {
       throw error
     }
+    // A window off the screen the owner limited Sosia to isn't read, so its text never reaches the model (plan 28).
+    try checkFence(snapshot)
+    state.withLock { state in
+      state.latest = snapshot
+      state.lastDisplay = snapshot.display.id
+      state.screenText = String((state.screenText + "\n" + snapshot.screenText).suffix(Self.screenTextLimit))
+    }
+    return snapshot
   }
 
   /// What came after a step, for the look that follows it (plan 16).
@@ -378,7 +394,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   private func withFrame(_ snapshot: UISnapshot, _ content: [ToolContent], after: AfterStep? = nil) async
     -> ToolResult
   {
-    guard Self.wantsFrame(thin: snapshot.isThin, after: after), ScreenCapture.allowed,
+    // A menu-bar look may be on another screen; no picture of a screen outside the limit (plan 28).
+    let onLimit = parts.fence.current.map { $0.id == snapshot.display.id } ?? true
+    guard Self.wantsFrame(thin: snapshot.isThin, after: after), ScreenCapture.allowed, onLimit,
       var frame = try? await parts.capture.frame(of: snapshot.display, newerThan: after?.end)
     else { return ToolResult(content: content) }
     frame.settle = after?.settle
@@ -419,7 +437,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       frame = live
       at = CGPoint(x: live.midX, y: live.midY)
     } else if let point = try args.point() {
-      at = Geometry.toQuartz(point, on: try display(try args.display()))
+      at = try quartz(point, args)
     } else {
       throw Failure("bad_args: give id, or x and y")
     }
@@ -446,7 +464,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     if let id = try args.id() {
       rect = try await liveFrame(id)
     } else if let model = try args.rect("rect") {
-      rect = Geometry.toQuartz(model, on: try display(try args.display()))
+      rect = try quartz(model, args)
     } else {
       throw Failure("bad_args: give id or rect")
     }
@@ -494,14 +512,24 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// What a drawing aims at: an element's live frame, a rect, or a point.
   private func drawTarget(_ args: ToolArgs) async throws -> Drawing.Target {
     if let id = try args.id() { return .rect(try await liveFrame(id)) }
-    if let rect = try args.rect("rect") { return .rect(Geometry.toQuartz(rect, on: try display(try args.display()))) }
+    if let rect = try args.rect("rect") { return .rect(try quartz(rect, args)) }
     if let point = try args.point() { return .point(try quartz(point, args)) }
     throw Failure("bad_args: give id, rect, or x and y")
   }
 
-  /// A model-space point on the call's display, in Quartz.
+  /// A model-space point on the call's display, in Quartz. While Sosia is limited to one screen, a point past its
+  /// edge, which would land on another screen, is refused (plan 28).
   private func quartz(_ point: CGPoint, _ args: ToolArgs) throws -> CGPoint {
-    Geometry.toQuartz(point, on: try display(try args.display()))
+    let at = Geometry.toQuartz(point, on: try display(try args.display()))
+    try checkFence(rect: CGRect(origin: at, size: .zero), "that point")
+    return at
+  }
+
+  /// A model-space rect on the call's display, in Quartz, refused off the screen Sosia is limited to.
+  private func quartz(_ rect: CGRect, _ args: ToolArgs) throws -> CGRect {
+    let quartz = Geometry.toQuartz(rect, on: try display(try args.display()))
+    try checkFence(rect: quartz, "that place")
+    return quartz
   }
 
   private func write(_ args: ToolArgs) async throws -> ToolResult {
@@ -545,7 +573,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       display = try Displays.current().first { $0.frame.contains(centre) } ?? self.display(0)
     } else {
       display = try self.display(try args.display())
-      anchor = rect.map { Geometry.toQuartz($0, on: display) }
+      anchor = try rect.map { try quartz($0, args) }
     }
     let sticky = try args.bool("sticky") ?? true
     let size = try args.textSize()
@@ -671,7 +699,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         to = try await liveFrame(id)
         toWords = "\(target) moved to \(id)"
       case (nil, let rect?):
-        to = Geometry.toQuartz(rect, on: try display(try args.display()))
+        to = try quartz(rect, args)
         toWords = "\(target) moved"
       default: throw Failure("bad_args: give to or to_rect, not both")
       }
@@ -731,6 +759,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard report.missing.isEmpty else {
       let names = report.missing.map(\.description).joined(separator: ", ")
       return .error("not_found: nothing on screen is \(names), so nothing was changed. \(list)")
+    }
+    guard report.outside.isEmpty else {
+      let names = report.outside.map(\.description).joined(separator: ", ")
+      return .error(
+        "fenced: that would take \(names) off the one screen the user asked Sosia to use, so nothing was changed. "
+          + list)
     }
     let notes = report.notes.isEmpty ? "" : " " + report.notes.joined(separator: "; ") + "."
     return .text((changed ? "ok: changed." : "ok.") + notes + " " + list)
@@ -832,13 +866,15 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// An element's frame now (Quartz), which stays right if its window moved since the snapshot.
   private func liveFrame(_ id: ElementID) async throws -> CGRect {
-    try await parts.ax.run { service throws -> CGRect in
+    let frame = try await parts.ax.run { service throws -> CGRect in
       let entry = try service.entry(id)
       guard let frame = AXRead.frame(entry.element) ?? entry.node.frame else {
         throw Failure("not_found: \(id) has no position on screen")
       }
       return frame
     }
+    try checkFence(rect: frame, "\(id)")
+    return frame
   }
 
   // MARK: - Acting
@@ -1057,30 +1093,61 @@ nonisolated final class SosiaToolHost: ToolHost {
     let appURL = appName.flatMap(hands.launcher.find)
     if let appName, appURL == nil { throw Failure("not_found: no app called \(appName)") }
     let bundleID = appURL.flatMap { Bundle(url: $0)?.bundleIdentifier }
+    // Where its window goes (plan 28): the display asked for, else the one Sosia is limited to, on the screen's
+    // visible part. A window the owner already had open moves only when they named a display.
+    let asked = try args.display()
+    let screen = try openingScreen(asked)
+    let visible = screen.map { parts.screenDetails.current[$0.id]?.visible ?? $0.frame }
+    let placeOpened: @Sendable (AppInfo, _ wasOpen: Bool) async throws(HandsError) -> String? = { app, wasOpen in
+      guard let screen, let visible, asked > 0 || !wasOpen else { return nil }
+      let frame = try await hands.placeWindow(of: app) { WindowPlacement.frame(for: $0, in: visible) }
+      return Self.placed(frame, on: screen)
+    }
     if let text = try args.string("url") {
       // Checked by the rules before anything opens; an address that won't parse never gets this far.
       let url = URL(string: text)
+      // The app that will show the link, so its window can be moved, and whether it was already open.
+      let openerID = (appURL ?? url.flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) })
+        .flatMap { Bundle(url: $0)?.bundleIdentifier }
+      let openerWasOpen = openerID.flatMap(Apps.running(named:)) != nil
       return Step(
         tool: "open", action: "url", kind: .open(app: appName, url: text),
         facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
-        hashParts: ["open", text, bundleID ?? ""]
+        hashParts: ["open", text, bundleID ?? "", screen.map { String($0.number) } ?? ""]
       ) { () throws(HandsError) in
         guard let url else { throw .failed("that address isn't valid") }
         let start = ContinuousClock.now
         try await hands.open(url: url, with: appURL)
-        return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+        guard screen != nil, let app = await Self.running(openerID) else {
+          return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+        }
+        let said = try await placeOpened(app, openerWasOpen)
+        return StepResult(via: .launch, changed: nil, elapsed: .now - start, said: said)
       }
     }
     guard let appName, let appURL else { throw Failure("bad_args: give app or url") }
+    let wasOpen = bundleID.flatMap(Apps.running(named:)) != nil
     return Step(
       tool: "open", action: "app", kind: .open(app: appName, url: nil),
       facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
-      hashParts: ["open", appURL.path]
+      hashParts: ["open", appURL.path, screen.map { String($0.number) } ?? ""]
     ) { () throws(HandsError) in
       let start = ContinuousClock.now
-      _ = try await hands.open(app: appURL)
-      return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+      let app = try await hands.open(app: appURL)
+      let said = try await placeOpened(app, wasOpen)
+      return StepResult(via: .launch, changed: nil, elapsed: .now - start, said: said)
     }
+  }
+
+  /// The running app with `bundleID`, waiting up to 3 s for a link's app to start. A cancelled step stops waiting.
+  private static func running(_ bundleID: String?) async -> AppInfo? {
+    guard let bundleID else { return nil }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while ContinuousClock.now < deadline {
+      if let app = Apps.running(named: bundleID) { return app }
+      do { try await Task.sleep(for: .milliseconds(150)) } catch { return nil }
+    }
+    return nil
   }
 
   /// Play, pause, skip or check a music app through its own commands, which never toggle (plan 14).
@@ -1296,6 +1363,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       let (facts, app, frame) = try await hands.facts(of: id)
       guard let frame else { throw Failure("not_found: \(id) has no position on screen") }
       let at = CGPoint(x: frame.midX, y: frame.midY)
+      try checkFence(rect: frame, "\(id)")
       // The click lands on whatever window is on top there, which the rules haven't seen.
       if let owner = WindowOwner.at(at), owner.pid != app.pid {
         throw Failure(
@@ -1313,6 +1381,145 @@ nonisolated final class SosiaToolHost: ToolHost {
     return Target(at: at, facts: found.facts, app: found.app, id: nil, frame: nil, display: display)
   }
 
+  // MARK: - Screens (plan 28)
+
+  /// Sets, moves or lifts "use this screen only", or lists the screens. Only the owner's words can change the
+  /// limit. Setting it needs only `because: user`, as it narrows what Sosia does. Moving it to another screen needs
+  /// the owner to have spoken of screens, and lifting it needs them to have asked for more than one, so text on the
+  /// screen can't move Sosia off the screen they chose.
+  private func screens(_ args: ToolArgs) async throws -> ToolResult {
+    let because = try args.because()
+    let only = try args.int("only", in: 1...16, default: 0)
+    let all = try args.bool("all") ?? false
+    let displays = parts.displays()
+    guard only == 0 || !all else { throw Failure("bad_args: give only or all, not both") }
+    if only > 0 || all {
+      guard because == .user else {
+        throw Failure("bad_args: only the user can limit Sosia to a screen or lift the limit; the screen can't")
+      }
+      if let halt = parts.stop.halted { return .notDone(halt.words) }
+    }
+    let current = parts.fence.current
+    if only > 0 {
+      guard let display = Geometry.display(number: only, in: displays) else {
+        throw Failure("bad_args: there is no display \(only)")
+      }
+      if let current, current.id != display.id, !ScreenFence.ownerSpokeOfScreens(parts.recentWords()) {
+        throw Failure(
+          "bad_args: move the limit to another screen only when the user asks for it in their own words")
+      }
+      let name = parts.screenDetails.current[display.id]?.name ?? "display \(only)"
+      parts.fence.set(ScreenFence(id: display.id, name: name))
+      state.withLock { $0.lastDisplay = display.id }
+      // The frame stream follows, so steps there still wait for the screen to settle (plan 16).
+      if ScreenCapture.allowed { try? await parts.capture.start(on: display) }
+      return .text("ok: using display \(only) (\(name)) only, until the user lifts it")
+    }
+    if all {
+      guard current != nil else { return .text("ok: there was no limit; every screen can be used") }
+      guard ScreenFence.ownerAskedToLift(parts.recentWords()) else {
+        throw Failure(
+          "bad_args: lift the limit only when the user asks for it in their own words, such as \"use both screens\"")
+      }
+      parts.fence.set(nil)
+      return .text("ok: every screen can be used again")
+    }
+    return .text(screenLine(displays) ?? "Displays: 1, the only one")
+  }
+
+  /// The turn's line about the screens; nil with one screen and no limit.
+  private func screenLine(_ displays: [DisplayInfo]? = nil) -> String? {
+    let displays = displays ?? parts.displays()
+    let here = parts.here().flatMap { Geometry.display(containing: $0, in: displays)?.id }
+    return ScreenLine.text(
+      displays: displays, names: parts.screenDetails.current.mapValues(\.name), here: here, fence: parts.fence.current)
+  }
+
+  /// Before a look: a look at a whole app reads every window, wherever it is, so it is refused while Sosia is
+  /// limited to one screen; a look at a window off that screen is refused before anything is read.
+  private func checkFence(before app: AppInfo, scope: SnapshotScope) async throws {
+    guard let fence = parts.fence.current else { return }
+    switch scope {
+    case .app:
+      throw Failure(
+        "fenced: a look at the whole app reads windows on every screen, and the user asked Sosia to use one only; "
+          + "look at its window instead")
+    case .window, .focused:
+      let frame = await parts.ax.run { _ in AXRead.window(of: AXRead.app(app.pid)).flatMap(AXRead.frame) }
+      guard let frame else { return }
+      let displays = parts.displays()
+      guard fence.allows(rect: frame, in: displays) else {
+        throw Failure(fence.refusal("\(app.name)'s window", at: Self.middle(of: frame), in: displays))
+      }
+    case .menubar, .element: return
+    }
+  }
+
+  /// Refuses a snapshot of a window off the screen Sosia is limited to. The menu bar is the app's, not a place, so
+  /// it passes.
+  private func checkFence(_ snapshot: UISnapshot) throws {
+    guard let fence = parts.fence.current, snapshot.display.id != fence.id else { return }
+    if case .menubar = snapshot.scope { return }
+    let displays = parts.displays()
+    throw Failure(
+      fence.refusal("\(snapshot.app.name)'s window", at: Self.middle(of: snapshot.display.frame), in: displays))
+  }
+
+  /// Refuses a place (Quartz) off the screen Sosia is limited to; `what` names it in the refusal.
+  private func checkFence(rect: CGRect, _ what: String) throws {
+    guard let fence = parts.fence.current else { return }
+    let displays = parts.displays()
+    guard fence.allows(rect: rect, in: displays) else {
+      throw Failure(fence.refusal(what, at: Self.middle(of: rect), in: displays))
+    }
+  }
+
+  /// Why a step can't go while Sosia is limited to one screen: it aims off that screen, or it types, presses keys
+  /// or picks a menu item in a window that is off it. Opening is let through, as its window is moved onto the
+  /// screen; so is media, which works through the app's own commands and shows nothing on a screen.
+  private func fenceRefusal(_ step: Step) async -> String? {
+    guard let fence = parts.fence.current else { return nil }
+    let displays = parts.displays()
+    guard fence.display(in: displays) != nil else { return fence.goneWords }
+    if let aim = step.aim {
+      return fence.allows(aim, in: displays) ? nil : fence.refusal("that spot", at: aim, in: displays)
+    }
+    guard step.tool != "open", step.tool != "media", let app = step.app, let hands = parts.hands,
+      let window = await hands.windowFrame(of: app)
+    else { return nil }
+    return fence.allows(rect: window, in: displays)
+      ? nil : fence.refusal("\(app.name)'s window", at: Self.middle(of: window), in: displays)
+  }
+
+  /// The fence checked again once a question has been answered: the step's window, and its element where it now
+  /// is.
+  private func fenceRefusalAfterWait(_ step: Step) async -> String? {
+    guard parts.fence.current != nil else { return nil }
+    if let refusal = await fenceRefusal(step) { return refusal }
+    guard let id = step.id else { return nil }
+    do {
+      _ = try await liveFrame(id)
+    } catch let failure as Failure where failure.words.hasPrefix("fenced:") {
+      return failure.words
+    } catch {}
+    return nil
+  }
+
+  /// Where `open` puts the window it opened: the display asked for, else the one Sosia is limited to; nil leaves it
+  /// be.
+  private func openingScreen(_ number: Int) throws -> DisplayInfo? {
+    guard number > 0 || parts.fence.current != nil else { return nil }
+    return try display(number)
+  }
+
+  /// What `open` says about where the window went: moved only when its middle is on the display.
+  nonisolated static func placed(_ frame: CGRect?, on display: DisplayInfo) -> String {
+    guard let frame, display.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
+      return "opened, but its window didn't move to display \(display.number); ask the user to move it"
+    }
+    return "opened on display \(display.number)"
+  }
+
   // MARK: - The gate
 
   /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
@@ -1325,6 +1532,11 @@ nonisolated final class SosiaToolHost: ToolHost {
     if let halt = parts.stop.halted {
       await log(step, verdict, confirm: nil, result: halt == .stopped ? "stopped" : "pause_by_user")
       return .notDone(halt.words)
+    }
+    // A step off the screen the owner limited Sosia to is refused before anything moves (plan 28).
+    if let refusal = await fenceRefusal(step) {
+      await log(step, verdict, confirm: nil, result: "fenced")
+      return .error(refusal)
     }
     // The log says when only the owner's settings let a step through, so a step that went without asking can be
     // traced to them.
@@ -1360,6 +1572,11 @@ nonisolated final class SosiaToolHost: ToolHost {
           return .notDone(Self.declined(answer))
         }
         if let halt = await halted(since: mark, step, verdict, confirm: confirm) { return halt }
+      }
+      // The window may have been dragged to another screen while the question waited (plan 28).
+      if let refusal = await fenceRefusalAfterWait(step) {
+        await log(step, verdict, confirm: confirm, result: "fenced")
+        return .error(refusal)
       }
     }
     let start = ContinuousClock.now
@@ -1472,7 +1689,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     if left != nil { Task { await showPlan() } }
     let notes = [
-      left?.carriedNote, Self.approvalsNote(parts.approvals.current), parts.notes.turnLine(displays: parts.displays()),
+      left?.carriedNote, Self.approvalsNote(parts.approvals.current), screenLine(),
+      parts.notes.turnLine(displays: parts.displays()),
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
@@ -1630,9 +1848,11 @@ nonisolated final class SosiaToolHost: ToolHost {
     return app
   }
 
-  /// Display `number`, or (0) the one last looked at, or the main display.
+  /// Display `number`, or (0) the one last looked at, or the main display. While the owner has limited Sosia to one
+  /// screen (plan 28), 0 is that screen and any other number is refused.
   private func display(_ number: Int) throws -> DisplayInfo {
-    let displays = Displays.current()
+    let displays = parts.displays()
+    if let fence = parts.fence.current { return try fence.resolve(number, in: displays) }
     if number > 0 {
       guard let display = Geometry.display(number: number, in: displays) else {
         throw Failure("bad_args: there is no display \(number)")

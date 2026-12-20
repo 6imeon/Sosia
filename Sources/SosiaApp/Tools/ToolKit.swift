@@ -15,6 +15,9 @@ struct ToolKit {
   let warmer: AppWarmer
   let pace: PaceSetting
   let approvals: ApprovalsSetting
+  /// "Use this screen only" (plan 28), and the screens' names it is shown with.
+  let fence: ScreenFenceSetting
+  let screenDetails: ScreenDetails
   /// Waits while the owner does a step Sosia showed (plan 26).
   let ownerTurn: OwnerTurn
 
@@ -30,6 +33,16 @@ struct ToolKit {
         // Read the pace here, not when the change was made, so changes that race show the latest one.
         let pace = setting.current
         overlay?.setPace(tag: pace.tag, pointerScale: pace.pointerScale)
+      }
+    }
+    let screenDetails = ScreenDetails()
+    screenDetails.refresh()
+    let fence = ScreenFenceSetting { [weak overlay] setting in
+      Task { @MainActor in
+        // Read here, not when the change was made, so changes that race show the latest one.
+        let displays = Displays.current()
+        let fence = setting.current
+        overlay?.setFence(tag: fence?.tag(in: displays), screen: fence?.display(in: displays)?.frame)
       }
     }
     let ax = AXService()
@@ -89,11 +102,14 @@ struct ToolKit {
           }), broker: broker, log: log, stop: stop, excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn))
+        approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn, fence: fence,
+        screenDetails: screenDetails))
     self.ownerTurn = ownerTurn
     self.gate = gate
     self.pace = pace
     self.approvals = approvals
+    self.fence = fence
+    self.screenDetails = screenDetails
     warmer = AppWarmer(snapshotter: snapshotter)
     self.stop = stop
     self.heard = heard

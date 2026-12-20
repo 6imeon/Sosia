@@ -106,6 +106,20 @@ struct SettingsTests {
     #expect(settings.replies == .spoken)
     // Nor, before plan 22, `orbColour`: the orb stays blue.
     #expect(settings.orbColour == .blue)
+    // Nor, before plan 28, `screenFence`: every screen.
+    #expect(settings.screenFence == nil)
+  }
+
+  @Test func theScreenLimitIsSavedByIDWithItsName() {
+    let defaults = freshDefaults()
+    let store = SettingsStore(defaults: defaults)
+    store.settings.screenFence = ScreenFence(id: 7, name: "LG UltraFine")
+    #expect(SettingsStore(defaults: defaults).settings.screenFence == ScreenFence(id: 7, name: "LG UltraFine"))
+    // A limit that won't read means every screen, and the rest stays.
+    defaults.set(Data(#"{"effort":"high","screenFence":"left"}"#.utf8), forKey: SettingsStore.key)
+    let settings = SettingsStore(defaults: defaults).settings
+    #expect(settings.screenFence == nil)
+    #expect(settings.effort == "high")
   }
 
   @Test func anOrbColourThisBuildDoesntKnowFallsBackAndKeepsTheRest() {

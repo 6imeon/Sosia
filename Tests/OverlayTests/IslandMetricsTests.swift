@@ -107,4 +107,17 @@ import Testing
     model.phase = .idle
     #expect(model.label.isEmpty)
   }
+
+  /// "Screen 2 only" comes first, then the pace (plan 28).
+  @Test func theIslandNamesTheScreenLimit() {
+    let model = IslandModel()
+    model.phase = .working
+    model.step = "Typing"
+    model.fenceTag = "Screen 2 only"
+    #expect(model.label == "Screen 2 only · Typing")
+    model.paceTag = "Quick"
+    #expect(model.label == "Screen 2 only · Quick · Typing")
+    model.phase = .idle
+    #expect(model.label.isEmpty)
+  }
 }

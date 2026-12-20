@@ -1,3 +1,4 @@
+import AXKit
 import AppKit
 import Observation
 import Overlay
@@ -75,6 +76,22 @@ final class SettingsModel {
     }
   }
 
+  /// The screen Sosia keeps to at each wake (plan 28), or nil for every screen. Saved now, used from the next wake.
+  var screenFence: ScreenFence? {
+    didSet { if screenFence != oldValue { store.settings.screenFence = screenFence } }
+  }
+
+  /// The screens connected when the window last refreshed.
+  private(set) var connectedScreens: [ScreenFence] = []
+
+  /// The screens to offer: the ones connected, and the saved one if it is away.
+  var screenChoices: [ScreenFence] {
+    guard let saved = screenFence, !connectedScreens.contains(where: { $0.id == saved.id }) else {
+      return connectedScreens
+    }
+    return connectedScreens + [saved]
+  }
+
   /// The transcript box under the island. The menu and the model switch it too, so `refresh` reads it again.
   private(set) var transcript: Bool
 
@@ -114,6 +131,7 @@ final class SettingsModel {
     replies = settings.replies
     orbColour = settings.orbColour
     approvals = settings.approvals
+    screenFence = settings.screenFence
     transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
@@ -149,10 +167,16 @@ final class SettingsModel {
 
   var startAtLogin: Bool { loginState != .off }
 
-  /// Reads again what can change outside the window: the permissions, the login item, the transcript and the
-  /// reply mode.
+  /// Reads again what can change outside the window: the permissions, the login item, the transcript, the reply
+  /// mode and the screens.
   func refresh() {
     permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
+    let details = ScreenDetails()
+    details.refresh()
+    let names = details.current
+    connectedScreens = Displays.current().map { display in
+      ScreenFence(id: display.id, name: names[display.id]?.name ?? "Display \(display.number)")
+    }
     loginState = loginItem.state
     transcript = store.settings.transcript
     replies = store.settings.replies
@@ -325,6 +349,22 @@ struct SettingsView: View {
         }
         Text(
           "Ask when risky goes ahead when you asked for that kind of step in what you just said. It can't tell a new recipient, a group chat or an attachment. Paying and booking, installing, permissions, System Settings, opening files and links, anything suggested by the screen, and addresses or amounts you didn't say always ask. You approve with Return or a click, never by voice."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
+      }
+
+      Section("Screens") {
+        Picker(
+          "Screens Sosia may use",
+          selection: Binding(
+            get: { model.screenFence?.id ?? 0 },
+            set: { id in model.screenFence = model.screenChoices.first { $0.id == id } })
+        ) {
+          Text("All screens").tag(CGDirectDisplayID(0))
+          ForEach(model.screenChoices, id: \.id) { Text("\($0.name) only").tag($0.id) }
+        }
+        Text(
+          "Sosia keeps to this screen from each wake. Say \"use this screen only\" or \"use both screens\" to change it until Sosia sleeps."
         )
         .font(.footnote).foregroundStyle(.secondary)
       }

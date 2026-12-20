@@ -111,7 +111,7 @@ public struct Snapshotter: Sendable {
     var keepWindowButtons = false
     switch scope {
     case .window:
-      guard let window = Self.window(of: appElement) else {
+      guard let window = AXRead.window(of: appElement) else {
         if AXRead.copy(appElement, kAXRoleAttribute) == nil, !AXIsProcessTrusted() { throw .notTrusted }
         throw .noWindow
       }
@@ -122,7 +122,7 @@ public struct Snapshotter: Sendable {
         throw .notFound("nothing has focus in \(app.name)")
       }
       root = focused
-      clip = Self.window(of: appElement).flatMap(AXRead.frame)
+      clip = AXRead.window(of: appElement).flatMap(AXRead.frame)
     case .menubar(let path):
       guard let bar = AXRead.element(appElement, kAXMenuBarAttribute) else { throw .notFound("no menu bar") }
       root = bar
@@ -145,7 +145,7 @@ public struct Snapshotter: Sendable {
       } catch {
         throw .failed(error)
       }
-      clip = Self.window(of: appElement).flatMap(AXRead.frame)
+      clip = AXRead.window(of: appElement).flatMap(AXRead.frame)
     }
     let display = Geometry.display(for: clip ?? AXRead.frame(root) ?? primary.frame, in: displays) ?? primary
     let screenClip = clip.map { $0.intersection(display.frame) }
@@ -159,12 +159,6 @@ public struct Snapshotter: Sendable {
     return UISnapshot(
       app: app, display: display, scope: scope, nodes: result.nodes, seen: result.seen, partial: result.partial,
       cut: result.cut, elapsed: .now - start)
-  }
-
-  /// The focused window, then the main window, then the first.
-  static func window(of app: AXUIElement) -> AXUIElement? {
-    AXRead.element(app, kAXFocusedWindowAttribute) ?? AXRead.element(app, kAXMainWindowAttribute)
-      ?? AXRead.elements(app, kAXWindowsAttribute, limit: 1).first
   }
 
   /// The menu under a path of titles, such as ["File", "Open Recent"]. Case is ignored.

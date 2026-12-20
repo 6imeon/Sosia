@@ -145,3 +145,44 @@ extension Hands {
     }
   }
 }
+
+extension Hands {
+  /// The frame (Quartz) of the window Sosia would look at or act in for `app`; nil when it has none.
+  public func windowFrame(of app: AppInfo) async -> CGRect? {
+    await ax.run { _ in AXRead.window(of: AXRead.app(app.pid)).flatMap(AXRead.frame) }
+  }
+
+  /// Moves `app`'s window to the frame `place` gives for where it is now (plan 28), waiting up to 3 s for a window
+  /// to appear after a launch. Stop and the owner's input end it at once, as they end any step. Returns the
+  /// window's frame after the move, or nil when there was no window or it wouldn't move.
+  public func placeWindow(of app: AppInfo, _ place: @escaping @Sendable (CGRect) -> CGRect) async throws(HandsError)
+    -> CGRect?
+  {
+    try await run { check in
+      let deadline = ContinuousClock.now + .seconds(3)
+      while await windowFrame(of: app) == nil, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(150))
+        try check()
+      }
+      try check()
+      return await ax.run { _ in
+        guard let window = AXRead.window(of: AXRead.app(app.pid)), let now = AXRead.frame(window) else {
+          return nil
+        }
+        let target = place(now)
+        guard target != now else { return now }
+        var origin = target.origin
+        var size = target.size
+        guard let position = AXValueCreate(.cgPoint, &origin), let extent = AXValueCreate(.cgSize, &size) else {
+          return nil
+        }
+        // Position first so the new size fits on the new screen, then the position again: a window can refuse a
+        // place that its old size would push off the screen.
+        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, extent)
+        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+        return AXRead.frame(window)
+      }
+    }
+  }
+}

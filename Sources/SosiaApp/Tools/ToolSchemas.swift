@@ -2,11 +2,11 @@ import Brain
 import Hands
 import Overlay
 
-// Sosia's twenty-two tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's twenty-four tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
 // docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
 // docs/research/text-replies.md; diagram from docs/research/live-diagrams.md; note and `doing` from
-// docs/research/screen-notes.md). Every coordinate is in model
+// docs/research/screen-notes.md; screens from docs/research/long-tasks.md). Every coordinate is in model
 // space: screen points of one display, scaled only on displays over 1,568 points.
 
 nonisolated enum ToolSchemas {
@@ -138,11 +138,26 @@ nonisolated enum ToolSchemas {
         ], required: ["action", "because"])),
     ToolSpec(
       name: "open",
-      description: "Open or switch to an app, or open a link (https, http or mailto). Returns a snapshot of the app.",
+      description:
+        "Open or switch to an app, or open a link (https, http or mailto). Returns a snapshot of the app. With display, or while the user has limited you to one screen, the window it opens moves onto that screen.",
       inputSchema: object(
         [
           "app": ["type": "string", "description": "App name or bundle id"],
           "url": ["type": "string"],
+          "display": [
+            "type": "integer", "minimum": 1,
+            "description": "Display number to put the window on; default where it opens",
+          ],
+          "because": because,
+        ], required: ["because"])),
+    ToolSpec(
+      name: "screens",
+      description:
+        "The screens, and the user's limit to one of them. With only: keep to that display (screenshots, looks, steps and marks elsewhere are refused) until the user lifts it; use it when they say \"use this screen only\" or name a screen. With all: lift the limit, only when the user asks for it in their own words. With neither: the list of screens.",
+      inputSchema: object(
+        [
+          "only": ["type": "integer", "minimum": 1, "description": "Display number from the Displays line"],
+          "all": ["type": "boolean", "description": "true lifts the limit"],
           "because": because,
         ], required: ["because"])),
     ToolSpec(

@@ -112,11 +112,18 @@ nonisolated public struct MarkReport: Sendable, Equatable {
   public var notes: [String] = []
   /// Everything now on screen that the tools made.
   public var marks: [MarkSummary] = []
+  /// Targets a move or resize would have taken off the one screen Sosia is limited to (plan 28): when there are
+  /// any, nothing was changed.
+  public var outside: [MarkChange.Target] = []
 
-  public init(missing: [MarkChange.Target] = [], notes: [String] = [], marks: [MarkSummary] = []) {
+  public init(
+    missing: [MarkChange.Target] = [], notes: [String] = [], marks: [MarkSummary] = [],
+    outside: [MarkChange.Target] = []
+  ) {
     self.missing = missing
     self.notes = notes
     self.marks = marks
+    self.outside = outside
   }
 }
 
@@ -135,11 +142,13 @@ nonisolated enum MarkEditor {
 
   /// Every change, in order; or none at all if any change aims at nothing. `screens` (AppKit) keep re-sized words
   /// on the screen they were on, and `visible` are those screens' visible frames, in the same order, which a
-  /// resized note must fit; `primaryHeight` turns a change's `to` into AppKit points.
+  /// resized note must fit; `primaryHeight` turns a change's `to` into AppKit points. With `keepTo` (AppKit), the one
+  /// screen Sosia is limited to (plan 28), a change that would leave a mark's middle off it changes nothing.
   static func apply(
     _ changes: [MarkChange], to marks: [Mark], screens: [CGRect] = [], visible: [CGRect] = [],
-    primaryHeight: CGFloat = 0
+    primaryHeight: CGFloat = 0, keepTo: CGRect? = nil
   ) -> Outcome {
+    let original = marks
     let missing = changes.map(\.target).filter { target in !marks.contains { matches($0, target) } }
     guard missing.isEmpty else {
       return Outcome(marks: marks, report: MarkReport(missing: missing, marks: list(marks)))
@@ -206,6 +215,16 @@ nonisolated enum MarkEditor {
         notes.append("\(change.target) has no words to change; write them as a new mark with the same name")
       }
       notes += Self.styleNotes(change, marks.filter { matches($0, change.target) }, kept: kept && !recoloured)
+    }
+    if let keepTo {
+      let before = Dictionary(original.map { ($0.serial, $0.rect) }, uniquingKeysWith: { first, _ in first })
+      let off = marks.filter { mark in
+        mark.rect != before[mark.serial] && !keepTo.contains(CGPoint(x: mark.rect.midX, y: mark.rect.midY))
+      }
+      let targets = changes.map(\.target).filter { target in off.contains { matches($0, target) } }
+      if !targets.isEmpty {
+        return Outcome(marks: original, report: MarkReport(marks: list(original), outside: targets))
+      }
     }
     let left = Set(marks.map(\.serial))
     return Outcome(

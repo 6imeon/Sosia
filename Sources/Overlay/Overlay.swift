@@ -255,6 +255,18 @@ public final class Overlay {
     layoutIsland()
   }
 
+  /// The one screen Sosia is limited to (plan 28), in Quartz: moved and resized marks must stay on it.
+  private var keepMarksTo: CGRect?
+
+  /// The screen limit (plan 28): the island's tag, and the screen (Quartz) marks must stay on; nil for both when
+  /// Sosia may use every screen.
+  public func setFence(tag: String?, screen: CGRect?) {
+    keepMarksTo = screen
+    guard tag != model.fenceTag else { return }
+    model.fenceTag = tag
+    layoutIsland()
+  }
+
   /// Shows the task's checklist on the island and in the transcript box, or takes it away with nil (plan 17).
   public func setPlan(_ list: TaskList?) {
     let list = list.flatMap { $0.items.isEmpty ? nil : $0 }
@@ -540,7 +552,8 @@ public final class Overlay {
   public func changeMarks(_ changes: [MarkChange], busy: [BusyMap] = []) -> MarkReport {
     let outcome = MarkEditor.apply(
       changes, to: marks, screens: NSScreen.screens.map(\.frame), visible: NSScreen.screens.map(\.visibleFrame),
-      primaryHeight: primaryHeight)
+      primaryHeight: primaryHeight,
+      keepTo: keepMarksTo.map { ScreenSpace.appKit(fromAX: $0, primaryHeight: primaryHeight) })
     guard outcome.report.missing.isEmpty else { return outcome.report }
     let left = Set(outcome.marks.map(\.serial))
     for (serial, timer) in fades where !left.contains(serial) {
