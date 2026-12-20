@@ -80,21 +80,31 @@ enum AXFacts {
 
 /// Which app's window is on top at a point, from the window server: what a click there would really land on.
 public enum WindowOwner {
-  /// The owner of the frontmost window under `point` (Quartz), skipping Sosia's own click-through overlay and
-  /// windows that can't be seen.
+  /// The layer the window server draws the pointer in. The pointer is a window of its own there, above every
+  /// other, so it is under whatever point the pointer rests on; a click never lands on it.
+  static let pointerLayer = Int(CGWindowLevelForKey(.cursorWindow))
+
+  /// The owner of the frontmost window under `point` (Quartz), skipping Sosia's own click-through overlay, the
+  /// pointer, and windows that can't be seen.
   public static func at(_ point: CGPoint) -> AppInfo? {
     guard
       let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]]
     else { return nil }
+    return frontmost(in: windows, at: point, own: Apps.ownPID).flatMap { Apps.info(pid: $0) }
+  }
+
+  /// The pid owning the frontmost window in `windows` (the window server's list, front to back) that a click at
+  /// `point` would land on.
+  static func frontmost(in windows: [[String: Any]], at point: CGPoint, own: pid_t) -> pid_t? {
     for window in windows {
-      guard let pid = window[kCGWindowOwnerPID as String] as? Int32, pid != Apps.ownPID,
-        let layer = window[kCGWindowLayer as String] as? Int, layer >= 0,
+      guard let pid = window[kCGWindowOwnerPID as String] as? Int32, pid != own,
+        let layer = window[kCGWindowLayer as String] as? Int, layer >= 0, layer < pointerLayer,
         (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
         let bounds = window[kCGWindowBounds as String] as? NSDictionary,
         let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point)
       else { continue }
-      return Apps.info(pid: pid)
+      return pid
     }
     return nil
   }

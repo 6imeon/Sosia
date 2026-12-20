@@ -133,3 +133,18 @@ piece is (research §6.2).
 - [Standards] The key steps tell the diagram code about ⌘A then Delete (Divergent Change). It is one small call with
   a comment; a general hook would be more code for one listener.
 - [Standards] `emptied()` is a thin wrapper and `apply` has a flag: both read clearly as they are.
+
+## After the owner's first test — 20 December 2026
+
+The boxes went on one at a time, but three calls stopped at the first arrow with `moved:`, and the model offered to
+undo everything. Arrows it then dragged by hand worked.
+
+| What happened | Why | Fix |
+| --- | --- | --- |
+| Drawing stopped before an arrow | The window server lists the pointer as a window of its own, above every other, with no app. Each box is pasted at the pointer, so the pointer rests in the box the next arrow starts or ends in, and the "is this point still on the whiteboard" check saw the pointer's window there. A drag by hand is checked through accessibility instead, so it worked | `WindowOwner` skips windows in the pointer's layer. The filter is a pure function, tested |
+| The model offered to undo it all | The error said only that drawing stopped | The error now lists what is on the board and says to call again with only what isn't listed |
+| Every drag in Chrome asked to confirm tonight | Earlier today drags in Chrome went through. The drag rule asks when a risky word is in the labels at either end, so Chrome reported one around tonight's canvas; which one can't be read from the log | Not changed here. With the arrows fixed, the model doesn't need drags in Excalidraw |
+
+- [x] The pointer's window is not a window over the canvas (`thePointerIsNotAWindowOverTheCanvas`).
+- [x] A stopped drawing says what landed and how to finish (`aStoppedDrawingSaysWhatLandedAndHowToFinish`).
+- [ ] Hand test 1 again: the US government diagram, with its arrows, in one call.

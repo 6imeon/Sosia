@@ -1606,6 +1606,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     let facts = await hands.facts(at: aim).facts
     let labels = request.labels(besides: drawnLabels)
+    let before = board
     return .step(
       Step(
         tool: "diagram", kind: .diagram(labels: labels), facts: facts, app: app, because: because,
@@ -1613,16 +1614,29 @@ nonisolated final class SosiaToolHost: ToolHost {
         typed: labels.isEmpty ? nil : labels, aim: aim, presses: true
       ) { () throws(HandsError) in
         // Each finished edit is kept as it lands, so a run stopped part-way still knows what it drew.
-        var result = try await hands.perform(
-          plan.gestures, in: app, gap: self.parts.pace.current.keyGap, lands: lands,
-          done: { done in
-            guard let board = plan.board(after: done) else { return }
-            self.state.withLock { $0.whiteboard = board }
-          })
+        var result: StepResult
+        do throws(HandsError) {
+          result = try await hands.perform(
+            plan.gestures, in: app, gap: self.parts.pace.current.keyGap, lands: lands,
+            done: { done in
+              guard let board = plan.board(after: done) else { return }
+              self.state.withLock { $0.whiteboard = board }
+            })
+        } catch {
+          // The model hears what landed, so it finishes the drawing rather than undoing it.
+          guard case .failed(let words) = error else { throw error }
+          let drawn = self.state.withLock { $0.whiteboard } ?? before
+          throw .failed(Self.drawingStopped(words, drawn: drawn.render(in: driver.name)))
+        }
         self.state.withLock { $0.whiteboard = plan.board }
         result.said = note + plan.board.render(in: driver.name)
         return result
       })
+  }
+
+  /// A drawing that stopped part-way: why, what is on the board, and how to finish it.
+  static func drawingStopped(_ why: String, drawn: String) -> String {
+    "\(why). \(drawn) To finish, call diagram again with only the boxes and links not listed; keep what is drawn."
   }
 
   /// The diagram on the overlay. It only draws, as `draw` and `write` do, so it doesn't pass the gate. Boxes and

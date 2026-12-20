@@ -311,3 +311,10 @@ arrows bound to boxes.
 - **Bigger calls:** up to 30 boxes and 40 arrows in one call, so a whole diagram fits.
 - draw.io keeps one paste for new boxes: its own links inside a paste join for certain, and its hover arrows wait
   650 ms each.
+
+### 6.4 The pointer is a window (owner test, 20 December 2026)
+
+`CGWindowListCopyWindowInfo` lists the pointer as a window owned by the window server, in the layer
+`CGWindowLevelForKey(.cursorWindow)`, about 28 × 40 points around the pointer and in front of every other window.
+A check of "which app's window is on top here" must skip it. Otherwise any point the pointer rests on looks
+covered, and drawing a piece at a time always puts the pointer where the next arrow starts.

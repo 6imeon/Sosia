@@ -255,6 +255,16 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
       ])
   }
 
+  /// A drawing stopped part-way says what landed, so the model finishes it rather than undoing it all.
+  @Test func aStoppedDrawingSaysWhatLandedAndHowToFinish() {
+    let words = SosiaToolHost.drawingStopped(
+      "moved: a place Sosia was about to press is no longer on the whiteboard, so it stopped there",
+      drawn: "Diagram in Excalidraw: congress “Congress”.")
+    #expect(words.hasPrefix("moved: "))
+    #expect(words.contains("Diagram in Excalidraw: congress “Congress”."))
+    #expect(words.contains("call diagram again with only the boxes and links not listed"))
+  }
+
   @Test func theLabelsAreThoseTheCallWrites() throws {
     let parsed = try request([
       "add": [["name": "new", "label": "New", "below": "top"]],
