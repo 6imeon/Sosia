@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     transcript: { [weak self] shown in self?.setTranscript(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
+    calling: { [weak self] calling in self?.talk.callChanged(calling) },
     hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard)
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
@@ -39,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     overlay.onStop = { [weak self] in self?.session.sleep() }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
     overlay.levelSource = talk.levels
+    // Asleep with call by name on, the name wakes Sosia (plan 35).
+    talk.wakeByName = { [weak self] in self?.session.wake() }
     setTranscript(settingsStore.settings.transcript)
     session.onChange = { [weak self] state in self?.sessionChanged(state) }
     registerWakeShortcut()

@@ -62,7 +62,7 @@ if silent {
     }
   }
 } else {
-  let audio = AudioEngine(voiceProcessing: flag("--voice-processing"), playback: playback)
+  let audio = AudioEngine(mode: flag("--voice-processing") ? .talk : .play, playback: playback)
   do {
     try await audio.start()
   } catch {

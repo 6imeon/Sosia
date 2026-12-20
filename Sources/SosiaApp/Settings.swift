@@ -32,8 +32,21 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var screenFence: ScreenFence?
   /// The owner's answer about Claude Code's hook (plan 31), or nil if never asked.
   var claudeHook: HookOffer.Answer?
+  /// What the owner calls Sosia (plan 35). The model's `call` tool saves it too.
+  var name: String = CallName.standard
+  /// Answer only when called by name, and wake by name while asleep (plan 35). Off unless the owner turns it on.
+  var byName = false
 
   init() {}
+
+  /// The name and the option together, as the talk loop shares them.
+  nonisolated var calling: Calling {
+    get { Calling(name: name, byName: byName) }
+    set {
+      name = newValue.name
+      byName = newValue.byName
+    }
+  }
 
   /// Fast mode is only sent with the model that has it: `speed: "fast"` on another is an error (research
   /// finish.md §2).
@@ -47,7 +60,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
-    case screenFence, claudeHook
+    case screenFence, claudeHook, name, byName
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -75,6 +88,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // A limit that won't read means every screen, as the default does.
     screenFence = try? container.decodeIfPresent(ScreenFence.self, forKey: .screenFence)
     claudeHook = try? container.decodeIfPresent(HookOffer.Answer.self, forKey: .claudeHook)
+    // A saved name that is no longer valid is kept as it is; `Calling.matcher` listens for the standard one instead.
+    name = (try? container.decodeIfPresent(String.self, forKey: .name)) ?? defaults.name
+    byName = (try? container.decodeIfPresent(Bool.self, forKey: .byName)) ?? defaults.byName
   }
 }
 

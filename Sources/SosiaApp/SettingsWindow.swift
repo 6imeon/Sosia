@@ -27,6 +27,8 @@ final class SettingsModel {
   private let useApprovals: (Approvals) -> Void
   /// Claude Code's hook (plan 31); nil hides its section.
   private let hookOffer: () -> HookOffer?
+  /// Hands a new name or call by name to the talk loop at once (plan 35).
+  private let useCalling: (Calling) -> Void
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
@@ -58,6 +60,24 @@ final class SettingsModel {
   /// Spoken or on-screen replies at each wake. The model's `replies` tool saves it too, so `refresh` reads it again.
   var replies: ReplyMode {
     didSet { if replies != oldValue, store.settings.replies != replies { store.settings.replies = replies } }
+  }
+
+  /// What the owner calls Sosia, as typed (plan 35). Saved once it is a valid name; `nameProblem` says why not.
+  var nameField: String {
+    didSet { if nameField != oldValue { saveName() } }
+  }
+
+  /// Why the name typed isn't saved; nil when it is.
+  private(set) var nameProblem: String?
+
+  /// Answer only when called by name, and wake by name while asleep (plan 35): saved and used at once. The model's
+  /// `call` tool saves it too, so `refresh` reads it again.
+  var byName: Bool {
+    didSet {
+      guard byName != oldValue, store.settings.byName != byName else { return }
+      store.settings.byName = byName
+      useCalling(store.settings.calling)
+    }
   }
 
   /// The orb's colour: saved and shown at once (plan 22).
@@ -103,6 +123,11 @@ final class SettingsModel {
   private(set) var message: String?
   private(set) var loginState: LoginItemState
   private(set) var permissions: [(kind: PermissionKind, state: PermissionState)] = []
+  /// Call by name is on, but the microphone was refused: Sosia can't hear its name (plan 35).
+  var nameUnheard: Bool {
+    guard byName, let microphone = permissions.first(where: { $0.kind == .microphone }) else { return false }
+    return microphone.state == .denied || microphone.state == .notGranted
+  }
   /// The first launch: the window opens with a welcome. Marked seen as soon as it is made.
   private(set) var welcome: Bool
   /// How much of Sosia's hook Claude Code's settings hold, as last read; nil when there is no hook to offer.
@@ -118,6 +143,7 @@ final class SettingsModel {
     transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
+    calling useCalling: @escaping (Calling) -> Void = { _ in },
     hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
   ) {
     self.store = store
@@ -130,6 +156,7 @@ final class SettingsModel {
     self.showTranscript = showTranscript
     self.showColour = showColour
     self.useApprovals = useApprovals
+    self.useCalling = useCalling
     self.hookOffer = hookOffer
     let settings = store.settings
     brain = settings.brain
@@ -142,6 +169,8 @@ final class SettingsModel {
     orbColour = settings.orbColour
     approvals = settings.approvals
     screenFence = settings.screenFence
+    nameField = settings.name
+    byName = settings.byName
     transcript = settings.transcript
     welcome = !settings.welcomed
     hasKey = keys.hasKey
@@ -190,8 +219,23 @@ final class SettingsModel {
     loginState = loginItem.state
     transcript = store.settings.transcript
     replies = store.settings.replies
+    // A name half typed stays as it is; a saved one changed by voice shows.
+    if nameProblem == nil { nameField = store.settings.name }
+    byName = store.settings.byName
     hookState = hookOffer()?.hook.state
     guideList = guides?.list() ?? []
+  }
+
+  private func saveName() {
+    switch CallName.check(nameField) {
+    case .success(let name):
+      nameProblem = nil
+      guard store.settings.name != name else { return }
+      store.settings.name = name
+      useCalling(store.settings.calling)
+    case .failure(let refusal):
+      nameProblem = refusal.words
+    }
   }
 
   /// Deletes an app's guide: research writes a new one the next time it is needed.
@@ -405,6 +449,22 @@ struct SettingsView: View {
         .font(.footnote).foregroundStyle(.secondary)
       }
 
+      Section("Name") {
+        TextField("Name", text: $model.nameField)
+        if let problem = model.nameProblem {
+          Text(problem).font(.footnote).foregroundStyle(.red)
+        }
+        Toggle("Answer only when called by name", isOn: $model.byName)
+        if model.nameUnheard {
+          Text("The microphone isn't allowed, so Sosia can't hear its name. Allow it under Permissions below.")
+            .font(.footnote).foregroundStyle(.red)
+        }
+        Text(
+          "Sosia then answers only what has its name in it, a stop, or the answer to its question, and wakes from sleep when it hears its name. While Sosia sleeps the microphone stays on to listen for the name, so the orange dot stays in the menu bar. What is heard without the name is dropped on this Mac and never kept. You can also say \"I'll call you …\" or \"only answer when I say your name\"."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
+      }
+
       Section("Look") {
         LabeledContent("Orb colour") {
           HStack(spacing: 6) {
@@ -541,6 +601,7 @@ final class SettingsWindow {
   private let colour: (OrbColour) -> Void
   private let approvals: (Approvals) -> Void
   private let hookOffer: () -> HookOffer?
+  private let calling: (Calling) -> Void
   private let guides: AppGuides?
   private var window: NSWindow?
   private var model: SettingsModel?
@@ -548,10 +609,11 @@ final class SettingsWindow {
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
     transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
-    approvals: @escaping (Approvals) -> Void, hookOffer: @escaping () -> HookOffer? = { nil },
-    guides: AppGuides? = nil
+    approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
+    hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
   ) {
     self.store = store
+    self.calling = calling
     self.hookOffer = hookOffer
     self.guides = guides
     self.shortcut = shortcut
@@ -578,7 +640,7 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
-      approvals: approvals, hookOffer: hookOffer, guides: guides)
+      approvals: approvals, calling: calling, hookOffer: hookOffer, guides: guides)
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

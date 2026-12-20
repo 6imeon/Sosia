@@ -488,7 +488,7 @@ nonisolated private final class NoTools: ToolHost {
 }
 
 /// Stands in for the system's login items.
-private final class FakeLoginItem: LoginItem {
+final class FakeLoginItem: LoginItem {
   var state: LoginItemState = .off
   /// The state after the next successful change; by default, what was asked for.
   var next: LoginItemState?

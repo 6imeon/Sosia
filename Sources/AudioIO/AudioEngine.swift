@@ -7,11 +7,23 @@ import os
 /// - Input: a tap on the input node, channel 0, converted to 16 kHz off the tap's thread (`Capture`).
 /// - Output: an `AVAudioSourceNode` at 24 kHz mono reading `Playback`.
 /// - Other audio is ducked as little as voice processing allows.
+/// - `listen` mode is the microphone alone, without voice processing or output, so other audio isn't ducked at all:
+///   for hearing a name while asleep, when nothing plays (plan 35).
 /// - A configuration change (headphones in or out, a new default device) rebuilds the tap and restarts. If that
 ///   fails, the next change tries again, and `running` says so in the meantime.
 ///
 /// `stop()` is for good: it ends `frames` and `running`. Make a new engine to start again.
 public actor AudioEngine: AudioIO {
+  /// What the engine does.
+  public enum Mode: Sendable {
+    /// The microphone through voice processing, and the speakers: a conversation.
+    case talk
+    /// The microphone alone, with no voice processing and no output.
+    case listen
+    /// The speakers alone (development: no microphone, so no echo cancelling).
+    case play
+  }
+
   public nonisolated let frames: AsyncStream<[Float]>
   public nonisolated let playback: Playback
   public nonisolated let levels: VoiceLevels
@@ -21,7 +33,7 @@ public actor AudioEngine: AudioIO {
 
   private let continuation: AsyncStream<[Float]>.Continuation
   private let runningSink: AsyncStream<Bool>.Continuation
-  private let voiceProcessing: Bool
+  private let mode: Mode
   private let engine = AVAudioEngine()
   private var source: AVAudioSourceNode?
   private var capture: Capture?
@@ -31,14 +43,14 @@ public actor AudioEngine: AudioIO {
   private let log = Logger(subsystem: "app.sosia", category: "audio")
 
   /// - Parameters:
-  ///   - voiceProcessing: Off for playback only (development: no microphone, so no echo cancelling).
+  ///   - mode: A conversation, the microphone alone, or the speakers alone.
   ///   - inputLevel: Where the microphone's level goes; the owner may keep one across engines.
-  public init(voiceProcessing: Bool = true, playback: Playback = Playback(), inputLevel: Level = Level()) {
+  public init(mode: Mode = .talk, playback: Playback = Playback(), inputLevel: Level = Level()) {
     (frames, continuation) = AsyncStream.makeStream(of: [Float].self, bufferingPolicy: .bufferingNewest(256))
     (running, runningSink) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
     self.playback = playback
     levels = VoiceLevels(input: inputLevel, output: playback.level)
-    self.voiceProcessing = voiceProcessing
+    self.mode = mode
   }
 
   public func start() throws {
@@ -54,7 +66,7 @@ public actor AudioEngine: AudioIO {
         Task { await self?.configurationChanged() }
       }
     }
-    log.info("Audio started (voice processing \(self.voiceProcessing, privacy: .public)).")
+    log.info("Audio started (\(String(describing: self.mode), privacy: .public)).")
   }
 
   public func stop() {
@@ -97,7 +109,7 @@ public actor AudioEngine: AudioIO {
   /// Pro's do (48 kHz in, 44.1 kHz out). Turned on last, it starts, and restarts, every time:
   /// docs/research/speaking-and-audio.md §3.
   private func configure() throws {
-    if source == nil {
+    if source == nil, mode != .listen {
       guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(Playback.sampleRate), channels: 1) else {
         throw AudioFailure.badFormat
       }
@@ -106,10 +118,12 @@ public actor AudioEngine: AudioIO {
       engine.connect(node, to: engine.mainMixerNode, format: format)
       source = node
     }
-    if voiceProcessing {
+    if mode != .play {
       let input = engine.inputNode
-      if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
-      input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+      if mode == .talk {
+        if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
+        input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+      }
       let format = input.outputFormat(forBus: 0)
       guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioFailure.noMicrophone }
       let capture = try Capture(rate: format.sampleRate, level: levels.input, continuation: continuation)

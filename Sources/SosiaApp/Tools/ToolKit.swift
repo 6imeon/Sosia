@@ -35,13 +35,14 @@ struct ToolKit {
   let hookOffer: HookOffer
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
-  /// reply mode the `replies` tool sets.
+  /// reply mode the `replies` tool sets, and `calling` the name and call by name the `call` tool sets (plan 35).
   /// `makeTaskBrain` makes a background task's brain for its own host, with the bundled prompt it names: `task`
   /// (plan 30), or `research` for a research session (plan 32).
   /// `claudeHook` is the owner's saved answer about Claude Code's hook, and `saveHook` keeps a new one (plan 31).
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
-    replies: ReplyModeSetting = ReplyModeSetting(), approvals: ApprovalsSetting = ApprovalsSetting(),
+    replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
+    approvals: ApprovalsSetting = ApprovalsSetting(),
     makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ prompt: String) async throws -> any Brain = { _, _ in
       throw BrainFailure("Background tasks aren't set up.")
     },
@@ -214,7 +215,8 @@ struct ToolKit {
         excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn, fence: fence,
+        calling: calling, approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn,
+        fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
         taskUsage: taskUsage, hookOffer: hookOffer, researcher: researcher))
     researcher.attach(runner)

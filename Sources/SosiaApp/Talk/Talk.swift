@@ -34,6 +34,13 @@ final class Talk {
   private let store: SettingsStore
   /// Spoken or on-screen replies: the conversation and the `replies` tool share it.
   private let replies: ReplyModeSetting
+  /// The owner's name for Sosia and call by name (plan 35): the conversation, the `call` tool and the microphone
+  /// asleep share it.
+  private let calling: CallSetting
+  /// The name heard while Sosia slept, for the wake it starts: what came with it is the first turn.
+  private var calledWith: NameCall?
+  /// Wakes the app when the name is heard asleep (plan 35). The app delegate sets it: the session is its own.
+  var wakeByName: (() -> Void)?
   /// The user pressed Mute on the island: the listener hears nothing until they press it again or Sosia sleeps.
   private var muted = false
   /// The voices' raw levels for the overlay: the microphone's and Sosia's own.
@@ -54,10 +61,17 @@ final class Talk {
         overlay.setQuiet(mode == .onScreen)
       }
     }
+    // The `call` tool saves its change too (plan 35); the settings window reads it again when it next opens.
+    let calling = CallSetting(settings.calling) { new in
+      Task { @MainActor in store.settings.calling = new }
+    }
+    self.calling = calling
+    let (called, callSink) = AsyncStream.makeStream(of: NameCall.self)
     // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30); a research
     // session's has the research prompt and web tools (plan 32).
     let tools = ToolKit(
-      overlay: overlay, transcript: transcript, replies: replies, approvals: ApprovalsSetting(settings.approvals),
+      overlay: overlay, transcript: transcript, replies: replies, calling: calling,
+      approvals: ApprovalsSetting(settings.approvals),
       makeTaskBrain: { host, prompt in
         try await Self.makeBrain(settings: await store.settings, host: host, prompt: prompt)
       },
@@ -74,7 +88,7 @@ final class Talk {
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
       timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
-      replies: replies,
+      replies: replies, calling: calling, onCalled: { call in callSink.yield(call) },
       onTurn: { [host = tools.host] in
         stop.resume()
         return await host.newTurn()
@@ -91,6 +105,46 @@ final class Talk {
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
     overlay.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
+    Task { [weak self] in
+      for await call in called { self?.heardName(call) }
+    }
+  }
+
+  // MARK: - Call by name (plan 35)
+
+  /// Asleep, the owner said the name: wake, and what they said with it is the first turn.
+  private func heardName(_ call: NameCall) {
+    guard !wanted, calling.current.byName else { return }
+    calledWith = call
+    wakeByName?()
+  }
+
+  /// The owner changed the name or call by name in Settings. Asleep, the microphone follows at once: turned on, it
+  /// asks for the microphone if it was never asked.
+  func callChanged(_ new: Calling) {
+    calling.reset(to: new)
+    guard !wanted else { return }
+    run { [self] in
+      if new.byName, Permissions.check(.microphone) == .notDetermined {
+        _ = await Permissions.request(.microphone)
+      }
+      await listenAsleep()
+    }
+  }
+
+  /// Asleep, the microphone listens for the name when call by name is on, the speech models are loaded and the
+  /// microphone is allowed; never asked for here. Otherwise it is off.
+  private func listenAsleep() async {
+    guard !wanted else { return }
+    guard calling.current.byName, listening != nil, Permissions.check(.microphone) == .granted else {
+      await microphone.stop()
+      return
+    }
+    do {
+      try await microphone.start(.listen, muted: false) { _ in }
+    } catch {
+      Self.log.error("The microphone didn't start for the name: \(String(describing: error), privacy: .private)")
+    }
   }
 
   // MARK: - Tasks (plan 29)
@@ -299,6 +353,8 @@ final class Talk {
       let (inputStream, conversation) = (inputStream, conversation)
       Task.detached { await loop.run(inputStream) }
       Task.detached { await conversation.run(listening: loop.events) }
+      // With call by name on, the name can wake Sosia from launch (plan 35).
+      run { [self] in await listenAsleep() }
     } catch {
       listenerFailed = true
       Self.log.error("The speech models didn't load: \(String(describing: error), privacy: .private)")
@@ -307,6 +363,8 @@ final class Talk {
 
   func wake() {
     wanted = true
+    let first = calledWith
+    calledWith = nil
     tools.pace.reset(to: store.settings.pace)
     resetFence()
     replies.reset(to: store.settings.replies)
@@ -331,6 +389,14 @@ final class Talk {
         Self.log.error("Audio didn't start: \(String(describing: error), privacy: .private)")
         await conversation.notice(TalkWords.audioStopped)
       }
+      // Listening for the name asleep, the microphone switched mode: a turn it had begun is gone (plan 35).
+      await conversation.listeningRestarted()
+      // Woken by name (plan 35): what came with it is the first turn, once the tools are awake; the name alone
+      // frees the next turn at once.
+      guard let first else { return }
+      if first.request != nil { await toolsLast?.value }
+      guard wanted else { return }
+      await conversation.called(first)
     }
   }
 
@@ -340,6 +406,7 @@ final class Talk {
   func sleep() {
     wanted = false
     muted = false
+    calledWith = nil
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). The session's tasks end with
     // it, so none comes back stale on the next wake.
     tools.host.halt()
@@ -359,7 +426,8 @@ final class Talk {
     Task {
       if await conversation.sleep() || stale { Task.detached { await brain.startOver() } }
     }
-    run { [self] in await microphone.stop() }
+    // Off, or listening for the name with call by name on (plan 35).
+    run { [self] in await listenAsleep() }
   }
 
   /// The frame stream, and the tap that notices the user's own input (asked for on the first wake without it).

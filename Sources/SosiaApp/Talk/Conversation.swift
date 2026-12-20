@@ -58,6 +58,10 @@ actor Conversation {
   private let pace: PaceSetting
   /// Spoken or shown on screen (plan 19).
   private let replies: ReplyModeSetting
+  /// The owner's name for Sosia, and whether only speech with it reaches the model (plan 35).
+  private let calling: CallSetting
+  /// Asleep, a turn with the name was heard (plan 35): the app wakes, and the words become the first turn.
+  private let onCalled: @Sendable (NameCall) -> Void
   /// Called with the user's words so far as they come, to prepare while they talk. Never log them.
   private let onHearing: @Sendable (String) -> Void
   /// The user spoke to Sosia, as a new turn or to steer this one: a wait for their step ends (plan 26).
@@ -78,6 +82,20 @@ actor Conversation {
   private var confirming: String?
   /// The listener's last "speech stopped", in its audio milliseconds, to date the end of the user's words.
   private var speechStoppedMs: Int64?
+  /// Talk over the voice that would cut it, waiting for the name to be heard first (plan 35).
+  private var cutWaitsForName = false
+  /// Speech has started, but isn't the owner's until the name is heard (plan 35).
+  private var startWaitsForName = false
+  /// The next turn reaches the model without the name (plan 35): Sosia's last reply asked a question, or the owner
+  /// woke it with the name alone.
+  private var nextTurnFree = false
+  /// This turn is the owner's: the name was heard in it, or none was needed. It stays so when a later guess at the
+  /// words drops the name (plan 35).
+  private var turnAddressed = false
+  /// Asleep, speech started: only a turn begun asleep can wake Sosia, not the end of one begun before it slept.
+  private var startedAsleep = false
+  /// `turns` when Sosia last woke: what the owner said with the name is the first turn only if none came before.
+  private var turnsAtWake = 0
   /// When Sosia last woke (seconds since 1970): the timing lines of one session share it.
   private var session = 0
   /// The current reply's stage times and its signpost interval.
@@ -175,6 +193,7 @@ actor Conversation {
     brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
     timing: Timing = Timing(), gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil,
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
+    calling: CallSetting = CallSetting(), onCalled: @escaping @Sendable (NameCall) -> Void = { _ in },
     onTurn: @escaping @Sendable () async -> String? = { nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
     onUserSpoke: @escaping @Sendable () -> Void = {}
@@ -188,6 +207,8 @@ actor Conversation {
     self.onTurn = onTurn
     self.pace = pace
     self.replies = replies
+    self.calling = calling
+    self.onCalled = onCalled
     self.speaker = speaker
     self.playback = playback
     self.timing = timing
@@ -211,9 +232,28 @@ actor Conversation {
     speechStoppedMs = nil
     userSpeaking = false
     userWords = ""
+    forgetWaits()
+    startedAsleep = false
+    turnsAtWake = turns
     notify(nil)
     publish()
     startIdle()
+  }
+
+  /// The microphone switched from listening for the name to the full voice (plan 35). A turn the listener had begun
+  /// is dropped without an end, so what was kept of it goes.
+  func listeningRestarted() {
+    guard awake else { return }
+    let owned = turnAddressed
+    speechStoppedMs = nil
+    userWords = ""
+    forgetWaits()
+    finishUserLine("")
+    guard userSpeaking || owned else { return }
+    userSpeaking = false
+    gate.speechCameToNothing()
+    publish()
+    if !replyActive { startIdle() }
   }
 
   /// Ends the session: Stop, Esc-Esc, the shortcut or idle. Speech stops at once and the brain is interrupted,
@@ -230,6 +270,10 @@ actor Conversation {
     noticeOver = nil
     replyCaption = nil
     questionAnswering = nil
+    forgetWaits()
+    nextTurnFree = false
+    startedAsleep = false
+    speechStoppedMs = nil
     await cutReply(.stopped)
     // A turn still waiting for the brain to stop belongs to this session, not the next.
     turns += 1
@@ -263,6 +307,21 @@ actor Conversation {
     await startTurn(text, timing: TurnTiming(speechEnd: .now), said: false)
   }
 
+  /// The owner woke Sosia by saying its name (plan 35). What they said with it is the first turn, timed from when
+  /// they stopped speaking; with the name alone, the next thing they say needs no name. A turn that began since the
+  /// wake, or speech under way, comes first, and the call is dropped.
+  func called(_ call: NameCall) async {
+    guard awake, confirming == nil, turns == turnsAtWake else { return }
+    guard let request = call.request else {
+      nextTurnFree = true
+      return
+    }
+    guard !userSpeaking, !request.isEmpty else { return }
+    finishUserLine(request)
+    publish()
+    await startTurn(request, timing: TurnTiming(speechEnd: call.speechEnd))
+  }
+
   /// Open tasks stopped holding Sosia awake, or held it through an idle wait (plan 29): with nothing else under way,
   /// the idle timer starts again, so Sosia sleeps once no task holds it.
   func tasksSettled() {
@@ -290,24 +349,38 @@ actor Conversation {
   // MARK: - Listening
 
   private func listened(_ event: ListenEvent) async {
-    guard awake else { return }
+    guard awake else {
+      heardAsleep(event)
+      return
+    }
     switch event {
     case .speechStarted:
-      userSpeaking = true
-      idleTask?.cancel()
-      // The user went on speaking before hearing anything: the reply may answer half a turn, so it waits. If this
-      // speech makes a turn, the turn supersedes it; if it comes to nothing (a cough), the reply goes on.
-      if replyActive && !begun && held == nil { held = [] }
-      // Until the turn is confirmed, this speech holds its acting tools too.
-      if replyActive { gate.speechStarted() }
-      publish()
+      // With the option on, speech is the owner's only once the name is heard (plan 35): until then it doesn't
+      // show as hearing or keep Sosia awake, as someone else in the room may be talking. It still holds an early
+      // turn's acting steps, as it may yet be the owner's.
+      if needsName {
+        startWaitsForName = true
+        if replyActive { gate.speechStarted() }
+      } else {
+        ownerStartedSpeaking()
+      }
     case .words(_, let text, _):
+      userWords = userWords.isEmpty ? text : userWords + " " + text
+      // With the option on, words without the name aren't for Sosia (yet): nothing shows or changes (plan 35).
+      guard turnAddressed || addressed(userWords) else { return }
+      if startWaitsForName {
+        startWaitsForName = false
+        ownerStartedSpeaking()
+      }
+      if cutWaitsForName {
+        cutWaitsForName = false
+        await cutIn()
+      }
       // The island clears its caption as the user's words come: a finished reply's caption is done with.
       if !replyActive, let caption = replyCaption {
         if Caption.looksLikeQuestion(caption) { questionAnswering = caption }
         forgetCaption()
       }
-      userWords = userWords.isEmpty ? text : userWords + " " + text
       onHearing(userWords)
       putUserLine(userWords, provisionalWords: 2)
     case .turnEnded(let atMs, let text, _):
@@ -317,7 +390,17 @@ actor Conversation {
       speechStoppedMs = nil
       userSpeaking = false
       userWords = ""
+      let owned = turnAddressed
+      forgetWaits()
       let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !said.isEmpty, !owned, !addressed(said) {
+        // Not for Sosia (plan 35): let go, unseen. It never kept Sosia awake, so the idle wait just goes on.
+        finishUserLine("")
+        gate.speechCameToNothing()
+        publish()
+        await release()
+        return
+      }
       if isBackchannel(said) {
         // A word said while a reply is on screen ("ok", "uh-huh") is let go, as the listener lets it go over the
         // voice: nothing gates speech when there is no voice.
@@ -338,7 +421,7 @@ actor Conversation {
       if said.isEmpty {
         gate.speechCameToNothing()
         publish()
-        if !replyActive { startIdle() }
+        if !replyActive, owned { startIdle() }
         await release()
         return
       }
@@ -356,17 +439,15 @@ actor Conversation {
     case .interrupted:
       // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
       if confirming != nil { return }
-      // Stop speaking now; the user's turn goes on and ends as usual. Mid-task the work goes on too: what they say
-      // may only change its course.
-      if steerable {
-        await cutSpeech()
-      } else {
-        await cutReply(.cutIn)
+      // With the option on, talk over the voice cuts it only once the name is heard (plan 35).
+      guard turnAddressed || addressed(userWords) else {
+        cutWaitsForName = true
+        return
       }
-      userSpeaking = true
-      if !userWords.isEmpty { putUserLine(userWords, provisionalWords: 2) }
-      publish()
+      await cutIn()
     case .speechIgnored:
+      let owned = turnAddressed
+      forgetWaits()
       gate.speechCameToNothing()
       speechStoppedMs = nil
       userSpeaking = false
@@ -379,11 +460,89 @@ actor Conversation {
       }
       questionAnswering = nil
       publish()
-      if !replyActive { startIdle() }
+      if !replyActive, owned { startIdle() }
       await release()
     case .speechStopped(let atMs):
       speechStoppedMs = atMs
     case .turnDecision:
+      break
+    }
+  }
+
+  /// The owner began to speak: Sosia hears, and stays awake for it.
+  private func ownerStartedSpeaking() {
+    turnAddressed = true
+    userSpeaking = true
+    idleTask?.cancel()
+    // The user went on speaking before hearing anything: the reply may answer half a turn, so it waits. If this
+    // speech makes a turn, the turn supersedes it; if it comes to nothing (a cough), the reply goes on.
+    if replyActive && !begun && held == nil { held = [] }
+    // Until the turn is confirmed, this speech holds its acting tools too.
+    if replyActive { gate.speechStarted() }
+    publish()
+  }
+
+  /// Stop speaking now; the user's turn goes on and ends as usual. Mid-task the work goes on too: what they say may
+  /// only change its course.
+  private func cutIn() async {
+    if steerable {
+      await cutSpeech()
+    } else {
+      await cutReply(.cutIn)
+    }
+    userSpeaking = true
+    if !userWords.isEmpty { putUserLine(userWords, provisionalWords: 2) }
+    publish()
+  }
+
+  /// Speech needs the name before it is the owner's (plan 35): call by name is on, and nothing frees this turn.
+  private var needsName: Bool { calling.current.byName && !nextTurnFree }
+
+  /// Whether the owner's words are for Sosia. With the option off, all are. With it on, only words with the name, a
+  /// stop phrase, or a turn the name isn't needed for (plan 35).
+  private func addressed(_ said: String) -> Bool {
+    let calling = calling.current
+    guard calling.byName else { return true }
+    return nextTurnFree || SteerWords.isStop(said) || calling.matcher.contains(said)
+  }
+
+  /// A turn ended or came to nothing: nothing waits for the name any more.
+  private func forgetWaits() {
+    cutWaitsForName = false
+    startWaitsForName = false
+    turnAddressed = false
+  }
+
+  /// Asleep, only a whole turn begun asleep with the name counts (plan 35): it wakes Sosia. Anything else heard asleep
+  /// is dropped here, unseen and unkept.
+  private func heardAsleep(_ event: ListenEvent) {
+    switch event {
+    case .speechStarted:
+      startedAsleep = true
+      speechStoppedMs = nil
+    case .speechStopped(let atMs):
+      speechStoppedMs = atMs
+    case .speechIgnored:
+      startedAsleep = false
+    case .turnEnded(let atMs, let text, _):
+      let arrived = ContinuousClock.now
+      defer {
+        startedAsleep = false
+        speechStoppedMs = nil
+      }
+      let calling = calling.current
+      guard startedAsleep, calling.byName else { return }
+      let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      let request: String?
+      switch calling.matcher.heard(in: said) {
+      case .none: return
+      case .alone: request = nil
+      case .request: request = said
+      }
+      let speechEnd = TurnTiming.speechEnd(
+        turnEndedArrived: arrived, turnEndedMs: atMs, speechStoppedMs: speechStoppedMs)
+      onCalled(NameCall(request: request, speechEnd: speechEnd))
+    case .words, .interrupted, .turnDecision:
       break
     }
   }
@@ -436,6 +595,7 @@ actor Conversation {
   private func startTurn(_ text: String, timing turnTiming: TurnTiming, said: Bool = true) async {
     // A turn while a reply is under way supersedes it, as talking over it would.
     await cutReply(.superseded)
+    nextTurnFree = false
     pace.turnStarted()
     turns += 1
     let mine = turns
@@ -444,7 +604,8 @@ actor Conversation {
     // The turn note, with the front window's snapshot (plan 33): a newer turn or sleep meanwhile wins.
     let left = await onTurn()
     guard mine == turns, awake else { return }
-    let note = [replies.current.note, cutOffNote, left].compactMap { $0 }.joined(separator: "\n")
+    let note = [replies.current.note, calling.current.note, cutOffNote, left].compactMap { $0 }
+      .joined(separator: "\n")
     cutOffNote = nil
     questionAnswering = nil
     let recap = transcript.recap
@@ -903,6 +1064,7 @@ actor Conversation {
     guard reply == self.reply, replyActive, brainDone else { return }
     // Shown on screen, the record is what was shown: the chunker's spoken limit doesn't apply.
     transcript.sosia(voiceOn ? chunks.all : replyWords)
+    nextTurnFree = Caption.looksLikeQuestion(replyWords)
     endReply()
     holdCaption()
     publish()

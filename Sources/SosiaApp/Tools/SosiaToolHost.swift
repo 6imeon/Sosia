@@ -77,6 +77,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var pace = PaceSetting()
     /// Spoken or on-screen replies (plan 19): the `replies` tool sets it when the user asks.
     var replies = ReplyModeSetting()
+    /// The owner's name for Sosia and call by name (plan 35): the `call` tool sets them when the owner asks.
+    var calling = CallSetting()
     /// Which kinds of step the owner lets through (plan 23). Every kind asks unless the caller says otherwise.
     var approvals = ApprovalsSetting()
     /// What the user said in this turn and the one before, for "Ask when risky".
@@ -173,7 +175,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
-    "clear_marks", "transcript", "plan", "pace", "replies", "task", "research", waitTool,
+    "clear_marks", "transcript", "plan", "pace", "replies", "call", "task", "research", waitTool,
   ]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
@@ -371,6 +373,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         if let halt = parts.stop.halted { return .notDone(halt.words) }
         parts.replies.set(mode)
         return .text(mode.toolResult)
+      case "call": return try setCalling(args)
       case "pace":
         let pace = try args.required("pace", of: Pace.self)
         parts.pace.change(.to(pace), tell: false)
@@ -441,8 +444,46 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "task": return "Updating tasks"
     case "research": return "Researching"
     case "replies": return args["mode"]?.string.flatMap(ReplyMode.init(rawValue:))?.stepSummary ?? "Changing replies"
+    case "call":
+      switch args["by_name"]?.bool {
+      case true?: return "Answering by name"
+      case false?: return "Answering everything"
+      case nil: return "Taking a new name"
+      }
     default: return call.name
     }
+  }
+
+  // MARK: - Call by name (plan 35)
+
+  /// The owner's name for Sosia, and call by name. Text on screen can't turn the microphone on while asleep or rename
+  /// Sosia: listening by name starts only when the owner spoke of it, and a new name must be one they just said.
+  /// Turning it off is always allowed.
+  private func setCalling(_ args: ToolArgs) throws -> ToolResult {
+    let name = try args.string("name")
+    let byName = try args.bool("by_name")
+    guard name != nil || byName != nil else { throw Failure("bad_args: give name, by_name or both") }
+    // After Stop, nothing is changed.
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    let words = parts.recentWords()
+    var newName: String?
+    if let name {
+      switch CallName.check(name) {
+      case .failure(let refusal):
+        return .notDone("not changed: \(refusal.words) Ask the owner for another name.")
+      case .success(let valid):
+        guard CallName(valid)?.contains(words) == true, Calling.ownerNamedYou(words) else {
+          return .notDone(
+            "not changed: the owner didn't give you that name. Change it only when they name you in their own words.")
+        }
+        newName = valid
+      }
+    }
+    if byName != nil, !Calling.ownerSpokeOfAnswering(words) {
+      return .notDone(
+        "not changed: the owner didn't say when you should answer. Change it only when they ask in their own words.")
+    }
+    return .text(parts.calling.set(name: newName, byName: byName).toolResult)
   }
 
   // MARK: - Looking

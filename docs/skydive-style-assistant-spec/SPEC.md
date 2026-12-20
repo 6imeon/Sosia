@@ -32,7 +32,7 @@ are already doing: a small presence at the top of the screen, a second pointer, 
 - Windows, Linux, iOS.
 - Running the reasoning model locally.
 - Long unattended jobs. This is a thing you work alongside.
-- Wake word. A shortcut starts it.
+- A wake word by default. A shortcut starts it. Waking by name is an option, off by default (plan 35).
 
 ## 2. What Skydive does (the bar)
 
@@ -177,7 +177,7 @@ Swift packages, one per box, so each can be built and tested alone:
 
 | Package | Does | Ported from |
 |---|---|---|
-| `AudioIO` | Mic capture at 16 kHz mono with voice processing on; playback at 24 kHz; level meters | New |
+| `AudioIO` | Mic capture at 16 kHz mono with voice processing on; playback at 24 kHz; level meters. A listen mode captures the mic alone, without voice processing or ducking, to hear the name while asleep (plan 35) | New |
 | `SpeechModels` | Silero VAD, Smart Turn, Parakeet (features, decoder) on ONNX Runtime | `Spark.Speech/Models`, `Spark.Speech/Audio` |
 | `Listener` | The turn-taking state machine; emits speech start, early words, turn end, interrupt | `Spark.Speech/Listening` |
 | `Speaker` | Reply chunker, text clean-up for speech, trim, TTS client, playback queue with interrupt | `Spark.App/Voice` |
@@ -378,6 +378,7 @@ Claude Console.
 | `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` carries `owner_words`, the owner's words that back the text (plan 30) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
+| `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
 | `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
@@ -587,6 +588,9 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
   screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;
   text on screen can't. If that screen is unplugged while Sosia is acting, Sosia stops at once and says why.
+- **Called by name (plan 35).** Off by default. With it on, speech without the name is dropped on the Mac, never
+  shown, kept or sent. Asleep, the microphone stays on only to hear the name, so the orange dot stays. Only the
+  owner's own words can rename Sosia or turn the option on or off; text on screen can't.
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the

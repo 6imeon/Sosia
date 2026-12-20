@@ -419,6 +419,17 @@ nonisolated enum ToolSchemas {
       inputSchema: object(
         ["mode": oneOf(ReplyMode.self)], required: ["mode"])),
     ToolSpec(
+      name: "call",
+      description:
+        "Sets what the owner calls you, and whether you answer only when called by name. Only when the owner asks in their own words, such as \"I'll call you Nova\", \"only answer when I say your name\" or \"answer everything again\". It is saved and lasts until changed. With by_name on, speech reaches you only when it has your name, answers your question or says stop, and Sosia wakes from sleep when it hears the name, with the microphone on while asleep.",
+      inputSchema: object(
+        [
+          "name": ["type": "string", "description": "Your new name, as the owner said it: one to three words"],
+          "by_name": [
+            "type": "boolean", "description": "true: answer only when called by name; false: answer everything",
+          ],
+        ], required: [])),
+    ToolSpec(
       name: "diagram",
       description:
         "Draw a diagram of boxes and arrows a little at a time as the user explains, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. Never redraw what is there. Returns every box by name.",

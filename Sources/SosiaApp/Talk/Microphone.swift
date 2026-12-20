@@ -2,13 +2,16 @@ import AudioIO
 import Listener
 
 /// The microphone and speakers while awake. Each wake makes a fresh `AudioEngine` (its `stop` is final) and pumps
-/// its frames into the long-lived listening loop; asleep, the engine is gone, so the microphone is off and the
-/// listener is muted. The listener learns when Sosia's voice starts and stops from the same pump, so the change
-/// lands next to the audio it belongs with.
+/// its frames into the long-lived listening loop. Asleep, the engine is usually gone, so the microphone is off and
+/// the listener is muted. With call by name on, asleep has an engine of its own and the listener hears it: the
+/// microphone alone, without voice processing, so the owner's audio isn't ducked (plan 35). The listener learns
+/// when Sosia's voice starts and stops from the same pump, so the change lands next to the audio it belongs with.
 actor Microphone {
   private let playback: Playback
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private var engine: AudioEngine?
+  /// What the engine running now does: `talk` awake, `listen` asleep with call by name on.
+  private var mode: AudioEngine.Mode?
   /// The microphone's level, kept across engines so the overlay can read one object.
   nonisolated let level = Level()
   private var pump: Task<Void, Never>?
@@ -19,15 +22,20 @@ actor Microphone {
     self.inputs = inputs
   }
 
-  /// Turns the microphone on. `running` hears when audio stops (a device gone) or comes back.
-  /// Starts the microphone, the listener muted or not. The mute state goes first, before any audio, so a Mute
-  /// pressed while the engine starts comes after it and holds.
-  func start(muted: Bool, running: @escaping @Sendable (Bool) async -> Void) async throws {
-    guard engine == nil else { return }
+  /// Turns the microphone on in `mode`, the listener muted or not. `running` hears when audio stops (a device
+  /// gone) or comes back. The mute state goes first, before any audio, so a Mute pressed while the engine starts
+  /// comes after it and holds. A start in another mode stops the engine running first, which drops any turn in
+  /// progress; one in the same mode does nothing.
+  func start(
+    _ mode: AudioEngine.Mode = .talk, muted: Bool, running: @escaping @Sendable (Bool) async -> Void
+  ) async throws {
+    if engine != nil, self.mode == mode { return }
+    await stop()
     inputs.yield(.mute(muted))
-    let engine = AudioEngine(voiceProcessing: true, playback: playback, inputLevel: level)
+    let engine = AudioEngine(mode: mode, playback: playback, inputLevel: level)
     try await engine.start()
     self.engine = engine
+    self.mode = mode
     let (inputs, playback) = (inputs, playback)
     pump = Task.detached {
       var speaking = false
@@ -49,6 +57,7 @@ actor Microphone {
   func stop() async {
     guard let engine else { return }
     self.engine = nil
+    mode = nil
     pump?.cancel()
     await pump?.value
     watch?.cancel()

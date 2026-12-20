@@ -12,13 +12,14 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentySixToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentySevenToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
         "clear_marks",
-        "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "diagram", "ask_confirm",
+        "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "diagram",
+        "ask_confirm",
         "screenshot",
         "click", "type",
         "key",
@@ -157,7 +158,8 @@ final class HostRig {
   init(
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
     confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting(),
-    replies: ReplyModeSetting = ReplyModeSetting(), approvals: Approvals = .strict, recentWords: String = "",
+    replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
+    approvals: Approvals = .strict, recentWords: String = "",
     notes: NotesShown = NotesShown(), canWatch: Bool = true,
     displays: [DisplayInfo] = [DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))],
     fence: ScreenFenceSetting = ScreenFenceSetting(), screenDetails: ScreenDetails = ScreenDetails(),
@@ -219,7 +221,8 @@ final class HostRig {
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
-        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, approvals: ApprovalsSetting(approvals),
+        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling,
+        approvals: ApprovalsSetting(approvals),
         recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
         sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffer: hookOffer,

@@ -133,6 +133,7 @@ final class Rig {
     timing: Conversation.Timing = Conversation.Timing(), heard: SpokenWords = SpokenWords(),
     gate: TurnGate = TurnGate(), timingLog: TimingLog? = nil, takesSteers: Bool = true,
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
+    calling: CallSetting = CallSetting(), onCalled: @escaping @Sendable (NameCall) -> Void = { _ in },
     onTurn: @escaping @Sendable () async -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
     script: @escaping FakeBrain.Script
   ) {
@@ -141,7 +142,8 @@ final class Rig {
     self.gate = gate
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
-      timingLog: timingLog, pace: pace, replies: replies, onTurn: onTurn, onUserSpoke: onUserSpoke)
+      timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled, onTurn: onTurn,
+      onUserSpoke: onUserSpoke)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
