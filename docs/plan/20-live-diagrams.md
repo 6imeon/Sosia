@@ -18,7 +18,8 @@ Excalidraw was the owner's example, not the limit: "it should be a capability, n
   link boxes; change a box's label or colour; remove a box with its links;
 - one board, layout and re-finding for every app, and a **driver** per app that turns each edit into that app's
   gestures;
-- **Excalidraw:** boxes pasted as skeleton JSON at the pointer, so labels and joined arrows are Excalidraw's own;
+- **Excalidraw:** boxes pasted as skeleton JSON at the pointer, so labels and joined arrows are Excalidraw's own
+  (since plan 39, each box is pasted on its own and every arrow is dragged with the arrow tool);
 - **draw.io:** boxes pasted as `mxGraphModel` XML, top-left at the pointer;
 - **any other app:** the diagram drawn on the overlay with named, sticky marks;
 - changes edit a box in place, so its links stay joined; on the overlay only the touched marks are drawn again;

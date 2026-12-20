@@ -55,6 +55,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 36 | `36-remember-across-sleep.md` | Sleep keeps the conversation for a set time (1 hour by default), so the owner can wake Sosia and say “carry on” | 29, 35 | Done |
 | 37 | `37-tasks-through-sleep.md` | Background tasks run on while Sosia sleeps, on a small island with Stop; "Sleep when quiet" with an always-on choice | 30, 36 | Done |
 | 38 | `38-task-news.md` | Sosia says when a background task finishes, fails or needs you, and tells the model; a render watched by pictures wakes its task once | 30, 37 | Done |
+| 39 | `39-diagrams-hold-together.md` | Diagrams drawn a piece at a time from one call, as Skydive does; a drawing taken away is forgotten, so arrows never start on nothing; `clear` | 20, 21 | Done |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

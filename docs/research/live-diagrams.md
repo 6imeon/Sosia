@@ -199,7 +199,8 @@ screen (plans 11 and 14):
 If the user panned the canvas, the stored rects are wrong. Before a call that touches boxes already drawn, Sosia
 reads the canvas with Vision text recognition and looks for each box's label, allowing small misreadings. Boxes it
 finds move to where their labels are; the rest move by the same amount (the median). With nothing found, or without
-Screen Recording, the rects stay as they were.
+Screen Recording, the rects stay as they were. (Since plan 39 every box is looked for on every call, and a drawing
+that is plainly gone is forgotten: §6.3.)
 
 A false match would send a click to the wrong box, so matching is strict:
 
@@ -217,7 +218,7 @@ This depends on steering (`steering-checklist-pace.md` §3.2):
 
 1. The user says "open Excalidraw and draw what I explain".
 2. Each finished sentence goes to the model as a steer while the turn runs, and the model adds a box or a link per
-   sentence.
+   sentence. (Since plan 39: one call for each thing described, with all its boxes and arrows; §6.3.)
 3. Corrections ("make Speed yellow", "join Network to Client") are steers too.
 4. The task ends when the user says they're done, or when the turn ends. (A 20-second quiet timer was considered
    and left out: steering already ends with the turn, and the next sentence starts a new one that adds to the same
@@ -248,3 +249,65 @@ This depends on steering (`steering-checklist-pace.md` §3.2):
    the pointer; F2, ⌘E with Ctrl+Return, and ⌘⌫ behave as §3.1 says; dragging from 16 points outside a box catches
    its blue arrow.
 5. The overlay: a tree of five boxes is readable on a light and a dark screen.
+
+## 6. A diagram that came apart, and Skydive drawing a piece at a time (20 December 2026)
+
+### 6.1 What went wrong
+
+The owner asked for a diagram of the US government in Excalidraw. The arrows ended on real boxes but started in
+empty canvas, and their labels floated loose. Sosia then said drawing piece by piece wasn't working and offered to
+draw it all in one go.
+
+Sosia's action log for those eight minutes shows why:
+
+| When | What the model did |
+|---|---|
+| 23:14 | One `diagram` call with the whole diagram: drawn cleanly in under a second |
+| 23:15 | ⌘A then Delete with the `key` tool, to start again |
+| 23:15 | `diagram` refused: the names were still on Sosia's board, so "already drawn" |
+| 23:16 | Six drags with `click`, trying to fix it by hand |
+| 23:17–23:22 | ⌘A and Delete three more times, each followed by small `diagram` calls; some refused |
+
+⌘A and Delete emptied the canvas, but not Sosia's board, its memory of what it drew. Links to the boxes on the board
+were dragged from where the deleted boxes used to be, so each arrow started on nothing and ended on a real box.
+Finding boxes again by their labels (§4.4) only looked for the boxes a call named, and when it found none it kept
+the board as it was.
+
+It was slow too. The turn timings show 40 to 104 seconds a turn. Tools took 1 to 20 seconds of that; the rest was
+the model, about 6 seconds for each round trip. One turn made 14 tool calls.
+
+### 6.2 How Skydive draws
+
+The owner shared four frames of Skydive drawing in excalidraw.com:
+
+1. A text element, "Work together at the same time", placed and still selected: the text tool.
+2. A yellow box "Model", just made and selected, with the colour panel open on the left: the rectangle tool, its
+   colour picked from the panel.
+3. "Model" and "Network" done, and a third box empty with a text cursor in it: the box is drawn first and its label
+   typed into it.
+4. "Client" labelled, and the line tool selected, drawing connectors from "Speed" down and across to the row below.
+
+So Skydive draws **one piece at a time with Excalidraw's own tools**, as a person would, and it works because it
+always knows where each piece is: it just put it there. Its connectors are lines placed between known points, not
+arrows bound to boxes.
+
+### 6.3 What Sosia does now (plan 39)
+
+- **One call, drawn a piece at a time.** The model sends everything it knows in one call. In Excalidraw Sosia
+  pastes each box on its own, centred where the layout put it, and drags each arrow with the arrow tool as soon as
+  both its boxes are there. That is Skydive's look, with no model round trip between pieces. A paste centres on the
+  pointer whatever the zoom, so every box is where Sosia put it and every arrow starts and ends inside its boxes.
+- **The board is checked against the screen.** Before each call every box is looked for, not just those the call
+  names. The drawing counts as gone when text was read but none of it is a label, anywhere on the canvas. Sosia
+  then starts afresh and says so. An empty reading proves nothing, because labels too small to read give one too.
+- **⌘A then Delete**, pressed by Sosia one straight after the other in the app it is drawing in, makes the next call
+  count the drawing as gone, even on an empty reading, unless it reads a label.
+- **`clear`** takes away only what Sosia drew (each arrow, then each box) and can come with the new diagram in the
+  same call. It clicks only boxes whose labels were read just now; the rest are forgotten, not clicked, so a click
+  never lands on the owner's own work where a box used to be. The model is told never to select all and delete.
+- **Limits.** A pan of more than 600 points leaves the stored places as they were until the boxes come back in
+  reach. Layout assumes 100% zoom (§4.1), so a large diagram may not fit the visible canvas: the call is refused
+  with `no_room`.
+- **Bigger calls:** up to 30 boxes and 40 arrows in one call, so a whole diagram fits.
+- draw.io keeps one paste for new boxes: its own links inside a paste join for certain, and its hover arrows wait
+  650 ms each.

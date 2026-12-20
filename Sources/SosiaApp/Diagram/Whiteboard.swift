@@ -14,6 +14,9 @@ nonisolated protocol WhiteboardDriver: Sendable {
   var name: String { get }
   /// Where boxes may go on its canvas.
   var insets: CanvasInsets { get }
+  /// Whether new boxes go on one at a time, each arrow drawn as soon as its two boxes are there (plan 39), rather
+  /// than in one paste.
+  var drawsOneAtATime: Bool { get }
   /// Draws `boxes` (already laid out) and `links`, which join only boxes among them.
   func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture]
   /// Joins two boxes already drawn.
@@ -112,8 +115,14 @@ nonisolated enum Whiteboards {
   /// The id Sosia gives a box in an app's paste, from its name.
   static func elementID(_ name: String) -> String { "sosia-" + name }
 
+  /// ⌘A then Delete (or forward delete): everything in the app was selected and taken away (plan 39).
+  static func clearsAll(_ previous: KeyChord?, then chord: KeyChord) -> Bool {
+    previous == selectAll && (chord == delete || chord == forwardDelete)
+  }
+
   static let escape = KeyChord("escape")
   static let delete = KeyChord("delete")
+  static let forwardDelete = KeyChord("forwarddelete")
   static let selectAll = KeyChord("a", [.cmd])
   /// Time for a popup or a text editor to open after a key or click.
   static let openDelay: Duration = .milliseconds(150)

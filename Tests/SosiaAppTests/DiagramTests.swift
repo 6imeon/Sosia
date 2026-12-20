@@ -175,6 +175,55 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
     #expect(start.refound(["a"], in: []) == start)
   }
 
+  let pair = board(
+    [box("a", "Congress", at: CGPoint(x: 200, y: 200)), box("b", "President", at: CGPoint(x: 600, y: 200))],
+    links: [DiagramLink(from: "a", to: "b")])
+  let congress = SeenText("Congress", CGRect(x: 160, y: 190, width: 80, height: 20))
+  let other = SeenText("Something else", CGRect(x: 160, y: 190, width: 80, height: 20))
+
+  @Test func boxesReadNearWhereTheyWereAreShown() {
+    #expect(pair.presence(in: [congress, other], afterClearKeys: false) == .shown(["a"]))
+    // A label read wins over ⌘A then Delete: whatever was cleared, the drawing is still there.
+    #expect(pair.presence(in: [congress], afterClearKeys: true) == .shown(["a"]))
+  }
+
+  @Test func textButNoLabelAnywhereMeansTheDrawingWasTakenAway() {
+    #expect(pair.presence(in: [other], afterClearKeys: false) == .gone)
+    let empty = pair.emptied()
+    #expect(empty.boxes.isEmpty && empty.isFor(pid: 1, surface: ""))
+  }
+
+  @Test func readingNothingProvesNothingUnlessSosiaClearedTheApp() {
+    // Labels too small to read give an empty reading as well (zoomed right out).
+    #expect(pair.presence(in: [], afterClearKeys: false) == .unknown)
+    #expect(pair.presence(in: nil, afterClearKeys: false) == .unknown)
+    #expect(pair.presence(in: [], afterClearKeys: true) == .gone)
+    #expect(pair.presence(in: nil, afterClearKeys: true) == .gone)
+    #expect(DiagramBoard(pid: 1).presence(in: [], afterClearKeys: true) == .unknown)
+  }
+
+  @Test func aLabelFarAwayMeansThePageMovedNotThatItWasCleared() {
+    let far = SeenText("Congress", CGRect(x: 1960, y: 1190, width: 80, height: 20))
+    #expect(pair.presence(in: [far, other], afterClearKeys: false) == .unknown)
+  }
+
+  @Test func keepingForgetsTheRestWithTheirLinks() {
+    let kept = pair.keeping(["a"])
+    #expect(kept.boxes.map(\.name) == ["a"])
+    #expect(kept.links.isEmpty)
+    #expect(pair.labels == ["Congress", "President"])
+  }
+
+  @Test func selectAllThenDeleteClearsEverything() {
+    let delete = KeyChord("delete")
+    #expect(Whiteboards.clearsAll(Whiteboards.selectAll, then: delete))
+    #expect(Whiteboards.clearsAll(Whiteboards.selectAll, then: KeyChord("forwarddelete")))
+    #expect(!Whiteboards.clearsAll(nil, then: delete))
+    #expect(!Whiteboards.clearsAll(KeyChord("a"), then: delete))
+    #expect(!Whiteboards.clearsAll(Whiteboards.selectAll, then: KeyChord("c", [.cmd])))
+    #expect(!Whiteboards.clearsAll(Whiteboards.selectAll, then: KeyChord("delete", [.cmd])))
+  }
+
   @Test func aLinkJoinsTwoBoxesEitherWayRound() {
     let diagram = board(
       [box("a", at: .zero), box("b", at: CGPoint(x: 0, y: 200))], links: [DiagramLink(from: "a", to: "b")])
@@ -206,16 +255,22 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
       ])
   }
 
-  @Test func theBoxesALookIsNeededForAreThoseAlreadyDrawn() throws {
-    let drawn = board([box("top", at: CGPoint(x: 700, y: 200)), box("old", at: CGPoint(x: 300, y: 200))])
+  @Test func theLabelsAreThoseTheCallWrites() throws {
     let parsed = try request([
       "add": [["name": "new", "label": "New", "below": "top"]],
       "link": [["from": "new", "to": "old"]],
       "change": [["name": "top", "color": "red"]],
       "because": "user",
     ])
-    #expect(parsed.existing(on: drawn) == ["top", "old"])
-    #expect(parsed.labels == "New")
+    #expect(parsed.labels() == "New")
+  }
+
+  @Test func labelsSosiaWroteBeforeAreNotFromTheScreen() throws {
+    let parsed = try request([
+      "clear": true, "add": [["name": "a", "label": "Congress"], ["name": "b", "label": "Courts"]],
+      "because": "user",
+    ])
+    #expect(parsed.labels(besides: ["Congress"]) == "Courts")
   }
 
   @Test func aPointIsMovedOntoItsDisplay() throws {
@@ -232,30 +287,97 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
     #expect(throws: ToolArgs.Bad.self) { try request(["change": [["name": "a"]], "because": "user"]) }
     #expect(throws: ToolArgs.Bad.self) { try request(["remove": ["no good!"], "because": "user"]) }
   }
+
+  @Test func clearGoesAloneOrWithNewBoxesOnly() throws {
+    #expect(try request(["clear": true, "because": "user"]).clear)
+    #expect(throws: ToolArgs.Bad.self) {
+      try request(["clear": true, "change": [["name": "a", "color": "red"]], "because": "user"])
+    }
+    #expect(throws: ToolArgs.Bad.self) { try request(["clear": true, "remove": ["a"], "because": "user"]) }
+  }
+
+  @Test func aWholeDiagramFitsInOneCall() throws {
+    let boxes: [JSONValue] = (0..<DiagramRequest.addLimit).map { ["name": .string("b\($0)"), "label": "B"] }
+    #expect(try request(["add": .array(boxes), "because": "user"]).adds.count == DiagramRequest.addLimit)
+    let links: [JSONValue] = (0..<DiagramRequest.linkLimit).map {
+      ["from": .string("a\($0)"), "to": .string("b\($0)")]
+    }
+    #expect(try request(["link": .array(links), "because": "user"]).links.count == DiagramRequest.linkLimit)
+    let names: [JSONValue] = (0...DiagramRequest.changeLimit).map { .string("b\($0)") }
+    #expect(throws: ToolArgs.Bad.self) { try request(["remove": .array(names), "because": "user"]) }
+    #expect(
+      try request(["remove": .array(Array(names.dropLast())), "because": "user"]).removes.count
+        == DiagramRequest.changeLimit)
+  }
 }
 
 @Suite struct DiagramPlannerTests {
   let driver = ExcalidrawDriver()
   let top = box("skydive", "Skydive", at: CGPoint(x: 700, y: 200), color: .yellow)
 
-  @Test func childrenAndTheirArrowsArePastedInOneGo() throws {
-    let added = try request([
+  let children =
+    [
       "add": [
         ["name": "speed", "label": "Speed", "below": "skydive"],
         ["name": "audio", "label": "Audio understanding", "below": "skydive"],
       ],
       "link": [["from": "speed", "to": "audio"], ["from": "skydive", "to": "speed"]],
       "because": "user",
-    ])
-    let plan = try DiagramPlanner.plan(added, on: board([top]), area: area, driver: driver)
-    let pastes = plan.gestures.compactMap { if case .paste(let text) = $0 { text } else { nil } }
-    #expect(pastes.count == 1)
-    // The arrow to the box already drawn is dragged with the arrow tool.
-    #expect(plan.gestures.contains { if case .drag = $0 { true } else { false } })
+    ] as JSONValue
+
+  @Test func inExcalidrawEachBoxGoesOnThenItsArrows() throws {
+    let plan = try DiagramPlanner.plan(try request(children), on: board([top]), area: area, driver: driver)
+    // Box, its arrow from the box above, the next box, its arrow from the first: as a person draws it (plan 39).
+    let order: [String] = plan.gestures.compactMap { gesture in
+      switch gesture {
+      case .paste: "box"
+      case .drag: "arrow"
+      default: nil
+      }
+    }
+    #expect(order == ["box", "arrow", "box", "arrow"])
     #expect(plan.board.links.count == 2)
     #expect(plan.board["speed"]?.frame.minY == top.frame.maxY + DiagramLayout.gap)
     let aim = try #require(plan.aim)
     #expect(aim.y == plan.board["speed"]?.centre.y)
+    // Each box is done before the next goes on, so a run stopped part-way knows what it drew.
+    let firstArrow = try #require(plan.gestures.firstIndex { if case .drag = $0 { true } else { false } })
+    #expect(plan.board(after: firstArrow)?["speed"] != nil)
+    #expect(plan.board(after: firstArrow)?["audio"] == nil)
+  }
+
+  @Test func inDrawioChildrenAndTheirArrowsArePastedInOneGo() throws {
+    let plan = try DiagramPlanner.plan(try request(children), on: board([top]), area: area, driver: DrawioDriver())
+    let pastes = plan.gestures.compactMap { if case .paste(let text) = $0 { text } else { nil } }
+    #expect(pastes.count == 1)
+    // The arrow to the box already drawn is dragged from its connection arrow.
+    #expect(plan.gestures.contains { if case .drag = $0 { true } else { false } })
+    #expect(plan.board.links.count == 2)
+  }
+
+  @Test func clearTakesAwayOnlyWhatSosiaDrewThenDrawsAfresh() throws {
+    let child = box("speed", at: CGPoint(x: 700, y: 400))
+    let start = board([top, child], links: [DiagramLink(from: "skydive", to: "speed")])
+    let again = try request([
+      "clear": true,
+      "add": [
+        ["name": "skydive", "label": "Skydive"],
+        [
+          "name": "speed", "label": "Speed",
+          "below": "skydive",
+        ],
+      ], "link": [["from": "skydive", "to": "speed"]], "because": "user",
+    ])
+    let plan = try DiagramPlanner.plan(again, on: start, area: area, driver: driver)
+    // The arrow is clicked away, then each box, before anything new goes on; never select all.
+    #expect(
+      Array(plan.gestures.prefix(6)) == [
+        .click(CGPoint(x: 700, y: 300)), .keys([Whiteboards.delete]), .click(top.centre),
+        .keys([Whiteboards.delete]), .click(child.centre), .keys([Whiteboards.delete]),
+      ])
+    #expect(!plan.gestures.contains(.keys([Whiteboards.selectAll])))
+    #expect(plan.board.boxes.map(\.name) == ["skydive", "speed"])
+    #expect(plan.board.links == [DiagramLink(from: "skydive", to: "speed")])
   }
 
   @Test func aChangeToAMissingNameChangesNothing() throws {

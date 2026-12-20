@@ -198,6 +198,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var planCarried = false
     /// The diagram being drawn in a whiteboard app (plan 20), until the session ends.
     var whiteboard: DiagramBoard?
+    /// The last key Sosia pressed and in which app, while its steps are keys one after another (plan 39).
+    var lastKey: (pid: pid_t, chord: KeyChord)?
+    /// Sosia pressed ⌘A then Delete in the app being drawn in since the last diagram call (plan 39).
+    var whiteboardKeysCleared = false
     /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
     var overlayDiagram: DiagramBoard?
     /// The last step typed text, so a Return now sends it rather than answering another app's AI (plan 30).
@@ -1296,7 +1300,26 @@ nonisolated final class SosiaToolHost: ToolHost {
     return Step(
       tool: "key", action: chord.description, kind: .key(chord), facts: facts, app: app, because: because,
       hashParts: ["key", app.bundleID ?? app.name, chord.description, String(times)]
-    ) { () throws(HandsError) in try await hands.key(chord, times: times, in: app) }
+    ) { () throws(HandsError) in
+      let result = try await hands.key(chord, times: times, in: app)
+      self.pressed([chord], in: app.pid)
+      return result
+    }
+  }
+
+  /// Keys Sosia pressed. ⌘A then Delete in the app being drawn in most likely took everything away, Sosia's
+  /// diagram too, so the next diagram call counts the drawing as gone unless it reads a label (plan 39): otherwise
+  /// Sosia would draw arrows to boxes that are gone. Any other step in between breaks the pair (`perform`).
+  private func pressed(_ chords: [KeyChord], in pid: pid_t) {
+    state.withLock { state in
+      for chord in chords {
+        let previous = state.lastKey.flatMap { $0.pid == pid ? $0.chord : nil }
+        if Whiteboards.clearsAll(previous, then: chord), state.whiteboard?.pid == pid {
+          state.whiteboardKeysCleared = true
+        }
+        state.lastKey = (pid, chord)
+      }
+    }
   }
 
   /// The most keys in one sequence.
@@ -1336,6 +1359,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       hashParts: ["key", app.bundleID ?? app.name] + names
     ) { () throws(HandsError) in
       var result = try await hands.keys(chords, gap: self.parts.pace.current.keyGap, in: app)
+      self.pressed(chords, in: app.pid)
       result.said = chords.count == 1 ? "pressed 1 key" : "pressed \(chords.count) keys"
       return result
     }
@@ -1496,13 +1520,22 @@ nonisolated final class SosiaToolHost: ToolHost {
     if AXIsProcessTrusted(), let app { snapshot = try? await look(app) }
     do {
       if let app, let snapshot, let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)) {
-        let step = try await whiteboardStep(request, because, in: app, snapshot, driver, try await readyHands())
-        return withNotes(await perform(step, approved: false))
+        switch try await whiteboardStep(request, because, in: app, snapshot, driver, try await readyHands()) {
+        case .step(let step): return withNotes(await perform(step, approved: false))
+        case .nothingToDo(let words): return withNotes(.text("ok: " + words))
+        }
       }
       return withNotes(try await drawOnOverlay(request, on: try snapshot?.display ?? display(0)))
     } catch {
       return withNotes(.error(Self.words(error)))
     }
+  }
+
+  /// What a diagram call comes to in a whiteboard app: gestures to make, or nothing, as when clearing a drawing
+  /// that is already gone.
+  private enum WhiteboardCall {
+    case step(Step)
+    case nothingToDo(String)
   }
 
   /// The diagram as gestures in a whiteboard app. Boxes drawn before are found on screen by their labels first, in
@@ -1511,28 +1544,50 @@ nonisolated final class SosiaToolHost: ToolHost {
   private func whiteboardStep(
     _ request: DiagramRequest, _ because: Provenance, in app: AppInfo, _ snapshot: UISnapshot,
     _ driver: any WhiteboardDriver, _ hands: Hands
-  ) async throws -> Step {
+  ) async throws -> WhiteboardCall {
     guard let canvas = Whiteboards.canvas(in: snapshot) else {
       throw Failure("not_found: \(driver.name)'s canvas isn't on screen")
     }
     let display = snapshot.display
     let request = request.onScreen(display)
     let area = Whiteboards.drawable(canvas, driver.insets)
+    let (cleared, held) = state.withLock { state in
+      defer { state.whiteboardKeysCleared = false }
+      return (state.whiteboardKeysCleared, state.whiteboard)
+    }
     var board =
-      state.withLock { $0.whiteboard }.flatMap { $0.isFor(pid: app.pid, surface: driver.name) ? $0 : nil }
+      held.flatMap { $0.isFor(pid: app.pid, surface: driver.name) ? $0 : nil }
       ?? DiagramBoard(pid: app.pid, surface: driver.name)
-    let existing = request.existing(on: board)
-    // Without Screen Recording, or with nothing readable, the boxes are taken to be where they were drawn.
-    if !existing.isEmpty, let seen = try? await parts.capture.readText(in: canvas, on: display) {
-      board = board.refound(existing, in: seen)
+    let drawnLabels = board.labels
+    // Every box is looked for, so new ones go clear of where the others are now, and a drawing taken away is
+    // forgotten (plan 39): otherwise Sosia would draw arrows to boxes that are gone. Without Screen Recording the
+    // boxes are taken to be where they were drawn.
+    let seen = board.boxes.isEmpty ? nil : try? await parts.capture.readText(in: canvas, on: display)
+    let note: String
+    switch board.presence(in: seen, afterClearKeys: cleared) {
+    case .shown(let names):
+      board = board.refound(Array(names), in: seen ?? [])
+      // Clearing clicks only boxes read on screen just now, so a click never lands on the owner's own work
+      // where one of Sosia's boxes used to be.
+      if request.clear { board = board.keeping(names) }
+      note = ""
+    case .gone:
+      board = board.emptied()
+      state.withLock { $0.whiteboard = board }
+      note = "The diagram drawn before is no longer on screen, so Sosia starts a new one. "
+    case .unknown:
+      note = ""
     }
     let plan: DiagramPlanner.Plan
     do {
       plan = try DiagramPlanner.plan(request, on: board, area: area, driver: driver)
     } catch {
-      throw Failure(error.words)
+      throw Failure(note + error.words)
     }
-    guard let aim = plan.aim else { throw Failure("bad_args: there is nothing to draw") }
+    guard let aim = plan.aim else {
+      state.withLock { $0.whiteboard = plan.board }
+      return .nothingToDo(note + plan.board.render(in: driver.name))
+    }
     let reach = area.insetBy(dx: -Whiteboards.pressReach, dy: -Whiteboards.pressReach)
     let points = plan.gestures.flatMap(\.points)
     guard points.allSatisfy(reach.contains) else {
@@ -1550,23 +1605,24 @@ nonisolated final class SosiaToolHost: ToolHost {
       reach.contains(point) && WindowOwner.at(point)?.pid == pid
     }
     let facts = await hands.facts(at: aim).facts
-    let labels = request.labels
-    return Step(
-      tool: "diagram", kind: .diagram(labels: labels), facts: facts, app: app, because: because,
-      hashParts: ["diagram", app.bundleID ?? app.name, String(describing: request)],
-      typed: labels.isEmpty ? nil : labels, aim: aim, presses: true
-    ) { () throws(HandsError) in
-      // Each finished edit is kept as it lands, so a run stopped part-way still knows what it drew.
-      var result = try await hands.perform(
-        plan.gestures, in: app, gap: self.parts.pace.current.keyGap, lands: lands,
-        done: { done in
-          guard let board = plan.board(after: done) else { return }
-          self.state.withLock { $0.whiteboard = board }
-        })
-      self.state.withLock { $0.whiteboard = plan.board }
-      result.said = plan.board.render(in: driver.name)
-      return result
-    }
+    let labels = request.labels(besides: drawnLabels)
+    return .step(
+      Step(
+        tool: "diagram", kind: .diagram(labels: labels), facts: facts, app: app, because: because,
+        hashParts: ["diagram", app.bundleID ?? app.name, String(describing: request)],
+        typed: labels.isEmpty ? nil : labels, aim: aim, presses: true
+      ) { () throws(HandsError) in
+        // Each finished edit is kept as it lands, so a run stopped part-way still knows what it drew.
+        var result = try await hands.perform(
+          plan.gestures, in: app, gap: self.parts.pace.current.keyGap, lands: lands,
+          done: { done in
+            guard let board = plan.board(after: done) else { return }
+            self.state.withLock { $0.whiteboard = board }
+          })
+        self.state.withLock { $0.whiteboard = plan.board }
+        result.said = note + plan.board.render(in: driver.name)
+        return result
+      })
   }
 
   /// The diagram on the overlay. It only draws, as `draw` and `write` do, so it doesn't pass the gate. Boxes and
@@ -2092,6 +2148,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     state.withLock { state in
       state.typedLast = step.typed != nil && !result.endsBatch
       state.keyedLast = keyed && !result.endsBatch
+      switch step.kind {
+      case .key, .keys: break
+      default: state.lastKey = nil
+      }
     }
     return result
   }

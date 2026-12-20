@@ -16,7 +16,7 @@ nonisolated enum LabelSpotter {
   /// How far from where a box was its label may be found: a pan or a scroll, not another part of the screen.
   static let reach: CGFloat = 600
 
-  static func find(_ label: String, in seen: [SeenText], near expected: CGPoint) -> CGRect? {
+  static func find(_ label: String, in seen: [SeenText], near expected: CGPoint, reach: CGFloat = reach) -> CGRect? {
     let wanted = normalised(label)
     guard !wanted.isEmpty else { return nil }
     let lines = seen.filter { !normalised($0.text).isEmpty }.sorted { $0.frame.minY < $1.frame.minY }

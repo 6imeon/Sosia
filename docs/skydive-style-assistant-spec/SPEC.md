@@ -390,7 +390,7 @@ Claude Console.
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
-| `diagram(add?, link?, change?, remove?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20) |
+| `diagram(add?, link?, change?, remove?, clear?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20). `clear` takes away only what Sosia drew (plan 39) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
 | `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
 
@@ -474,9 +474,10 @@ Where Skydive gets speed from the model, we get it from not waiting:
    speaks. A reply that asks something has a "?" badge and stays until the user answers or Sosia sleeps. No
    text-to-speech runs; the done knock still plays. A single word said while an answer shows ("ok") is let go,
    as it is over the voice.
-12. **Diagrams as you explain (plan 20).** Each sentence adds a box or two to the drawing while the task runs.
-   New boxes go in with one paste in a whiteboard app, or straight onto the overlay; a change touches only its
-   box.
+12. **Diagrams as you explain (plans 20 and 39).** Each thing the user describes adds its boxes and arrows in one
+   call while the task runs. In Excalidraw each box goes on in turn, followed by its arrows, as a person draws; in
+   draw.io new boxes go in with one paste; on the overlay they go straight on. A change touches only its box.
+   Before each call Sosia checks its boxes are still on screen, and forgets a drawing that was taken away.
 13. **The screen in the first message (plan 33).** The conductor's turn note ends with a snapshot of the front
    window, taken when the user stopped speaking, inside a `<screen>` fence marked as data. The model can act on
    its ids at once instead of looking first: measured, the first real step came 1.1–1.4 s sooner and quality rose

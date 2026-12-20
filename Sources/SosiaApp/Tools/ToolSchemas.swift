@@ -432,7 +432,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "diagram",
       description:
-        "Draw a diagram of boxes and arrows a little at a time as the user explains, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. Never redraw what is there. Returns every box by name.",
+        "Draw a diagram of boxes and arrows, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen. Give everything you know in one call: every box and every arrow of what the user just described, or the whole diagram when they ask for one. Sosia draws it a piece at a time, each box then its arrows, as the user watches, in seconds; several calls in a row only make it slower. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. clear takes away everything Sosia drew, first, so a new diagram can go in the same call; never select all and delete instead. Never redraw what is there. Returns every box by name.",
       inputSchema: object(
         [
           "add": [
@@ -465,6 +465,9 @@ nonisolated enum ToolSchemas {
           "remove": [
             "type": "array", "minItems": 1, "maxItems": .number(Double(DiagramRequest.changeLimit)),
             "items": diagramName,
+          ],
+          "clear": [
+            "type": "boolean", "description": "true: take away everything Sosia drew before drawing this call's boxes",
           ],
           "because": because,
         ], required: ["because"])),

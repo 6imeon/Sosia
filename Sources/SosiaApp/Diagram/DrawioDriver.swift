@@ -13,6 +13,8 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
   /// Clear of the menus and toolbar along the top, the shapes sidebar on the left, the format panel on the right and
   /// the page tabs along the bottom.
   let insets = CanvasInsets(top: 110, left: 230, bottom: 60, right: 260)
+  /// One paste: links inside it are joined by draw.io itself, which is quicker and surer than its hover arrows.
+  let drawsOneAtATime = false
 
   func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture] {
     guard !boxes.isEmpty else { return [] }

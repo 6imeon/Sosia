@@ -24,10 +24,13 @@ nonisolated struct DiagramRequest: Equatable, Sendable {
   var links: [DiagramLink] = []
   var changes: [Change] = []
   var removes: [String] = []
+  /// Take away everything drawn before, first (plan 39).
+  var clear = false
 
-  static let addLimit = 8
-  static let linkLimit = 12
-  static let changeLimit = 8
+  /// Enough for a whole diagram in one call (plan 39): Sosia still draws it a piece at a time.
+  static let addLimit = 30
+  static let linkLimit = 40
+  static let changeLimit = 20
   static let nameLimit = 30
   static let labelLimit = 60
 
@@ -70,9 +73,17 @@ nonisolated struct DiagramRequest: Equatable, Sendable {
       }
       changes.append(parsed)
     }
-    removes = try (args.strings("remove") ?? []).map(Self.name)
-    guard !(adds.isEmpty && links.isEmpty && changes.isEmpty && removes.isEmpty) else {
-      throw ToolArgs.Bad(words: "bad_args: give add, link, change or remove")
+    let removes = try args.strings("remove") ?? []
+    guard removes.count <= Self.changeLimit else {
+      throw ToolArgs.Bad(words: "bad_args: remove at most \(Self.changeLimit) boxes in one call")
+    }
+    self.removes = try removes.map(Self.name)
+    clear = try args.bool("clear") ?? false
+    guard !clear || (changes.isEmpty && removes.isEmpty) else {
+      throw ToolArgs.Bad(words: "bad_args: clear takes everything away; give only add and link with it")
+    }
+    guard clear || !(adds.isEmpty && links.isEmpty && changes.isEmpty && removes.isEmpty) else {
+      throw ToolArgs.Bad(words: "bad_args: give add, link, change, remove or clear")
     }
   }
 
@@ -96,15 +107,6 @@ nonisolated struct DiagramRequest: Equatable, Sendable {
     return label
   }
 
-  /// Boxes already drawn that this call clicks on or places beside: these are found on screen first.
-  func existing(on board: DiagramBoard) -> [String] {
-    var names = removes + changes.map(\.name)
-    for add in adds { if case .beside(_, let parent) = add.place { names.append(parent) } }
-    names += links.flatMap { [$0.from, $0.to] }
-    var seen = Set<String>()
-    return names.filter { board[$0] != nil && seen.insert($0).inserted }
-  }
-
   /// The request with each `at` turned from model space into screen points on `display`.
   func onScreen(_ display: DisplayInfo) -> DiagramRequest {
     var request = self
@@ -116,9 +118,11 @@ nonisolated struct DiagramRequest: Equatable, Sendable {
     return request
   }
 
-  /// Every label this call writes, for the gate's checks.
-  var labels: String {
-    (adds.map(\.label) + changes.compactMap(\.label) + links.compactMap(\.label)).joined(separator: "\n")
+  /// Every label this call writes, for the gate's checks, less those Sosia wrote before (`drawn`): starting again
+  /// with `clear` writes them over its own words on the screen, which the owner already let through (plan 39).
+  func labels(besides drawn: Set<String> = []) -> String {
+    (adds.map(\.label) + changes.compactMap(\.label) + links.compactMap(\.label)).filter { !drawn.contains($0) }
+      .joined(separator: "\n")
   }
 }
 
@@ -165,7 +169,7 @@ nonisolated enum DiagramPlanner {
   static func plan(
     _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, driver: some WhiteboardDriver
   ) throws(Refused) -> Plan {
-    let steps = try apply(request, on: board, area: area, in: driver.name)
+    let steps = try apply(request, on: board, area: area, in: driver.name, oneAtATime: driver.drawsOneAtATime)
     var gestures: [Gesture] = []
     var checkpoints: [(done: Int, board: DiagramBoard)] = [(0, board)]
     for step in steps {
@@ -178,15 +182,17 @@ nonisolated enum DiagramPlanner {
   }
 
   /// The request as edits, each with the board after it. `whereDrawn` names the app or the overlay, for the model's
-  /// list.
+  /// list. `oneAtATime` (plan 39): each new box is its own edit, and each arrow follows as soon as both its boxes
+  /// are there, so the diagram grows as a person would draw it.
   static func apply(
-    _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, in whereDrawn: String
+    _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, in whereDrawn: String, oneAtATime: Bool = false
   ) throws(Refused) -> [(edit: DiagramEdit, board: DiagramBoard)] {
     var board = board
     var steps: [(edit: DiagramEdit, board: DiagramBoard)] = []
     let list = { (board: DiagramBoard) in board.render(in: whereDrawn) }
 
-    for name in request.removes {
+    // Clearing is every box taken away, each with its links, so it takes only what Sosia drew.
+    for name in request.clear ? board.boxes.map(\.name) : request.removes {
       guard let box = board[name] else { throw .notFound(name, board, in: whereDrawn) }
       for link in board.links where link.joins(name) {
         guard let middle = board.middle(of: link) else { continue }
@@ -250,18 +256,32 @@ nonisolated enum DiagramPlanner {
           DiagramBox(name: add.name, label: add.label, color: add.color, shape: add.shape, frame: $0)
         }
       }
-      let inner = request.links.filter { added.contains($0.from) && added.contains($0.to) }
-      for box in boxes { board.add(box) }
-      for link in inner { board.add(link) }
-      steps.append((.add(boxes, links: inner), board))
+      if oneAtATime {
+        for box in boxes {
+          board.add(box)
+          steps.append((.add([box], links: []), board))
+          drawReadyLinks(request.links, on: &board, &steps)
+        }
+      } else {
+        let inner = request.links.filter { added.contains($0.from) && added.contains($0.to) }
+        for box in boxes { board.add(box) }
+        for link in inner { board.add(link) }
+        steps.append((.add(boxes, links: inner), board))
+      }
     }
+    drawReadyLinks(request.links, on: &board, &steps)
+    return steps
+  }
 
-    for link in request.links where !(added.contains(link.from) && added.contains(link.to)) {
+  /// Draws, in order, each of `links` whose two boxes are on the board and that isn't drawn yet.
+  private static func drawReadyLinks(
+    _ links: [DiagramLink], on board: inout DiagramBoard, _ steps: inout [(edit: DiagramEdit, board: DiagramBoard)]
+  ) {
+    for link in links where !board.links.contains(link) {
       guard let from = board[link.from], let to = board[link.to] else { continue }
       board.add(link)
       steps.append((.link(link, from: from, to: to), board))
     }
-    return steps
   }
 
   /// The new boxes with each one after the box it goes beside, when that is new too; nil if two wait on each other.

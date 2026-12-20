@@ -135,6 +135,43 @@ nonisolated struct DiagramBoard: Equatable, Sendable {
     return words
   }
 
+  /// What a reading of the canvas says about the boxes (plan 39).
+  enum Presence: Equatable {
+    /// These boxes' labels were read near where the boxes were.
+    case shown(Set<String>)
+    /// The drawing was taken away.
+    case gone
+    /// Can't tell: nothing was read, or the labels are elsewhere on the canvas. The board stays as it was.
+    case unknown
+  }
+
+  /// Whether the boxes are still on screen. `seen` is nil when the canvas couldn't be read. `afterClearKeys`: Sosia
+  /// pressed ⌘A then Delete in this app since the last call. Otherwise an empty reading proves nothing, as labels
+  /// too small to read give one too, so the drawing counts as gone only when text was read and none of it is a
+  /// label, anywhere on the canvas.
+  func presence(in seen: [SeenText]?, afterClearKeys: Bool) -> Presence {
+    guard !boxes.isEmpty else { return .unknown }
+    guard let seen else { return afterClearKeys ? .gone : .unknown }
+    let near = Set(boxes.filter { LabelSpotter.find($0.label, in: seen, near: $0.centre) != nil }.map(\.name))
+    if !near.isEmpty { return .shown(near) }
+    if afterClearKeys { return .gone }
+    let anywhere = boxes.contains { LabelSpotter.find($0.label, in: seen, near: $0.centre, reach: .infinity) != nil }
+    return !seen.isEmpty && !anywhere ? .gone : .unknown
+  }
+
+  /// The same app and place with nothing drawn.
+  func emptied() -> DiagramBoard { DiagramBoard(pid: pid, surface: surface) }
+
+  /// Only `names`, with the links between them: the rest are forgotten, not clicked away.
+  func keeping(_ names: Set<String>) -> DiagramBoard {
+    var board = self
+    for box in boxes where !names.contains(box.name) { board.remove(box.name) }
+    return board
+  }
+
+  /// Every label Sosia wrote on the board.
+  var labels: Set<String> { Set(boxes.map(\.label) + links.compactMap(\.label)) }
+
   /// The board after reading the screen: each box found by its label goes where it is now, and the others move as
   /// the found ones did (the user panned). Nothing found, or nothing read, leaves the board as it was.
   func refound(_ names: [String], in seen: [SeenText]) -> DiagramBoard {

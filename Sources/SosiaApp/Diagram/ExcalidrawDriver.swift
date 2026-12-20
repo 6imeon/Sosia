@@ -3,12 +3,16 @@ import Foundation
 import Hands
 import Safety
 
-/// Drawing in Excalidraw (research live-diagrams.md §2, read from its source at commit 9743fa54). New boxes are
-/// pasted as its element skeleton JSON, which it labels and binds itself, with the group's centre at the pointer.
-/// Changes edit a box in place, so its arrows stay joined.
+/// Drawing in Excalidraw (research live-diagrams.md §2, read from its source at commit 9743fa54). Each new box is
+/// pasted on its own as its element skeleton JSON, which it labels itself, centred at the pointer; each arrow is
+/// then dragged with its arrow tool from box to box, as a person draws one (plan 39). Changes edit a box in place,
+/// so its arrows stay joined.
 nonisolated struct ExcalidrawDriver: WhiteboardDriver {
   let name = "Excalidraw"
   let insets = CanvasInsets.standard
+  /// A box at a time, so the diagram grows as the user watches (plan 39). A paste centres on the pointer whatever
+  /// the zoom, so every box is where Sosia put it and every arrow lands inside its boxes.
+  let drawsOneAtATime = true
 
   func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture] {
     guard !boxes.isEmpty else { return [] }
