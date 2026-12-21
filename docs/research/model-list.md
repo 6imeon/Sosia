@@ -39,6 +39,32 @@ What follows for Sosia:
   credits (claude-code-brain.md, measured). Sosia's fast toggle stays a Path B setting, and `supportsFastMode`
   is not used.
 
+### What decides the list (measured 2026-12-21)
+
+The rows above came with the owner's usage reporting on. Sosia's CLI ran with it off, and the settings window
+showed four models named "Opus", "Fable", "Sonnet" and "Haiku". Two causes, each read with the same
+`initialize`-only request:
+
+| CLI | Reporting | Rows | Example |
+|---|---|---|---|
+| 2.1.286 | on | 11 | Opus 5.5, Opus 5, Opus 4.8 … |
+| 2.1.286 | off | 5 | `displayName` "Opus", `description` "Opus 5.5 · Best for everyday, complex tasks" |
+| 2.1.353 | on | 13 | adds Fable 5.2 and Haiku 5.5 |
+| 2.1.354 | on | 15 | adds Opus 5.6 and Sonnet 5.6 |
+
+- **Usage reporting decides the full list.** `DISABLE_TELEMETRY=1` alone, or
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (which sets it), gives the CLI's built-in list: one model per family, with the version only in the
+  description. `DISABLE_AUTOUPDATER`, `DISABLE_ERROR_REPORTING` and `DISABLE_BUG_COMMAND` each leave the full
+  list. The start took 0.2 to 0.35 s either way.
+- **The CLI's version decides the newest models.** The owner's desktop app had 2.1.354 and offered Opus 5.6;
+  the CLI on the `PATH`, which Sosia uses, was still 2.1.286. `claude update` brought it to 2.1.354.
+
+So Sosia leaves usage reporting on, as the owner's own Claude Code has it, and turns off only the other three
+(plan 43). When the built-in list does arrive, the version is taken from the description into the name.
+
+With reporting on and Sosia's flags, an `mcp_status` request straight after `initialize` listed no MCP servers:
+no claude.ai connectors came in with it (`--strict-mcp-config`). Sosia's own server joins at the first message.
+
 The list arrives with every start of the CLI. It is kept between launches, so the window can show it before the
 CLI next starts.
 

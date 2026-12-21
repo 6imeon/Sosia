@@ -110,6 +110,14 @@ public enum ClaudeCli {
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
   ]
 
+  /// Set to 1 for the CLI: no update checks, error reports or `/bug`, since Sosia runs the CLI the owner keeps up to
+  /// date. None is an `ANTHROPIC_*` variable.
+  ///
+  /// Usage reporting stays on, as in the owner's own Claude Code (plan 43): with `DISABLE_TELEMETRY` or
+  /// `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set, the CLI offers only its built-in list of one model per family
+  /// (research model-list.md §1).
+  static let quietSwitches = ["DISABLE_AUTOUPDATER", "DISABLE_ERROR_REPORTING", "DISABLE_BUG_COMMAND"]
+
   /// The allowlist, plus `PATH` with the CLI's folder first. The CLI reads the keychain through system programs,
   /// and an app opened from Finder has almost no `PATH`.
   ///
@@ -127,8 +135,7 @@ public enum ClaudeCli {
     let directory = (cli as NSString).deletingLastPathComponent
     environment["PATH"] =
       directory + ":" + (parent["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? "/usr/bin:/bin:/usr/sbin:/sbin")
-    // Less traffic of the CLI's own (telemetry, update checks). Not an ANTHROPIC_* variable.
-    environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    for name in quietSwitches { environment[name] = "1" }
     if !terminalTools.isEmpty {
       environment["CLAUDE_CODE_TERMINAL_MCP_TOOLS"] = terminalTools.map { "mcp__\(serverName)__\($0)" }
         .joined(separator: ",")

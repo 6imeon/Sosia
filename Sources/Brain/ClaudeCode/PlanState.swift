@@ -132,13 +132,24 @@ public struct PlanModel: Sendable, Equatable, Codable {
       let efforts = (named["supportedEffortLevels"]?.array ?? []).compactMap {
         $0.string.flatMap(ClaudeCli.Effort.init(rawValue:))
       }
-      let label = named["displayName"]?.string ?? ""
+      let (label, description) = nameWithVersion(
+        named["displayName"]?.string ?? "", description: named["description"]?.string ?? "")
       out.append(
-        PlanModel(
-          value: value, label: label.isEmpty ? value : label, description: named["description"]?.string ?? "",
-          efforts: efforts))
+        PlanModel(value: value, label: label.isEmpty ? value : label, description: description, efforts: efforts))
     }
     return out
+  }
+
+  /// The name with its version, moved out of the description. The CLI's built-in list names a model "Opus" and
+  /// starts its description with "Opus 5.5 · " (research model-list.md §1). Only a version is taken: "Opus" and
+  /// "Opus 5.6 for complex tasks · …" stay as they are.
+  static func nameWithVersion(_ name: String, description: String) -> (name: String, description: String) {
+    let dot = description.range(of: " · ")
+    let head = dot.map { String(description[..<$0.lowerBound]) } ?? description
+    guard !name.isEmpty, head.hasPrefix(name + " "),
+      head.dropFirst(name.count + 1).range(of: #"^[0-9]+(\.[0-9]+)*$"#, options: .regularExpression) != nil
+    else { return (name, description) }
+    return (head, dot.map { String(description[$0.upperBound...]) } ?? "")
   }
 }
 

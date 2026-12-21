@@ -92,7 +92,9 @@ On Path B (later), `ClaudeAPIBrain` calls the same `ToolHost`.
   and the things a real process would show (arguments, environment, working directory) are pure functions,
   tested directly. `ChildProcess` itself is tested against `/bin/sh` and `/bin/cat`.
 - **Environment:** the allowlist, plus `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` to cut the CLI's own
-  traffic (telemetry, update checks). Still no `ANTHROPIC_*` variable.
+  traffic (telemetry, update checks). Still no `ANTHROPIC_*` variable. *Changed by plan 43:* usage reporting is
+  back on, because with it off the CLI offers only its built-in model list; update checks, error reports and
+  `/bug` stay off.
 - **System prompt:** a resource of the `Brain` module (`Sources/Brain/Resources/system.md`), written at start to
   a file outside the CLI's empty working directory.
 - **After a kill, the next turn starts a fresh process with no history.** Seeding it with a `shouldQuery:

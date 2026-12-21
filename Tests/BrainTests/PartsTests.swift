@@ -133,7 +133,12 @@ struct ClaudeCliTests {
     #expect(environment["HOME"] == "/Users/me")
     #expect(environment["LANG"] == "en_GB.UTF-8")
     #expect(environment["PATH"] == "/Users/me/.local/bin:/usr/bin:/bin")
-    #expect(environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1")
+    #expect(environment["DISABLE_AUTOUPDATER"] == "1")
+    #expect(environment["DISABLE_ERROR_REPORTING"] == "1")
+    #expect(environment["DISABLE_BUG_COMMAND"] == "1")
+    // Either would cut the model list to the CLI's built-in one (research model-list.md §1).
+    #expect(environment["DISABLE_TELEMETRY"] == nil)
+    #expect(environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == nil)
     #expect(!environment.keys.contains { $0.hasPrefix("ANTHROPIC_") })
     #expect(environment["CLAUDE_CODE_SESSION_ID"] == nil)
     #expect(environment["CLAUDE_CODE_MESSAGING_TOKEN"] == nil)
@@ -247,6 +252,38 @@ struct PlanStateTests {
     #expect(
       PlanModel.fromHandshake([["value": "default", "resolvedModel": "claude-haiku-5-5", "displayName": "Default"]])
         == [PlanModel(value: "claude-haiku-5-5", label: "Default")])
+  }
+
+  @Test func aNameWithoutItsVersionTakesItFromTheDescription() {
+    // The CLI's built-in list (research model-list.md §1).
+    let rows: [JSONValue] = [
+      [
+        "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus",
+        "description": "Opus 5.6 · For complex work and everyday tasks",
+      ],
+      ["value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku", "description": "Haiku 5.5"],
+      [
+        "value": "claude-opus-5", "displayName": "Opus",
+        "description": "Opus 5 for complex tasks · Reaches limits faster",
+      ],
+      [
+        "value": "claude-sonnet-5-5", "displayName": "Sonnet 5.5", "description": "Sonnet 5.5 · Most efficient",
+      ],
+      ["value": "claude-fable-5-2", "displayName": "Fable", "description": "Mythos 5.2 · Other"],
+    ]
+    #expect(
+      PlanModel.fromHandshake(rows) == [
+        PlanModel(value: "claude-opus-5-6", label: "Opus 5.6", description: "For complex work and everyday tasks"),
+        // A description that is only the name and version.
+        PlanModel(value: "claude-haiku-5-5", label: "Haiku 5.5"),
+        // More than a version before " · ": left as sent.
+        PlanModel(
+          value: "claude-opus-5", label: "Opus", description: "Opus 5 for complex tasks · Reaches limits faster"),
+        // Already versioned: "Sonnet 5.5" doesn't start with "Sonnet 5.5 ".
+        PlanModel(value: "claude-sonnet-5-5", label: "Sonnet 5.5", description: "Sonnet 5.5 · Most efficient"),
+        // A description naming another model is not taken.
+        PlanModel(value: "claude-fable-5-2", label: "Fable", description: "Mythos 5.2 · Other"),
+      ])
   }
 
   @Test func theEffortSentIsTheModelsNearest() {
