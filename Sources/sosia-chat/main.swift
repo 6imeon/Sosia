@@ -39,7 +39,7 @@ do {
   exit(1)
 }
 say(
-  "Connected to \(configuration.model) (\(configuration.effort.rawValue)). Tools: get_time, screenshot. Ctrl-C interrupts."
+  "Connected to \(configuration.model) (\(configuration.effort?.rawValue ?? "no effort")). Tools: get_time, screenshot. Ctrl-C interrupts."
 )
 
 signal(SIGINT, SIG_IGN)

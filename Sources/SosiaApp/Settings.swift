@@ -8,7 +8,7 @@ import Speaker
 struct SosiaSettings: Codable, Equatable, Sendable {
   var wakeShortcut: KeyCombo = .controlSpace
   /// Full model id; never an alias (docs/research/claude-code-brain.md §1).
-  var model: String = "claude-opus-5-5"
+  var model: String = PlanModel.standard
   var effort: String = "low"
   var voice: String = "phonon"  // Spark's voice, Maeve (SPEC §6.2); Apple's covers it until the model is fetched
   /// Which brain talks to Claude. Claude Code on the Max plan stays the default (plan 09).
@@ -51,10 +51,6 @@ struct SosiaSettings: Codable, Equatable, Sendable {
       byName = newValue.byName
     }
   }
-
-  /// Fast mode is only sent with the model that has it: `speed: "fast"` on another is an error (research
-  /// finish.md §2).
-  nonisolated var fastApplies: Bool { fast && ModelChoice.hasFastMode(model) }
 
   /// The voice to speak with; Phonon if the saved name is unknown.
   nonisolated var voiceChoice: VoiceChoice { VoiceChoice(rawValue: voice) ?? .phonon }
@@ -99,22 +95,6 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
   }
-}
-
-/// The models the settings window offers; both work on either path (research finish.md §2).
-nonisolated enum ModelChoice: String, CaseIterable, Sendable {
-  case opus = "claude-opus-5-5"
-  case sonnet = "claude-sonnet-5-5"
-
-  var label: String {
-    switch self {
-    case .opus: "Opus 5.5"
-    case .sonnet: "Sonnet 5.5"
-    }
-  }
-
-  /// Only Opus 5.5 has fast mode: `speed: "fast"` on another model is an error.
-  static func hasFastMode(_ model: String) -> Bool { model == opus.rawValue }
 }
 
 /// The two ways Sosia reaches Claude (SPEC §7.1).

@@ -108,10 +108,12 @@ Both sit behind the same `Brain` protocol, so the rest of the app doesn't care w
 | Pays with | Your Claude subscription | An API key |
 | How | One long-lived, unmodified `claude` CLI process per conversation, and one per background task, with Sosia's tools as an in-process MCP server | Streaming `POST /v1/messages` over raw HTTP, with the computer-use toolset and prompt caching |
 | Sign-in | Stays inside the `claude` CLI. Sosia never reads, stores or forwards it | The key lives in the Keychain |
-| Default model | `claude-opus-5-5`, effort `low` | The same |
+| Models offered | Every model your plan lists in Claude Code | Every model your key lists that takes screenshots and adaptive thinking |
+| First model | `claude-opus-5-5`, effort `low` | The same |
 
-Choose the path, model, effort and voice in Settings. On Path B, fast mode gives quicker replies at twice the
-price.
+Choose the path, model, effort and voice in Settings. The model list comes from your account, so a new model
+shows up without a new build of Sosia. On Path B, fast mode gives quicker replies at twice the price, on models
+that have it.
 
 ## Safety rules
 
@@ -199,7 +201,7 @@ Open Settings from the menu-bar icon.
 
 | Section | Choose |
 |---|---|
-| Claude | Claude Code or the Claude API, the model and the effort |
+| Claude | Claude Code or the Claude API, the model (from your account) and the effort it takes |
 | Claude API | The API key, and fast mode |
 | Claude Code | Sosia's hook, which tells background tasks when Claude Code waits or is done |
 | App guides | What Sosia has learnt about apps; show or delete each one |

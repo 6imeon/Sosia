@@ -65,7 +65,10 @@ final class Talk {
 
   /// `store` is read again each time a brain is made. `settingsChanged` makes one again, so a change of brain
   /// applies from the next wake. `transcript` shows or hides the transcript box when the model asks.
-  init(store: SettingsStore, overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void) {
+  init(
+    store: SettingsStore, overlay: Overlay, catalog: ModelCatalog = ModelCatalog(defaults: nil),
+    transcript: @escaping @MainActor @Sendable (Bool) -> Void
+  ) {
     let settings = store.settings
     self.store = store
     let playback = Playback()
@@ -91,7 +94,7 @@ final class Talk {
       overlay: overlay, transcript: transcript, replies: replies, calling: calling,
       approvals: ApprovalsSetting(settings.approvals),
       makeTaskBrain: { host, prompt in
-        try await Self.makeBrain(settings: await store.settings, host: host, prompt: prompt)
+        try await Self.makeBrain(recipe: await Self.brainRecipe(store, catalog), host: host, prompt: prompt)
       },
       claudeHook: settings.claudeHook,
       saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } },
@@ -101,7 +104,7 @@ final class Talk {
     self.replies = replies
     voice = settings.voiceChoice.make()
     brain = LaunchingBrain { [host = tools.host] in
-      try await Self.makeBrain(settings: await store.settings, host: host)
+      try await Self.makeBrain(recipe: await Self.brainRecipe(store, catalog), host: host)
     }
     let speaker = SpeakQueue(voice: voice, playback: playback)
     let stop = tools.stop
@@ -317,20 +320,45 @@ final class Talk {
     "The screen \(name) was disconnected, so I've stopped. Plug it back in, or tell me to use the other screens."
   }
 
+  /// What a new brain is made from: the settings, the account's entry for the chosen model (plan 42), and where
+  /// Claude Code's list of models goes.
+  struct BrainRecipe: Sendable {
+    var settings: SosiaSettings
+    var known: PlanModel?
+    var onModels: @Sendable ([PlanModel]) -> Void = { _ in }
+  }
+
+  static func brainRecipe(_ store: SettingsStore, _ catalog: ModelCatalog) -> BrainRecipe {
+    let settings = store.settings
+    return BrainRecipe(
+      settings: settings, known: catalog.entry(for: settings.model, on: settings.brain),
+      onModels: { models in Task { @MainActor in catalog.setClaudeCode(models) } })
+  }
+
+  /// The effort to send: the saved one, or the model's nearest when the account says it doesn't take it; none for
+  /// a model with no effort setting (research model-list.md §1, §2).
+  nonisolated static func effort(settings: SosiaSettings, known: PlanModel?) -> ClaudeCli.Effort? {
+    let saved = ClaudeCli.Effort(rawValue: settings.effort) ?? .low
+    return known.map { $0.effort(nearest: saved) } ?? saved
+  }
+
   /// The brain the settings choose (SPEC §7.1): Claude Code on the Max plan, or the Claude API with the key from
   /// the Keychain. `prompt` is the bundled prompt: the conductor's `system`, a background task's `task`, whose
   /// Claude Code brain gets a folder of its own (plan 30), or a research session's `research`, which has web search
   /// and web fetch and no screen (plan 32).
   nonisolated static func makeBrain(
-    settings: SosiaSettings, host: any ToolHost, prompt: String = "system"
+    recipe: BrainRecipe, host: any ToolHost, prompt: String = "system"
   ) async throws -> any Brain {
+    let settings = recipe.settings
     switch settings.brain {
     case .claudeCode:
-      let configuration = codeConfiguration(settings: settings, tools: host.tools.map(\.name), prompt: prompt)
+      var configuration = codeConfiguration(
+        settings: settings, known: recipe.known, tools: host.tools.map(\.name), prompt: prompt)
+      configuration.onModels = recipe.onModels
       return try await ClaudeCodeBrain.live(configuration: configuration, host: host, prompt: prompt)
     case .claudeAPI:
-      var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fastApplies)
-      if let effort = ClaudeCli.Effort(rawValue: settings.effort) { configuration.effort = effort.rawValue }
+      var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fast)
+      configuration.effort = effort(settings: settings, known: recipe.known)?.rawValue
       // A background task types only with the owner's words, which Sosia's own `type` carries (plan 30).
       if prompt == "task" { configuration.keptTools = ["type"] }
       if prompt == "research" {
@@ -348,11 +376,11 @@ final class Talk {
   /// without the CLI's extra round (plan 33): that is what was measured, and a task or research session that ends
   /// silently may have stopped without reporting.
   nonisolated static func codeConfiguration(
-    settings: SosiaSettings, tools: [String], prompt: String
+    settings: SosiaSettings, known: PlanModel? = nil, tools: [String], prompt: String
   ) -> ClaudeCodeBrain.Configuration {
     var configuration = ClaudeCodeBrain.Configuration()
     configuration.model = settings.model
-    configuration.effort = ClaudeCli.Effort(rawValue: settings.effort) ?? configuration.effort
+    configuration.effort = effort(settings: settings, known: known)
     if prompt == "research" {
       configuration.webTools = true
       configuration.maxTurns = researchTurns

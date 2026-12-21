@@ -31,6 +31,10 @@ The model setting is shared by both paths and must be a full id (`ClaudeCli.isFu
 So the window offers Opus 5.5 (the default) and Sonnet 5.5. Fast mode is sent only with Opus 5.5: `speed:
 "fast"` on another model is an error.
 
+**Changed by plan 42.** The window now offers the account's own models on each path, and the request steps down
+for a model that refuses fast mode, fallbacks, progress updates or the computer toolset (model-list.md). This
+table is how it stood in plan 10.
+
 Effort: low, medium and high. Low is Sosia's default (plan 02, SPEC §9). Higher levels think longer, and
 Sosia is spoken, so `xhigh` and `max` aren't offered.
 

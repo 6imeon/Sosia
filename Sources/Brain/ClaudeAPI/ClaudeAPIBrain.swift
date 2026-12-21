@@ -8,7 +8,8 @@ import os
 public actor ClaudeAPIBrain: Brain {
   public struct Configuration: Sendable {
     public var model: String
-    public var effort: String
+    /// Nil for a model with no effort setting (research model-list.md §2).
+    public var effort: String?
     public var fast: Bool
     public var maxTokens: Int
     /// Model requests in one turn, tool rounds included, before Sosia stops and asks.
@@ -28,7 +29,7 @@ public actor ClaudeAPIBrain: Brain {
     public var webTools = false
 
     public init(
-      model: String = "claude-opus-5-5", effort: String = "low", fast: Bool = false, maxTokens: Int = 16_000,
+      model: String = PlanModel.standard, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
       maxRounds: Int = 25, waitingRounds: Int = 60, waitTools: Set<String> = ["wait_for_user"],
       retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)]
     ) {
@@ -53,9 +54,21 @@ public actor ClaudeAPIBrain: Brain {
   private let system: String
   private let key: KeySource
   private let transport: any MessagesTransport
-  /// Built once, so the tool list is the same bytes on every request and stays cached (research §6).
-  private let tools: [JSONValue]
-  private let toolNames: Set<String>
+  /// What the requests carry for the current fit: built once for each, so they are the same bytes on every request
+  /// and stay cached (research §6).
+  private struct Parts {
+    var tools: [JSONValue]
+    /// Sosia's own tools among them.
+    var toolNames: Set<String>
+    var system: String
+  }
+
+  private var parts: Parts
+  private var toolNames: Set<String> { parts.toolNames }
+  /// How much of the request this model takes (plan 42), stepped down only before its first answer.
+  private var fit: RequestFit
+  /// The model has answered this brain once: a refusal from now on is not about the request's parts.
+  private var answered = false
 
   // Sends, numbered in `send` itself, as on Path A: only the newest runs.
   private struct Sends {
@@ -102,12 +115,31 @@ public actor ClaudeAPIBrain: Brain {
     self.system = systemPrompt
     self.key = key
     self.transport = transport
-    tools = MessagesRequest.tools(
-      host.tools, keeping: configuration.keptTools, computerUse: configuration.computerUse,
-      webTools: configuration.webTools)
-    toolNames = Set(host.tools.map(\.name)).subtracting(
-      MessagesRequest.replaced(keeping: configuration.keptTools, computerUse: configuration.computerUse))
+    fit = RequestFit.start(for: configuration.model)
+    parts = Self.parts(configuration: configuration, host: host, system: systemPrompt, fit: fit)
   }
+
+  /// The tools entry, the names of Sosia's own tools in it, and the system prompt. A plain request has no computer
+  /// toolset, so Sosia's own tools stand in, and the prompt says so.
+  private static func parts(
+    configuration: Configuration, host: any ToolHost, system: String, fit: RequestFit
+  ) -> Parts {
+    let computerUse = configuration.computerUse && !fit.isPlain
+    let tools = MessagesRequest.tools(
+      host.tools, keeping: configuration.keptTools, computerUse: computerUse, webTools: configuration.webTools)
+    let names = Set(host.tools.map(\.name)).subtracting(
+      MessagesRequest.replaced(keeping: configuration.keptTools, computerUse: computerUse))
+    let withoutToolset = configuration.computerUse && fit.isPlain
+    return Parts(tools: tools, toolNames: names, system: withoutToolset ? system + plainNote : system)
+  }
+
+  /// Added to the prompt of a plain request, which has no computer toolset (plan 42).
+  static let plainNote = """
+
+
+    With this model Claude's computer tools are not available. Disregard what is said above about them: use \
+    Sosia's own screenshot, click, type, key and scroll tools, each with its because field.
+    """
 
   /// Path A's prompt with Path B's addition. `prompt` is the bundled prompt's name: the conductor's `system`, a
   /// background task's `task` (plan 30), which has its own addition: its words aren't spoken, and it types with
@@ -307,6 +339,10 @@ public actor ClaudeAPIBrain: Brain {
   /// One model request, retried while nothing has been said (research §8).
   private func respond(sequence: Int) async -> Outcome {
     var retries = 0
+    // A step down holds only if a request at the lower step succeeds here: a failure that wasn't about the request's
+    // parts must not leave the brain on a lesser request.
+    let startFit = fit
+    defer { if !answered, fit != startFit { setFit(startFit) } }
     while true {
       // Read for each request, off this actor: a Keychain prompt would otherwise hold up Stop (research §9).
       let source = self.key
@@ -315,12 +351,13 @@ public actor ClaudeAPIBrain: Brain {
         return .failed(APIWords.noKey)
       }
       guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
+      let sentFit = fit
       let body = Data(
         MessagesRequest.body(
           settings: .init(
-            model: configuration.model, effort: configuration.effort, fast: configuration.fast,
-            maxTokens: configuration.maxTokens),
-          system: system, tools: tools, messages: history.messages
+            model: configuration.model, effort: configuration.effort, fast: configuration.fast && sentFit.sendsSpeed,
+            maxTokens: configuration.maxTokens, plain: sentFit.isPlain),
+          system: parts.system, tools: parts.tools, messages: history.messages
         ).line.utf8)
       var reader = ResponseReader(wordsNeedSpace: wordsNeedSpace)
       var retryAfter: Duration?
@@ -337,6 +374,10 @@ public actor ClaudeAPIBrain: Brain {
           if let event = parser.finish() { try readEvent(event, into: &reader, sequence: sequence) }
           guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
           if reader.finished {
+            if !answered {
+              answered = true
+              RequestFit.record(sentFit, for: configuration.model)
+            }
             let usage = reader.usage
             Self.log.info(
               "response \(reader.stopReason ?? "none", privacy: .public): in \(usage.input) cached \(usage.cacheRead) written \(usage.cacheWrite) out \(usage.output)"
@@ -348,6 +389,15 @@ public actor ClaudeAPIBrain: Brain {
         } else {
           let type = await Self.errorType(reply.lines)
           Self.log.error("HTTP \(reply.status) \(type ?? "unknown", privacy: .public)")
+          // The model may not take one of the request's parts (plan 42): ask again at once with less.
+          // Only for the turn that is still current, and from the step this request went at.
+          if reply.status == 400, type == "invalid_request_error", !answered, isCurrent(sequence),
+            let next = sentFit.next(fast: configuration.fast)
+          {
+            Self.log.info("stepping down to \(String(describing: next), privacy: .public)")
+            if fit == sentFit { setFit(next) }
+            continue
+          }
           guard Self.retryable(status: reply.status) else { return .failed(APIWords.failure(status: reply.status)) }
           retryAfter = reply.retryAfter
           failure = APIWords.failure(status: reply.status)
@@ -374,6 +424,11 @@ public actor ClaudeAPIBrain: Brain {
       try? await Task.sleep(for: wait)
       guard isCurrent(sequence) else { return .failed(APIWords.interrupted) }
     }
+  }
+
+  private func setFit(_ new: RequestFit) {
+    fit = new
+    parts = Self.parts(configuration: configuration, host: host, system: system, fit: new)
   }
 
   private func readEvent(_ event: ServerSentEvent, into reader: inout ResponseReader, sequence: Int) throws {

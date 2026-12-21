@@ -58,6 +58,12 @@ struct ClaudeCliTests {
     #expect(value(after: "--mcp-config") == #"{"mcpServers":{"sosia":{"type":"sdk","name":"sosia"}}}"#)
   }
 
+  @Test func aModelWithNoEffortGetsNoEffortFlag() {
+    let arguments = ClaudeCli.arguments(model: "claude-haiku-4-5-20251001", effort: nil, systemPromptFile: "/p")
+    #expect(!arguments.contains("--effort"))
+    #expect(arguments.contains("claude-haiku-4-5-20251001"))
+  }
+
   /// A research session (plan 32) has web search and web fetch only; every other fence flag stays.
   @Test func researchAddsOnlyTheWebTools() {
     let research = ClaudeCli.arguments(
@@ -211,27 +217,51 @@ struct PlanStateTests {
     #expect(PlanWords.missing.contains("isn't installed"))
   }
 
-  @Test func readsTheModelListFromTheHandshake() {
+  @Test func readsTheModelListFromTheHandshakeByFullID() {
+    // The rows' shape as Claude Code 2.1.286 sends them (research model-list.md §1).
     let rows: [JSONValue] = [
-      ["value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default"],
       [
-        "value": "claude-opus-5-5", "displayName": "Opus 5.5", "description": "Most capable",
+        "value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)",
+        "supportedEffortLevels": ["low"],
+      ],
+      [
+        "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5", "description": "Most capable",
         "supportedEffortLevels": ["low", "medium", "turbo"],
       ],
-      ["value": "claude-sonnet-5-5"],
+      ["value": "claude-fable-5-1", "resolvedModel": "claude-fable-5-1", "displayName": "Fable 5.1"],
+      ["value": "haiku", "resolvedModel": "claude-haiku-4-5-20251001", "displayName": "Haiku 4.5"],
+      ["value": "claude-sonnet-5"],
+      ["value": "sonnet"],
       ["value": "bad value; rm"],
       ["value": "claude-opus-5-5", "displayName": "Duplicate"],
     ]
     #expect(
       PlanModel.fromHandshake(rows) == [
+        // `default` stands for the `opus` row, so it takes that row's label and efforts.
         PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", description: "Most capable", efforts: [.low, .medium]),
-        PlanModel(value: "claude-sonnet-5-5", label: "claude-sonnet-5-5"),
+        PlanModel(value: "claude-fable-5-1", label: "Fable 5.1"),
+        PlanModel(value: "claude-haiku-4-5-20251001", label: "Haiku 4.5"),
+        PlanModel(value: "claude-sonnet-5", label: "claude-sonnet-5"),
       ])
-    // A `default` naming a model no other row has is kept under that model's id.
+    // A `default` naming a model no other row has is kept under that model's id, with its own label.
     #expect(
-      PlanModel.fromHandshake([["value": "default", "resolvedModel": "claude-haiku-5-5"]]).map(\.value) == [
-        "claude-haiku-5-5"
-      ])
+      PlanModel.fromHandshake([["value": "default", "resolvedModel": "claude-haiku-5-5", "displayName": "Default"]])
+        == [PlanModel(value: "claude-haiku-5-5", label: "Default")])
+  }
+
+  @Test func theEffortSentIsTheModelsNearest() {
+    let model = PlanModel(value: "claude-opus-4-6", label: "Opus 4.6", efforts: [.low, .high, .max])
+    #expect(model.effort(nearest: .high) == .high)
+    // Medium is as near low as high: the lower goes.
+    #expect(model.effort(nearest: .medium) == .low)
+    #expect(model.effort(nearest: .xhigh) == .high)
+    #expect(PlanModel(value: "claude-haiku-4-5", label: "Haiku").effort(nearest: .low) == nil)
+  }
+
+  @Test func aModelListSurvivesBeingSaved() throws {
+    let models = [PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", efforts: [.low, .max])]
+    let data = try JSONEncoder().encode(models)
+    #expect(try JSONDecoder().decode([PlanModel].self, from: data) == models)
   }
 }
 

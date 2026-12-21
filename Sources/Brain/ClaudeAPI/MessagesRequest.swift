@@ -6,17 +6,24 @@ enum MessagesRequest {
   struct Settings: Sendable, Equatable {
     /// A full model id, never an alias.
     var model: String
-    /// `low`, `medium`, `high`, `xhigh` or `max`. Opus 5.5's default is `medium`, so it is always sent.
-    var effort: String
+    /// `low`, `medium`, `high`, `xhigh` or `max`. Opus 5.5's default is `medium`, so it is sent whenever the model
+    /// has an effort setting; nil for one without (research model-list.md §2).
+    var effort: String?
     /// `speed: "fast"`: about 2.5 times the output speed, at twice the price. The owner's call.
     var fast: Bool
     var maxTokens: Int
+    /// No `fallbacks` and no progress updates, for a model that refuses them (`RequestFit.plain`).
+    var plain = false
 
-    init(model: String = "claude-opus-5-5", effort: String = "low", fast: Bool = false, maxTokens: Int = 16_000) {
+    init(
+      model: String = PlanModel.standard, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
+      plain: Bool = false
+    ) {
       self.model = model
       self.effort = effort
       self.fast = fast
       self.maxTokens = maxTokens
+      self.plain = plain
     }
   }
 
@@ -70,14 +77,14 @@ enum MessagesRequest {
       "model": .string(settings.model),
       "max_tokens": .number(Double(settings.maxTokens)),
       "stream": true,
-      "thinking": ["type": "adaptive", "display": "updates"],
-      "output_config": ["effort": .string(settings.effort)],
+      "thinking": settings.plain ? ["type": "adaptive"] : ["type": "adaptive", "display": "updates"],
       "system": [["type": "text", "text": .string(system), "cache_control": ["type": "ephemeral"]]],
       "tools": .array(tools),
       "messages": .array(messages),
       "cache_control": ["type": "ephemeral"],
-      "fallbacks": "default",
     ]
+    if let effort = settings.effort { body["output_config"] = ["effort": .string(effort)] }
+    if !settings.plain { body["fallbacks"] = "default" }
     if settings.fast { body["speed"] = "fast" }
     return .object(body)
   }

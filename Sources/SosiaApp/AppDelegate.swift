@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let menuBarOrbPoints: CGFloat = 16
 
   private let settingsStore = SettingsStore()
+  private let modelCatalog = ModelCatalog()
   private let session = Session()
   private let overlay = Overlay()
   private var statusItem: NSStatusItem?
@@ -17,7 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var workingShortcut: KeyCombo?
   private lazy var stopKeys = StopKeys { [weak self] in self?.stop() }
   private lazy var talk = Talk(
-    store: settingsStore, overlay: overlay, transcript: { [weak self] shown in self?.setTranscript(shown) })
+    store: settingsStore, overlay: overlay, catalog: modelCatalog,
+    transcript: { [weak self] shown in self?.setTranscript(shown) })
   private lazy var settingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
     changed: { [weak self] in self?.talk.settingsChanged() },
@@ -26,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
     conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },
-    hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard)
+    hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard, catalog: modelCatalog)
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -38,6 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before the menu bar orb is drawn, so it is drawn in the owner's colour.
     overlay.setOrbColour(settingsStore.settings.orbColour)
     buildStatusItem()
+    // Path B's model list, so the first brain knows the chosen model's efforts (plan 42).
+    if settingsStore.settings.brain == .claudeAPI {
+      let catalog = modelCatalog
+      Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }) }
+    }
     overlay.onStop = { [weak self] in self?.stop() }
     // Dozing (plan 37): a click on the orb wakes Sosia; and once no task keeps the island up, it goes.
     overlay.onWake = { [weak self] in self?.session.wake() }

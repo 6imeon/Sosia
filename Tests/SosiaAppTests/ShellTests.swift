@@ -368,11 +368,24 @@ struct SettingsTests {
     _ defaults: UserDefaults, keys: APIKeyStore = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
     loginItem: FakeLoginItem = FakeLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { _ in .granted },
-    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {}
+    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
+    catalog: ModelCatalog = ModelCatalog(defaults: nil), loadAPIModels: @escaping (Bool) -> Void = { _ in }
   ) -> SettingsModel {
     SettingsModel(
       store: SettingsStore(defaults: defaults), keys: keys, loginItem: loginItem, checkPermission: checkPermission,
-      shortcut: shortcut, changed: changed)
+      shortcut: shortcut, changed: changed, catalog: catalog, loadAPIModels: loadAPIModels)
+  }
+
+  /// Claude Code's list as the CLI gives it, cut short (research model-list.md §1).
+  private func planCatalog() -> ModelCatalog {
+    let catalog = ModelCatalog(defaults: nil)
+    catalog.setClaudeCode([
+      PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", efforts: ClaudeCli.Effort.allCases),
+      PlanModel(value: "claude-fable-5-1", label: "Fable 5.1", efforts: ClaudeCli.Effort.allCases),
+      PlanModel(value: "claude-haiku-4-5-20251001", label: "Haiku 4.5"),
+      PlanModel(value: "claude-opus-4-6", label: "Opus 4.6", efforts: [.low, .high, .max]),
+    ])
+    return catalog
   }
 
   @Test func theSettingsWindowSavesAtOnceAndForgetsTheTypedKey() {
@@ -405,38 +418,191 @@ struct SettingsTests {
   @Test func modelEffortAndVoiceSaveAndOnlyTheBrainOnesAreTold() {
     let defaults = freshDefaults()
     var changes = 0
-    let model = settingsModel(defaults, changed: { changes += 1 })
-    #expect(model.models.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5"])
+    let model = settingsModel(defaults, changed: { changes += 1 }, catalog: planCatalog())
+    #expect(
+      model.models.map(\.id) == ["claude-opus-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001", "claude-opus-4-6"])
+    #expect(model.models.first?.label == "Opus 5.5")
+    #expect(model.modelsNote == nil)
     #expect(model.efforts == ["low", "medium", "high"])
-    #expect(model.fastAvailable)
-    model.model = "claude-sonnet-5-5"
+    model.model = "claude-fable-5-1"
     model.effort = "medium"
-    #expect(!model.fastAvailable)
     model.voice = .apple
     #expect(changes == 2)
     // The same value again is no change: the brain isn't made again for nothing.
-    model.model = "claude-sonnet-5-5"
+    model.model = "claude-fable-5-1"
     model.effort = "medium"
     #expect(changes == 2)
     let saved = SettingsStore(defaults: defaults).settings
-    #expect(saved.model == "claude-sonnet-5-5")
+    #expect(saved.model == "claude-fable-5-1")
     #expect(saved.effort == "medium")
     #expect(saved.voice == "apple")
     #expect(saved.voiceChoice == .apple)
   }
 
-  @Test func aSavedModelOutsideTheListIsStillShown() {
+  @Test func aSavedModelOutsideTheListIsStillShownAndMarked() {
     let defaults = freshDefaults()
     SettingsStore(defaults: defaults).settings.model = "claude-haiku-5-5"
-    #expect(settingsModel(defaults).models.last?.id == "claude-haiku-5-5")
+    let listed = settingsModel(defaults, catalog: planCatalog())
+    #expect(listed.models.last?.id == "claude-haiku-5-5")
+    #expect(listed.models.last?.label == "claude-haiku-5-5 (not offered now)")
+    // Before any list has come, it is just shown, with a note.
+    let unlisted = settingsModel(defaults)
+    #expect(unlisted.models.map(\.label) == ["claude-haiku-5-5"])
+    #expect(unlisted.modelsNote != nil)
   }
 
-  @Test func fastModeIsOnlySentWithOpus() {
+  @Test func theEffortsFollowTheModel() {
+    let defaults = freshDefaults()
+    let model = settingsModel(defaults, catalog: planCatalog())
+    model.model = "claude-opus-4-6"
+    #expect(model.efforts == ["low", "high"])
+    model.model = "claude-haiku-4-5-20251001"
+    #expect(model.efforts.isEmpty)
+    // A model the account doesn't list gets the usual three.
+    model.model = "claude-new-model"
+    #expect(model.efforts == ["low", "medium", "high"])
+    // A model without the saved effort moves it to its nearest, so the window shows what is sent.
+    model.model = "claude-opus-5-5"
+    model.effort = "medium"
+    model.model = "claude-opus-4-6"
+    #expect(model.effort == "low")
+    #expect(SettingsStore(defaults: defaults).settings.effort == "low")
+  }
+
+  @Test func theAPIPathOffersTheKeysModelsAndFetchesThem() throws {
+    let defaults = freshDefaults()
+    let keys = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)")
+    var loads: [Bool] = []
+    let model = settingsModel(defaults, keys: keys, catalog: planCatalog(), loadAPIModels: { loads.append($0) })
+    model.brain = .claudeAPI
+    // No key yet: nothing to fetch with.
+    #expect(loads.isEmpty)
+    #expect(model.modelsNote == "Save a key to see its models.")
+    model.keyField = "test-key"
+    model.saveKey()
+    #expect(loads == [true])
+    model.refresh()
+    #expect(loads == [true, false])
+    #expect(model.modelsNote == "Your key's models are loading.")
+    model.removeKey()
+  }
+
+  @Test func aNewOrRemovedKeyClearsTheOldKeysList() async {
+    let defaults = freshDefaults()
+    let keys = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)")
+    let catalog = ModelCatalog(defaults: nil)
+    await catalog.refreshAPI(key: { "old" }, get: { _, _ in (200, Data(Self.onePage.utf8)) })
+    #expect(!catalog.claudeAPI.isEmpty)
+    let model = settingsModel(defaults, keys: keys, catalog: catalog)
+    model.brain = .claudeAPI
+    model.keyField = "new-key"
+    model.saveKey()
+    #expect(catalog.claudeAPI.isEmpty)
+    await catalog.refreshAPI(key: { "new" }, get: { _, _ in (200, Data(Self.onePage.utf8)) })
+    model.removeKey()
+    #expect(catalog.claudeAPI.isEmpty)
+  }
+
+  @Test func aFailedFetchSaysWhyAndIsTriedAgain() async {
+    let defaults = freshDefaults()
+    let keys = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)")
+    let catalog = ModelCatalog(defaults: nil)
+    let model = settingsModel(defaults, keys: keys, catalog: catalog)
+    model.brain = .claudeAPI
+    model.keyField = "test-key"
+    model.saveKey()
+    await catalog.refreshAPI(key: { "k" }, force: true, get: { _, _ in (401, Data()) })
+    #expect(model.modelsNote == "The API refused the key, so its models can't be listed.")
+    // Within the minute, a normal refresh waits; a forced one goes, and success clears the note.
+    let fetched = Mutex(0)
+    await catalog.refreshAPI(key: { "k" }) { _, _ in
+      fetched.withLock { $0 += 1 }
+      return (200, Data(Self.onePage.utf8))
+    }
+    #expect(fetched.withLock { $0 } == 0)
+    await catalog.refreshAPI(key: { "k" }, force: true, get: { _, _ in (200, Data(Self.onePage.utf8)) })
+    #expect(model.modelsNote == nil)
+    #expect(ModelCatalog.problem(status: 500).contains("500"))
+    model.removeKey()
+  }
+
+  @Test func aForcedFetchAskedForMeanwhileRunsAfter() async {
+    let catalog = ModelCatalog(defaults: nil)
+    let fetches = Mutex(0)
+    let (gate, open) = AsyncStream.makeStream(of: Void.self)
+    let get: ModelList.Get = { _, _ in
+      let count = fetches.withLock { fetches in
+        fetches += 1
+        return fetches
+      }
+      if count == 1 { for await _ in gate { break } }
+      return (200, Data(Self.onePage.utf8))
+    }
+    let first = Task { await catalog.refreshAPI(key: { "k" }, get: get) }
+    while fetches.withLock({ $0 }) == 0 { await Task.yield() }
+    await catalog.refreshAPI(key: { "k" }, force: true, get: get)
+    open.yield()
+    await first.value
+    #expect(fetches.withLock { $0 } == 2)
+  }
+
+  private nonisolated static let onePage =
+    #"{"data":[{"id":"claude-a","display_name":"A","capabilities":{"image_input":{"supported":true},"thinking":{"types":{"adaptive":{"supported":true}}}}}],"has_more":false}"#
+
+  @Test func fastModeIsOfferedOnAnyModel() {
+    let model = settingsModel(freshDefaults(), catalog: planCatalog())
+    model.model = "claude-fable-5-1"
+    model.fast = true
+    // Only a model that refused it gets the note, and none has here.
+    #expect(model.fastNote == nil)
+    #expect(SosiaSettings().fast == false)
+  }
+
+  @Test func theEffortSentFollowsWhatTheAccountSays() {
     var settings = SosiaSettings()
-    settings.fast = true
-    #expect(settings.fastApplies)
-    settings.model = "claude-sonnet-5-5"
-    #expect(!settings.fastApplies)
+    settings.effort = "medium"
+    #expect(Talk.effort(settings: settings, known: nil) == .medium)
+    #expect(Talk.effort(settings: settings, known: PlanModel(value: "claude-x", label: "X")) == nil)
+    #expect(Talk.effort(settings: settings, known: PlanModel(value: "claude-x", label: "X", efforts: [.low])) == .low)
+    #expect(
+      Talk.effort(settings: settings, known: PlanModel(value: "claude-x", label: "X", efforts: [.low, .medium]))
+        == .medium)
+    let none = PlanModel(value: "claude-x", label: "X")
+    #expect(Talk.codeConfiguration(settings: settings, known: none, tools: [], prompt: "system").effort == nil)
+  }
+
+  @Test func theModelListsAreKeptBetweenLaunches() {
+    let defaults = freshDefaults()
+    let models = [PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", efforts: [.low])]
+    ModelCatalog(defaults: defaults).setClaudeCode(models)
+    let again = ModelCatalog(defaults: defaults)
+    #expect(again.claudeCode == models)
+    #expect(again.entry(for: "claude-opus-5-5", on: .claudeCode)?.label == "Opus 5.5")
+    #expect(again.entry(for: "claude-opus-5-5", on: .claudeAPI) == nil)
+    // An empty list never replaces one.
+    again.setClaudeCode([])
+    #expect(again.claudeCode == models)
+  }
+
+  @Test func theAPIListIsFetchedAtMostEveryTenMinutesUnlessForced() async {
+    let catalog = ModelCatalog(defaults: nil)
+    let fetches = Mutex(0)
+    let page =
+      #"{"data":[{"id":"claude-a","display_name":"A","capabilities":{"image_input":{"supported":true},"thinking":{"types":{"adaptive":{"supported":true}}}}}],"has_more":false}"#
+    let get: ModelList.Get = { _, _ in
+      fetches.withLock { $0 += 1 }
+      return (200, Data(page.utf8))
+    }
+    await catalog.refreshAPI(key: { "k" }, get: get)
+    #expect(catalog.claudeAPI.map(\.value) == ["claude-a"])
+    #expect(catalog.claudeAPI.first?.efforts == [])
+    await catalog.refreshAPI(key: { "k" }, get: get)
+    #expect(fetches.withLock { $0 } == 1)
+    await catalog.refreshAPI(key: { "k" }, force: true, get: get)
+    #expect(fetches.withLock { $0 } == 2)
+    // Without a key nothing is fetched.
+    await catalog.refreshAPI(key: { nil }, force: true, get: get)
+    #expect(fetches.withLock { $0 } == 2)
   }
 
   @Test func startAtLoginShowsWhatTheSystemSays() {
@@ -492,7 +658,7 @@ struct SettingsTests {
   @Test func theAPIChoiceMakesThePathBBrain() async throws {
     var settings = SosiaSettings()
     settings.brain = .claudeAPI
-    let brain = try await Talk.makeBrain(settings: settings, host: NoTools())
+    let brain = try await Talk.makeBrain(recipe: Talk.BrainRecipe(settings: settings), host: NoTools())
     #expect(brain is ClaudeAPIBrain)
   }
 

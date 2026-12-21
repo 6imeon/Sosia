@@ -9,7 +9,8 @@ public actor ClaudeCodeBrain: Brain {
   public struct Configuration: Sendable {
     /// A full model id, never an alias (research §1). Checked when the process starts.
     public var model: String
-    public var effort: ClaudeCli.Effort
+    /// Nil for a model with no effort setting (research model-list.md §1).
+    public var effort: ClaudeCli.Effort?
     /// The CLI's limit of model turns in one of Sosia's turns. 60, as the API brain allows a turn that waits for
     /// the user (plan 26): the CLI's limit can't change part way through a turn.
     public var maxTurns: Int
@@ -23,9 +24,11 @@ public actor ClaudeCodeBrain: Brain {
     public var webTools = false
     /// Sosia's tools after which a turn may end without words, so the CLI adds no extra round (plan 33).
     public var terminalTools: [String] = []
+    /// Told the account's models after each `initialize`, so the settings offer them (plan 42).
+    public var onModels: (@Sendable ([PlanModel]) -> Void)?
 
     public init(
-      model: String = "claude-opus-5-5", effort: ClaudeCli.Effort = .low, maxTurns: Int = 60,
+      model: String = PlanModel.standard, effort: ClaudeCli.Effort? = .low, maxTurns: Int = 60,
       startTimeout: Duration = .seconds(20), interruptGrace: Duration = .seconds(1), steerWait: Duration = .seconds(30)
     ) {
       self.model = model
@@ -230,6 +233,7 @@ public actor ClaudeCodeBrain: Brain {
     }
     // The answer also holds an `account` object: it is never read.
     models = PlanModel.fromHandshake(answer["models"]?.array ?? [])
+    if !models.isEmpty { configuration.onModels?(models) }
     ready = true
     Self.log.info("ready")
   }

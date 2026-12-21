@@ -14,7 +14,7 @@ public enum ClaudeCli {
   /// The oldest CLI the measurements and the live gate ran on.
   public static let minimumVersion = "2.1.286"
   /// The levels `claude --effort` accepts.
-  public enum Effort: String, Sendable, CaseIterable {
+  public enum Effort: String, Sendable, CaseIterable, Codable {
     case low, medium, high, xhigh, max
   }
 
@@ -65,8 +65,10 @@ public enum ClaudeCli {
   ///
   /// `webTools` is for a research session (plan 32): its only built-in tools are web search and web fetch, which
   /// `--restricted` leaves on only because `--tools` names them. It has no shell, files or screen.
+  ///
+  /// With no `effort`, no `--effort` is passed: some models have no effort setting (research model-list.md §1).
   public static func arguments(
-    model: String, effort: Effort, systemPromptFile: String, maxTurns: Int = 60, webTools: Bool = false
+    model: String, effort: Effort?, systemPromptFile: String, maxTurns: Int = 60, webTools: Bool = false
   ) -> [String] {
     let builtIn = webTools ? Self.webToolNames.joined(separator: ",") : ""
     let allowed = (webTools ? Self.webToolNames : []) + ["mcp__\(serverName)__*"]
@@ -91,8 +93,7 @@ public enum ClaudeCli {
       "--disable-slash-commands",
       "--no-session-persistence",
       "--max-turns", String(maxTurns),
-      "--effort", effort.rawValue,
-    ]
+    ] + (effort.map { ["--effort", $0.rawValue] } ?? [])
   }
 
   /// A research session's built-in tools (plan 32).

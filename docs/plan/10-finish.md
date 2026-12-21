@@ -1,7 +1,7 @@
 # Plan 10: finish
 
 **Date:** 2026-12-18
-**Status:** done.
+**Status:** done. Changed by plan 42: `ModelChoice` is gone, and the window offers the account's own models.
 **Based on:** `docs/research/finish.md`; SPEC §13 Phase 5.
 
 ## Goal

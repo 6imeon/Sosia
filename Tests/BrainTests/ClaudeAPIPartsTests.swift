@@ -290,6 +290,18 @@ struct MessagesRequestTests {
     #expect(body["speed"] == "fast")
   }
 
+  @Test func aPlainBodyHasNoFallbacksOrProgressUpdates() throws {
+    let body = MessagesRequest.body(settings: .init(plain: true), system: "", tools: [], messages: [])
+    #expect(body["thinking"] == ["type": "adaptive"])
+    #expect(try #require(body.object)["fallbacks"] == nil)
+    #expect(body["output_config"] == ["effort": "low"])
+  }
+
+  @Test func aModelWithNoEffortGetsNoOutputConfig() throws {
+    let body = MessagesRequest.body(settings: .init(effort: nil), system: "", tools: [], messages: [])
+    #expect(try #require(body.object)["output_config"] == nil)
+  }
+
   @Test func pathAToolsAreLeftOutAndTheToolsetComesLast() throws {
     let tools = MessagesRequest.tools(specs)
     #expect(tools.dropLast().map { $0["name"]?.string } == ["ui_snapshot", "ui_act", "open"])

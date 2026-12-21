@@ -1,5 +1,6 @@
 import AXKit
 import AppKit
+import Brain
 import Observation
 import Overlay
 import Safety
@@ -31,14 +32,40 @@ final class SettingsModel {
   private let hookOffer: () -> HookOffer?
   /// Hands a new name or call by name to the talk loop at once (plan 35).
   private let useCalling: (Calling) -> Void
+  /// The account's models on each path (plan 42).
+  private let catalog: ModelCatalog
+  /// Fetches Path B's model list; `true` fetches now, whenever it was last fetched.
+  private let loadAPIModels: (_ force: Bool) -> Void
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
-    didSet { if brain != oldValue { saveBrain { $0.brain = brain } } }
+    didSet {
+      guard brain != oldValue else { return }
+      saveBrain { $0.brain = brain }
+      fetchAPIModels(force: true)
+      fitEffort()
+    }
   }
 
   var model: String {
-    didSet { if model != oldValue { saveBrain { $0.model = model } } }
+    didSet {
+      guard model != oldValue else { return }
+      saveBrain { $0.model = model }
+      fitEffort()
+    }
+  }
+
+  /// A model that doesn't take the saved effort moves it to its nearest, so the window shows what is sent.
+  private func fitEffort() {
+    guard let known = catalog.entry(for: model, on: brain), let saved = ClaudeCli.Effort(rawValue: effort),
+      let nearest = known.effort(nearest: saved), nearest != saved
+    else { return }
+    effort = nearest.rawValue
+  }
+
+  /// Path B's list is fetched only on Path B, with a key.
+  private func fetchAPIModels(force: Bool) {
+    if brain == .claudeAPI, hasKey { loadAPIModels(force) }
   }
 
   var effort: String {
@@ -166,9 +193,12 @@ final class SettingsModel {
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
-    hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil
+    hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil,
+    catalog: ModelCatalog = ModelCatalog(defaults: nil), loadAPIModels: @escaping (Bool) -> Void = { _ in }
   ) {
     self.store = store
+    self.catalog = catalog
+    self.loadAPIModels = loadAPIModels
     self.guides = guides
     self.useConversation = useConversation
     self.keys = keys
@@ -204,19 +234,44 @@ final class SettingsModel {
     refresh()
   }
 
-  /// The models to offer: the two that work on both paths, and the saved one if it is neither.
+  /// The models to offer: the ones the account lists on this path (plan 42), and the saved one if it isn't among
+  /// them, marked so once there is a list.
   var models: [(id: String, label: String)] {
-    var models = ModelChoice.allCases.map { (id: $0.rawValue, label: $0.label) }
-    if !models.contains(where: { $0.id == model }) { models.append((id: model, label: model)) }
+    var models = catalog.models(on: brain).map { (id: $0.value, label: $0.label) }
+    if !models.contains(where: { $0.id == model }) {
+      models.append((id: model, label: models.isEmpty ? model : "\(model) (not offered now)"))
+    }
     return models
   }
 
+  /// Why the model list is short or old: until the account's list has come, or when the key's didn't load.
+  var modelsNote: String? {
+    if brain == .claudeAPI, hasKey, let problem = catalog.apiProblem { return problem }
+    guard catalog.models(on: brain).isEmpty else { return nil }
+    switch brain {
+    case .claudeCode: return "Your plan's models show once Claude Code has started."
+    case .claudeAPI: return hasKey ? "Your key's models are loading." : "Save a key to see its models."
+    }
+  }
+
+  /// The efforts to offer: low, medium and high where the model has them, and the saved one. None for a model the
+  /// account says has no effort setting.
   var efforts: [String] {
-    let offered = SosiaSettings.offeredEfforts
+    var offered = SosiaSettings.offeredEfforts
+    if let known = catalog.entry(for: model, on: brain) {
+      let levels = Set(known.efforts.map(\.rawValue))
+      if levels.isEmpty { return [] }
+      offered = offered.filter(levels.contains)
+    }
     return offered.contains(effort) ? offered : offered + [effort]
   }
 
-  var fastAvailable: Bool { ModelChoice.hasFastMode(model) }
+  /// Said when this model refused fast mode, so Sosia goes at normal speed with it (plan 42).
+  var fastNote: String? {
+    guard fast, RequestFit.dropsFast(model) else { return nil }
+    let label = models.first { $0.id == model }?.label ?? model
+    return "Sosia can't use fast mode with \(label), so it goes at normal speed."
+  }
 
   /// How to wake Sosia, by the shortcut that really works.
   var wakeHint: String {
@@ -249,6 +304,7 @@ final class SettingsModel {
     byName = store.settings.byName
     hookState = hookOffer()?.hook.state
     guideList = guides?.list() ?? []
+    fetchAPIModels(force: false)
   }
 
   private func saveName() {
@@ -331,6 +387,9 @@ final class SettingsModel {
       try keys.save(keyField)
       hasKey = true
       message = "The key is saved in your Keychain."
+      // The last key's list is not this one's.
+      catalog.forgetAPI()
+      fetchAPIModels(force: true)
     } catch {
       message = "The key couldn't be saved in the Keychain (error \(error.status))."
     }
@@ -340,6 +399,7 @@ final class SettingsModel {
     do {
       try keys.remove()
       hasKey = false
+      catalog.forgetAPI()
       message = "The key is removed."
     } catch {
       message = "The key couldn't be removed from the Keychain (error \(error.status))."
@@ -388,8 +448,15 @@ struct SettingsView: View {
         Picker("Model", selection: $model.model) {
           ForEach(model.models, id: \.id) { Text($0.label).tag($0.id) }
         }
-        Picker("Effort", selection: $model.effort) {
-          ForEach(model.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+        if let note = model.modelsNote {
+          Text(note).font(.footnote).foregroundStyle(.secondary)
+        }
+        if model.efforts.isEmpty {
+          LabeledContent("Effort", value: "This model has no effort setting")
+        } else {
+          Picker("Effort", selection: $model.effort) {
+            ForEach(model.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+          }
         }
         Text("Changes apply from the next wake.")
           .font(.footnote)
@@ -409,10 +476,9 @@ struct SettingsView: View {
           Button("Save key") { model.saveKey() }
             .disabled(model.keyField.isEmpty)
         }
-        Toggle("Fast mode: quicker replies at twice the price", isOn: $model.fast)
-          .disabled(!model.fastAvailable)
-        if !model.fastAvailable {
-          Text("Fast mode is only on Opus 5.5.").font(.footnote).foregroundStyle(.secondary)
+        Toggle("Fast mode: quicker replies at twice the price, on models that have it", isOn: $model.fast)
+        if let note = model.fastNote {
+          Text(note).font(.footnote).foregroundStyle(.secondary)
         }
       }
 
@@ -648,6 +714,7 @@ final class SettingsWindow {
   private let calling: (Calling) -> Void
   private let conversationChanged: () -> Void
   private let guides: AppGuides?
+  private let catalog: ModelCatalog
   private var window: NSWindow?
   private var model: SettingsModel?
 
@@ -656,9 +723,10 @@ final class SettingsWindow {
     transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
     conversationChanged: @escaping () -> Void = {}, hookOffer: @escaping () -> HookOffer? = { nil },
-    guides: AppGuides? = nil
+    guides: AppGuides? = nil, catalog: ModelCatalog
   ) {
     self.store = store
+    self.catalog = catalog
     self.calling = calling
     self.conversationChanged = conversationChanged
     self.hookOffer = hookOffer
@@ -688,7 +756,10 @@ final class SettingsWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
       approvals: approvals, calling: calling, conversationChanged: conversationChanged, hookOffer: hookOffer,
-      guides: guides)
+      guides: guides, catalog: catalog,
+      loadAPIModels: { [catalog] force in
+        Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }, force: force) }
+      })
     self.model = model
     let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
     window.title = "Sosia Settings"

@@ -53,7 +53,7 @@ Also present and relevant: `--replay-user-messages`, `--system-prompt-snapshot o
 - **Do not use `--bare`.** It never reads OAuth or the keychain, so it cannot use the plan.
 - **Do not use `--safe-mode`.** It also turns off MCP servers.
 
-**The Haiku alias.** In 2.1.286 the `initialize` model list has `haiku` → `claude-haiku-4-5-20251001` (Haiku 4.5). Haiku 5.5 is not listed. `--model claude-haiku-5-5` still works: the stream reports `claude-haiku-5-5`. But the CLI writes `[claude-code:unrecognized_model]` to stderr, and the process exits 1 at the end. Always pass full model ids, never aliases. The other rows: `default` and `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`. Every row except `haiku` offers efforts low to max.
+**The Haiku alias.** In 2.1.286 the `initialize` model list has `haiku` → `claude-haiku-4-5-20251001` (Haiku 4.5). Haiku 5.5 is not listed. `--model claude-haiku-5-5` still works: the stream reports `claude-haiku-5-5`. But the CLI writes `[claude-code:unrecognized_model]` to stderr, and the process exits 1 at the end. Always pass full model ids, never aliases. The other rows: `default` and `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`. Every row except `haiku` offers efforts low to max. By 2026-12-21 the list had eleven rows, full ids among them, and Opus 4.6 offers low, medium, high and max (no `xhigh`); Sosia offers each under its `resolvedModel` (model-list.md §1, plan 42).
 
 ### 1.2 Versions and the 7-day rule
 
