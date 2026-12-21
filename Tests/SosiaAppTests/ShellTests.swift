@@ -65,6 +65,110 @@ struct KeyComboTests {
     #expect(KeyCombo(keyCode: space, modifiers: UInt32(optionKey | cmdKey)).isAllowedAsHotKey)
     #expect(KeyCombo.controlSpace.isAllowedAsHotKey)
   }
+
+  /// A key Sosia presses matches its own shortcut by key and modifiers (plan 41).
+  @Test func aKeySosiaPressesMatchesItsShortcut() {
+    #expect(KeyCombo(KeyChord("space", [.ctrl])) == .controlSpace)
+    #expect(KeyCombo(KeyChord("escape")) == .escape)
+    #expect(KeyCombo(KeyChord("space")) != .controlSpace)
+    #expect(KeyCombo(KeyChord("space", [.ctrl, .shift])) != .controlSpace)
+    #expect(
+      KeyCombo(KeyChord("tab", [.cmd, .alt]))
+        == KeyCombo(keyCode: UInt32(kVK_Tab), modifiers: UInt32(cmdKey | optionKey)))
+    #expect(KeyCombo(KeyChord("nosuchkey")) == nil)
+  }
+}
+
+/// Sosia's own shortcut is set aside while Sosia presses the same keys, then put back (plan 41). It uses
+/// combinations nobody types (⌃⌥⇧⌘F19, F18) and its own id.
+@Suite(.serialized)
+struct OwnShortcutTests {
+  static let combo = KeyCombo(keyCode: UInt32(kVK_F19), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey))
+  static let other = KeyCombo(keyCode: UInt32(kVK_F18), modifiers: combo.modifiers)
+  static let id: UInt32 = 900
+
+  @Test func aShortcutIsSetAsideAndComesBack() throws {
+    let center = HotKeyCenter.shared
+    try center.register(Self.combo, id: Self.id) {}
+    defer { center.unregister(id: Self.id) }
+    #expect(HotKeyCenter.watch.isOwn(Self.combo))
+    #expect(!HotKeyCenter.watch.isOwn(Self.other))
+    // Another combination leaves it alone.
+    #expect(center.setAside(Self.other).isEmpty)
+    #expect(center.isRegistered(id: Self.id))
+    let ids = center.setAside(Self.combo)
+    #expect(ids == [Self.id])
+    #expect(!center.isRegistered(id: Self.id))
+    // Still Sosia's while aside, so a second press waits too.
+    #expect(HotKeyCenter.watch.isOwn(Self.combo))
+    center.restore(ids)
+    #expect(center.isRegistered(id: Self.id))
+  }
+
+  /// Two presses close together: the shortcut comes back only when both are done.
+  @Test func twoPressesHoldItOffUntilBothAreDone() throws {
+    let center = HotKeyCenter.shared
+    try center.register(Self.combo, id: Self.id) {}
+    defer { center.unregister(id: Self.id) }
+    let first = center.setAside(Self.combo)
+    let second = center.setAside(Self.combo)
+    #expect(second == [Self.id])
+    center.restore(first)
+    #expect(!center.isRegistered(id: Self.id))
+    center.restore(second)
+    #expect(center.isRegistered(id: Self.id))
+  }
+
+  @Test func aShortcutRemovedWhileAsideStaysRemoved() throws {
+    let center = HotKeyCenter.shared
+    try center.register(Self.combo, id: Self.id) {}
+    let ids = center.setAside(Self.combo)
+    center.unregister(id: Self.id)
+    center.restore(ids)
+    #expect(!center.isRegistered(id: Self.id))
+    #expect(!HotKeyCenter.watch.isOwn(Self.combo))
+  }
+
+  /// Changed to another combination while aside: the new one works at once and the old one doesn't come back.
+  /// Set again to the same one: it waits for the press, then comes back with the new action.
+  @Test func aShortcutChangedWhileAsideKeepsTheChange() throws {
+    let center = HotKeyCenter.shared
+    try center.register(Self.combo, id: Self.id) {}
+    defer { center.unregister(id: Self.id) }
+    let ids = center.setAside(Self.combo)
+    try center.register(Self.other, id: Self.id) {}
+    #expect(center.isRegistered(id: Self.id))
+    center.restore(ids)
+    #expect(HotKeyCenter.watch.isOwn(Self.other))
+    #expect(!HotKeyCenter.watch.isOwn(Self.combo))
+
+    let again = center.setAside(Self.other)
+    try center.register(Self.other, id: Self.id) {}
+    #expect(!center.isRegistered(id: Self.id))
+    center.restore(again)
+    #expect(center.isRegistered(id: Self.id))
+  }
+
+  /// The wait ends when the press is seen, or at the cap; a cancelled caller doesn't cut it short.
+  @Test func theWaitEndsOnArrivalOrTheCap() async {
+    let watch = ShortcutWatch()
+    watch.expect(80)
+    let start = ContinuousClock.now
+    Task {
+      try? await Task.sleep(for: .milliseconds(30))
+      watch.saw(80)
+    }
+    await watch.arrival(of: 80, cap: .seconds(2))
+    #expect(ContinuousClock.now - start < .seconds(1))
+
+    watch.expect(81)
+    let capped = ContinuousClock.now
+    let waiting = Task { await watch.arrival(of: 81, cap: .milliseconds(100)) }
+    waiting.cancel()
+    await waiting.value
+    #expect(ContinuousClock.now - capped >= .milliseconds(100))
+    #expect(!watch.isWaiting(for: 81))
+  }
 }
 
 struct SettingsTests {

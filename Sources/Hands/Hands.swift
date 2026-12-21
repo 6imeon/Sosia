@@ -72,9 +72,11 @@ public actor Hands {
 
   public init?(
     ax: AXService, stop: StopController, launcher: AppLauncher = AppLauncher(),
-    pasteboard: any Pasteboard = SystemPasteboard(), usingPointer: @escaping @Sendable (Bool) -> Void = { _ in }
+    pasteboard: any Pasteboard = SystemPasteboard(), usingPointer: @escaping @Sendable (Bool) -> Void = { _ in },
+    shortcuts: OwnShortcuts = .none
   ) {
     guard let synth = EventSynth() else { return nil }
+    synth.shortcuts = shortcuts
     self.ax = ax
     self.synth = synth
     self.stop = stop

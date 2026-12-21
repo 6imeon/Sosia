@@ -156,6 +156,22 @@ Recommend the `NSEvent` monitor. Sosia needs Accessibility for Hands anyway, so 
 
 Note: a listen-only event tap for key events asks for Input Monitoring the first time it is created. Avoid creating one by accident.
 
+### 4.3 When Sosia presses its own shortcut (plan 41, 21 December 2026)
+
+The owner found that Blender uses ⌃Space too (it fills the window with the area under the pointer). When Sosia
+pressed it there, Sosia put itself to sleep and stopped.
+
+| Finding | Detail |
+|---|---|
+| Why | A key registered with `RegisterEventHotKey` goes to the app that registered it, whoever sent it. Sosia's own key events carry its marker, but the hot key callback gets a hot key event, not the key event, so it can't tell. The front app never sees the key. |
+| Any app | Any app's shortcut can be the same as Sosia's wake shortcut, which the owner can change, or Esc when the stop keys fall back to a hot key. |
+| Fix | Before Sosia presses a key that is one of its own shortcuts, it takes that shortcut off, presses the key, and puts it back once the press has reached an app. The key reaches the front app, as a person's press would if Sosia weren't running. |
+| Knowing the press arrived | A press posted at the HID tap is queued for the window server, which checks shortcuts as it works through the queue; a busy window server or a slow event tap can hold it. A fixed wait would be a guess. Sosia's own presses carry its marker, and a global key monitor sees a press once it reaches an app, past the shortcut check. Sosia waits for that, up to 1 s. |
+| Stop | Stop and the owner's input are checked again after the shortcut is set aside, so nothing is pressed after them. A cancelled turn still waits for a press already sent before the shortcut comes back. |
+| Where | Every key Sosia presses: `EventSynth.keys` (the `key` tool, the computer tool's keys, the whiteboards' keys and paste) and the Return and Tab in typed text. Other typed characters carry no key code a shortcut can use. |
+| Other keys | A list of Sosia's shortcuts behind a lock tells them apart without a wait. |
+| Risk | While a shortcut is aside, the owner's own press of it goes to the app. If the shortcut won't register again, the failure is logged and it stays off until Sosia starts again. |
+
 ## 5. The overlay panel
 
 ### 5.1 Panel settings (verified on the proof)

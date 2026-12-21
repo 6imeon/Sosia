@@ -149,7 +149,8 @@ struct ToolKit {
       return SosiaToolHost(
         parts: SosiaToolHost.Parts(
           ax: ax, snapshotter: makeSnapshotter(ax), capture: ScreenCapture(excluded: excluded),
-          hands: Hands(ax: ax, stop: taskStop, usingPointer: usingPointer), broker: broker, log: log,
+          hands: Hands(ax: ax, stop: taskStop, usingPointer: usingPointer, shortcuts: KeyCombo.ownShortcuts),
+          broker: broker, log: log,
           stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
           canWatch: { watcher.isRunning }, screen: taskScreen, pace: pace, replies: replies, approvals: approvals,
           recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence, screenDetails: screenDetails,
@@ -217,7 +218,8 @@ struct ToolKit {
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
-        hands: Hands(ax: ax, stop: stop, usingPointer: usingPointer), broker: broker, log: log, stop: stop,
+        hands: Hands(ax: ax, stop: stop, usingPointer: usingPointer, shortcuts: KeyCombo.ownShortcuts),
+        broker: broker, log: log, stop: stop,
         excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,

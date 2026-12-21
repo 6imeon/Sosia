@@ -16,6 +16,8 @@ public typealias HaltCheck = @Sendable () throws -> Void
 /// Owned by the `Hands` actor: `CGEventSource` is not `Sendable`, so this stays on that actor.
 public final class EventSynth {
   private let source: CGEventSource
+  /// Sosia's own shortcuts, set aside while Sosia presses one of them (plan 41).
+  var shortcuts = OwnShortcuts.none
 
   public init?() {
     guard let source = CGEventSource(stateID: .privateState) else { return nil }
@@ -96,8 +98,8 @@ public final class EventSynth {
     for character in text {
       try check()
       switch character {
-      case "\n", "\r", "\r\n": keyStroke(code: KeyCodes.returnKey, flags: [])
-      case "\t": keyStroke(code: KeyCodes.tab, flags: [])
+      case "\n", "\r", "\r\n": try await press(KeyChord("return"), code: KeyCodes.returnKey, check: check)
+      case "\t": try await press(KeyChord("tab"), code: KeyCodes.tab, check: check)
       default:
         let units = Array(String(character).utf16)
         for down in [true, false] {
@@ -118,8 +120,21 @@ public final class EventSynth {
       guard let code = KeyCodes.code(for: chord.key) else { continue }
       if index > 0 { try await pause(gap) }
       try check()
-      keyStroke(code: code, flags: KeyMap.flags(chord.modifiers))
+      try await press(chord, code: code, check: check)
     }
+  }
+
+  /// One key. If it is one of Sosia's own shortcuts, that shortcut is off until the press has reached the front
+  /// app, so it goes there rather than to Sosia (plan 41). Stop or the user's input since it was set aside means
+  /// no press.
+  private func press(_ chord: KeyChord, code: UInt16, check: HaltCheck) async throws {
+    let token = await shortcuts.setAside(chord)
+    do { try check() } catch {
+      if let token { await shortcuts.restore(token, false) }
+      throw error
+    }
+    keyStroke(code: code, flags: KeyMap.flags(chord.modifiers))
+    if let token { await shortcuts.restore(token, true) }
   }
 
   // MARK: -

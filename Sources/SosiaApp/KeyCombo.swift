@@ -1,7 +1,9 @@
 import Carbon.HIToolbox
+import Hands
+import Safety
 
 /// A key with Carbon modifier flags, as `RegisterEventHotKey` takes them.
-struct KeyCombo: Codable, Equatable, Hashable, Sendable {
+nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
   var keyCode: UInt32
   var modifiers: UInt32
 
@@ -14,6 +16,38 @@ struct KeyCombo: Codable, Equatable, Hashable, Sendable {
   static let controlSpace = KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey))
   /// Esc with no modifiers, the stop key's fallback while awake.
   static let escape = KeyCombo(keyCode: UInt32(kVK_Escape), modifiers: 0)
+
+  /// The combination a key Sosia presses makes, to match against its own shortcuts (plan 41). Fn has no Carbon
+  /// flag and is left out.
+  init?(_ chord: KeyChord) {
+    guard let code = KeyCodes.code(for: chord.key) else { return nil }
+    var flags = 0
+    if chord.modifiers.contains(.cmd) { flags |= cmdKey }
+    if chord.modifiers.contains(.shift) { flags |= shiftKey }
+    if chord.modifiers.contains(.alt) { flags |= optionKey }
+    if chord.modifiers.contains(.ctrl) { flags |= controlKey }
+    self.init(keyCode: UInt32(code), modifiers: UInt32(flags))
+  }
+
+  /// Sosia's own shortcuts, set aside while Sosia presses the same keys (plan 41). A key that isn't one is told
+  /// apart off the main actor, so it goes without a wait.
+  static let ownShortcuts = OwnShortcuts(
+    setAside: { chord in
+      let watch = HotKeyCenter.watch
+      guard let combo = KeyCombo(chord), watch.isOwn(combo) else { return nil }
+      let code = UInt16(combo.keyCode)
+      watch.expect(code)
+      let ids = await MainActor.run { HotKeyCenter.shared.setAside(combo) }
+      guard !ids.isEmpty else {
+        watch.saw(code)
+        return nil
+      }
+      return OwnShortcuts.Token(ids: ids, keyCode: code)
+    },
+    restore: { token, pressed in
+      if pressed { await HotKeyCenter.watch.arrival(of: token.keyCode) }
+      await MainActor.run { HotKeyCenter.shared.restore(token.ids) }
+    })
 
   /// For menus and logs, e.g. "⌃Space".
   var display: String {
