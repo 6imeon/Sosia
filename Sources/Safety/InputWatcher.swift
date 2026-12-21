@@ -35,17 +35,20 @@ public final class InputWatcher: Sendable {
     case move
   }
 
-  /// One input from the user: its kind, where the pointer was (Quartz), and whether a key was Return. Nothing else
-  /// about keys leaves the tap (CLAUDE.md: never log keys).
+  /// One input from the user: its kind, where the pointer was (Quartz), whether a key was Return, and whether it
+  /// was one of Sosia's own shortcuts. Nothing else about keys leaves the tap (CLAUDE.md: never log keys).
   public struct Input: Sendable, Equatable {
     public var kind: Kind
     public var location: CGPoint
     public var isReturn: Bool
+    /// A key that is one of Sosia's shortcuts, such as mute (plan 44): the owner is using Sosia, not the app.
+    public var isShortcut: Bool
 
-    public init(_ kind: Kind, at location: CGPoint = .zero, isReturn: Bool = false) {
+    public init(_ kind: Kind, at location: CGPoint = .zero, isReturn: Bool = false, isShortcut: Bool = false) {
       self.kind = kind
       self.location = location
       self.isReturn = isReturn
+      self.isShortcut = isShortcut
     }
   }
 
@@ -71,10 +74,16 @@ public final class InputWatcher: Sendable {
 
   private let state = Mutex(WatcherState())
   private let onInput: @Sendable (Input) -> Void
+  private let isShortcut: @Sendable (_ keyCode: Int64, _ flags: CGEventFlags) -> Bool
   private static let log = Logger(subsystem: "app.sosia", category: "input")
 
-  /// `onInput` runs on the tap's thread: keep it short.
-  public init(onInput: @escaping @Sendable (Input) -> Void) {
+  /// `onInput` and `isShortcut` run on the tap's thread: keep them short. `isShortcut` tells a key press that is
+  /// one of Sosia's own shortcuts.
+  public init(
+    isShortcut: @escaping @Sendable (_ keyCode: Int64, _ flags: CGEventFlags) -> Bool = { _, _ in false },
+    onInput: @escaping @Sendable (Input) -> Void
+  ) {
+    self.isShortcut = isShortcut
     self.onInput = onInput
   }
 
@@ -173,8 +182,10 @@ public final class InputWatcher: Sendable {
       }
       guard enough else { return }
     }
-    let isReturn = kind == .key && Self.returnKeys.contains(event.getIntegerValueField(.keyboardEventKeycode))
-    onInput(Input(kind, at: event.location, isReturn: isReturn))
+    let code = event.getIntegerValueField(.keyboardEventKeycode)
+    let isReturn = kind == .key && Self.returnKeys.contains(code)
+    let isShortcut = kind == .key && self.isShortcut(code, event.flags)
+    onInput(Input(kind, at: event.location, isReturn: isReturn, isShortcut: isShortcut))
   }
 }
 

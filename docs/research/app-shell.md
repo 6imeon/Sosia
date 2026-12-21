@@ -172,6 +172,20 @@ pressed it there, Sosia put itself to sleep and stopped.
 | Other keys | A list of Sosia's shortcuts behind a lock tells them apart without a wait. |
 | Risk | While a shortcut is aside, the owner's own press of it goes to the app. If the shortcut won't register again, the failure is logged and it stays off until Sosia starts again. |
 
+### 4.4 Mute: ⌃⌥M (plan 44, 21 December 2026)
+
+The owner asked for a shortcut to mute and unmute. Mute already exists as the island's microphone button: muted,
+the listener drops what it has heard and hears nothing more, until it is pressed again or Sosia sleeps.
+
+| Question | Finding |
+|---|---|
+| Route | The same Carbon hot key as wake (§4.1): no permission, works over any app. |
+| Which keys | ⌃⌥M. `com.apple.symbolichotkeys` on this Mac has no shortcut on M. ⌃M is Return in terminals; ⌃⌥Space selects the next input source; ⌘⇧M and ⌘D are mute in call apps, which Sosia must not take. M says mute. |
+| When | Only while awake. Asleep the microphone is off, and dozing has no Mute on the island (plan 37). A hot key is consumed, so registering it only while awake leaves ⌃⌥M to the front app the rest of the time, as the stop keys do with Esc (§4.2). |
+| Sosia pressing it | A registered hot key joins Sosia's own shortcuts, so plan 41 sets it aside when Sosia presses ⌃⌥M in an app (§4.3). |
+| Your input wins | The input watch is a listen-only tap and sees the key, so ⌃⌥M while Sosia acts pauses the step, like any key of the owner's (SPEC §11). That stays. |
+| Taken | If another app registered ⌃⌥M first, registering fails. The failure is logged and Settings says so. |
+
 ## 5. The overlay panel
 
 ### 5.1 Panel settings (verified on the proof)

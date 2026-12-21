@@ -18,6 +18,8 @@ struct OwnerTurnTests {
     #expect(OwnerTurn.effect(of: .init(.click, at: point)) == .end(.clicked(at: point)))
     #expect(OwnerTurn.effect(of: .init(.key, at: point, isReturn: true)) == .end(.pressedReturn))
     #expect(OwnerTurn.effect(of: .init(.key, at: point)) == .typing)
+    // Sosia's own shortcut, such as mute, is not the owner doing the step (plan 44).
+    #expect(OwnerTurn.effect(of: .init(.key, at: point, isShortcut: true)) == .none)
     #expect(OwnerTurn.effect(of: .init(.scroll, at: point)) == .none)
     #expect(OwnerTurn.effect(of: .init(.move, at: point)) == .none)
   }

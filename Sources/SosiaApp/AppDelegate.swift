@@ -3,7 +3,8 @@ import Overlay
 
 /// The menu-bar shell: status item, wake shortcut, stop keys and the overlay.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  private static let wakeHotKeyID: UInt32 = 1
+  private static let wakeHotKeyID = HotKeyCenter.ID.wake
+  private static let muteHotKeyID = HotKeyCenter.ID.mute
   /// The colour orb's size in the menu bar: a little larger than the template disc, as it has no outline.
   private static let menuBarOrbPoints: CGFloat = 16
 
@@ -16,12 +17,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var transcriptItem: NSMenuItem?
   /// The wake shortcut as shown in the menu: nil when it is not registered or the system takes it first.
   private var workingShortcut: KeyCombo?
+  /// The mute shortcut didn't register at the last wake, most likely because another app has it.
+  private var muteShortcutFailed = false
   private lazy var stopKeys = StopKeys { [weak self] in self?.stop() }
   private lazy var talk = Talk(
     store: settingsStore, overlay: overlay, catalog: modelCatalog,
     transcript: { [weak self] shown in self?.setTranscript(shown) })
   private lazy var settingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
+    muteFailed: { [weak self] in self?.muteShortcutFailed ?? false },
     changed: { [weak self] in self?.talk.settingsChanged() },
     transcript: { [weak self] shown in self?.setTranscript(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
@@ -144,6 +148,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  /// While awake only, so the front app has the keys the rest of the time.
+  private func registerMuteShortcut() {
+    do {
+      try HotKeyCenter.shared.register(settingsStore.settings.muteShortcut, id: Self.muteHotKeyID) { [weak self] in
+        guard let self, self.session.state == .awake else { return }
+        self.talk.toggleMute()
+      }
+      setMuteShortcutFailed(false)
+    } catch {
+      Log.keys.error("could not register the mute shortcut: \(String(describing: error), privacy: .public)")
+      setMuteShortcutFailed(true)
+    }
+  }
+
+  private func setMuteShortcutFailed(_ failed: Bool) {
+    guard failed != muteShortcutFailed else { return }
+    muteShortcutFailed = failed
+    settingsWindow.refresh()
+  }
+
   @objc private func toggleFromMenu() {
     toggle()
   }
@@ -206,8 +230,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return
       }
       stopKeys.arm()
+      registerMuteShortcut()
       talk.wake()
     case .asleep:
+      // Asleep or dozing there is nothing to mute: ⌃⌥M goes back to the front app (plan 44).
+      HotKeyCenter.shared.unregister(id: Self.muteHotKeyID)
       // Speech and the brain stop first, at once and without the model (SPEC §11). With background tasks running
       // on, Sosia dozes: the island stays small with them and Stop, and the stop keys stay armed (plan 37).
       if talk.sleep() { overlay.doze() } else { hideIsland() }

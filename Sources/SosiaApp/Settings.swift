@@ -7,6 +7,8 @@ import Speaker
 /// The owner's settings. Defaults live here and only here.
 struct SosiaSettings: Codable, Equatable, Sendable {
   var wakeShortcut: KeyCombo = .controlSpace
+  /// Mutes and unmutes while awake, as the island's Mute does (plan 44).
+  var muteShortcut: KeyCombo = .controlOptionM
   /// Full model id; never an alias (docs/research/claude-code-brain.md §1).
   var model: String = PlanModel.standard
   var effort: String = "low"
@@ -59,7 +61,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour, approvals
+    case wakeShortcut, muteShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour,
+      approvals
     case screenFence, claudeHook, name, byName, remember, quietSleep
   }
 
@@ -68,6 +71,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     let defaults = SosiaSettings()
     wakeShortcut = try container.decodeIfPresent(KeyCombo.self, forKey: .wakeShortcut) ?? defaults.wakeShortcut
+    muteShortcut = try container.decodeIfPresent(KeyCombo.self, forKey: .muteShortcut) ?? defaults.muteShortcut
     model = try container.decodeIfPresent(String.self, forKey: .model) ?? defaults.model
     effort = try container.decodeIfPresent(String.self, forKey: .effort) ?? defaults.effort
     voice = try container.decodeIfPresent(String.self, forKey: .voice) ?? defaults.voice

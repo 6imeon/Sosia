@@ -101,7 +101,10 @@ struct ToolKit {
     let ownerTurn = OwnerTurn()
     // The background tasks pause on the owner's input too, and wait until they have been idle a while (plan 30).
     let pauses = TaskPauses()
-    let watcher = InputWatcher { input in
+    // Sosia's own shortcuts, such as mute (plan 44), still pause a step, but are not the owner doing a guided one.
+    let watch = HotKeyCenter.watch
+    let watcher = InputWatcher(isShortcut: { code, flags in watch.isOwn(KeyCombo(keyCode: code, flags: flags)) }) {
+      input in
       // The idle clock hears every input, even an answer to a question: a task waits until the owner is quiet.
       pauses.idle.input()
       guard !broker.isAnswering else { return }

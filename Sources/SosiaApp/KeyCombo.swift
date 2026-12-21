@@ -16,6 +16,19 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
   static let controlSpace = KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey))
   /// Esc with no modifiers, the stop key's fallback while awake.
   static let escape = KeyCombo(keyCode: UInt32(kVK_Escape), modifiers: 0)
+  /// ⌃⌥M, the mute shortcut's default (plan 44).
+  static let controlOptionM = KeyCombo(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey))
+
+  /// A key press seen by the input watch (plan 44). Only the four modifiers a hot key uses count; Caps Lock, Fn and
+  /// the keypad flag are left out.
+  init(keyCode: Int64, flags: CGEventFlags) {
+    var modifiers = 0
+    if flags.contains(.maskCommand) { modifiers |= cmdKey }
+    if flags.contains(.maskShift) { modifiers |= shiftKey }
+    if flags.contains(.maskAlternate) { modifiers |= optionKey }
+    if flags.contains(.maskControl) { modifiers |= controlKey }
+    self.init(keyCode: UInt32(truncatingIfNeeded: keyCode), modifiers: UInt32(modifiers))
+  }
 
   /// The combination a key Sosia presses makes, to match against its own shortcuts (plan 41). Fn has no Carbon
   /// flag and is left out.
@@ -81,7 +94,16 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
     case kVK_Escape: "Esc"
     case kVK_Return: "Return"
     case kVK_Tab: "Tab"
-    default: "Key \(code)"
+    default: letters[Int(code)].map(String.init) ?? "Key \(code)"
     }
   }
+
+  /// The letter keys by their key code (US layout, as `kVK_ANSI_*` names them).
+  private static let letters: [Int: Character] = [
+    kVK_ANSI_A: "A", kVK_ANSI_B: "B", kVK_ANSI_C: "C", kVK_ANSI_D: "D", kVK_ANSI_E: "E", kVK_ANSI_F: "F",
+    kVK_ANSI_G: "G", kVK_ANSI_H: "H", kVK_ANSI_I: "I", kVK_ANSI_J: "J", kVK_ANSI_K: "K", kVK_ANSI_L: "L",
+    kVK_ANSI_M: "M", kVK_ANSI_N: "N", kVK_ANSI_O: "O", kVK_ANSI_P: "P", kVK_ANSI_Q: "Q", kVK_ANSI_R: "R",
+    kVK_ANSI_S: "S", kVK_ANSI_T: "T", kVK_ANSI_U: "U", kVK_ANSI_V: "V", kVK_ANSI_W: "W", kVK_ANSI_X: "X",
+    kVK_ANSI_Y: "Y", kVK_ANSI_Z: "Z",
+  ]
 }

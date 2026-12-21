@@ -8,6 +8,13 @@ import Safety
 final class HotKeyCenter {
   static let shared = HotKeyCenter()
 
+  /// Each shortcut's id, in one place so two never share one.
+  enum ID {
+    static let wake: UInt32 = 1
+    static let stop: UInt32 = 2
+    static let mute: UInt32 = 3
+  }
+
   enum Failure: Error, Equatable {
     case notAllowed(String)
     case status(OSStatus)

@@ -541,6 +541,8 @@ Shared rules, whichever look:
 - **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching
   for some people).
 - **Stop**: a Stop control always visible while awake; Esc twice within a second stops everything.
+- **Mute (plan 44)**: ⌃⌥M while awake mutes and unmutes, as the island's Mute does. Asleep or dozing, the keys
+  go to the front app.
 - **Confirm**: the question appears next to the thing it's about, with `↩ Send` and `esc Cancel`.
 - **Done**: a command that worked ends with a soft, low knock and no words. Sosia speaks only to answer, to give
   details asked for, to ask for something, or to say what went wrong (`docs/research/quiet-replies.md`).

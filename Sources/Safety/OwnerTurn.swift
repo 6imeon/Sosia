@@ -26,7 +26,8 @@ public final class OwnerTurn: Sendable {
   public static func effect(of input: InputWatcher.Input) -> Effect {
     switch input.kind {
     case .click: .end(.clicked(at: input.location))
-    case .key: input.isReturn ? .end(.pressedReturn) : .typing
+    // Sosia's own shortcut (mute, plan 44) is not the owner doing the step.
+    case .key: input.isReturn ? .end(.pressedReturn) : input.isShortcut ? .none : .typing
     case .scroll, .move: .none
     }
   }

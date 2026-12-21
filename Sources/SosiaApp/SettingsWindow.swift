@@ -18,6 +18,8 @@ final class SettingsModel {
   private let checkPermission: (PermissionKind) -> PermissionState
   /// The wake shortcut that works now; nil when none is registered or the system takes it.
   private let shortcut: () -> KeyCombo?
+  /// Whether the mute shortcut failed to register at the last wake (plan 44).
+  private let muteFailed: () -> Bool
   /// Told after each saved change to the brain's settings, so the next wake makes the brain they choose.
   private let changed: () -> Void
   /// Shows or hides the transcript box and saves the choice.
@@ -187,8 +189,8 @@ final class SettingsModel {
   init(
     store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
-    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
-    transcript showTranscript: @escaping (Bool) -> Void = { _ in },
+    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
+    changed: @escaping () -> Void = {}, transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
@@ -205,6 +207,7 @@ final class SettingsModel {
     self.loginItem = loginItem
     self.checkPermission = checkPermission
     self.shortcut = shortcut
+    self.muteFailed = muteFailed
     self.changed = changed
     self.showTranscript = showTranscript
     self.showColour = showColour
@@ -279,6 +282,16 @@ final class SettingsModel {
       return "Click the waveform in the menu bar and choose Wake to talk to Sosia."
     }
     return "Press \(combo.display) to wake Sosia and talk."
+  }
+
+  /// The Shortcuts section's rows: what each does, and its keys or why it doesn't work.
+  var shortcutRows: [(action: String, keys: String)] {
+    let mute = store.settings.muteShortcut.display
+    return [
+      ("Wake or sleep", shortcut()?.display ?? "Taken by the system: use the menu bar"),
+      ("Mute or unmute, while awake", muteFailed() ? "\(mute) didn't work; another app may use it" : mute),
+      ("Stop", "Esc twice"),
+    ]
   }
 
   /// The welcome is for the first opening only.
@@ -646,6 +659,12 @@ struct SettingsView: View {
           .font(.footnote).foregroundStyle(.secondary)
       }
 
+      Section("Shortcuts") {
+        ForEach(model.shortcutRows, id: \.action) { row in
+          LabeledContent(row.action, value: row.keys)
+        }
+      }
+
       Section("Start") {
         Toggle(
           "Start Sosia at login",
@@ -706,6 +725,7 @@ struct SettingsView: View {
 final class SettingsWindow {
   private let store: SettingsStore
   private let shortcut: () -> KeyCombo?
+  private let muteFailed: () -> Bool
   private let changed: () -> Void
   private let transcript: (Bool) -> Void
   private let colour: (OrbColour) -> Void
@@ -719,8 +739,8 @@ final class SettingsWindow {
   private var model: SettingsModel?
 
   init(
-    store: SettingsStore, shortcut: @escaping () -> KeyCombo?, changed: @escaping () -> Void,
-    transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
+    store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
+    changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
     conversationChanged: @escaping () -> Void = {}, hookOffer: @escaping () -> HookOffer? = { nil },
     guides: AppGuides? = nil, catalog: ModelCatalog
@@ -732,6 +752,7 @@ final class SettingsWindow {
     self.hookOffer = hookOffer
     self.guides = guides
     self.shortcut = shortcut
+    self.muteFailed = muteFailed
     self.changed = changed
     self.transcript = transcript
     self.colour = colour
@@ -754,8 +775,9 @@ final class SettingsWindow {
 
   private func make() -> NSWindow {
     let model = SettingsModel(
-      store: store, shortcut: shortcut, changed: changed, transcript: transcript, colour: colour,
-      approvals: approvals, calling: calling, conversationChanged: conversationChanged, hookOffer: hookOffer,
+      store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
+      colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
+      hookOffer: hookOffer,
       guides: guides, catalog: catalog,
       loadAPIModels: { [catalog] force in
         Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }, force: force) }

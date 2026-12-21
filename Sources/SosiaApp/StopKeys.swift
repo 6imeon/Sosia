@@ -29,7 +29,7 @@ struct DoubleTapDetector: Sendable {
 /// keys through `NSEvent` monitors and leaves Esc to the front app; without it, it falls back to a Carbon hot key
 /// on Esc, which takes Esc from the front app while awake (docs/research/app-shell.md §4.2).
 final class StopKeys {
-  private static let hotKeyID: UInt32 = 2
+  private static let hotKeyID = HotKeyCenter.ID.stop
   private var detector = DoubleTapDetector()
   private var monitors: [Any] = []
   private var usingHotKey = false

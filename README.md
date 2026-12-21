@@ -81,7 +81,7 @@ Sosia is one Swift process:
 | `Hands` | Accessibility actions and synthetic input |
 | `Safety` | Risk rules, the confirm gate, Stop, input priority and the action log |
 | `Overlay` | The island at the top of the screen, the edge light, the ghost pointer and the confirm row |
-| `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake shortcut, permissions, settings, and the API key in the Keychain |
+| `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake and mute shortcuts, permissions, settings, and the API key in the Keychain |
 
 Each module is its own SwiftPM target, so each can be built and tested alone. Dependencies run one way.
 
@@ -220,7 +220,7 @@ Open Settings from the menu-bar icon.
 
 1. Press **⌃Space** and speak, for example "What's on my screen?" or "Open Notes and start a new note".
 2. Interrupt any time by talking.
-3. Press **Esc twice** to stop.
+3. Press **Esc twice** to stop. Press **⌃⌥M** to mute the microphone, and again to unmute.
 4. When it asks to confirm, press **Return** to go ahead or **Esc** to cancel.
 5. Say "show the transcription" to see captions of what is said, or use **Show Transcript** in the menu.
 6. For long work in another app, ask for it as a background task. Sosia tells you when it's done.

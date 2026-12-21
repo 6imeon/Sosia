@@ -45,12 +45,24 @@ struct KeyComboTests {
   @Test func displaysControlSpace() {
     #expect(KeyCombo.controlSpace.display == "⌃Space")
     #expect(KeyCombo.escape.display == "Esc")
+    #expect(KeyCombo.controlOptionM.display == "⌃⌥M")
+    #expect(KeyCombo.controlOptionM.isAllowedAsHotKey)
   }
 
   @Test func namesOtherKeys() {
     #expect(KeyCombo(keyCode: UInt32(kVK_Return), modifiers: UInt32(cmdKey)).display == "⌘Return")
     #expect(KeyCombo(keyCode: UInt32(kVK_Tab), modifiers: UInt32(optionKey | shiftKey)).display == "⌥⇧Tab")
-    #expect(KeyCombo(keyCode: 0, modifiers: 0).display == "Key 0")
+    #expect(KeyCombo(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(cmdKey)).display == "⌘A")
+    #expect(KeyCombo(keyCode: UInt32(kVK_ANSI_Z), modifiers: 0).display == "Z")
+    #expect(KeyCombo(keyCode: UInt32(kVK_F1), modifiers: 0).display == "Key \(kVK_F1)")
+  }
+
+  @Test func readsAKeyPressAsTheInputWatchSeesIt() {
+    // Caps Lock and the keypad flag don't stop ⌃⌥M matching (plan 44).
+    let flags: CGEventFlags = [.maskControl, .maskAlternate, .maskAlphaShift, .maskNumericPad]
+    #expect(KeyCombo(keyCode: Int64(kVK_ANSI_M), flags: flags) == .controlOptionM)
+    #expect(KeyCombo(keyCode: Int64(kVK_ANSI_M), flags: [.maskControl]) != .controlOptionM)
+    #expect(KeyCombo(keyCode: Int64(kVK_Space), flags: [.maskCommand, .maskShift]).display == "⇧⌘Space")
   }
 
   @Test func convertsModifiersToCocoaFlags() {
@@ -183,6 +195,7 @@ struct SettingsTests {
   @Test func defaultsMatchTheSpec() {
     let settings = SettingsStore(defaults: freshDefaults()).settings
     #expect(settings.wakeShortcut == .controlSpace)
+    #expect(settings.muteShortcut == .controlOptionM)
     #expect(settings.model == "claude-opus-5-5")
     #expect(settings.effort == "low")
   }
@@ -202,6 +215,8 @@ struct SettingsTests {
     let settings = SettingsStore(defaults: defaults).settings
     #expect(settings.effort == "high")
     #expect(settings.wakeShortcut == .controlSpace)
+    // Nor, before plan 44, `muteShortcut`: ⌃⌥M.
+    #expect(settings.muteShortcut == .controlOptionM)
     #expect(settings.model == "claude-opus-5-5")
     // Settings saved before plan 10 have no `welcomed`: the welcome is still due.
     #expect(!settings.welcomed)
@@ -368,12 +383,13 @@ struct SettingsTests {
     _ defaults: UserDefaults, keys: APIKeyStore = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
     loginItem: FakeLoginItem = FakeLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { _ in .granted },
-    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, changed: @escaping () -> Void = {},
+    shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
+    changed: @escaping () -> Void = {},
     catalog: ModelCatalog = ModelCatalog(defaults: nil), loadAPIModels: @escaping (Bool) -> Void = { _ in }
   ) -> SettingsModel {
     SettingsModel(
       store: SettingsStore(defaults: defaults), keys: keys, loginItem: loginItem, checkPermission: checkPermission,
-      shortcut: shortcut, changed: changed, catalog: catalog, loadAPIModels: loadAPIModels)
+      shortcut: shortcut, muteFailed: muteFailed, changed: changed, catalog: catalog, loadAPIModels: loadAPIModels)
   }
 
   /// Claude Code's list as the CLI gives it, cut short (research model-list.md §1).
@@ -648,6 +664,15 @@ struct SettingsTests {
     first.hideWelcome()
     #expect(!first.welcome)
     #expect(!settingsModel(defaults).welcome)
+  }
+
+  @Test func theShortcutsSectionListsEachShortcutOrWhyItDoesNotWork() {
+    let rows = settingsModel(freshDefaults()).shortcutRows
+    #expect(rows.map(\.action) == ["Wake or sleep", "Mute or unmute, while awake", "Stop"])
+    #expect(rows.map(\.keys) == ["⌃Space", "⌃⌥M", "Esc twice"])
+    let taken = settingsModel(freshDefaults(), shortcut: { nil }, muteFailed: { true }).shortcutRows
+    #expect(taken[0].keys.contains("menu bar"))
+    #expect(taken[1].keys == "⌃⌥M didn't work; another app may use it")
   }
 
   @Test func theWakeHintNamesTheShortcutThatWorks() {
