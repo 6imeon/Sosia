@@ -556,6 +556,22 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
     #expect(Whiteboards.driver(for: Whiteboards.window(in: board))?.name == "Excalidraw")
   }
 
+  /// A field on the page holding a whiteboard's address is page text; only the address bar above it counts.
+  @Test func aFieldOnThePageIsNotTheAddressBar() {
+    let page = UINode(id: ElementID(1), axRole: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1200, height: 800))
+    let onPage = UINode(
+      id: ElementID(2), axRole: "AXTextField", value: "excalidraw.com",
+      frame: CGRect(x: 40, y: 300, width: 300, height: 30))
+    let noFrame = UINode(id: ElementID(3), axRole: "AXTextField", value: "excalidraw.com")
+    #expect(
+      Whiteboards.driver(for: Whiteboards.window(in: snapshot("com.google.Chrome", [page, onPage, noFrame]))) == nil)
+    let bar = UINode(
+      id: ElementID(4), axRole: "AXTextField", value: "excalidraw.com",
+      frame: CGRect(x: 100, y: 50, width: 800, height: 30))
+    #expect(
+      Whiteboards.driver(for: Whiteboards.window(in: snapshot("com.google.Chrome", [page, bar])))?.name == "Excalidraw")
+  }
+
   @Test func theCanvasIsThePageElseTheWindowLessTheAppsPanels() {
     let window = CGRect(x: 0, y: 30, width: 1512, height: 952)
     let page = CGRect(x: 0, y: 110, width: 1512, height: 872)

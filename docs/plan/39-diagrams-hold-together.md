@@ -143,8 +143,35 @@ undo everything. Arrows it then dragged by hand worked.
 | --- | --- | --- |
 | Drawing stopped before an arrow | The window server lists the pointer as a window of its own, above every other, with no app. Each box is pasted at the pointer, so the pointer rests in the box the next arrow starts or ends in, and the "is this point still on the whiteboard" check saw the pointer's window there. A drag by hand is checked through accessibility instead, so it worked | `WindowOwner` skips windows in the pointer's layer. The filter is a pure function, tested |
 | The model offered to undo it all | The error said only that drawing stopped | The error now lists what is on the board and says to call again with only what isn't listed |
-| Every drag in Chrome asked to confirm tonight | Earlier today drags in Chrome went through. The drag rule asks when a risky word is in the labels at either end, so Chrome reported one around tonight's canvas; which one can't be read from the log | Not changed here. With the arrows fixed, the model doesn't need drags in Excalidraw |
+| Every click and drag on the canvas asked to confirm | The click and drag rules ask when a risky word is in the labels at either end. A browser names a canvas after the page around it, not what is drawn, so a word there ("share", "tip") made moving a box wait for Return | A plain left click at a point, or a plain drag with both ends, on a whiteboard's drawing reads only the element's own label and identifier for risky words, not the names inherited from the page. The drawing is the drawable part of the canvas the latest look saw, in the app's own window there, and not a control (button, menu item, link). A reason from the screen, excluded apps and secrets work as before |
 
 - [x] The pointer's window is not a window over the canvas (`thePointerIsNotAWindowOverTheCanvas`).
 - [x] A stopped drawing says what landed and how to finish (`aStoppedDrawingSaysWhatLandedAndHowToFinish`).
+- [x] Clicks and drags on a whiteboard's drawing go ahead; both ends must be on it
+      (`clicksAndDragsOnAWhiteboardsDrawingGoAhead`).
+- [x] Only the address bar names the whiteboard: a field on the page holding its address doesn't
+      (`aFieldOnThePageIsNotTheAddressBar`).
 - [ ] Hand test 1 again: the US government diagram, with its arrows, in one call.
+- [ ] Hand test: ask Sosia to move a box and bend an arrow in Excalidraw; nothing asks to confirm.
+
+### Code review of the canvas rule — 21 December 2026
+
+#### Fixes
+
+- [x] [Correctness] A click by id reads the element alone, not the control around it, so a button's label inside
+      the drawing counted as the drawing. Only clicks at a point count now.
+- [x] [Correctness] Any text field in the snapshot named the whiteboard, so a page field holding "excalidraw.com"
+      made the page count. Only fields outside the page, as the address bar is, count now; this also tightens
+      which app the diagram tool draws in.
+- [x] [Correctness] A stale look (another tab at the same place) could let a plain text "Buy now" through. The
+      element's own label is still read for risky words; only the page's inherited names are dropped.
+- [x] [Correctness] ⌘-click and right-click could open a link or a menu. Only plain left clicks (one or two) and
+      plain drags count.
+
+#### Not fixing
+
+- [Correctness] Excalidraw draws an element's link icon on the canvas, so a plain click on it opens the link
+  without asking. It went through before this change too, as the canvas has no risky name. Sosia doesn't add
+  links to boxes.
+- [Correctness] draw.io's own menus may show as plain text over the canvas. Their risky items ("Publish",
+  "Share", "Delete") are the item's own label, which is still read.

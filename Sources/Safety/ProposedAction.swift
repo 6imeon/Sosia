@@ -67,11 +67,14 @@ public struct TargetFacts: Sendable, Equatable {
   public var isOwnApp: Bool
   /// The label of the focused window's default button, which Return presses.
   public var defaultButtonLabel: String?
+  /// The point is on the drawing of a whiteboard Sosia knows (Excalidraw, draw.io), not on one of its controls: a
+  /// click or drag there only draws, and ⌘Z takes it back.
+  public var onWhiteboardCanvas: Bool
 
   public init(
     bundleID: String? = nil, appName: String? = nil, role: String? = nil, subrole: String? = nil,
     label: String? = nil, identifier: String? = nil, extraLabels: [String] = [], isSecure: Bool = false,
-    isOwnApp: Bool = false, defaultButtonLabel: String? = nil
+    isOwnApp: Bool = false, defaultButtonLabel: String? = nil, onWhiteboardCanvas: Bool = false
   ) {
     self.bundleID = bundleID
     self.appName = appName
@@ -83,6 +86,7 @@ public struct TargetFacts: Sendable, Equatable {
     self.isSecure = isSecure
     self.isOwnApp = isOwnApp
     self.defaultButtonLabel = defaultButtonLabel
+    self.onWhiteboardCanvas = onWhiteboardCanvas
   }
 
   var isTextEntry: Bool {

@@ -241,6 +241,30 @@ struct RiskRulesTests {
     #expect(verdict(.drag(to: vault), file) == "block")
   }
 
+  /// A browser names a canvas after the page around it, so a risky word there is not what a click on the drawing
+  /// does (plan 39's owner test). Moving a box or an arrow goes ahead; ⌘Z takes it back.
+  @Test func clicksAndDragsOnAWhiteboardsDrawingGoAhead() {
+    let page = TargetFacts(
+      bundleID: "com.google.Chrome", appName: "Google Chrome", role: "AXGroup", extraLabels: ["Share", "Tip"])
+    var drawing = page
+    drawing.onWhiteboardCanvas = true
+    #expect(verdict(.click(count: 1, button: "left"), page) == "confirm")
+    #expect(verdict(.click(count: 1, button: "left"), drawing) == "allow")
+    #expect(verdict(.drag(to: drawing), drawing) == "allow")
+    // Both ends must be on the drawing.
+    #expect(verdict(.drag(to: page), drawing) == "confirm")
+    #expect(verdict(.drag(to: drawing), page) == "confirm")
+    // A reason from the screen still asks, and an excluded app still blocks.
+    #expect(verdict(.click(count: 1, button: "left"), drawing, because: .screen) == "confirm")
+    let excluded = SafetyContext(excluded: ["com.google.Chrome"])
+    #expect(verdict(.click(count: 1, button: "left"), drawing, context: excluded) == "block")
+    // The element's own label is still read: a control drawn as plain text on the page still asks.
+    var post = drawing
+    post.label = "Post"
+    #expect(verdict(.click(count: 1, button: "left"), post) == "confirm")
+    #expect(verdict(.drag(to: post), drawing) == "confirm")
+  }
+
   @Test func riskyMenuItemsConfirm() {
     #expect(verdict(.menu(path: ["File", "Delete"]), button("")) == "confirm")
     #expect(verdict(.menu(path: ["Message", "Send Again"]), button("")) == "confirm")

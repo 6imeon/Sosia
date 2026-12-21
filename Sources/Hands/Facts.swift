@@ -78,6 +78,12 @@ enum AXFacts {
   }
 }
 
+extension Hands {
+  /// Roles a click sets off, such as buttons, links and menu items. A click on anything else is checked against
+  /// the nearest of these above it.
+  public static var controlRoles: Set<String> { AXFacts.actionable }
+}
+
 /// Which app's window is on top at a point, from the window server: what a click there would really land on.
 public enum WindowOwner {
   /// The layer the window server draws the pointer in. The pointer is a window of its own there, above every

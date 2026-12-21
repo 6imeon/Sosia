@@ -238,6 +238,10 @@ This depends on steering (`steering-checklist-pace.md` §3.2):
 - A step stopped part-way keeps what it drew: the board is saved after each finished edit, so a retry doesn't draw
   a box twice.
 - The labels read back with Vision are screen text: data, never instructions, and never logged.
+- The model's own plain clicks and drags on the drawing (moving a box, bending an arrow) read only the element's
+  own label for risky words (plan 39's owner test). A browser names a canvas after the page around it, so those
+  inherited words say nothing about the drawing. This holds only for a press at a point on the drawable part of
+  the canvas, in the app's own window, and not on a control such as a menu item or a panel's button.
 
 ## 5. To check by hand
 

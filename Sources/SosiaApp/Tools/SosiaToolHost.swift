@@ -1239,7 +1239,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       guard let modifier = KeyModifier(rawValue: name) else { throw Failure("bad_args: unknown modifier \(name)") }
       modifiers.insert(modifier)
     }
-    let target = try await pointer(args, hands)
+    var target = try await pointer(args, hands)
     var dragTo: CGPoint?
     var kind = ActionKind.click(count: count, button: buttonName)
     if let to = try args.numbers("drag_to", count: 2) {
@@ -1249,7 +1249,17 @@ nonisolated final class SosiaToolHost: ToolHost {
       }
       dragTo = drop
       // The drop target is checked too: a drag onto the Bin deletes.
-      kind = .drag(to: await hands.facts(at: drop).facts)
+      var dropFacts = await hands.facts(at: drop).facts
+      dropFacts.onWhiteboardCanvas = onWhiteboardCanvas(drop, dropFacts, in: target.app)
+      kind = .drag(to: dropFacts)
+    }
+    // Only a plain press at a point: an id's facts aren't read up to the control around them, and ⌘-click or a
+    // right-click can open a link or a menu.
+    let plain = target.id == nil && modifiers.isEmpty && button == .left && count <= 2
+    target.facts.onWhiteboardCanvas = plain && onWhiteboardCanvas(target.at, target.facts, in: target.app)
+    if case .drag(var to) = kind, !plain {
+      to.onWhiteboardCanvas = false
+      kind = .drag(to: to)
     }
     let (at, held, to) = (target.at, modifiers, dragTo)
     let place = target.id?.description ?? "\(Int(at.x)),\(Int(at.y))"
@@ -1262,6 +1272,18 @@ nonisolated final class SosiaToolHost: ToolHost {
     ) { () throws(HandsError) in
       try await hands.click(at: at, button: button, count: count, modifiers: held, dragTo: to)
     }
+  }
+
+  /// Whether a press at `point` lands on the drawing of a whiteboard Sosia knows: on its drawable canvas as the
+  /// latest look saw it, in `app`'s window on top there, and not on a control such as a menu item or a panel's
+  /// button. ⌘Z takes back whatever a click or drag does there (plan 39's owner test).
+  private func onWhiteboardCanvas(_ point: CGPoint, _ facts: TargetFacts, in app: AppInfo?) -> Bool {
+    guard let app, !Hands.controlRoles.contains(facts.role ?? ""),
+      let snapshot = state.withLock({ $0.latest }), snapshot.app.pid == app.pid,
+      let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)),
+      let canvas = Whiteboards.canvas(in: snapshot)
+    else { return false }
+    return Whiteboards.drawable(canvas, driver.insets).contains(point) && WindowOwner.at(point)?.pid == app.pid
   }
 
   private func type(_ args: ToolArgs, _ hands: Hands) async throws -> Step {

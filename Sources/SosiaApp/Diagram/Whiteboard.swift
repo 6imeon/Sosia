@@ -77,11 +77,17 @@ nonisolated enum Whiteboards {
   /// draw.io's desktop app.
   static let drawioApp = "com.jgraph.drawio.desktop"
 
-  /// The window in front as a snapshot shows it.
+  /// The window in front as a snapshot shows it. Only text fields outside the page count, as a browser's address
+  /// bar is: a field on the page holding "excalidraw.com" is page text.
   static func window(in snapshot: UISnapshot) -> WhiteboardWindow {
-    WhiteboardWindow(
-      bundleID: snapshot.app.bundleID,
-      hosts: snapshot.nodes.filter { $0.axRole == "AXTextField" }.compactMap { host(of: $0.value) })
+    let page = snapshot.nodes.first { $0.axRole == "AXWebArea" }?.frame
+    let fields = snapshot.nodes.filter { node in
+      guard node.axRole == "AXTextField" else { return false }
+      guard let page else { return true }
+      guard let frame = node.frame else { return false }
+      return !page.intersects(frame)
+    }
+    return WhiteboardWindow(bundleID: snapshot.app.bundleID, hosts: fields.compactMap { host(of: $0.value) })
   }
 
   /// The host of a text field that holds only a web address, as an address bar does ("excalidraw.com",

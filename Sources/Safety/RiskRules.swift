@@ -82,6 +82,17 @@ public enum RiskRules {
       }
       return .allow
     }
+    // On a whiteboard's drawing a click or drag only draws, as a diagram step does, and ⌘Z takes it back. The names
+    // it inherits from the page around it say nothing about the drawing, so only its own are read for risky words.
+    if onWhiteboardCanvas(action) {
+      var own = [target.label, target.identifier]
+      if case .drag(let to) = action.kind { own += [to.label, to.identifier] }
+      let found = riskyWords(in: own.compactMap { $0 })
+      if let word = found.first, asks(about: found, context) {
+        return .confirm(summary: summary, button: button(action), reason: "\(word) can't be undone")
+      }
+      return .allow
+    }
     if action.kind.activates, let word = riskyWord(in: target), asks(about: riskyWords(in: target.names), context) {
       return .confirm(summary: summary, button: buttonTitle(target, word), reason: "\(word) can't be undone")
     }
@@ -137,6 +148,15 @@ public enum RiskRules {
       break
     }
     return .allow
+  }
+
+  /// A click, or a drag that starts and ends, on a whiteboard's drawing.
+  static func onWhiteboardCanvas(_ action: ProposedAction) -> Bool {
+    switch action.kind {
+    case .click: action.target.onWhiteboardCanvas
+    case .drag(let to): action.target.onWhiteboardCanvas && to.onWhiteboardCanvas
+    default: false
+    }
   }
 
   // MARK: - Another app's AI (plan 30)
