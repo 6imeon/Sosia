@@ -351,8 +351,9 @@ public enum RiskRules {
       return .confirm(summary: summary, button: "Open", reason: "the address isn't a plain web address")
     }
     if scheme == "file" {
+      // It asks rather than refuses (plan 40): installing always waits for the owner's Return or click.
       if RiskTables.runnableExtensions.contains(url.pathExtension.lowercased()) {
-        return .block(reason: "Opening that file would run or install something. Hand this step to the user.")
+        return .confirm(summary: summary, button: "Open", reason: "opening it would run or install something")
       }
       return .confirm(summary: summary, button: "Open", reason: "it opens a file")
     }

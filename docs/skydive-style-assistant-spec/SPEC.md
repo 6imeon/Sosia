@@ -386,7 +386,7 @@ Claude Console.
 | `task(action: start, tell, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board. Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30) |
 | `research(action: start or sources, app, question?)` | Starts a quiet research session about an app, shown as a task card, one at a time. It searches and reads the web only, then saves a guide; `sources` lists the guide's pages so Sosia can open them on another screen when asked (plan 32) |
 | `save_guide(text, sources)` | A research session's own tool: saves the app's guide, up to 12,000 characters, with up to 10 web addresses (plan 32) |
-| `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` carries `owner_words`, the owner's words that back the text (plan 30) |
+| `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` takes `owner_words`, the owner's words that back the text (plan 30); without them Sosia asks the owner first, showing the text's first line (plan 40) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
@@ -587,9 +587,11 @@ This thing can click anything you can. Treat that as the main design problem, no
   Foreground first (plan 34): a step that brings a task's app forward also waits until 10 s after the conductor's
   last turn, and until no other task has had a turn in the app in front for 10 s. A task looks without the hands
   and without switching: its pictures show only the looked-at app's windows, where they are. A
-  question is asked only by the session holding the hands. A task types into the other app only text built on
-  the owner's own words, quoting them, and as a key presses only y, n or a digit, once; it asks on its card about
-  anything else. A permission prompt from another app's AI is an approval: it asks for Return unless the owner
+  question is asked only by the session holding the hands. A task's text built on
+  the owner's own words, quoting them, goes ahead; other text, such as a script it writes, asks the owner first
+  with Return or a click, showing its first line, whatever their settings (plan 40). As a key it presses y, n or
+  a digit, once; other character keys ask first. It asks on its card about questions the owner's words don't
+  settle. A permission prompt from another app's AI is an approval: it asks for Return unless the owner
   let that kind through, and in a terminal the terminal kind must agree too. A button that always asks (Allow,
   Subscribe, Checkout, Uninstall, Restart) still asks, and a prompt that names a delete, an install, a download,
   the network, money, restarting, a password, a key or a token, or `sudo` always asks. Esc twice and Stop end

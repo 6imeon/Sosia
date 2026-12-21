@@ -447,7 +447,8 @@ deterministic rules below, and the model's own `ask_confirm`. Either one stops t
   typed text containing an address, URL, phone number or amount, if that string appears in the latest snapshot
   or page text and **not** in the user's words this conversation, confirm. The model can't talk past this one.
 - **Opening**: URLs with schemes other than `https`, `http` and `mailto` confirm; `file:` URLs pointing at
-  apps, scripts or installers (`.app`, `.pkg`, `.command`, `.sh`, `.dmg`) block.
+  apps, scripts or installers (`.app`, `.pkg`, `.command`, `.sh`, `.dmg`) block. (Plan 40 changed this: they
+  ask, whatever the settings, rather than block.)
 
 **Allow** everything else. `scroll`, `point`, `highlight`, `clear_marks`, `ui_snapshot` and `screenshot`
 never confirm.

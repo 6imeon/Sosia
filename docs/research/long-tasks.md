@@ -198,3 +198,34 @@ Plan 28 stands alone, so it goes first.
 - Report of a missing `notification_type`: https://claudeissues.com/issue/11964-bug-notification-hook-events-missing-notification-type-field
 - Apple, WWDC22 "Meet ScreenCaptureKit": https://developer.apple.com/videos/play/wwdc2022/10155/
 - Image-Line, FL Studio and screen readers: https://support.image-line.com/knowledgebase/base.php?ans=606
+
+## Asking rather than refusing (plan 40, 21 December 2026)
+
+The owner's test in Blender: a task built a model by typing a script, then a follow-up ("make it RAF grey")
+started a second task that refused to type its script. It asked the owner to paste or say the script word for
+word.
+
+| Finding | Detail |
+|---|---|
+| Why the first task worked | `checkOwnerWords` only needs a quote of the owner's words somewhere in the typed text. A script can carry one in a comment or an object name, so it passed. |
+| Why the second refused | The follow-up's words were short ("do it"), so no honest quote fit inside a script. The task did as `task.md` said: no quote, so needs you. |
+| What the rule was for | Answering another app's AI (the "Answering the other app's AI" section above): a message to a coding agent must come from the owner. It was applied to all of a task's typing, which also caught a task's own work: scripts, code, documents. |
+| What protects the owner anyway | Running what was typed mostly goes through the gate: Return in a terminal, a Run button (the other-AI rule), sending, and the provenance rule for addresses and amounts from the screen. A shortcut that runs a script, such as Blender's Alt+P, doesn't ask; that was true before plan 40 too, for a script with a quote in it. |
+
+The owner's rule: "if I tell it to do something it should do it; if it raises a flag it shouldn't reject it, it
+should prompt me." So text the owner's words don't back is no longer refused. The step asks the owner first,
+with Return or a click, and the row shows the text's first line, not all of it. Their settings can't let it through silently.
+Character keys that aren't a lone answer (y, n or a digit) ask the same way.
+
+The same check across the other refusals:
+
+| Refusal | Now |
+|---|---|
+| A task's text without the owner's words | Asks, showing the first line |
+| A task's character keys other than one answer | Asks |
+| Opening a file that runs or installs something (`.app`, `.pkg`, `.sh`, …) | Asks, whatever the settings. Installs always wait for the owner (CLAUDE.md). |
+| A permission prompt from another app's AI that the owner's words don't cover | The task presses it, and the other-AI rule asks the owner (it already did); the prompt no longer tells the task to hold back |
+| A terminal with no `claude` running (coding recipe) | The task types `claude`, and Return in a terminal asks |
+| Passwords, card numbers, security codes, secure fields | Still refused: SPEC §11, Sosia never handles them |
+| Apps the owner excluded, Sosia's own controls | Still refused: the owner's own setting, and Sosia can't approve itself |
+| A step off the screen the owner limited Sosia to | Still refused: the owner's own choice, lifted only by their words |

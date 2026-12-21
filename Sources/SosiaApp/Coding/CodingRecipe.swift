@@ -52,8 +52,8 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
   static let terminal = CodingRecipe(
     bundleIDs: ["com.apple.Terminal", "com.googlecode.iterm2"], name: "Claude Code in a terminal",
     lines: [
-      "Use a window where claude already runs in the project. If there is none, report needs_you and ask the user "
-        + "to start it: a shell command isn't the user's words.",
+      "Use a window where claude already runs in the project. If there is none, type claude there and press "
+        + "Return: Sosia asks the user first.",
       "Type the user's request at claude's prompt, then press Return to send.",
       "Busy: claude shows a moving status line and \"esc to interrupt\". Asking: it lists numbered choices; answer "
         + "with the digit. Done: claude shows its prompt again.",

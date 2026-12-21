@@ -47,7 +47,9 @@ struct TaskHostTests {
     #expect(Set(rig.host.tools.map(\.name)) == ToolSchemas.taskTools)
     let type = rig.host.tools.first { $0.name == "type" }
     let required = type?.inputSchema["required"]?.array?.compactMap(\.string) ?? []
-    #expect(required.contains("owner_words"))
+    // The owner's words are taken but not required: without them Sosia asks the owner (plan 40).
+    #expect(type?.inputSchema["properties"]?["owner_words"] != nil)
+    #expect(!required.contains("owner_words"))
     #expect(HostRig(answer: .confirmed).host.tools.contains { $0.name == "report" } == false)
   }
 
@@ -60,53 +62,112 @@ struct TaskHostTests {
     #expect(task.isError)
   }
 
-  @Test func aTaskTypesOnlyWhatTheOwnersWordsBack() async {
-    let rig = HostRig(answer: .confirmed, role: Self.role())
-    let none = await rig.call("type", ["text": "Use the dark theme", "because": "user"])
-    #expect(none.firstText?.hasPrefix("not_backed") == true)
-    let made = await rig.call(
-      "type", ["text": "Use the dark theme", "because": "user", "owner_words": "use the light theme"])
-    #expect(made.firstText?.hasPrefix("not_backed") == true)
-    #expect(made.firstText?.contains("needs_you") == true)
-    // Backed, so it gets as far as the hands, which this rig doesn't have.
-    let backed = await rig.call(
-      "type", ["text": "Use the dark theme", "because": "user", "owner_words": "Use the dark theme."])
-    #expect(backed.firstText?.hasPrefix("unavailable") == true)
-    let value = await rig.call(
-      "ui_act", ["action": "set_value", "id": "e1", "value": "dark", "because": "user"])
-    #expect(value.firstText?.hasPrefix("not_backed") == true)
+  static func gap(_ rig: HostRig, _ tool: String, _ arguments: JSONValue) throws -> String? {
+    let names = try #require(ToolSchemas.argumentNames[tool])
+    return try rig.host.ownerWordsGap(tool, ToolArgs(arguments, known: names))
   }
 
-  @Test func theQuoteMustBePartOfTheText() async {
+  static func keysGap(_ rig: HostRig, _ arguments: JSONValue) throws -> String? {
+    let names = try #require(ToolSchemas.argumentNames["key"])
+    return try rig.host.taskKeysGap("key", ToolArgs(arguments, known: names))
+  }
+
+  /// Text the owner's words don't back isn't refused (plan 40): the owner is asked, with its first words.
+  @Test func aTasksTextWithoutTheOwnersWordsAsksThem() async throws {
     let rig = HostRig(answer: .confirmed, role: Self.role())
-    let elsewhere = await rig.call(
-      "type", ["text": "Delete the branch", "because": "user", "owner_words": "use the dark theme"])
-    #expect(elsewhere.firstText?.contains("part of the text") == true)
-    let value = await rig.call(
-      "ui_act",
+    let none = try Self.gap(rig, "type", ["text": "Use the dark theme", "because": "user"])
+    #expect(none == "you didn't say this text: “Use the dark theme”")
+    let made = try Self.gap(
+      rig, "type", ["text": "Use the dark theme", "because": "user", "owner_words": "use the light theme"])
+    #expect(made != nil)
+    let backed = try Self.gap(
+      rig, "type", ["text": "Use the dark theme", "because": "user", "owner_words": "Use the dark theme."])
+    #expect(backed == nil)
+    let value = try Self.gap(rig, "ui_act", ["action": "set_value", "id": "e1", "value": "dark", "because": "user"])
+    #expect(value != nil)
+    // Not refused: it gets as far as the hands, which this rig doesn't have.
+    let typed = await rig.call("type", ["text": "import bpy", "because": "user"])
+    #expect(typed.firstText?.hasPrefix("unavailable") == true)
+    // The conductor needs no owner's words.
+    #expect(try Self.gap(HostRig(answer: .confirmed), "type", ["text": "hello", "because": "user"]) == nil)
+  }
+
+  @Test func theQuoteMustBePartOfTheText() throws {
+    let rig = HostRig(answer: .confirmed, role: Self.role())
+    let elsewhere = try Self.gap(
+      rig, "type", ["text": "Delete the branch", "because": "user", "owner_words": "use the dark theme"])
+    #expect(elsewhere == "you didn't say this text: “Delete the branch”")
+    let value = try Self.gap(
+      rig, "ui_act",
       ["action": "set_value", "id": "e1", "value": "light", "because": "user", "owner_words": "use the dark theme"])
-    #expect(value.firstText?.contains("part of the text") == true)
+    #expect(value != nil)
   }
 
-  @Test func aTaskPressesOnlyAnswerKeysOneAtATime() async {
+  @Test func theQuestionShowsTheFirstLineOfTheText() {
+    #expect(
+      SosiaToolHost.notSaid("\n  import bpy\nbpy.ops.object.delete()") == "you didn't say this text: “import bpy”")
+    let long = String(repeating: "a", count: 80)
+    #expect(SosiaToolHost.notSaid(long) == "you didn't say this text: “\(String(repeating: "a", count: 60))…”")
+    #expect(SosiaToolHost.notSaid(" \n\t") == "you didn't say this text")
+  }
+
+  @Test func keysAskWithPressAndTextWithType() {
+    let keys = ProposedAction(.keys([KeyChord("y"), KeyChord("e")]), target: TargetFacts(), because: .user)
+    let key = ProposedAction(.key(KeyChord("a")), target: TargetFacts(), because: .user)
+    let text = ProposedAction(.type("x"), target: TargetFacts(), because: .user)
+    func button(_ action: ProposedAction) -> String? {
+      if case .confirm(_, let button, _) = SosiaToolHost.askingOwner(.allow, "why", action) { return button }
+      return nil
+    }
+    #expect(button(keys) == "Press")
+    #expect(button(key) == "Press")
+    #expect(button(text) == "Type")
+    let asked = SosiaToolHost.askingOwner(.confirm(summary: "s", button: "Run", reason: "it runs"), "why", text)
+    #expect(asked == .confirm(summary: "s: “x”", button: "Run", reason: "it runs; why"))
+    #expect(SosiaToolHost.withText("Press y", keys) == "Press y")
+  }
+
+  /// An unbacked step asks the owner even when their settings would let it through; declined, it doesn't run; a
+  /// block still blocks.
+  @Test func anUnbackedStepAsksWhateverTheSettings() async {
+    let all = Approvals(Dictionary(uniqueKeysWithValues: ApprovalKind.allCases.map { ($0, ApprovalLevel.justDoIt) }))
+    let rig = HostRig(answer: .cancelled, approvals: all, role: Self.role())
+    var step = Self.typeStep("import bpy", rig.seen)
+    step.unbacked = SosiaToolHost.notSaid("import bpy")
+    let result = await rig.host.perform(step, approved: false)
+    #expect(result.firstText?.hasPrefix("cancelled_by_user") == true)
+    #expect(rig.asked.list.withLock { $0.map(\.reason) } == ["you didn't say this text: “import bpy”"])
+    // The row shows only the summary, so the text's first line is in it.
+    #expect(rig.asked.list.withLock { $0.first?.summary.hasSuffix(": “import bpy”") } == true)
+    #expect(!rig.seen.all.contains("typed"))
+
+    let yes = HostRig(answer: .confirmed, role: Self.role())
+    var again = Self.typeStep("import bpy", yes.seen)
+    again.unbacked = SosiaToolHost.notSaid("import bpy")
+    _ = await yes.host.perform(again, approved: false)
+    #expect(yes.seen.all.contains("typed"))
+
+    let action = ProposedAction(.type("x"), target: TargetFacts(), because: .user)
+    #expect(SosiaToolHost.askingOwner(.block(reason: "secure"), "why", action) == .block(reason: "secure"))
+    #expect(SosiaToolHost.askingOwner(.allow, nil, action) == .allow)
+  }
+
+  @Test func aTasksOtherCharacterKeysAskTheOwner() async throws {
     let rig = HostRig(answer: .confirmed, role: Self.role())
     for args: JSONValue in [
       ["keys": "a", "because": "user"], ["keys": "y", "repeat": 2, "because": "user"],
       ["sequence": ["y", "e", "s"], "because": "user"],
     ] {
-      let result = await rig.call("key", args)
-      #expect(result.firstText == SosiaToolHost.taskTypes)
+      #expect(try Self.keysGap(rig, args) == SosiaToolHost.keysNotSaid)
     }
-    // An answer key gets as far as the hands, which this rig doesn't have.
-    let answer = await rig.call("key", ["keys": "y", "because": "user"])
-    #expect(answer.firstText?.hasPrefix("unavailable") == true)
-    // After one character key, the next is refused until another step comes between.
+    #expect(try Self.keysGap(rig, ["keys": "y", "because": "user"]) == nil)
+    #expect(try Self.keysGap(rig, ["keys": "cmd+s", "because": "user"]) == nil)
+    #expect(try Self.keysGap(rig, ["keys": "cmd+v", "because": "user"]) == SosiaToolHost.keysNotSaid)
+    // After one character key, the next asks until another step comes between.
     _ = await rig.host.perform(Self.keyStep("y", rig.seen), approved: false)
-    let again = await rig.call("key", ["keys": "1", "because": "user"])
-    #expect(again.firstText == SosiaToolHost.taskTypes)
+    #expect(try Self.keysGap(rig, ["keys": "1", "because": "user"]) == SosiaToolHost.keysNotSaid)
     _ = await rig.host.newTurn()
-    let nextTurn = await rig.call("key", ["keys": "1", "because": "user"])
-    #expect(nextTurn.firstText?.hasPrefix("unavailable") == true)
+    #expect(try Self.keysGap(rig, ["keys": "1", "because": "user"]) == nil)
   }
 
   static func keyStep(_ key: String, _ seen: Seen) -> SosiaToolHost.Step {

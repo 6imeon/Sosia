@@ -412,8 +412,13 @@ struct RiskRulesTests {
   @Test(arguments: [
     "file:///tmp/x.app", "file:///tmp/x.pkg", "file:///tmp/x.command", "file:///tmp/x.sh", "file:///tmp/x.dmg",
   ])
-  func openingSomethingRunnableIsBlocked(_ url: String) {
-    #expect(verdict(.open(app: nil, url: url)) == "block")
+  func openingSomethingRunnableAsksWhateverTheSettings(_ url: String) {
+    // It asks rather than refuses (plan 40), and no setting lets it through.
+    #expect(verdict(.open(app: nil, url: url)) == "confirm")
+    let all = Approvals(Dictionary(uniqueKeysWithValues: ApprovalKind.allCases.map { ($0, ApprovalLevel.justDoIt) }))
+    var context = SafetyContext()
+    context.approvals = all
+    #expect(verdict(.open(app: nil, url: url), context: context) == "confirm")
   }
 
   // MARK: Allow

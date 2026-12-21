@@ -324,11 +324,6 @@ nonisolated final class SosiaToolHost: ToolHost {
     if Self.looks.contains(call.name) || call.toolset == ComputerToolset.name {
       return Self.pausedWords(await dispatch(call))
     }
-    if let names = ToolSchemas.argumentNames[call.name] {
-      do { try checkOwnerWords(call.name, ToolArgs(call.arguments, known: names)) } catch {
-        return .error(Self.words(error))
-      }
-    }
     // Every other tool holds the hands with the task's app in front: a point is found in the task's app, and its
     // question is asked only while no other session can ask.
     return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
@@ -1153,23 +1148,30 @@ nonisolated final class SosiaToolHost: ToolHost {
     var aim: CGPoint?
     /// The step presses what it aims at, so the pointer shows a press and a ripple there.
     var presses = false
+    /// A background task's text or keys that the owner's words don't back: why the owner is asked first (plan 40).
+    var unbacked: String? = nil
     var run: @Sendable () async throws(HandsError) -> StepResult
+
+    /// The step as the rules judge it.
+    var proposed: ProposedAction { ProposedAction(kind, target: facts, because: because) }
   }
 
   private func step(_ tool: String, _ args: ToolArgs) async throws -> Step {
-    try checkOwnerWords(tool, args)
-    try checkTaskKeys(tool, args)
+    let unbacked = try ownerWordsGap(tool, args) ?? taskKeysGap(tool, args)
     let hands = try await readyHands()
+    var built: Step
     switch tool {
-    case "ui_act": return try await uiAct(args, hands)
-    case "click": return try await click(args, hands)
-    case "type": return try await type(args, hands)
-    case "key": return try await key(args, hands)
-    case "open": return try await open(args, hands)
-    case "scroll": return try await scroll(args, hands)
-    case "media": return try await media(args, hands)
+    case "ui_act": built = try await uiAct(args, hands)
+    case "click": built = try await click(args, hands)
+    case "type": built = try await type(args, hands)
+    case "key": built = try await key(args, hands)
+    case "open": built = try await open(args, hands)
+    case "scroll": built = try await scroll(args, hands)
+    case "media": built = try await media(args, hands)
     default: throw Failure("unknown_tool: \(tool)")
     }
+    built.unbacked = unbacked
+    return built
   }
 
   /// Hands, when Sosia may act: it can make input events, has Accessibility, and can notice the user's own input.
@@ -1365,8 +1367,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     let app = try frontApp()
     let facts = await hands.focusedFacts(in: app)
     let kind = ActionKind.keys(chords)
-    // Checked here as well as at the gate, so a sequence that would ask is refused rather than asked about: the
-    // confirm row could only name one key of it.
+    // Checked here as well as at the gate, so a sequence the rules would ask about is refused: the confirm row
+    // could only name one key of it. A task's character keys its owner didn't ask for are asked about at the gate,
+    // the row naming every key (plan 40).
     switch RiskRules.evaluate(ProposedAction(kind, target: facts, because: because), safetyContext()) {
     case .allow: break
     case .block(let reason): throw Failure(reason.hasPrefix("one_at_a_time") ? reason : "blocked: \(reason)")
@@ -2005,52 +2008,86 @@ nonisolated final class SosiaToolHost: ToolHost {
   // MARK: - A background task (plan 30)
 
   /// A task's text needs the owner's words behind it: a quote of what they said, found in its record and in the
-  /// text itself. Without them, the task asks the owner instead.
-  private func checkOwnerWords(_ tool: String, _ args: ToolArgs) throws {
-    guard let task else { return }
+  /// text itself. Without them the step isn't refused: the owner is asked first, with a look at the text (plan 40).
+  /// Returns why the owner is asked, or nil when their words back it.
+  func ownerWordsGap(_ tool: String, _ args: ToolArgs) throws -> String? {
+    guard let task else { return nil }
     let text: String?
     if tool == "type" {
       text = try args.string("text")
     } else if tool == "ui_act", try args.string("action") == "set_value" {
       text = try args.string("value")
     } else {
-      return
+      return nil
     }
     // No text at all is refused by the tool itself.
-    guard let text else { return }
-    guard let quote = try args.string("owner_words"), !quote.isEmpty else {
-      throw Failure(Self.notBacked("owner_words is required: quote the user's words that back this text"))
+    guard let text else { return nil }
+    if let quote = try args.string("owner_words"), !quote.isEmpty, task.record.covers(quote),
+      OwnerRecord.contains(text, quote)
+    {
+      return nil
     }
-    guard task.record.covers(quote) else {
-      throw Failure(Self.notBacked("those aren't the user's words; quote exactly what they said"))
-    }
-    guard OwnerRecord.contains(text, quote) else {
-      throw Failure(Self.notBacked("the quote must be part of the text, so the text is built on the user's words"))
-    }
+    return Self.notSaid(text)
   }
 
-  /// A task's text goes through type, with the owner's words: as a key it presses only y, n or a digit, once, to
-  /// answer a prompt, and never a character in a sequence.
-  private func checkTaskKeys(_ tool: String, _ args: ToolArgs) throws {
-    guard task != nil, tool == "key" else { return }
+  /// A task's text goes through type: as a key it presses y, n or a digit, once, to answer a prompt, and never a
+  /// character in a sequence. Other character keys aren't refused: the owner is asked first (plan 40).
+  func taskKeysGap(_ tool: String, _ args: ToolArgs) throws -> String? {
+    guard task != nil, tool == "key" else { return nil }
     if let sequence = try args.strings("sequence") {
-      if try sequence.map(Self.chord).contains(where: \.typesCharacter) { throw Failure(Self.taskTypes) }
-      return
+      return try sequence.map(Self.chord).contains(where: \.typesCharacter) ? Self.keysNotSaid : nil
     }
-    guard let keys = try args.string("keys") else { return }
+    guard let keys = try args.string("keys") else { return nil }
     let chord = try Self.chord(keys)
-    guard chord.typesCharacter else { return }
+    // A paste puts text in as typing does: the clipboard's, which the owner's words don't back.
+    if chord.key == "v", chord.modifiers.contains(.cmd) { return Self.keysNotSaid }
+    guard chord.typesCharacter else { return nil }
     let times = try args.int("repeat", in: 1...20, default: 1)
-    guard chord.answersPrompt, times == 1, !state.withLock({ $0.keyedLast }) else { throw Failure(Self.taskTypes) }
+    return chord.answersPrompt && times == 1 && !state.withLock({ $0.keyedLast }) ? nil : Self.keysNotSaid
   }
 
-  static func notBacked(_ why: String) -> String {
-    "not_backed: \(why). If nothing they said covers it, report needs_you with the question, and wait for their answer"
+  /// Why the owner is asked before a task types text their words don't back, with its first words.
+  static func notSaid(_ text: String) -> String {
+    firstLine(text).map { "you didn't say this text: “\($0)”" } ?? "you didn't say this text"
   }
 
-  static let taskTypes =
-    "bad_args: a task's text goes through type, with the user's words that back it; as a key, a task presses only "
-    + "y, n or a digit to answer a prompt, once"
+  /// The text's first non-empty line, cut at 60 characters.
+  static func firstLine(_ text: String) -> String? {
+    let line =
+      text.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }
+      .first { !$0.isEmpty } ?? ""
+    guard !line.isEmpty else { return nil }
+    return line.count > 60 ? String(line.prefix(60)) + "…" : line
+  }
+
+  /// The confirm row shows only the summary, so an unbacked step's summary carries its text's first line, for the
+  /// owner to see what they let through. Shown on the row only, never logged.
+  static func withText(_ summary: String, _ action: ProposedAction) -> String {
+    switch action.kind {
+    case .type(let text), .setValue(let text): firstLine(text).map { "\(summary): “\($0)”" } ?? summary
+    default: summary
+    }
+  }
+
+  static let keysNotSaid = "you didn't ask for these keys"
+
+  /// A task's step the owner's words don't back asks them first, whatever their settings let through (plan 40). A
+  /// block still blocks.
+  static func askingOwner(_ verdict: RiskVerdict, _ unbacked: String?, _ action: ProposedAction) -> RiskVerdict {
+    guard let unbacked else { return verdict }
+    switch verdict {
+    case .block: return verdict
+    case .confirm(let summary, let button, let reason):
+      return .confirm(summary: withText(summary, action), button: button, reason: "\(reason); \(unbacked)")
+    case .allow:
+      let button =
+        switch action.kind {
+        case .key, .keys: "Press"
+        default: "Type"
+        }
+      return .confirm(summary: withText(RiskRules.describe(action), action), button: button, reason: unbacked)
+    }
+  }
 
   /// The task's own status on its card. It changes nothing in any app.
   private func report(_ call: ToolCall, _ task: TaskRole) -> ToolResult {
@@ -2248,9 +2285,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Rules, then the confirm gate, then Hands, then the log. `approved`: the user already pressed Return for this
   /// exact step (ask_confirm with an action), so a confirm verdict doesn't ask again; a block still blocks.
   private func gate(_ step: Step, approved: Bool) async -> ToolResult {
-    let action = ProposedAction(step.kind, target: step.facts, because: step.because)
+    let action = step.proposed
     let context = safetyContext()
-    let verdict = RiskRules.evaluate(action, context)
+    let verdict = Self.askingOwner(RiskRules.evaluate(action, context), step.unbacked, action)
     // Stopped, or the user took over: nothing more until their next turn.
     if let halt = parts.stop.halted {
       await log(step, verdict, confirm: nil, result: halt == .stopped ? "stopped" : "pause_by_user")
@@ -2572,6 +2609,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     let kind = Self.confirmRisks.first { $0.key == risk }?.value ?? nil
     var button = risk == "other" ? "Go ahead" : risk == "command" ? "Run" : risk.capitalized
     var shown = String(summary.prefix(120))
+    var reason = "Claude asked first"
     var step: Step?
     let context = safetyContext()
     let labelLetThrough = kind.map { !context.asks($0) } ?? false
@@ -2580,26 +2618,28 @@ nonisolated final class SosiaToolHost: ToolHost {
       guard let names = ToolSchemas.argumentNames[tool] else { throw Failure("bad_args: unknown action.tool") }
       let inner = try await self.step(tool, try ToolArgs(arguments, known: names))
       // A step the rules block is never offered.
-      let verdict = RiskRules.evaluate(
-        ProposedAction(inner.kind, target: inner.facts, because: inner.because), context)
+      let verdict = Self.askingOwner(RiskRules.evaluate(inner.proposed, context), inner.unbacked, inner.proposed)
       if case .block(let reason) = verdict {
         await log(inner, verdict, confirm: nil, result: "blocked")
         return .error("blocked: \(reason)")
       }
       // The settings let this kind through, and the rules see the real step as a kind they let through too. The
       // step's own log line says the settings allowed it.
-      let action = ProposedAction(inner.kind, target: inner.facts, because: inner.because)
-      if labelLetThrough, RiskRules.allowedOnlyBySettings(action, verdict, context) {
+      if labelLetThrough, RiskRules.allowedOnlyBySettings(inner.proposed, verdict, context) {
         return withNotes(await perform(inner, approved: false))
       }
-      if case .confirm(_, let ruleButton, _) = verdict { button = ruleButton }
+      if case .confirm(_, let ruleButton, let ruleReason) = verdict {
+        button = ruleButton
+        if inner.unbacked != nil { reason = ruleReason }
+      }
       // The row says what Return will really do, not what the model says it will.
-      shown = RiskRules.describe(ProposedAction(inner.kind, target: inner.facts, because: inner.because))
+      shown = RiskRules.describe(inner.proposed)
+      if inner.unbacked != nil { shown = Self.withText(shown, inner.proposed) }
       step = inner
     }
     if let halt = parts.stop.halted { return .notDone(halt.words) }
     let answer = await parts.broker.ask(
-      summary: confirmSummary(shown), button: button, reason: "Claude asked first",
+      summary: confirmSummary(shown), button: button, reason: reason,
       actionHash: ActionHash.of(["ask_confirm", summary] + (step?.hashParts ?? [])), frame: step?.frame)
     let asked = RiskVerdict.confirm(summary: shown, button: button, reason: risk)
     guard answer == .confirmed else {

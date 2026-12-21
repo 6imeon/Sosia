@@ -96,7 +96,8 @@ nonisolated enum ToolSchemas {
   static let all: [ToolSpec] = base.map { withProperties($0, ["doing": doing]) }
 
   /// A background task's tools (plan 30): looking, acting, `ask_confirm`, `report` and `research` (plan 32). Not the
-  /// conductor's marks, notes, checklist, settings or tasks. Its `type` needs the owner's words that back the text.
+  /// conductor's marks, notes, checklist, settings or tasks. Its `type` takes the owner's words that back the text;
+  /// without them Sosia asks the owner first (plan 40).
   /// Its `research` says how a task gets the guide.
   static let taskTools: Set<String> = [
     "ui_snapshot", "screenshot", "ui_act", "click", "type", "key", "scroll", "open", "ask_confirm", "report",
@@ -105,7 +106,7 @@ nonisolated enum ToolSchemas {
 
   static let forTask: [ToolSpec] = (all + [report]).filter { taskTools.contains($0.name) }.map { spec in
     switch spec.name {
-    case "type": withProperties(spec, ["owner_words": ownerWords], required: ["owner_words"])
+    case "type": withProperties(spec, ["owner_words": ownerWords])
     case "ui_act": withProperties(spec, ["owner_words": ownerWords])
     case "research": ToolSpec(name: spec.name, description: taskResearch, inputSchema: spec.inputSchema)
     default: spec
@@ -136,7 +137,7 @@ nonisolated enum ToolSchemas {
   static let ownerWords: JSONValue = [
     "type": "string", "maxLength": 400,
     "description":
-      "The user's exact words that back this text (for ui_act, set_value's value), copied from what they said",
+      "The user's exact words that back this text (for ui_act, set_value's value), copied from what they said and used in the text. Leave it out when the text is your own work for the task, such as a script: Sosia then shows the user its first line and asks them first",
   ]
 
   /// A background task's own status (plan 30), shown on its card.

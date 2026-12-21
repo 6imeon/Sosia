@@ -2,6 +2,9 @@
 
 **Date:** 2026-12-20
 **Status:** done; review fixed. Owner check by hand at the end.
+
+**Changed by plan 40:** a task's text or keys that the owner's words don't back now ask the owner first, rather
+than being refused with `not_backed`. `owner_words` is optional. The lines below describe plan 30 as built.
 **Based on:** `docs/research/long-tasks.md` (The hard limit, Shape, Answering the other app's AI, Hands while tasks
 wait, Decisions).
 
