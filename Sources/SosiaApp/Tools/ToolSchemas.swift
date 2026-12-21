@@ -389,11 +389,15 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "research",
       description:
-        "Learns an app you don't know well enough to do what the user asked, such as exact shortcuts or where a control is. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app; a task in that app reads the guide, and you get it in the turn note when that app is in front. One runs at a time. sources (app): the pages the app's guide came from, when the user asks to see what Sosia read; then open them, on a screen the user isn't using if there is one.",
+        "Learns an app or website you don't know well enough to do what the user asked, such as how it works, exact shortcuts or where a control is: research rather than guess. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app or website; a task in that app reads the guide, and you get it in the turn note when that app or website is in front. One runs at a time. sources (app): the pages the app's guide came from, when the user asks to see what Sosia read; then open them, on a screen the user isn't using if there is one.",
       inputSchema: object(
         [
           "action": oneOf(ResearchAction.self),
-          "app": ["type": "string", "description": "The app, by name"],
+          "app": [
+            "type": "string",
+            "description":
+              "The app, by name; or a website, by its address as the address bar shows it, such as excalidraw.com",
+          ],
           "question": [
             "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
             "description": "start: what to find out, about the app only, such as how to add a reverb to a mixer track",

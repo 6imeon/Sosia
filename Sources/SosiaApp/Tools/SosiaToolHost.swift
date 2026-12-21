@@ -1651,10 +1651,18 @@ nonisolated final class SosiaToolHost: ToolHost {
           throw .failed(Self.drawingStopped(words, drawn: drawn.render(in: driver.name)))
         }
         self.state.withLock { $0.whiteboard = plan.board }
-        result.said = note + plan.board.render(in: driver.name)
+        // Only with a screenshot to check: without Screen Recording there is none (plan 39).
+        let check = ScreenCapture.allowed ? " " + Self.checkTheDrawing : ""
+        result.said = note + plan.board.render(in: driver.name) + check
         return result
       })
   }
+
+  /// After a drawing lands: the model checks it, and mends a part that came out wrong by hand rather than saying it
+  /// can't (the owner's second test of plan 39).
+  static let checkTheDrawing =
+    "Check the screenshot: if a box overlaps another or an arrow runs through a label, drag that box into place, "
+    + "or click the arrow and drag its end's handle."
 
   /// A drawing that stopped part-way: why, what is on the board, and how to finish it.
   static func drawingStopped(_ why: String, drawn: String) -> String {
@@ -2100,7 +2108,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     let bundleID =
       parts.bundleFor.map { $0(app) } ?? running?.bundleID
       ?? parts.hands?.launcher.find(app).flatMap { Bundle(url: $0)?.bundleIdentifier }
-    let name = running?.name ?? app
+    // A website goes by its host, so its guide is found again when that site is in front.
+    let name = running?.name ?? (bundleID == nil ? Whiteboards.siteName(app) : nil) ?? app
     switch action {
     case .sources:
       guard let guide = researcher.guides.read(bundleID: bundleID, app: name) else {
@@ -2496,6 +2505,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   func guideNote() -> String? {
     guard task == nil, let researcher = parts.researcher, let front = parts.frontApp(),
       let guide = researcher.guides.read(bundleID: front.bundleID, app: front.name)
+        ?? Self.siteGuide(in: state.withLock { $0.latest }, front: front.bundleID, researcher.guides)
     else { return nil }
     let fresh = state.withLock { state in
       guard state.guidesGiven[guide.key] != guide.saved else { return false }
@@ -2503,6 +2513,16 @@ nonisolated final class SosiaToolHost: ToolHost {
       return true
     }
     return fresh ? GuideWords.fenced(guide) : nil
+  }
+
+  /// The guide for the website in front, by the host in its address bar, from the latest look when it was at the
+  /// app in front (plan 39).
+  nonisolated static func siteGuide(in snapshot: UISnapshot?, front bundleID: String?, _ guides: AppGuides)
+    -> AppGuides.Guide?
+  {
+    guard let snapshot, let bundleID, snapshot.app.bundleID == bundleID else { return nil }
+    return Whiteboards.addressHosts(in: snapshot).lazy.compactMap(Whiteboards.siteName)
+      .compactMap { guides.read(bundleID: nil, app: $0) }.first
   }
 
   /// What the log's `confirm` says when the owner's settings let a step through.

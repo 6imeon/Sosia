@@ -322,3 +322,38 @@ arrows bound to boxes.
 `CGWindowLevelForKey(.cursorWindow)`, about 28 × 40 points around the pointer and in front of every other window.
 A check of "which app's window is on top here" must skip it. Otherwise any point the pointer rests on looks
 covered, and drawing a piece at a time always puts the pointer where the next arrow starts.
+
+### 6.5 Why the model only mended the arrows when told how (owner test, 21 December 2026)
+
+The owner saw arrows that ran into the boxes and over the labels. Sosia said it couldn't fix them, until the
+owner told it to select each arrow and shorten it. Then it dragged each end to its box's edge, and that worked.
+Nothing in Sosia stopped it; three things steered it away:
+
+| Cause | Where |
+| --- | --- |
+| The prompt described diagram as the way to change a drawing (add, link, change, remove), with "never redraw", and never said the whiteboard can be edited by hand like any app | `system.md`, the diagram line |
+| The diagram result listed the boxes and links and nothing else. The screenshot came with it, but nothing asked the model to look | `whiteboardStep` |
+| The prompt asks for as few steps as possible and silence when done, and the brain runs at low effort for speed, so it doesn't check its own work unasked | `system.md`, Settings → Effort |
+
+The changes: the prompt says a step that went through can still be wrong, and the model then fixes the part it
+made, once, by hand; that never covers a step that was blocked, fenced, stopped, declined or asked about. The
+diagram line says the whiteboard can be edited by hand, and that an arrow's end moves by clicking the arrow first
+and then dragging the end's handle (pressing an unselected arrow drags the whole arrow). The diagram result ends
+with a line asking the model to check the screenshot, but only with Screen Recording on, as there is none without.
+
+**The arrows themselves.** In Excalidraw's source (commit 9743fa54, `binding.ts` and `App.tsx`), an arrow
+dragged from inside one shape to inside another "orbits" both: its ends sit on the outlines. An end becomes
+"inside", kept where the pointer is, only with Alt held, or once the pointer has rested on a shape for
+`BIND_MODE_TIMEOUT` (700 ms) during the drag. Sosia's drag takes about 250 ms. So the long arrows were more likely
+straight links between distant boxes crossing other boxes than ends left at the centres. Starting each drag near
+the box's edge was tried and dropped in review: Sosia knows each box's size only at 100% zoom, so at 50% the ends
+would fall outside the boxes and not bind.
+
+### 6.6 Research for websites (21 December 2026)
+
+Research (plan 32) keys a guide by the app's bundle id or name, and the turn's note carries the guide for the app
+in front. A website in a browser has the browser as its app, so a guide saved for "Excalidraw" never reached the
+model while Excalidraw was open in Chrome. Now research takes a website by its address (`excalidraw.com`), keyed
+by its host without "www.", and the turn's note looks for the host in the address bar of the latest look at the
+app in front, using the same rule as the whiteboards: only fields outside the page count, so the page can't name
+itself. The question still names no web address.

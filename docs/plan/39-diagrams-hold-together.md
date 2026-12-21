@@ -175,3 +175,43 @@ undo everything. Arrows it then dragged by hand worked.
   links to boxes.
 - [Correctness] draw.io's own menus may show as plain text over the canvas. Their risky items ("Publish",
   "Share", "Delete") are the item's own label, which is still read.
+
+## After the owner's second test — 21 December 2026
+
+The arrows ran into the boxes and over their labels. Sosia said it couldn't fix them, and did so at once when the
+owner said how. Nothing stopped it; the prompt and the tool steered it away (research live-diagrams.md §6.5). The
+owner also asked that Sosia research an app or website it doesn't know rather than guess, and say so (§6.6).
+
+| Found | Change |
+| --- | --- |
+| The prompt offered only diagram to change a drawing, and never said the whiteboard can be edited by hand | The diagram line says the whiteboard is an app like any other: look at the screenshot, drag a box, or click an arrow and drag its end's handle |
+| Nothing asked the model to check a step that went through | A new line under "How you act": a step that went through can still be wrong; fix the part you made, once, by hand. Never for a step blocked, fenced, stopped, declined or asked about |
+| The diagram result never mentioned the screenshot | It ends with `checkTheDrawing`, only when Screen Recording is on |
+| Research was for apps only, and a website's guide never reached the model | Research takes a website by its address; the turn's note finds its guide by the host in the address bar (`siteGuide`). The prompt says: don't guess, research, and tell the user you're looking it up |
+
+- [x] Prompt: check a step's result and fix one part by hand, once; the whiteboard can be edited by hand.
+- [x] The diagram result asks the model to check the screenshot, when there is one.
+- [x] Research for websites (`aWebsiteIsResearchedByItsHost`, `aWebsitesGuideIsFoundByTheAddressBar`).
+- [ ] Hand test: ask for the US government diagram. If an arrow crosses a label, Sosia fixes it unasked.
+- [ ] Hand test: ask Sosia to do something in a website it doesn't know. It says it's looking it up, researches,
+      and the next turn uses the guide.
+
+### Review — 21 December 2026, against e710213
+
+#### Fixes
+
+- [x] [Correctness] "Never tell the user you can't" was absolute and could push the model round a blocked, fenced
+      or asked step. It now covers only what the model made, once, and names the rules it never overrides.
+- [x] [Correctness] Arrows begun near the edge assumed 100% zoom, so at 50% their ends fell outside the boxes. The
+      change is dropped; centre to centre orbits the outlines (§6.5).
+- [x] [Correctness] "Check the screenshot" was said without Screen Recording, when there is no screenshot. Now only
+      with it.
+- [x] [Correctness] Dragging an unselected arrow moves the whole arrow. The prompt and the result say to click the
+      arrow first, then drag its end's handle.
+
+#### Not fixing
+
+- [Correctness] Overlapping boxes reversed an edge-to-edge arrow, and rounded corners could leave its end outside.
+  Gone with the edge change.
+- [Correctness] Without Screen Recording, a box moved by hand isn't found again, so a later arrow goes to its old
+  place. It was so before; and without Screen Recording the model isn't asked to check or mend by hand.

@@ -80,6 +80,12 @@ nonisolated enum Whiteboards {
   /// The window in front as a snapshot shows it. Only text fields outside the page count, as a browser's address
   /// bar is: a field on the page holding "excalidraw.com" is page text.
   static func window(in snapshot: UISnapshot) -> WhiteboardWindow {
+    WhiteboardWindow(bundleID: snapshot.app.bundleID, hosts: addressHosts(in: snapshot))
+  }
+
+  /// The hosts in the window's address bar: text fields outside the page, as only the browser's own are. A field on
+  /// the page can't name the site, whatever it holds.
+  static func addressHosts(in snapshot: UISnapshot) -> [String] {
     let page = snapshot.nodes.first { $0.axRole == "AXWebArea" }?.frame
     let fields = snapshot.nodes.filter { node in
       guard node.axRole == "AXTextField" else { return false }
@@ -87,7 +93,14 @@ nonisolated enum Whiteboards {
       guard let frame = node.frame else { return false }
       return !page.intersects(frame)
     }
-    return WhiteboardWindow(bundleID: snapshot.app.bundleID, hosts: fields.compactMap { host(of: $0.value) })
+    return fields.compactMap { host(of: $0.value) }
+  }
+
+  /// A website's name for its guide: its host without a leading "www.", so excalidraw.com and www.excalidraw.com
+  /// share one (plan 39). Nil for words that aren't a web address.
+  static func siteName(_ text: String) -> String? {
+    guard let host = host(of: text) else { return nil }
+    return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
   }
 
   /// The host of a text field that holds only a web address, as an address bar does ("excalidraw.com",

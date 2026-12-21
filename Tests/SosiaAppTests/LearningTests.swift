@@ -1,4 +1,7 @@
+import AXKit
 import Brain
+import CoreGraphics
+import Eyes
 import Foundation
 import Synchronization
 import Testing
@@ -365,6 +368,42 @@ struct ResearchToolTests {
       answer: .confirmed, researcher: Researcher(guides: scratch.guides, desk: JobDesk()),
       frontApp: { ("com.image-line.flstudio", "FL Studio") })
     #expect(await rig.host.newTurn()?.contains("F9 opens the mixer.") == true)
+  }
+
+  @Test func aWebsiteIsResearchedByItsHost() async throws {
+    let scratch = try GuideScratch()
+    let lab = ResearchSessionTests.Lab(guides: scratch.guides)
+    _ = lab.runner()
+    let rig = HostRig(answer: .confirmed, jobs: lab.desk, bundleFor: { _ in nil }, researcher: lab.researcher)
+    let started = await rig.call(
+      "research", ["action": "start", "app": "https://www.excalidraw.com/", "question": "how to bend an arrow"])
+    #expect(started.firstText?.hasPrefix("ok: research t1 started about excalidraw.com") == true)
+    #expect(lab.desk.current.jobs.first?.app == "excalidraw.com")
+  }
+
+  @Test func aWebsitesGuideIsFoundByTheAddressBar() throws {
+    let scratch = try GuideScratch()
+    try scratch.guides.save(
+      key: AppGuides.key(bundleID: nil, app: "excalidraw.com"), app: "excalidraw.com", text: "A draws an arrow.",
+      sources: [])
+    let page = UINode(id: ElementID(1), axRole: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1200, height: 800))
+    let bar = UINode(
+      id: ElementID(2), axRole: "AXTextField", value: "www.excalidraw.com/#room",
+      frame: CGRect(x: 100, y: 50, width: 800, height: 30))
+    let onPage = UINode(
+      id: ElementID(3), axRole: "AXTextField", value: "excalidraw.com",
+      frame: CGRect(x: 40, y: 300, width: 300, height: 30))
+    let chrome = AppInfo(pid: 1, bundleID: "com.google.Chrome", name: "Google Chrome")
+    let display = DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982))
+    let shot = { (nodes: [UINode]) in
+      UISnapshot(app: chrome, display: display, scope: .window, nodes: nodes, seen: 9)
+    }
+    let found = SosiaToolHost.siteGuide(in: shot([page, bar]), front: "com.google.Chrome", scratch.guides)
+    #expect(found?.text == "A draws an arrow.")
+    // Only the address bar names the site, and only a look at the app in front counts.
+    #expect(SosiaToolHost.siteGuide(in: shot([page, onPage]), front: "com.google.Chrome", scratch.guides) == nil)
+    #expect(SosiaToolHost.siteGuide(in: shot([page, bar]), front: "com.apple.Safari", scratch.guides) == nil)
+    #expect(SosiaToolHost.siteGuide(in: nil, front: "com.google.Chrome", scratch.guides) == nil)
   }
 
   @Test func aQuestionNamesNoWebAddress() async throws {
