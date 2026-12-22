@@ -17,7 +17,8 @@ A native macOS voice assistant that sees the screen and operates apps while you 
 - Plain commit messages. No `Co-Authored-By` or other attribution trailers.
 - Never commit secrets, API keys, tokens, `.env` files, signing material, personal data, logs or model files.
   Before every commit, read `git status` and the staged diff, and search the diff for keys and tokens.
-- Model files (`*.onnx` and others) are fetched or copied by a script, never committed.
+- Model files (`*.onnx` and others) are fetched or copied by a script, never committed. The one exception is the
+  voices made for Sosia, in `Sources/Speaker/Voices/` (about 250 KB each, plan 45).
 
 ## Dependencies
 

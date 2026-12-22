@@ -1,6 +1,7 @@
 #!/bin/bash
 # Fetches Phonon 31m as a Core ML bundle for the in-process voice (docs/plan/04-speaking-and-audio.md), from the
 # xn-ptts v0.8.4 release (2026-12-09), and checks its SHA-256. Model files are never committed.
+# Sosia's own voices aren't in it: the app puts them in voices/ itself (plan 45).
 #   -> ~/Library/Application Support/Sosia/Models/phonon-31m-en-coreml/
 # Core ML compiles the models beside themselves on first load, so the folder must stay writable.
 #   scripts/fetch-phonon.sh

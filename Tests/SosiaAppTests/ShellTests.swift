@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Foundation
 import Overlay
 import Safety
+import Speaker
 import Synchronization
 import Testing
 
@@ -453,6 +454,15 @@ struct SettingsTests {
     #expect(saved.effort == "medium")
     #expect(saved.voice == "apple")
     #expect(saved.voiceChoice == .apple)
+  }
+
+  /// "phonon" was Maeve, saved with every setting before plan 45; the owner wants the new voice in its place.
+  @Test(arguments: [
+    (#"{}"#, VoiceChoice.deepCalmMan), (#"{"voice":"phonon"}"#, .deepCalmMan), (#"{"voice":"maeve"}"#, .maeve),
+    (#"{"voice":"lowCalmWoman"}"#, .lowCalmWoman), (#"{"voice":"apple"}"#, .apple),
+  ])
+  func aSavedVoiceIsKeptAndTheOldPhononOneMovesToTheStandard(json: String, choice: VoiceChoice) throws {
+    #expect(try JSONDecoder().decode(SosiaSettings.self, from: Data(json.utf8)).voiceChoice == choice)
   }
 
   @Test func aSavedModelOutsideTheListIsStillShownAndMarked() {

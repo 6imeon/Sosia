@@ -1,0 +1,111 @@
+# A voice of Sosia's own
+
+Researched 22 December 2026. The question: can Sosia speak with a voice made for it, on the device, with
+nothing streamed?
+
+## What we want
+
+- A voice designed outside Sosia, for example in ElevenLabs.
+- Sosia speaks with it through Phonon, on the Mac. No text leaves the machine.
+- A fresh clone of the repo gets the voice.
+
+## How Phonon voices work
+
+| Fact | Source |
+|---|---|
+| A voice is one file, `NAME.safetensors`, holding an `emb` tensor of shape 1 × 125 × 512. It is 256,080 bytes. | The files in `phonon-31m-en-coreml/voices/` |
+| Voices in the model folder's `voices/` are listed by `tts.voices` and chosen with `setVoice`. | `ios/PhononTTS/README.md` in `xn-ptts` 0.8.4 |
+| A voice is made from 10 seconds of speech. Every path trims longer audio to 10 seconds. | `ptts/examples/create_voice.rs`, `scripts/clone-voice.py` |
+| The clip must be at least 2.5 seconds. | `audio_prompt_min_duration` in the model's `config.json` |
+
+Longer audio does not help. A better 10 seconds does: clean, continuous, in the tone Sosia should have.
+
+## Test: cloning on the Mac
+
+Tried on an M3 Pro with `ptts` 0.8.4 from PyPI and the public `gradium/phonon-31m-en` model.
+
+- `supports_voice_cloning` is `False`.
+- `clone_voice` fails: "this checkpoint has no speaker encoder, so it cannot clone voices".
+- `model.safetensors` holds 185 tensors: the flow model and the Mimi decoder. There is no encoder, though
+  `config.json` describes one (`speaker_mimi`).
+
+So the public weights cannot make a voice. Gradium keeps the encoder on its servers. The package README says
+the same: "the Mimi and speaker encoders are not released".
+
+## The routes
+
+| Route | Account | Cost | Runs where | State |
+|---|---|---|---|---|
+| A. Gradium, free plan | Gradium | Free | Cloning on Gradium's servers, once. Speaking on the Mac. | Tried. It works. |
+| B. Kyutai Pocket TTS | Hugging Face, to accept the terms | Free | All on the Mac | A new voice engine. Much more work. |
+| C. A catalog voice | None | Free | All on the Mac | Works today. Not a voice of our own. |
+
+### A. Gradium's free plan
+
+- The free plan keeps 3 custom voices, designed from a description or cloned from a short sample. No card is
+  asked for, by Gradium's own pages.
+- `scripts/clone-voice.py speaker.wav --lang en -o Sosia.safetensors` uploads the clip, waits, and writes
+  the voice file. It needs `GRADIUM_API_KEY`.
+- Gradium Studio can also design a voice from a description, with "Download for Phonon" on the voice.
+- Commercial use starts at the XS plan (9 dollars a month in December 2026). Sosia is not sold, so the free
+  plan fits for now.
+
+Not checked: the exact terms on commercial use. Read the live pricing page before relying on them.
+
+#### Tried on the free plan, 22 December 2026
+
+A 15-second clip of Sosia's present voice was cloned and loaded back into Sosia.
+
+| Step | Result |
+|---|---|
+| `clone-voice.py clip.wav --lang en` on a free account | Worked. The voice file came back in seconds. |
+| The file it writes | A `speaker_wavs` tensor, 1 × 512 × 125. Not what Sosia's Core ML runtime reads: that wants `emb`. |
+| `create_voice --input that.safetensors --output NAME.safetensors` | Converts it with the public model's weights, on the Mac. Needs a Rust build of the `xn-ptts` checkout, about 2 minutes. |
+| The result copied to the model folder's `voices/` | `sosia-say --phonon-voice NAME` speaks with it. Its audio differs from the default voice's, and the default is the same on every run. |
+
+Two things to know:
+
+- A name that is not in `voices/` does not fail. Phonon speaks with the bundle's first voice instead.
+- Each clone takes one of the 3 custom voices. A downloaded voice still counts after it is deleted, until the
+  month's credits renew.
+
+### B. Kyutai Pocket TTS
+
+Phonon is built on Pocket TTS. Pocket TTS clones a voice on the device: `pocket-tts export-voice` turns a
+recording into a voice file.
+
+- Its cloning weights are gated on Hugging Face: accept the terms, then log in. The licence is CC BY 4.0.
+- Its voice files are for its own models. Phonon has its own encoder (`mimi_speaker`), so a Pocket TTS voice
+  will most likely not work in Phonon. This is a reading of the configs, not a test.
+- So Sosia would have to speak with a Pocket TTS model, not Phonon 31m. The `xn-ptts` README says Pocket TTS
+  checkpoints load "when they supply their own config, tokenizer JSON, weights, and voices", and its Core ML
+  export supports them. That means converting the config and tokenizer and exporting a bundle. None of this
+  is tried.
+- The main model is 100 million parameters against Phonon's 31 million. Smaller English ones exist (18, 7 and
+  2 million).
+- Unofficial "ungated" copies of the weights exist. They get round Kyutai's terms. Do not use them.
+
+### C. A catalog voice
+
+The bundle already holds about 40 English voices, and Gradium's catalog about 100. Changing voice is a
+one-word change. It is not Sosia's own voice.
+
+## Getting the voice to another machine
+
+A voice file is 256 KB and is part of Sosia's identity, as the icon is. The owner chose to commit it. The repo is
+public, so the voices are public too. Plan 45 builds them into the app, and Sosia puts them in the model folder
+itself, as `scripts/fetch-phonon.sh` replaces that folder whole.
+
+## Outcome
+
+Route A, on 22 December 2026. Two voices designed in ElevenLabs (`eleven_ttv_v4`) were cloned with Gradium and
+converted: "Deep calm man" and "Low calm woman". A voice file is made for one model: a new Phonon model needs the
+conversion run again, from the file Gradium returned. Those
+files and the ElevenLabs clips are in `docs/design/voices/` on the owner's Mac only; git ignores them.
+
+## Sources
+
+- `xn-ptts` 0.8.4: `README.md`, `scripts/clone-voice.py`, `ptts/examples/create_voice.rs`, `ios/PhononTTS/README.md`
+- https://huggingface.co/gradium/phonon-31m-en
+- https://gradium.ai/pricing and https://gradium.ai/pricing-faq
+- https://github.com/kyutai-labs/pocket-tts

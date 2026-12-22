@@ -28,7 +28,8 @@ let package = Package(
       name: "SpeechModels", dependencies: ["onnxruntime"], resources: [.copy("Models")], swiftSettings: strict),
     .target(name: "Listener", dependencies: ["AudioIO", "SpeechModels"], swiftSettings: strict),
     .target(
-      name: "Speaker", dependencies: ["AudioIO", .product(name: "ptts", package: "xn-ptts")], swiftSettings: strict),
+      name: "Speaker", dependencies: ["AudioIO", .product(name: "ptts", package: "xn-ptts")],
+      resources: [.copy("Voices")], swiftSettings: strict),
     // Accessibility plumbing shared by Eyes and Hands (plan 06): the AX actor, attribute reads, geometry.
     .target(name: "AXKit", swiftSettings: strict),
     .target(name: "Safety", swiftSettings: strict),

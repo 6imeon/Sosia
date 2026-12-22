@@ -1,8 +1,10 @@
 // sosia-say: speaks text through Sosia's speaking path, for development (plan 04). Not bundled in the app.
-//   swift run sosia-say [--voice phonon|apple] [--voice-processing] [--silent] [--cold] [--runs N] [text…]
+//   swift run sosia-say [--voice deepCalmMan|lowCalmWoman|maeve|apple] [--voice-processing] [--silent] [--cold] [--runs N] [text…]
 // With no text, reads standard input. Prints the time from text to first audio for each run.
 //   --silent            plays nothing; only times the voice
 //   --cold              doesn't ready the voice first, so the first run includes loading it
+//   --phonon-voice NAME  speaks with Phonon's voice NAME, a file in the model folder's voices/, for trying a new voice
+//   --out FILE          writes the voice to FILE as raw 24 kHz mono PCM16 and plays nothing, for the advert's lines
 //   --voice-processing  turns on the echo canceller and the microphone, and reports the 16 kHz frames it heard
 import AudioIO
 import Foundation
@@ -18,7 +20,7 @@ func flag(_ name: String) -> Bool { CommandLine.arguments.contains(name) }
 
 func report(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 
-let valued: Set = ["--voice", "--runs"]
+let valued: Set = ["--voice", "--phonon-voice", "--runs", "--out"]
 var words: [String] = []
 var skip = false
 for argument in CommandLine.arguments.dropFirst() {
@@ -39,14 +41,26 @@ guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
   exit(2)
 }
 
-guard let choice = VoiceChoice(rawValue: option("--voice") ?? VoiceChoice.phonon.rawValue) else {
+guard let choice = VoiceChoice(rawValue: option("--voice") ?? VoiceChoice.standard.rawValue) else {
   report("sosia-say: --voice is one of \(VoiceChoice.allCases.map(\.rawValue).joined(separator: ", ")).")
   exit(2)
 }
 let runs = max(1, Int(option("--runs") ?? "1") ?? 1)
 let silent = flag("--silent")
 
-let voice = choice.make()
+// --phonon-voice speaks with Phonon alone, with no fallback, so a voice that fails to load is an error.
+let voice: any TextToSpeech = option("--phonon-voice").map { PhononVoice(voice: $0) } ?? choice.make()
+if let path = option("--out") {
+  do {
+    var bytes: [UInt8] = []
+    for try await piece in voice.speak(text) { bytes += piece }
+    try Data(bytes).write(to: URL(filePath: path))
+    exit(0)
+  } catch {
+    report("sosia-say: the voice failed: \(error)")
+    exit(1)
+  }
+}
 let playback = Playback()
 var engine: AudioEngine?
 var drain: Task<Void, Never>?

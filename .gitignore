@@ -16,6 +16,8 @@ xcuserdata/
 *.gguf
 *.safetensors
 /Models/
+# except the voices made for Sosia, 250 KB each (plan 45)
+!/Sources/Speaker/Voices/*.safetensors
 # Logs and local data
 *.log
 *.wav
@@ -36,3 +38,9 @@ __pycache__/
 # The scorer's environment and sosia-sim's runs (plan 05)
 .venv/
 /tools/sim/runs/
+
+# ElevenLabs API key (advert voice-over and music)
+elevenlabs.txt
+
+# The adverts: films, stills, voices and the scripts that make them. Kept on the owner's Mac only
+/docs/design/advert/

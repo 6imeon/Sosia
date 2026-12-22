@@ -221,8 +221,10 @@ Port these exactly. They were found by measurement, and small changes move the s
   Sosia change (plan 12): only words before the first tool call are spoken at once. Words between tool calls
   are dropped, and words after the last one wait for the end of the reply (or until they pass 160 characters).
 - **Clean-up** (`Speakable.cs`, `NumberWords.cs`): turn markdown, numbers, units, dates and symbols into
-  speakable British English.
-- **Voice**: Phonon `phonon-31m-en`, voice Maeve (en-GB). Spark ran it through the `ptts-openai-server` helper and
+  speakable British English. Phonon is also given "read" as it sounds, "reed" or "red", where the sentence
+  settles it (plan 45).
+- **Voice**: Phonon `phonon-31m-en`. The standard voice is "Deep calm man", made for Sosia; "Low calm woman" and
+  Spark's Maeve (en-GB) are the other choices (plan 45). Spark ran Phonon through the `ptts-openai-server` helper and
   read PCM at 24 kHz in 0.1 s pieces; Sosia runs it in process and takes each 80 ms chunk as it is made
   (plan 04). Chunks are spoken in order; the queue is tagged with a generation number so an
   interrupt drops everything queued.

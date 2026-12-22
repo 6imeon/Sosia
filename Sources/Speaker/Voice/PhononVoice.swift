@@ -1,13 +1,15 @@
 import Foundation
 import PhononTTS
 
-/// Gradium's Phonon 31m, Spark's voice, run inside Sosia on the Neural Engine through Gradium's `ptts` Swift package
+/// Gradium's Phonon 31m, run inside Sosia on the Neural Engine through Gradium's `ptts` Swift package
 /// (docs/research/speaking-and-audio.md §4). No server and no container: the Core ML model is fetched once by
 /// `scripts/fetch-phonon.sh`, and speech stays on the Mac.
 public final class PhononVoice: TextToSpeech {
   public enum Failure: Error, Equatable {
     /// The model folder isn't there: run `scripts/fetch-phonon.sh`.
     case notInstalled
+    /// The model folder has no voice of that name. Phonon would speak with another without saying so.
+    case noSuchVoice
   }
 
   /// Where `scripts/fetch-phonon.sh` puts the model. Writable, as Core ML compiles the models beside themselves.
@@ -21,11 +23,11 @@ public final class PhononVoice: TextToSpeech {
 
   public let name: String
   public let models: URL
-  /// Spark's voice.
+  /// The name of a file in the model folder's `voices/`.
   public let voice: String
   private let loader: Loader
 
-  public init(models: URL = defaultModels, voice: String = "Maeve") {
+  public init(models: URL = defaultModels, voice: String) {
     self.models = models
     self.voice = voice
     name = "Phonon (\(voice))"
@@ -43,7 +45,7 @@ public final class PhononVoice: TextToSpeech {
       do {
         let phonon = try await loader.phonon()
         // Cancelling this task stops generation at the next 80 ms chunk.
-        _ = try await phonon.speak(text) { samples in continuation.yield(PCM16.bytes(samples)) }
+        _ = try await phonon.speak(Heteronyms.respell(text)) { samples in continuation.yield(PCM16.bytes(samples)) }
         try Task.checkCancellation()
         continuation.finish()
       } catch {
@@ -78,9 +80,14 @@ public final class PhononVoice: TextToSpeech {
 
     private static func load(_ models: URL, _ voice: String) async throws -> Phonon {
       guard PhononVoice.isInstalled(at: models) else { throw Failure.notInstalled }
+      // Before loading: Phonon lists the folder's voices once, as it loads, and a load takes about a second.
+      try OwnVoices.install(voice, into: models)
+      guard FileManager.default.fileExists(atPath: models.appending(path: "voices/\(voice).safetensors").path) else {
+        throw Failure.noSuchVoice
+      }
       // English normalisation, as Spark's server used; `Speakable` has already written most of it out.
       let phonon = try await Phonon.load(models: models, language: .english)
-      if phonon.voice != voice && phonon.voices.contains(voice) { try await phonon.setVoice(voice) }
+      if phonon.voice != voice { try await phonon.setVoice(voice) }
       return phonon
     }
   }

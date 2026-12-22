@@ -326,6 +326,10 @@ struct ConversationTests {
     #expect(note.contains("The user cut in. They heard your last reply up to: \"First, here is a sentence"))
     #expect(!note.contains("Third"))
     // The transcript keeps what was heard of the reply, marked as cut off.
+    // It comes through the update stream too, so it may lag the turn.
+    await rig.until("the reply to be marked as cut off") {
+      rig.lines.last { $0.source == .sosia }?.text.hasSuffix("…") == true
+    }
     let reply = rig.lines.first { $0.source == .sosia }?.id
     let kept = rig.lines.last { $0.id == reply }?.text ?? ""
     #expect(kept.hasPrefix("First, here is a sentence"))

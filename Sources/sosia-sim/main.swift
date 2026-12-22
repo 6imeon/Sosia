@@ -4,7 +4,8 @@
 // `Mix.describe`), with the same rules and output fields. Writes speechy's `result.json` and `events.jsonl` per scenario, for
 // speechy's own scorer. Development only, never bundled. Run it through tools/sim/run.sh.
 //   swift run -c release sosia-sim --plan plan.json --out DIR [--id ID] [--think-ms 1191] [--echo-path-ms 180]
-//     [--voice phonon|apple]
+//     [--voice maeve|deepCalmMan|lowCalmWoman|apple]
+// The voice is Maeve unless told otherwise, as in speechy, so runs compare with those recorded in plan 05.
 //
 // Virtual time: the clock is the caller's audio, 20 ms a frame, and model compute takes no time on it. The brain is
 // scripted (research §2.3): after each turn the Listener ends, it waits `--think-ms`, then plays a fixed reply. The
@@ -555,7 +556,7 @@ do {
 let settings = Settings(
   thinkSecs: (Double(option("--think-ms") ?? "") ?? 1_191) / 1_000,
   echoPathSecs: (Double(option("--echo-path-ms") ?? "") ?? 180) / 1_000,
-  voiceName: option("--voice") ?? VoiceChoice.phonon.rawValue)
+  voiceName: option("--voice") ?? VoiceChoice.maeve.rawValue)
 guard let choice = VoiceChoice(rawValue: settings.voiceName) else {
   report("sosia-sim: --voice is one of \(VoiceChoice.allCases.map(\.rawValue).joined(separator: ", ")).")
   exit(2)

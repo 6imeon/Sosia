@@ -55,7 +55,7 @@ final class ScriptedVoice: TextToSpeech {
 @Suite struct PhononVoiceTests {
   @Test func aMissingModelFailsBeforeAnyAudio() async {
     let nowhere = URL.temporaryDirectory.appending(path: "no-such-phonon-\(UUID().uuidString)")
-    let voice = PhononVoice(models: nowhere)
+    let voice = PhononVoice(models: nowhere, voice: "Maeve")
     #expect(!PhononVoice.isInstalled(at: nowhere))
     await #expect(throws: PhononVoice.Failure.notInstalled) { try await voice.prepare() }
     await #expect(throws: PhononVoice.Failure.notInstalled) {
@@ -64,9 +64,11 @@ final class ScriptedVoice: TextToSpeech {
   }
 
   /// Runs where `scripts/fetch-phonon.sh` has been run. The first run compiles the model for this Mac.
-  @Test(.enabled(if: PhononVoice.isInstalled()), .timeLimit(.minutes(5)))
-  func speaksWithTheInstalledModel() async throws {
-    let voice = PhononVoice()
+  @Test(
+    .enabled(if: PhononVoice.isInstalled()), .timeLimit(.minutes(5)),
+    arguments: OwnVoices.all + ["Maeve"])
+  func speaksWithTheInstalledModel(name: String) async throws {
+    let voice = PhononVoice(voice: name)
     try await voice.prepare()
     var bytes: [UInt8] = []
     for try await piece in voice.speak("Hello there.") { bytes += piece }
@@ -75,6 +77,34 @@ final class ScriptedVoice: TextToSpeech {
     #expect(samples.count > Playback.sampleRate / 4)
     let rms = (samples.map { $0 * $0 }.reduce(0, +) / Float(samples.count)).squareRoot()
     #expect(rms > 0.01)
+  }
+
+  @Test(.enabled(if: PhononVoice.isInstalled()), .timeLimit(.minutes(5)))
+  func aVoiceThatIsNotThereFails() async {
+    await #expect(throws: PhononVoice.Failure.noSuchVoice) { try await PhononVoice(voice: "Nobody").prepare() }
+  }
+}
+
+@Suite struct OwnVoicesTests {
+  @Test(arguments: OwnVoices.all)
+  func goIntoTheModelFolderAndReplaceAnotherFile(name: String) throws {
+    let models = URL.temporaryDirectory.appending(path: "sosia-voices-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: models) }
+    let expected = try Data(contentsOf: #require(OwnVoices.file(name)))
+    let target = models.appending(path: "voices/\(name).safetensors")
+
+    try OwnVoices.install(name, into: models)
+    #expect(try Data(contentsOf: target) == expected)
+
+    try Data("old".utf8).write(to: target)
+    try OwnVoices.install(name, into: models)
+    #expect(try Data(contentsOf: target) == expected)
+  }
+
+  @Test func phononsOwnVoicesAreLeftAlone() throws {
+    let models = URL.temporaryDirectory.appending(path: "sosia-voices-\(UUID().uuidString)")
+    try OwnVoices.install("Maeve", into: models)
+    #expect(!FileManager.default.fileExists(atPath: models.path))
   }
 }
 
@@ -152,7 +182,7 @@ final class SwitchableVoice: TextToSpeech {
   }
 
   @Test func theSettingPicksTheVoice() {
-    #expect(VoiceChoice.phonon.make() is FallbackVoice)
+    for choice in VoiceChoice.allCases where choice != .apple { #expect(choice.make() is FallbackVoice) }
     #expect(VoiceChoice.apple.make() is AppleVoice)
     #expect(VoiceChoice(rawValue: "anything else") == nil)
   }
@@ -160,7 +190,7 @@ final class SwitchableVoice: TextToSpeech {
   @Test func preparingFallsBackWhenThePrimaryCannotLoad() async throws {
     let fallback = SwitchableVoice(name: "fallback")
     let voice = FallbackVoice(
-      primary: PhononVoice(models: URL.temporaryDirectory.appending(path: "none")), fallback: fallback)
+      primary: PhononVoice(models: URL.temporaryDirectory.appending(path: "none"), voice: "Maeve"), fallback: fallback)
     try await voice.prepare()
     #expect(voice.usingFallback)
   }

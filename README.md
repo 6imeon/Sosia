@@ -205,7 +205,7 @@ Open Settings from the menu-bar icon.
 | Claude API | The API key, and fast mode |
 | Claude Code | Sosia's hook, which tells background tasks when Claude Code waits or is done |
 | App guides | What Sosia has learnt about apps; show or delete each one |
-| Voice | Maeve (Phonon) or Apple |
+| Voice | Deep calm man (the default), Low calm woman, Maeve or Apple |
 | Replies | Spoken or on screen |
 | Name | Sosia's name, and whether it answers only when called by it |
 | Look | The colour of the orb, the edge light and the pointer |
@@ -264,8 +264,10 @@ Logs use `os.Logger` with the subsystem `app.sosia`. They never record what you 
 
 Sosia's code is under the [MIT licence](LICENSE).
 
-The speech models, ONNX Runtime and the Phonon voice are fetched by script, never committed, and keep their own
-licences:
+The two voices in `Sources/Speaker/Voices/` are not under that licence. They were designed with ElevenLabs and made
+into Phonon voices on Gradium's free plan, which doesn't cover commercial use.
+
+The speech models, ONNX Runtime and Phonon are fetched by script, never committed, and keep their own licences:
 
 | Component | Licence |
 |---|---|

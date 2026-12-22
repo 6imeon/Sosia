@@ -12,7 +12,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   /// Full model id; never an alias (docs/research/claude-code-brain.md §1).
   var model: String = PlanModel.standard
   var effort: String = "low"
-  var voice: String = "phonon"  // Spark's voice, Maeve (SPEC §6.2); Apple's covers it until the model is fetched
+  /// A `VoiceChoice` (SPEC §6.2). Apple's voice covers a Phonon one until the model is fetched.
+  var voice: String = VoiceChoice.standard.rawValue
   /// Which brain talks to Claude. Claude Code on the Max plan stays the default (plan 09).
   var brain: BrainChoice = .claudeCode
   /// Path B's fast mode: about 2.5 times the output speed, at twice the price. Off unless the owner turns it on.
@@ -54,8 +55,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     }
   }
 
-  /// The voice to speak with; Phonon if the saved name is unknown.
-  nonisolated var voiceChoice: VoiceChoice { VoiceChoice(rawValue: voice) ?? .phonon }
+  /// The voice to speak with; the standard one if the saved name is unknown.
+  nonisolated var voiceChoice: VoiceChoice { VoiceChoice(rawValue: voice) ?? .standard }
 
   /// The efforts the window offers. Higher ones think for longer than a spoken reply can wait.
   nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)

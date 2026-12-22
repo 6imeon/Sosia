@@ -699,7 +699,13 @@ struct ConfirmConversationTests {
     rig.say("yes")
     // A spoken "yes" only gets the same words again.
     await rig.until("the answer") { rig.voice.text.components(separatedBy: line).count == 3 }
-    // In the transcript the answer goes under the user's "yes", on a line of its own.
+    // In the transcript the answer goes under the user's "yes", on a line of its own. It comes through the update
+    // stream, so it may lag the voice.
+    await rig.until("the answer's line") {
+      let yes = rig.lines.last { $0.source == .you && $0.text == "yes" }
+      let answer = rig.lines.last { $0.source == .sosia }
+      return (answer?.id ?? 0) > (yes?.id ?? .max) && answer?.text == TalkWords.confirmByKey
+    }
     let yes = rig.lines.last { $0.source == .you && $0.text == "yes" }
     let answer = rig.lines.last { $0.source == .sosia }
     #expect((answer?.id ?? 0) > (yes?.id ?? .max))

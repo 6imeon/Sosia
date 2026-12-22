@@ -8,6 +8,9 @@ Sosia ships or downloads these parts made by others.
 | Silero VAD | v6.1 | MIT | © Silero Team. <https://github.com/snakers4/silero-vad> |
 | Smart Turn | v3.2 (CPU, int8) | BSD-2-Clause | © Daily (Pipecat). <https://huggingface.co/pipecat-ai/smart-turn-v3> |
 | Parakeet TDT 0.6B v3 | int8 ONNX export | CC-BY-4.0 | Model by NVIDIA; ONNX export by istupakov. <https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3> |
+| Phonon 31m and xn-ptts | 0.8.4 | Apache-2.0 (model); MIT or Apache-2.0 (code) | © Gradium. <https://github.com/gradium-ai/xn-ptts> |
 
-The exact files and their SHA-256 hashes are listed in `Sosia_SpeechModels.bundle/Models/manifest.json`. Parakeet is
-downloaded into Application Support; it isn't inside the app.
+The two voices in `Sosia_Speaker.bundle` were designed with ElevenLabs and made into Phonon voices with Gradium.
+
+The exact files and their SHA-256 hashes are listed in `Sosia_SpeechModels.bundle/Models/manifest.json`. Parakeet and
+Phonon are downloaded into Application Support; they aren't inside the app.

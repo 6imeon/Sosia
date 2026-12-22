@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import os
 
@@ -29,14 +30,18 @@ public final class FallbackVoice: TextToSpeech {
     do {
       try await primary.prepare()
     } catch {
-      failed()
+      failed(error)
       try await fallback.prepare()
     }
   }
 
-  private func failed() {
+  /// Logs the error's kind and number, never its text, which could hold what was being said.
+  private func failed(_ error: any Error) {
+    let kind = "\((error as NSError).domain) \((error as NSError).code)"
     failedAt.withLock { $0 = .now }
-    log.notice("\(self.primary.name, privacy: .public) failed; using \(self.fallback.name, privacy: .public).")
+    log.notice(
+      "\(self.primary.name, privacy: .public) failed (\(kind, privacy: .public)); using \(self.fallback.name, privacy: .public)."
+    )
   }
 
   public func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error> {
@@ -56,7 +61,7 @@ public final class FallbackVoice: TextToSpeech {
           continuation.finish(throwing: error)
           return
         }
-        failed()
+        failed(error)
       }
       do {
         for try await piece in fallback.speak(text) { continuation.yield(piece) }

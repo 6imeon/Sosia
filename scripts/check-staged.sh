@@ -6,8 +6,8 @@ fail=0
 staged=$(git diff --cached --name-only --diff-filter=ACM)
 [ -z "$staged" ] && exit 0
 
-# Files that must never be committed.
-echo "$staged" | grep -E '(^|/)\.env|\.(p12|pem|key|cer|mobileprovision|onnx|gguf|safetensors)$' && {
+# Files that must never be committed. The voices made for Sosia are the one exception (plan 45).
+echo "$staged" | grep -v -E '^Sources/Speaker/Voices/[A-Za-z]+\.safetensors$' | grep -E '(^|/)\.env|\.(p12|pem|key|cer|mobileprovision|onnx|gguf|safetensors)$' && {
   echo "check-staged: refusing secret, signing or model file(s) above"; fail=1; }
 
 # Large files (over 2 MB). The compiled app icon is the one allowed (scripts/compile-icon.sh).

@@ -537,8 +537,7 @@ struct SettingsView: View {
 
       Section("Voice") {
         Picker("Voice", selection: $model.voice) {
-          Text("Maeve (Phonon)").tag(VoiceChoice.phonon)
-          Text("Apple").tag(VoiceChoice.apple)
+          ForEach(VoiceChoice.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         Text("Applies when Sosia next starts.").font(.footnote).foregroundStyle(.secondary)
       }
