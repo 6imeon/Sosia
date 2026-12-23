@@ -121,12 +121,39 @@ Sosia's own voices. Phonon takes no phonetic spelling, so the fix is to respell 
 | margarine | with a hard g | marjarine |
 | plough | pluff | plao |
 
-The last five came from a sweep of 331 common words in Deep calm man, beside Apple's British voice. Left as they are:
+The last five came from a sweep of 331 common words in Deep calm man, beside Apple's British voice.
 
-- "cacophony" and "telephony" are wrong, but no respelling tried was right in every voice.
-- "analyses" is wrong as a noun, but the verb ("it analyses") is spelt the same.
-- Some words are said the American way: schedule, leisure, zebra, missile, vitamin, tomato, lieutenant,
-  advertisement, borough, thorough.
+### The wider sweep (plan 53)
+
+The owner heard "Esc" and "The U.K. system" go wrong and asked for a wider net.
+
+| Step | What |
+|---|---|
+| Spoken | About 33,000 words in Deep calm man: the commonest English words, British spellings, names, places, foods, medicines, computing words, keys, initials |
+| Compared | The sounds heard, beside the CMU Pronouncing Dictionary. British sounds were given by hand where they differ |
+| Tried | About 1,250 suspects in two sentences and alone, each with one to six respellings |
+| Kept | Respellings heard right, or nearer right, in all three voices |
+
+What it showed:
+
+- **A capital matters.** "nathaniel" and "adhd" go wrong; "Nathaniel" and "ADHD" don't. Names must be tried with theirs.
+- **Silent and British spellings are the largest group**: cheque ("cheek"), calves ("cows"), litre, ploughed, gaol,
+  foetal, anaemia, sceptic, medieval.
+- **A hyphen steers it**: "dill-emma", "un-red". Too many slow it down, and a short piece at the end is sometimes read
+  as the word "dash".
+- **The recogniser has habits of its own**: it writes "queue" and "barbecue" alike, without the y, so that is no sign
+  of a fault. A word alone is heard less well than in a sentence.
+
+- **A single letter goes wrong at the end of a phrase**: "Press U." was "Press united", "Command V" was "Command vay"
+  and "Press P." was "Press pay". Fixed for E, J, P, Q, R, T, U, V and W. The rest are right as they are. A capital
+  matters here too: "Yoo" is right and "yoo" isn't.
+
+Left as they are:
+
+- "dove", "epidural", "vehicular", "urethra", "bourgeoisie", "ophthalmologist" and "telephony": no respelling tried
+  was right.
+- "analyses" as a noun: the verb is spelt the same.
+- American sayings: schedule, leisure, zebra, missile, vitamin, tomato, lieutenant, advertisement, borough, thorough.
 
 ## Sources
 

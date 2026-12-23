@@ -107,6 +107,23 @@ import Testing
     #expect(chunks(text) == ["Hello.", second, third])
   }
 
+  // Sosia's own: "The U.K. system" was cut after "U.K.", so it was said as two sentences.
+  @Test(arguments: [
+    ("Hello. The U.K. system. Thanks.", ["Hello.", "The U.K. system.", "Thanks."]),
+    ("Hello. In the U.S. Senate. Thanks.", ["Hello.", "In the U.S. Senate.", "Thanks."]),
+    ("Hello. It left the E.U. The rules changed.", ["Hello.", "It left the E.U.", "The rules changed."]),
+    ("Hello. He lives in the U.K.", ["Hello.", "He lives in the U.K."]),
+    ("Hello. A Ph.D. student. Thanks.", ["Hello.", "A Ph.D. student.", "Thanks."]),
+    ("Hello. On Baker St. in London. Thanks.", ["Hello.", "On Baker St. in London.", "Thanks."]),
+    ("Hello. See St. James Park. Thanks.", ["Hello.", "See St. James Park.", "Thanks."]),
+    ("Hello. It opens at 9 A.M. Bring a ticket.", ["Hello.", "It opens at 9 A.M.", "Bring a ticket."]),
+    ("Hello. See p. 12 and fig. 3. Thanks.", ["Hello.", "See p. 12 and fig. 3.", "Thanks."]),
+  ])
+  func initialsAndAbbreviationsBeforeNamesDontEndASentence(text: String, expected: [String]) {
+    #expect(chunks(text) == expected)
+    #expect(chunks(oneByOne(text)) == expected)
+  }
+
   @Test func aListsNumbersArentSentenceEnds() {
     #expect(
       chunks("Your day:\n1. Draft the brief.\n2. Send it to Sam.")

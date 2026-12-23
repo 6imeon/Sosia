@@ -5,6 +5,8 @@
 //   --cold              doesn't ready the voice first, so the first run includes loading it
 //   --phonon-voice NAME  speaks with Phonon's voice NAME, a file in the model folder's voices/, for trying a new voice
 //   --out FILE          writes the voice to FILE as raw 24 kHz mono PCM16 and plays nothing, for the advert's lines
+//   --batch DIR         speaks each line of standard input as a reply of its own, cut and written out as Sosia's are, and
+//                       writes them to DIR as 00000.pcm, 00001.pcm and so on: for checking many words at once
 //   --voice-processing  turns on the echo canceller and the microphone, and reports the 16 kHz frames it heard
 import AudioIO
 import Foundation
@@ -20,7 +22,7 @@ func flag(_ name: String) -> Bool { CommandLine.arguments.contains(name) }
 
 func report(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 
-let valued: Set = ["--voice", "--phonon-voice", "--runs", "--out"]
+let valued: Set = ["--voice", "--phonon-voice", "--runs", "--out", "--batch"]
 var words: [String] = []
 var skip = false
 for argument in CommandLine.arguments.dropFirst() {
@@ -55,6 +57,22 @@ if let path = option("--out") {
     var bytes: [UInt8] = []
     for try await piece in voice.speak(text) { bytes += piece }
     try Data(bytes).write(to: URL(filePath: path))
+    exit(0)
+  } catch {
+    report("sosia-say: the voice failed: \(error)")
+    exit(1)
+  }
+}
+if let folder = option("--batch") {
+  do {
+    for (number, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+      var chunker = ReplyChunker()
+      var bytes: [UInt8] = []
+      for chunk in chunker.push(String(line)) + chunker.flush() {
+        for try await piece in voice.speak(Speakable.from(chunk)) { bytes += piece }
+      }
+      try Data(bytes).write(to: URL(filePath: folder).appending(path: String(format: "%05d.pcm", number)))
+    }
     exit(0)
   } catch {
     report("sosia-say: the voice failed: \(error)")

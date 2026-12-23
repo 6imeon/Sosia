@@ -1,36 +1,144 @@
 /// Words Phonon says wrongly in every voice, respelt so that it says them right (docs/research/custom-voice.md). Only
 /// the voice sees this; the text on screen keeps its spelling. A word goes in only after its respelling has been heard
-/// right in each of Sosia's Phonon voices, alone and in a sentence.
+/// right, or nearer right, in each of Sosia's Phonon voices, in a sentence.
 enum Pronunciations {
-  /// Lower case, as whole words.
+  /// Lower case, as whole words. A plain plural needs no entry of its own.
   static let respellings: [String: String] = [
-    // Said "dell-it-id" when it stands alone.
-    "deleted": "deleeted",
-    // Said "dem-a-cra-sees".
-    "democracies": "di-mockracies",
-    // Said "a-pet-um".
-    "epitome": "epittomee",
-    // Said "green-itch".
-    "greenwich": "grenidge",
-    // Said "hyper-bowl".
-    "hyperbole": "hyperbolly",
-    // Said with the g of "go".
-    "margarine": "marjarine",
-    // Said "pluff".
-    "plough": "plao",
-    // Said "saw-sa-pan".
-    "saucepan": "sauce pan",
-    "saucepans": "sauce pans",
+    "aborigine": "abba-ridginee", "acai": "ah-sigh-ee", "acknowledgement": "ack-knowledge-ment", "adieu": "a-dew",
+    "aegean": "a-jee-an", "aegis": "ee-jiss", "aeschylus": "ees-killus", "aida": "eye-eeda", "aires": "eye-rez",
+    "alasdair": "alla-stair", "albeit": "all-be-it", "albuquerque": "alba-curkey", "algae": "aljee",
+    "almond": "ah-mund", "alnwick": "annick", "amiable": "aimy-abul", "amoeba": "ameeba", "anaemia": "aneemia",
+    "anaesthesia": "anna-stheezia", "anaesthetic": "anna-sthetic", "andes": "and-eez", "anonymity": "anna-nimmity",
+    "antoine": "on-twahn", "aoife": "eefa", "aorta": "ay-orta", "apache": "apatchee", "aphrodite": "affra-die-tee",
+    "aquifer": "ackwi-fer", "arduino": "ar-dweeno", "argyll": "ar-guile", "armageddon": "arma-geddon",
+    "armistice": "armi-stiss", "asap": "A S A P", "ascertain": "assa-tain", "ascii": "ass-key",
+    "asiatic": "ay-zee-attic", "autocorrect": "auto correct", "autofill": "auto fill", "avian": "ay-vee-an",
+    "axial": "axy-al", "ayrshire": "air-sher", "azure": "azh-ure", "baja": "bah-ha", "bartholomew": "bar-tholla-mew",
+    "basel": "bah-zel", "beaufort": "boe-fort", "beowulf": "bay-a-wolf", "berkshire": "bark-sher",
+    "beyoncé": "bee-on-say", "biryani": "birry-ahni", "blackcurrant": "black-currant", "bolivian": "bo-livvian",
+    "bolognese": "bolo-nayz", "botticelli": "botti-chelly", "bough": "bao", "bournemouth": "born-mith",
+    "bruschetta": "broo-sketta", "bugle": "bew-gul", "buoyant": "boy-ant", "busan": "boo-san",
+    "cacophony": "ca-coffany", "caernarfon": "kernarvon", "caesarean": "sizairian", "calibre": "caliber",
+    "calves": "kahvs", "camellia": "kameelia", "camus": "cam-oo", "caoimhe": "keeva",
+    "cardiovascular": "cardio-vask-you-lar", "catriona": "ca-treena", "centimetre": "centi-meter", "ceo": "C E O",
+    "cesare": "chez-ah-ray", "chalet": "shallay", "charlemagne": "sharla-main", "chasm": "kazzum",
+    "chassis": "shassy", "chatham": "chattum", "cheque": "check", "chequebook": "checkbook",
+    "chesapeake": "chessa-peek", "cheshire": "chesh-er", "chevrolet": "shevra-lay", "chiara": "key-ahra",
+    "chile": "chilly", "chimera": "kye-meera", "chiropractor": "kyropractor", "chisholm": "chizzum",
+    "cholmondeley": "chum-lee", "choreographer": "corry-ographer", "choreography": "corry-ography",
+    "chorizo": "chareezo", "chrysanthemum": "criss-anthemum", "ciara": "keera", "cillian": "killy-an",
+    "citadel": "sitta-dell", "clough": "cluff", "cognac": "con-yak", "colonel": "kurnel", "colonels": "kernels",
+    "combed": "coamd", "concatenate": "con-catta-nate", "concatenated": "con-catta-nated",
+    "concerto": "con-chairtoe", "config": "con-fig", "cooper": "coo-per", "corfu": "cor-foo", "coup": "koo",
+    "crescendo": "cra-shendo", "croatia": "cro-aysha", "cuisine": "quiz-een", "culzean": "cullane",
+    "curfew": "cur-few", "cusco": "koos-co", "dachshund": "daksund", "daemon": "demon", "dandelion": "dandy-lion",
+    "darius": "da-rye-us", "deleted": "deleeted", "democracies": "di-mockracies", "derby": "darby",
+    "derbyshire": "darby-sher", "devonshire": "devvon-sher", "diagonal": "die-aggonal",
+    "diagonally": "die-aggonally", "dialysis": "dye-alla-sis", "diarrhoea": "dya-rea", "dilemma": "dill-emma",
+    "django": "jango", "djokovic": "joker-vitch", "docile": "doe-sile", "dolce": "doll-chay", "domino": "dommi-no",
+    "draught": "draft", "draughts": "draffts", "draughty": "drafty", "duchess": "dutch-iss", "duchy": "dutchy",
+    "dvořák": "vor-zhack", "edamame": "edda-mahmay", "edinburgh": "eddinbra", "eilidh": "ailey",
+    "eloise": "ello-eeze", "emacs": "ee-macks", "encyclopaedia": "encyclopedia", "ennui": "on-wee",
+    "entourage": "onto-raj", "entrepreneur": "ontra-prenner", "entrepreneurs": "ontra-pra-nurs", "entrée": "on-tray",
+    "enum": "ee-num", "envoy": "en-voy", "envoys": "on-voys", "eoin": "oh-in", "epitome": "epittomee",
+    "equine": "eck-wine", "etihad": "ettihad", "euler": "oiler", "euphrates": "you-fray-teez",
+    "euripides": "yurippideez", "ewan": "you-an", "excalidraw": "ex-calli-draw", "exchequer": "ex-checker",
+    "excruciating": "ex-crooshy-ating", "excruciatingly": "ex-crooshy-atingly", "fabian": "fay-be-an",
+    "facade": "fa-sahd", "facsimile": "fack-simma-lee", "faeces": "fee-seez", "falafel": "falaffel",
+    "fastapi": "Fast A P I", "fatalities": "fa-tallities", "fatality": "fa-tallity", "favicon": "favvicon",
+    "fijian": "fee-jee-an", "foetal": "feetal", "foetus": "feetus", "fourier": "foori-ay", "fowey": "foy",
+    "francois": "fron-swah", "fuchsia": "few-sha", "fukushima": "foo-koo-sheema", "gabriel": "gay-briel",
+    "gaol": "jail", "gdansk": "guh-dansk", "geoff": "jeff", "geoffrey": "jeffrey", "gerrard": "jerr-ard",
+    "gertrude": "gur-trood", "gibraltar": "jibralta", "gif": "giff", "gilles": "zheel", "gillian": "jillian",
+    "giuseppe": "jew-seppy", "givenchy": "jeevonshi", "gloucester": "gloster", "gloucestershire": "gloster-sher",
+    "goethe": "gur-ta", "graphene": "graffeen", "gratis": "grah-tiss", "greenwich": "grenidge",
+    "guangzhou": "gwang-joe", "gui": "gooey", "gustave": "goo-stahv", "hades": "hay-deez",
+    "haemoglobin": "hemoglobin", "haemorrhage": "hemorrhage", "haemorrhoids": "hemorrhoids", "halves": "hahvs",
+    "happisburgh": "haze-brah", "hebrides": "hebrid-ease", "hermes": "hurmeez", "hermione": "her-my-a-nee",
+    "hertfordshire": "hartford-sher", "hewitt": "hew-it", "hexadecimal": "hexer-decimal", "hezekiah": "hezza-kaia",
+    "hibiscus": "hib-iscus", "hiccough": "hiccup", "hijab": "hidge-ahb", "holborn": "hobun",
+    "homoeopathic": "homeopathic", "homoeopathy": "homeopathy", "honduras": "hondooras", "huawei": "wah-way",
+    "hyperbole": "hyperbolly", "hypocrisy": "hip-ockrisy", "hypocritical": "hippa-critical", "iain": "ian",
+    "identities": "eye-dentities", "ieee": "I triple E", "ikea": "eye-key-er", "illiterate": "ill-litterat",
+    "impetus": "impa-tuss", "indict": "in-dite", "indicted": "in-dited", "indonesia": "indoneezha",
+    "indonesian": "indoneezhan", "ionic": "eye-onnick", "ios": "I O S", "ipados": "iPad O S", "islay": "eye-la",
+    "italicise": "ittalicize", "italicised": "ittalicized", "jaime": "hy-may", "jalapeno": "halla-pain-yo",
+    "jalapeño": "halla-pain-yo", "javier": "havvy-ay", "jekyll": "jeckle", "jewellery": "jewel-ree",
+    "jimenez": "him-ennez", "joaquin": "wah-keen", "junta": "hunta", "jwt": "J W T",
+    "kaleidoscope": "collide-oscope", "karaoke": "carry-oh-kee", "karate": "ka-rahtee", "keswick": "kezzick",
+    "kilometre": "killa-meter", "kirkcaldy": "kirk-oddy", "kubernetes": "coober-netties", "lafayette": "laffy-et",
+    "lanarkshire": "lannark-sher", "lancashire": "lanka-sher", "laplace": "laplahss", "lasagna": "lazanya",
+    "lasagne": "lazanya", "latte": "lah-tay", "ldap": "el-dap", "leicestershire": "lester-sher",
+    "leukaemia": "lukeemia", "lewes": "lewis", "lichen": "liken", "lincolnshire": "linkun-sher",
+    "lingerie": "lan-jer-ee", "liquorice": "lickerish", "literate": "litterat", "litre": "leeter",
+    "llandudno": "landidno", "loughborough": "luff-burra", "luscious": "lush-us", "macabre": "ma-cahbra",
+    "macos": "mac O S", "magi": "may-jie", "majorca": "my-orca", "maldives": "maul-deevs", "mallorca": "my-orca",
+    "manoeuvre": "manuver", "manoeuvres": "ma-nuvers", "margarine": "marjarine", "mariadb": "Maria D B",
+    "marquis": "mar-kwiss", "marrakech": "marrakesh", "marylebone": "marla-bun", "mauritius": "murishus",
+    "mcconaughey": "mick-connahay", "meagre": "meager", "mediaeval": "meddi-eeval", "medicinal": "medissinal",
+    "medieval": "meddi-eeval", "menial": "meany-al", "meringue": "merang", "meteorite": "meaty-or-ite",
+    "meteorology": "meetia-rology", "metre": "meeter", "metropolis": "ma-troppa-lis", "mhairi": "vah-ree",
+    "michelangelo": "michael-angelo", "midas": "my-dus", "middlesbrough": "middles-burra",
+    "millilitre": "milli-leeter", "millimetre": "milli-meter", "milngavie": "mill-guy", "minuscule": "minna-skewl",
+    "mohammed": "mo-hammed", "moisturiser": "moyst-cha-rizer", "moisturizer": "moyst-cha-rizer",
+    "mojave": "mo-hahvy", "monsieur": "muss-yur", "montague": "monta-gew", "monterey": "monta-ray",
+    "mrna": "M R N A", "myanmar": "mee-an-mar", "mykonos": "micka-noss", "naacp": "N double A C P",
+    "nadir": "nay-deer", "naïve": "ny-eev", "nauru": "now-roo", "nausea": "nawzia", "neuropathy": "new-roppathy",
+    "newfoundland": "newfund-land", "newquay": "newkey", "nginx": "engine-ex", "nguyen": "win",
+    "niagara": "nye-aggara", "niall": "nye-al", "niamh": "neeve", "nietzsche": "neecha", "nosql": "No S Q L",
+    "noticeable": "notissable", "nuclei": "new-clee-eye", "nvidia": "en-vidia", "oases": "oh-ay-seez",
+    "oedipus": "eedi-puss", "oesophagus": "ee-soffagus", "oestrogen": "eestrogen", "oisin": "osheen",
+    "oled": "oh-led", "onomatopoeia": "onomatopeea", "orthopaedic": "orthopedic", "padraig": "paw-drick",
+    "paediatric": "pee-dee-atric", "paediatrician": "pee-dee-a-trician", "paella": "pie-ella",
+    "paracetamol": "parraseetamol", "passkey": "pass key", "pastiche": "pass-teesh",
+    "pembrokeshire": "pembrook-sher", "pepys": "peepz", "persephone": "per-seffany", "peso": "pay-so",
+    "photovoltaic": "photo-vole-tay-ick", "pilates": "pill-ahteez", "pittsburgh": "pitts-berg",
+    "placebo": "pla-seebo", "plough": "plao", "ploughed": "plowed", "ploughing": "plowing",
+    "poseidon": "pa-sigh-don", "practised": "practist", "premiere": "premmy-air", "prix": "pree",
+    "prosciutto": "pra-shootoh", "protagonist": "pro-taggonist", "psoriasis": "sa-rye-a-sis",
+    "pterodactyl": "terradactil", "ptolemy": "tollamy", "pueblo": "pweblo", "puree": "pyoor-ay", "purée": "pyoor-ay",
+    "pwllheli": "puth-elly", "pyrenees": "pirra-neez", "qaeda": "kyda", "qualms": "kwahms", "quasar": "quayzar",
+    "quay": "key", "quebec": "kweh-beck", "quesadilla": "kessa-dee-ya", "quinoa": "keen-wah", "quixote": "kee-hotee",
+    "quran": "ka-rahn", "rachmaninoff": "rack-manninoff", "readme": "read me", "redis": "reddis",
+    "regex": "redge-ex", "regexes": "redge-exes", "rendezvous": "ron-day-voo", "requiem": "reckwi-em",
+    "roisin": "ro-sheen", "rothschild": "roths-child", "sabre": "saber", "saline": "say-line",
+    "salisbury": "sauls-bury", "saoirse": "sersha", "sarajevo": "sarra-yay-vo", "saucepan": "sauce pan",
+    "scarborough": "scar-burra", "sceptic": "skeptic", "sceptical": "skeptical", "scepticism": "skepticism",
+    "schrödinger": "shrow-dinger", "scourge": "skurge", "seamus": "shaymus", "seance": "say-onse",
+    "secreted": "sa-creeted", "senile": "see-nile", "sequel": "see-quel", "sesame": "sessamy", "séance": "say-onse",
+    "shopify": "shoppify", "siam": "sigh-am", "sierra": "see-erra", "simeon": "simmi-an", "sinead": "shin-aid",
+    "sinéad": "shin-aid", "siobhan": "shavawn", "sleuth": "slooth", "socrates": "sockra-teez", "solder": "solda",
+    "soldering": "solda-ring", "sombre": "sombur", "sonja": "sonya", "sophocles": "soffa-cleez",
+    "southwark": "suth-erk", "speciality": "speshy-allity", "spinach": "spinnitch", "stdin": "standard in",
+    "stdout": "standard out", "streatham": "strettam", "suave": "swahv", "subpoena": "suppeena", "suede": "swade",
+    "supple": "suppul", "swiftui": "Swift U I", "synecdoche": "sin-ekdockey", "tadhg": "tyg",
+    "tenerife": "tenna-reef", "tfl": "T F L", "theresa": "tereeza", "theses": "thee-seez", "thierry": "tee-erry",
+    "timbre": "tam-bur", "tldraw": "T L draw", "tobago": "ta-bay-go", "todoist": "too-doo-ist",
+    "tolkien": "toll-keen", "torquay": "tor-key", "tortilla": "tor-tee-yah", "tortillas": "tor-tee-yas",
+    "touché": "too-shay", "tourniquet": "tor-nee-kay", "towcester": "toaster", "twickenham": "twickenum",
+    "unesco": "you-nesk-oh", "unmuted": "un-muted", "unread": "un-red", "uuid": "U U I D", "versace": "vur-sahchee",
+    "viagra": "vye-aggra", "vicar": "vicker", "victual": "vittle", "vietnam": "vee-ettnam",
+    "vietnamese": "vee-etna-meez", "vigour": "vigor", "viscount": "vycount", "visionos": "vision O S",
+    "vite": "veet", "warwick": "worrick", "warwickshire": "worrick-sher", "watchos": "watch O S", "webp": "Web P",
+    "weimar": "vye-mar", "wittgenstein": "vitt-ghen-shtine", "worcester": "wusster",
+    "worcestershire": "wooster-sher", "wymondham": "windum", "wysiwyg": "wizzy-wig", "xanthe": "zanthy",
+    "yaml": "yammel", "yemeni": "yemma-nee", "yosemite": "yo-semma-tee", "yves": "eev", "yvette": "ee-vet",
+    "yvonne": "eevon", "zeitgeist": "zight-guiced", "zsh": "zed shell",
   ]
 
   static func respell(_ text: String) -> String {
-    words.replace(text) { m in
-      guard let said = respellings[m.value.lowercased()] else { return m.value }
+    let text = words.replace(text) { m in
+      let said =
+        respellings[m.value.lowercased()] ?? respellings[m.group(1).lowercased()].map { $0 + m.group(2).lowercased() }
+      guard let said else { return m.value }
       guard let first = m.value.utf16.first, Chars.isUpper(first) else { return said }
       return said.prefix(1).uppercased() + said.dropFirst()
     }
+    return county.replace(text, "$1-sher")
   }
 
   private static let words = Pattern(
-    #"\b(?:"# + respellings.keys.sorted().joined(separator: "|") + #")\b"#, ignoreCase: true)
+    #"\b("# + respellings.keys.sorted().joined(separator: "|") + #")(s?)\b"#, ignoreCase: true)
+  /// "Bedfordshire", said "shy-er" at the end. The ones left out are said right.
+  private static let county = Pattern(#"\b(?!York|Hamp|Stafford|Shrop|Monmouth)(\p{Lu}\p{Ll}{3,})shire\b"#)
 }

@@ -1,5 +1,6 @@
-// Ported from Spark: backend/src/Spark.App/Voice/ReplyChunker.cs. Same limits, marks and word lists; text is held as
-// UTF-16 code units, as .NET's StringBuilder holds it.
+// Ported from Spark: backend/src/Spark.App/Voice/ReplyChunker.cs. Same limits and marks; text is held as UTF-16
+// code units, as .NET's StringBuilder holds it. Sosia's own (plan 53): initials ("U.K.") and more abbreviations ("St.",
+// "Ltd.", "max.") don't end a sentence, by the lists marked as Sosia's below.
 
 /// Cuts a turn's reply, as it streams, into the pieces a voice speaks one by one. One chunker per turn.
 ///
@@ -192,6 +193,12 @@ public struct ReplyChunker: Sendable {
       return -1
     }
     if !word.isEmpty && word.allSatisfy(Chars.isAsciiDigit) && firstOnLine(text, mark - word.count) { return -1 }
+    if Self.isInitials(word) || Self.endsBeforeOpener.contains(lower) {
+      // Only a word that opens sentences ends it, and it has to have come whole to be known.
+      if !final && !Self.nextWordIsWhole(text, end) { return 0 }
+      let ends = text[end...].allSatisfy(Chars.isWhiteSpace) || SentenceStart.isNext(text[end...])
+      return ends ? end : -1
+    }
     if !Self.endsBeforeCapital.contains(lower) { return end }
     var next = end
     while next < text.count && Chars.isWhiteSpace(text[next]) { next += 1 }
@@ -254,7 +261,30 @@ public struct ReplyChunker: Sendable {
   private static let endsBeforeCapital: Set<String> = [
     "etc", "a.m", "p.m", "no", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
     "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+    // Sosia's own.
+    "p", "pp", "fig", "figs", "vol", "est", "max", "min", "mins", "hr", "hrs", "tbsp", "tsp", "lb", "lbs", "oz", "dept",
+    "ft",
+    "ltd",
   ]
+
+  // Sosia's own, and most are also in `Shorthand`, which says them: these stand before names ("Mt. Everest") and in them ("Apple Inc. Store"), so a capital isn't enough.
+  private static let endsBeforeOpener: Set<String> = [
+    "st", "mt", "inc", "co", "corp", "jr", "sr", "gen", "capt", "sgt", "lt", "rev", "ave", "rd",
+  ]
+
+  // "U.K", "U.S.A" and "Ph.D": letters with stops between.
+  private static func isInitials(_ word: ArraySlice<Unit>) -> Bool {
+    if word.string == "Ph.D" { return true }
+    // Spark's list has these.
+    if ["A.M", "P.M"].contains(word.string) { return false }
+    guard word.count >= 3, word.count % 2 == 1 else { return false }
+    return word.enumerated().allSatisfy { $0 % 2 == 0 ? Chars.isUpper($1) : $1 == Chars.fullStop }
+  }
+
+  private static func nextWordIsWhole(_ text: [Unit], _ end: Int) -> Bool {
+    let next = text[end...].drop(while: Chars.isWhiteSpace)
+    return next.contains(where: Chars.isWhiteSpace) || (next.first.map { !Chars.isUpper($0) } ?? false)
+  }
 
   // Runs of whitespace (line breaks included) as one space, trimmed.
   private static func normalised(_ text: ArraySlice<Unit>) -> String {

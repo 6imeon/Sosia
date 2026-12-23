@@ -1,10 +1,38 @@
 /// Words spelt alike and said differently, respelt as they sound where the words around them make it plain, because
 /// Phonon guesses: it says "Shall I read it?" as "red". Only the voice sees this; the text on screen keeps its spelling.
 ///
-/// Just "read" for now. Phonon guesses right more often than not, so a rule speaks only where it is sure; anything else
-/// ("I read your message.", "Read the terms.") is left as written.
+/// Phonon guesses right more often than not, so a rule speaks only where it is sure; anything else ("I read your
+/// message.", "Read the terms.") is left as written.
 enum Heteronyms {
   static func respell(_ text: String) -> String {
+    readAsItSounds(others(text))
+  }
+
+  /// "Resume the video" is said as the French for a CV, and the rest as their commoner readings.
+  private static func others(_ text: String) -> String {
+    var text = resume.replace(text) { m in m.value.hasPrefix("R") ? "Rizzoom" : "rizzoom" }
+    text = refuse.replace(text, "$1eff-use")
+    text = lead.replace(text, "$1ed")
+    return seaBass.replace(text, "$1baass")
+  }
+
+  /// Only where it is plainly the verb: "to resume", "you can resume", "Resume the video", "the Resume button". A CV can
+  /// follow almost anything else ("your latest resume", "a cover letter and resume").
+  private static let resume = Pattern(
+    #"(?<=\b(?:to|will|can|could|would|should|must|may|might|you|we|I|they|let's|please|then|not|automatically|press|click|hit|tap|pause (?:and|or))\s|['’]ll\s|n['’]t\s|pause/)resume\b(?!\.\w)"#
+      + #"|\bresume(?=\s(?:button|key|control|command|option|the|it|this|that|these|those|your|my|from|where|playback|playing|play)\b)"#,
+    ignoreCase: true)
+  /// Not "you can refuse collection".
+  private static let refuse = Pattern(
+    #"(?<!\b(?:to|can|could|will|would|may|might|must|should|not|I|you|we|they)\s|['’]ll\s|n['’]t\s)\b(r)efuse(?=\s(?:bins?|bags?|sacks?|collections?|collectors?|lorry|lorries|tips?|disposal)\b)"#,
+    ignoreCase: true)
+  /// Not "their lead shot up", but "lead-shot".
+  private static let lead = Pattern(
+    #"\b(l)ead(?=(?:\s|-)(?:pipes?|piping|paint|poisoning|acid|weights?)\b|-(?:shot|free|based|lined)\b)"#,
+    ignoreCase: true)
+  private static let seaBass = Pattern(#"\b(sea\s)bass\b"#, ignoreCase: true)
+
+  private static func readAsItSounds(_ text: String) -> String {
     // Most chunks haven't the word at all.
     if !anyRead.isMatch(text) { return text }
     // Each rule sees only what those before it left. The present goes before the past, so "have to read" and "all you

@@ -46,4 +46,21 @@ import Testing
   func whatIsUnclearOrAnotherWordIsLeftAlone(text: String) {
     #expect(Heteronyms.respell(text) == text)
   }
+
+  @Test(arguments: [
+    ("Resume the video.", "Rizzoom the video."), ("I'll resume it.", "I'll rizzoom it."),
+    ("Click the Resume button.", "Click the Rizzoom button."), ("Your resume is ready.", "Your resume is ready."),
+    ("Send me a resume.", "Send me a resume."), ("You can resume.", "You can rizzoom."),
+    ("Attach your latest resume.", "Attach your latest resume."), ("Open Resume.pdf.", "Open Resume.pdf."),
+    ("A cover letter and resume.", "A cover letter and resume."), ("Pause or resume.", "Pause or rizzoom."),
+    ("It resumed.", "It resumed."),
+    ("Refuse collection is on Monday.", "Reff-use collection is on Monday."), ("I refuse to go.", "I refuse to go."),
+    ("Old lead pipes.", "Old led pipes."), ("The lead singer.", "The lead singer."),
+    ("Their lead shot up.", "Their lead shot up."), ("Lead-free petrol.", "Led-free petrol."),
+    ("You can refuse collection.", "You can refuse collection."),
+    ("Grilled sea bass.", "Grilled sea baass."), ("The bass is loud.", "The bass is loud."),
+  ])
+  func otherWordsAreRespeltOnlyWhereTheirReadingIsPlain(text: String, said: String) {
+    #expect(Heteronyms.respell(text) == said)
+  }
 }

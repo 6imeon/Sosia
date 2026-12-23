@@ -4,6 +4,8 @@
 // - No regex timeout: chunks are at most 300 characters, and code blocks and tables are replaced before any rule runs.
 // - Digits a pattern matched that aren't ASCII are left as written, where Spark's `int.Parse` would throw.
 // - HTML entities: numeric ones and the common named ones, not .NET's full table.
+// Sosia's own (plan 53): `Shorthand` runs after the addresses, for keys, menus, initials and more units and
+// abbreviations, which Spark has no rules for; and ".zshrc" keeps the space before it.
 import Foundation
 
 /// A reply's text as a voice should say it, in British English. Only the voice hears this; the screen shows the reply
@@ -24,7 +26,7 @@ public enum Speakable {
   public static func from(_ text: String) -> String {
     if text.isBlank { return "" }
     var spoken = lines(prepare(text))
-    spoken = addresses(spoken)
+    spoken = Shorthand.expand(addresses(spoken))
     spoken = datesAndTimes(spoken)
     spoken = symbols(spoken)
     spoken = amounts(spoken)
@@ -546,7 +548,8 @@ public enum Speakable {
   private static let number = Pattern(#"(?<![\w.,])("# + integer + #")(?:\.(\d+))?(?!\d)"#)
 
   private static let spaces = Pattern(#"[ \t]{2,}"#)
-  private static let spaceBeforePunctuation = Pattern(#"\s+([,.;:!?])"#)
+  // Sosia's own: not before a stop that starts a name (".zshrc", ".ie").
+  private static let spaceBeforePunctuation = Pattern(#"\s+([,;:!?]|\.(?!\p{Ll}))"#)
   private static let repeatedCommas = Pattern(#",(?:\s*,)+"#)
   private static let pauseBeforeStop = Pattern(#"[,;:]\s*([.!?])"#)
   private static let repeatedStops = Pattern(#"([.!?])(?:\s*\.)+"#)

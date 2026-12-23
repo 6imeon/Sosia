@@ -220,9 +220,14 @@ Port these exactly. They were found by measurement, and small changes move the s
   message so words before a tool call are spoken. After 1,500 characters say "The rest is on screen."
   Sosia change (plan 12): only words before the first tool call are spoken at once. Words between tool calls
   are dropped, and words after the last one wait for the end of the reply (or until they pass 160 characters).
+  Sosia change (plan 53): initials ("U.K.") and more abbreviations ("St.", "Ltd.") don't end a sentence unless a word
+  that opens one follows.
 - **Clean-up** (`Speakable.cs`, `NumberWords.cs`): turn markdown, numbers, units, dates and symbols into
   speakable British English. Phonon is also given "read" as it sounds, "reed" or "red", where the sentence
-  settles it, and a few words it says wrongly are respelt (plan 45).
+  settles it, and "resume", "refuse", "lead" and "sea bass" likewise. Words it says wrongly are respelt (plans 45
+  and 53). Sosia also writes out what Spark's rules don't cover: keys ("Esc", "⌘S"), menus, more units,
+  abbreviations and initials ("U.K."), and, for Phonon, file names and
+  single letters.
 - **Voice**: Phonon `phonon-31m-en`. The standard voice is "Deep calm man", made for Sosia; "Low calm woman" and
   Spark's Maeve (en-GB) are the other choices (plan 45). Spark ran Phonon through the `ptts-openai-server` helper and
   read PCM at 24 kHz in 0.1 s pieces; Sosia runs it in process and takes each 80 ms chunk as it is made
