@@ -63,13 +63,16 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
     })
 
   /// For menus and logs, e.g. "⌃Space".
-  var display: String {
-    var text = ""
-    if modifiers & UInt32(controlKey) != 0 { text += "⌃" }
-    if modifiers & UInt32(optionKey) != 0 { text += "⌥" }
-    if modifiers & UInt32(shiftKey) != 0 { text += "⇧" }
-    if modifiers & UInt32(cmdKey) != 0 { text += "⌘" }
-    return text + Self.keyName(keyCode)
+  var display: String { caps.joined() }
+
+  /// Each key on its own, for pictures of keys: "⌃", "Space".
+  var caps: [String] {
+    var caps: [String] = []
+    if modifiers & UInt32(controlKey) != 0 { caps.append("⌃") }
+    if modifiers & UInt32(optionKey) != 0 { caps.append("⌥") }
+    if modifiers & UInt32(shiftKey) != 0 { caps.append("⇧") }
+    if modifiers & UInt32(cmdKey) != 0 { caps.append("⌘") }
+    return caps + [Self.keyName(keyCode)]
   }
 
   /// The same modifiers as Cocoa's `NSEvent.ModifierFlags` raw values, as the system's shortcut plist stores them.

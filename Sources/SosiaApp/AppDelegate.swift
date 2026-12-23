@@ -32,7 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
     conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },
-    hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard, catalog: modelCatalog)
+    hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard, catalog: modelCatalog,
+    art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
+    maySample: { [weak self] in self?.overlay.phase != .speaking })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -179,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// Esc twice or Stop: awake, everything stops and Sosia sleeps; dozing, the tasks that ran on stop (plan 37).
   private func stop() {
+    settingsWindow.stopSample()
     if session.state == .awake { sleep(.stop) } else { talk.stopTasks() }
   }
 
@@ -212,6 +215,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     switch update {
     case .line, .dropLine: break
     case .phase(let phase, let step):
+      // Only one voice speaks (SPEC §6.4): Sosia's own comes first.
+      if phase == .speaking { settingsWindow.stopSample() }
       overlay.setPhase(phase, step: step)
       talk.conductorPhase(phase)
     case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
@@ -222,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func sessionChanged(_ state: SessionState) {
+    settingsWindow.stopSample()
     switch state {
     case .awake:
       // No screen to show the island (and its Stop) on: don't stay awake without a visible Stop (SPEC §10).

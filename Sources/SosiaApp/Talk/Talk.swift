@@ -43,6 +43,9 @@ final class Talk {
   var wakeByName: (() -> Void)?
   /// The user pressed Mute on the island: the listener hears nothing until they press it again or Sosia sleeps.
   private var muted = false
+  /// A voice sample is playing in Settings (plan 46): the listener hears nothing, so it can't take the sample for the
+  /// owner, or wake by the name in it.
+  private var hushed = false
   /// How Sosia is going to sleep, for the note the model gets on the next wake (plan 36). The app delegate sets it
   /// just before each sleep; the sleep reads it and puts it back.
   var sleepReason: SleepReason = .other
@@ -178,7 +181,9 @@ final class Talk {
       return
     }
     do {
-      try await microphone.start(.listen, muted: false) { _ in }
+      let muted = listenerMuted
+      try await microphone.start(.listen, muted: muted) { _ in }
+      muteAgain(after: muted)
     } catch {
       Self.log.error("The microphone didn't start for the name: \(String(describing: error), privacy: .private)")
     }
@@ -432,8 +437,35 @@ final class Talk {
   /// Mute on the island. Muted, the listener drops what it has heard and hears nothing more.
   func toggleMute() {
     muted.toggle()
-    inputs.yield(.mute(muted))
+    inputs.yield(.mute(listenerMuted))
     overlay.setMuted(muted)
+  }
+
+  /// A voice sample starts or has ended in Settings (plan 46). The owner's own Mute is kept, and asleep the listener
+  /// goes back to hearing the name only if call by name is on.
+  func hush(_ on: Bool) {
+    guard on != hushed else { return }
+    hushed = on
+    inputs.yield(.mute(listenerMuted))
+    // What was being said is dropped without an end, so the conversation must not wait for one.
+    guard on, wanted else { return }
+    let conversation = conversation
+    Task { await conversation.listeningRestarted() }
+  }
+
+  /// The microphone started with `muted`, read before it stopped the engine running. If that has changed meanwhile, it
+  /// is said again, or the old value would stand.
+  private func muteAgain(after muted: Bool) {
+    if listenerMuted != muted { inputs.yield(.mute(listenerMuted)) }
+  }
+
+  private var listenerMuted: Bool {
+    Self.listenerMuted(muted: muted, hushed: hushed, awake: wanted, byName: calling.current.byName)
+  }
+
+  /// Whether the listener should hear nothing now.
+  static func listenerMuted(muted: Bool, hushed: Bool, awake: Bool, byName: Bool) -> Bool {
+    hushed || (awake ? muted : !byName)
   }
 
   /// Starts Claude, readies the voice and loads the speech models, each in the background.
@@ -507,7 +539,9 @@ final class Talk {
       guard await microphoneAllowed(), wanted else { return }
       do {
         let conversation = conversation
+        let muted = listenerMuted
         try await microphone.start(muted: muted) { running in await conversation.audio(running: running) }
+        muteAgain(after: muted)
       } catch {
         Self.log.error("Audio didn't start: \(String(describing: error), privacy: .private)")
         await conversation.notice(TalkWords.audioStopped)

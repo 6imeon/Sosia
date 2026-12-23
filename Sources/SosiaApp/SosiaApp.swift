@@ -4,7 +4,8 @@ import Foundation
 /// Entry point. `--diagnose` prints the app's state as JSON and exits; `--diagnose-out <path>` writes it to a file
 /// (use that when launching with `open --args`, which has no stdout). Debug builds also take `--wake`, which wakes at
 /// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]`, which
-/// plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md).
+/// plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md), and `--debug-settings [tab]
+/// [--colour name] [--dark | --light] [--welcome]`, which opens the settings window with throwaway settings (plan 46).
 public enum SosiaApp {
   public static func main() {
     let app = NSApplication.shared
@@ -22,6 +23,12 @@ public enum SosiaApp {
           quiet: arguments.contains("--quiet"),
           sky: arguments.contains("--dark") ? .darkAqua : arguments.contains("--light") ? .aqua : nil)
         app.delegate = story
+        app.run()
+        return
+      }
+      if arguments.contains("--debug-settings") {
+        let debug = SettingsDebugDelegate(arguments)
+        app.delegate = debug
         app.run()
         return
       }
@@ -72,5 +79,57 @@ public enum SosiaApp {
       overlay.onStop = { NSApp.terminate(nil) }
       player.start()
     }
+  }
+
+  /// Leaves the owner's login items alone.
+  private struct NoLoginItem: LoginItem {
+    var state: LoginItemState { .off }
+    func set(_ on: Bool) throws {}
+    func openSystemSettings() {}
+  }
+
+  /// The settings window alone, on settings, a key store and guides of its own, so nothing the owner has is read or
+  /// changed (debug builds only).
+  final class SettingsDebugDelegate: NSObject, NSApplicationDelegate {
+    private let overlay = Overlay()
+    private let arguments: [String]
+    private var window: NSWindow?
+
+    init(_ arguments: [String]) {
+      self.arguments = arguments
+      let sky: NSAppearance.Name? =
+        arguments.contains("--dark") ? .darkAqua : arguments.contains("--light") ? .aqua : nil
+      if let sky { NSApp.appearance = NSAppearance(named: sky) }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+      let suite = "app.sosia.debug-settings"
+      guard let defaults = UserDefaults(suiteName: suite) else { return NSApp.terminate(nil) }
+      defaults.removePersistentDomain(forName: suite)
+      let store = SettingsStore(defaults: defaults)
+      store.settings.welcomed = !arguments.contains("--welcome")
+      let guides = AppGuides(folder: FileManager.default.temporaryDirectory.appending(path: "sosia-debug-guides"))
+      for app in ["Blender", "Figma", "DaVinci Resolve"] {
+        _ = try? guides.save(key: "debug.\(app.filter(\.isLetter))", app: app, text: "A guide.", sources: [])
+      }
+      let model = SettingsModel(
+        store: store, keys: APIKeyStore(service: suite), loginItem: NoLoginItem(), guides: guides,
+        catalog: ModelCatalog(defaults: nil))
+      if let colour = SosiaApp.value(after: "--colour", in: arguments).flatMap(OrbColour.init) {
+        model.orbColour = colour
+      }
+      if let tab = SosiaApp.value(after: "--debug-settings", in: arguments).flatMap(SettingsPlace.init) {
+        model.place = tab
+      }
+      let window = SettingsWindow.window(SettingsView(model: model, art: overlay.orbArt))
+      self.window = window
+      NSApp.activate()
+      window.makeKeyAndOrderFront(nil)
+      window.makeFirstResponder(nil)
+      print("window \(window.windowNumber)")
+      fflush(stdout)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   }
 #endif

@@ -57,6 +57,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 38 | `38-task-news.md` | Sosia says when a background task finishes, fails or needs you, and tells the model; a render watched by pictures wakes its task once | 30, 37 | Done |
 | 39 | `39-diagrams-hold-together.md` | Diagrams drawn a piece at a time from one call, as Skydive does; a drawing taken away is forgotten, so arrows never start on nothing; `clear` | 20, 21 | Done |
 | 45 | `45-own-voices.md` | Two voices made for Sosia, built into the app, Deep calm man the standard; "read" said as "reed" or "red" from the sentence | 04 | Done |
+| 46 | `46-settings-live-preview.md` | The settings window redone: a live preview beside seven tabs, and voices heard before they are chosen | 10, 45 | Done; owner checks pending |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

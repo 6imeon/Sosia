@@ -353,7 +353,6 @@ struct SettingsTests {
       store: SettingsStore(defaults: freshDefaults()),
       keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
       loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, guides: scratch.guides)
-    #expect(model.hasGuides)
     #expect(model.guideList.map(\.app) == ["FL Studio"])
     model.deleteGuide("com.image-line.flstudio")
     #expect(model.guideList.isEmpty)
@@ -678,11 +677,12 @@ struct SettingsTests {
 
   @Test func theShortcutsSectionListsEachShortcutOrWhyItDoesNotWork() {
     let rows = settingsModel(freshDefaults()).shortcutRows
-    #expect(rows.map(\.action) == ["Wake or sleep", "Mute or unmute, while awake", "Stop"])
-    #expect(rows.map(\.keys) == ["⌃Space", "⌃⌥M", "Esc twice"])
+    #expect(rows.map(\.action) == ["Wake or sleep", "Mute or unmute, while awake", "Stop at once"])
+    #expect(rows.map(\.caps) == [["⌃", "Space"], ["⌃", "⌥", "M"], ["Esc", "Esc"]])
+    #expect(rows.allSatisfy { $0.problem == nil })
     let taken = settingsModel(freshDefaults(), shortcut: { nil }, muteFailed: { true }).shortcutRows
-    #expect(taken[0].keys.contains("menu bar"))
-    #expect(taken[1].keys == "⌃⌥M didn't work; another app may use it")
+    #expect(taken[0].problem?.contains("menu bar") == true)
+    #expect(taken[1].problem == "⌃⌥M didn't work; another app may use it")
   }
 
   @Test func theWakeHintNamesTheShortcutThatWorks() {

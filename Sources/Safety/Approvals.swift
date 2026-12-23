@@ -85,6 +85,12 @@ public struct Approvals: Sendable, Equatable, Codable {
     for (kind, level) in levels { self[kind] = level }
   }
 
+  /// The steps that ask whatever the levels say (SPEC §11), in the words Settings uses.
+  public static let alwaysAsk = [
+    "Paying and booking", "Installing", "Permissions", "System Settings", "Restarting or logging out of the Mac",
+    "Opening files and links", "Anything the screen suggests", "Addresses or amounts you didn't say",
+  ]
+
   /// A kind with no level asks. A level the kind doesn't offer becomes the nearest stricter one.
   public subscript(kind: ApprovalKind) -> ApprovalLevel {
     get { chosen[kind] ?? .alwaysAsk }

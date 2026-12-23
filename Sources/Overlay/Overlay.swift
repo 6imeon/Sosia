@@ -32,7 +32,7 @@ public final class Overlay {
   private let orbSurface = OrbSurface(
     frame: CGRect(origin: .zero, size: CGSize(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)))
   private var renderer: OverlayRenderer?
-  /// The shaders compiling at launch; also awaited by `menuBarOrb`, so they are built once.
+  /// The shaders compiling at launch; also awaited by `menuBarOrb` and `orbArt`, so they are built once.
   private var rendererLoading: Task<OverlayRenderer?, Never>?
   private let clock = FrameClock()
   private var orb = OrbAnimator()
@@ -118,6 +118,9 @@ public final class Overlay {
       self.rendererLoaded(renderer)
     }
   }
+
+  /// The orb for other windows, drawn with this overlay's renderer (plan 46).
+  public private(set) lazy var orbArt = OrbArt(loading: rendererLoading)
 
   /// The orb in colour for the menu bar, `points` across, drawn by the island's renderer at four pixels a point so
   /// it stays sharp on any display. Nil when Metal can't draw it; the caller keeps its plain icon.

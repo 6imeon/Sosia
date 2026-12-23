@@ -1,0 +1,118 @@
+import AppKit
+import Overlay
+import Safety
+import SwiftUI
+
+/// The settings window, made on first use and kept.
+final class SettingsWindow {
+  private let store: SettingsStore
+  private let shortcut: () -> KeyCombo?
+  private let muteFailed: () -> Bool
+  private let changed: () -> Void
+  private let transcript: (Bool) -> Void
+  private let colour: (OrbColour) -> Void
+  private let approvals: (Approvals) -> Void
+  private let hookOffer: () -> HookOffer?
+  private let calling: (Calling) -> Void
+  private let conversationChanged: () -> Void
+  private let guides: AppGuides?
+  private let catalog: ModelCatalog
+  private let art: OrbArt
+  /// Mutes the listener while a voice sample plays (plan 46).
+  private let hush: (Bool) -> Void
+  /// False while Sosia itself speaks.
+  private let maySample: () -> Bool
+  private var closing: (any NSObjectProtocol)?
+  private var window: NSWindow?
+  private var model: SettingsModel?
+
+  init(
+    store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
+    changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
+    approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
+    conversationChanged: @escaping () -> Void = {}, hookOffer: @escaping () -> HookOffer? = { nil },
+    guides: AppGuides? = nil, catalog: ModelCatalog, art: OrbArt, hush: @escaping (Bool) -> Void,
+    maySample: @escaping () -> Bool
+  ) {
+    self.art = art
+    self.hush = hush
+    self.maySample = maySample
+    self.store = store
+    self.catalog = catalog
+    self.calling = calling
+    self.conversationChanged = conversationChanged
+    self.hookOffer = hookOffer
+    self.guides = guides
+    self.shortcut = shortcut
+    self.muteFailed = muteFailed
+    self.changed = changed
+    self.transcript = transcript
+    self.colour = colour
+    self.approvals = approvals
+  }
+
+  /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
+  func refresh() {
+    model?.refresh()
+  }
+
+  /// Sosia wakes, sleeps, speaks or is stopped: a sample playing gives way at once (SPEC §11).
+  func stopSample() {
+    model?.sample.stop()
+  }
+
+  func show() {
+    if self.window != nil { model?.hideWelcome() }
+    let window = self.window ?? make()
+    self.window = window
+    model?.refresh()
+    NSApp.activate()
+    window.makeKeyAndOrderFront(nil)
+    // Not in the name field, which AppKit would pick: nothing is being typed yet.
+    window.makeFirstResponder(nil)
+  }
+
+  private func make() -> NSWindow {
+    let model = SettingsModel(
+      store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
+      colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
+      hookOffer: hookOffer,
+      guides: guides, catalog: catalog,
+      loadAPIModels: { [catalog] force in
+        Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }, force: force) }
+      }, sample: VoiceSample(hush: hush, mayPlay: maySample))
+    self.model = model
+    let window = Self.window(SettingsView(model: model, art: art))
+    closing = NotificationCenter.default.addObserver(
+      forName: NSWindow.willCloseNotification, object: window, queue: .main
+    ) { [weak model] _ in
+      // Safe: the observer was added with `queue: .main`, so this block runs on the main thread.
+      MainActor.assumeIsolated { model?.sample.close() }
+    }
+    return window
+  }
+
+  /// A window with no title bar of its own: the preview's colour runs to the top, under the window's buttons.
+  static func window(_ view: SettingsView) -> NSWindow {
+    let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+    window.title = "Sosia Settings"
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.contentMinSize = SettingsView.least
+    window.setContentSize(size(on: NSScreen.main?.visibleFrame.size))
+    window.isReleasedWhenClosed = false
+    window.center()
+    return window
+  }
+
+  /// The size to open at: the ideal one, or what the screen has room for.
+  static func size(on screen: CGSize?) -> CGSize {
+    let (least, ideal) = (SettingsView.least, SettingsView.ideal)
+    guard let screen else { return ideal }
+    let margin: CGFloat = 40
+    return CGSize(
+      width: max(least.width, min(ideal.width, screen.width - margin)),
+      height: max(least.height, min(ideal.height, screen.height - margin)))
+  }
+}

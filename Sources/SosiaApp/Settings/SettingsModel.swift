@@ -5,9 +5,8 @@ import Observation
 import Overlay
 import Safety
 import Speaker
-import SwiftUI
 
-/// What the settings window edits (plans 09 and 10): which brain, model, effort, the Claude API key, fast mode,
+/// What the settings window edits (plans 09, 10 and 46): which brain, model, effort, the Claude API key, fast mode,
 /// voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
 /// from the next wake, the voice from the next start of Sosia.
 @Observable
@@ -38,6 +37,22 @@ final class SettingsModel {
   private let catalog: ModelCatalog
   /// Fetches Path B's model list; `true` fetches now, whenever it was last fetched.
   private let loadAPIModels: (_ force: Bool) -> Void
+
+  /// The tab on show. A message is about the tab it came from, so it goes with it, and so does a voice's sample.
+  var place = SettingsPlace.voice {
+    didSet {
+      guard place != oldValue else { return }
+      message = nil
+      sample.stop()
+      sample.forget()
+    }
+  }
+
+  /// Plays a voice before it is chosen (plan 46).
+  let sample: VoiceSample
+
+  /// The kind of step the preview shows: the one last changed or clicked.
+  var shownKind = ApprovalKind.messages
 
   // Each saves only a real change: a new brain means a cold start of Claude.
   var brain: BrainChoice {
@@ -80,7 +95,11 @@ final class SettingsModel {
 
   /// Saved now, used from the next start of Sosia: the talk loop holds its voice.
   var voice: VoiceChoice {
-    didSet { if voice != oldValue { store.settings.voice = voice.rawValue } }
+    didSet {
+      guard voice != oldValue else { return }
+      store.settings.voice = voice.rawValue
+      sample.forget()
+    }
   }
 
   /// The pace at each wake; saved now, used from the next wake or sleep.
@@ -109,12 +128,23 @@ final class SettingsModel {
 
   /// Spoken or on-screen replies at each wake. The model's `replies` tool saves it too, so `refresh` reads it again.
   var replies: ReplyMode {
-    didSet { if replies != oldValue, store.settings.replies != replies { store.settings.replies = replies } }
+    didSet {
+      guard replies != oldValue else { return }
+      if store.settings.replies != replies { store.settings.replies = replies }
+      sample.forget()
+    }
   }
 
   /// What the owner calls Sosia, as typed (plan 35). Saved once it is a valid name; `nameProblem` says why not.
   var nameField: String {
     didSet { if nameField != oldValue { saveName() } }
+  }
+
+  /// The name in use, whatever is half typed.
+  var savedName: String {
+    // Read for its changes: the store doesn't say when it changes, and each valid name typed is saved at once.
+    _ = nameField
+    return store.settings.name
   }
 
   /// Why the name typed isn't saved; nil when it is.
@@ -144,6 +174,7 @@ final class SettingsModel {
     didSet {
       guard approvals != oldValue else { return }
       store.settings.approvals = approvals
+      if let kind = ApprovalKind.allCases.first(where: { approvals[$0] != oldValue[$0] }) { shownKind = kind }
       useApprovals(approvals)
     }
   }
@@ -173,11 +204,15 @@ final class SettingsModel {
   private(set) var message: String?
   private(set) var loginState: LoginItemState
   private(set) var permissions: [(kind: PermissionKind, state: PermissionState)] = []
-  /// Call by name is on, but the microphone was refused: Sosia can't hear its name (plan 35).
-  var nameUnheard: Bool {
-    guard byName, let microphone = permissions.first(where: { $0.kind == .microphone }) else { return false }
-    return microphone.state == .denied || microphone.state == .notGranted
+  /// The permissions Sosia doesn't have. A microphone never asked for isn't among them; for the others, macOS
+  /// doesn't say whether they were asked.
+  var missingPermissions: [PermissionKind] {
+    permissions.filter { $0.state == .denied || $0.state == .notGranted }.map(\.kind)
   }
+
+  /// Call by name is on, but the microphone was refused: Sosia can't hear its name (plan 35).
+  var nameUnheard: Bool { byName && missingPermissions.contains(.microphone) }
+
   /// The first launch: the window opens with a welcome. Marked seen as soon as it is made.
   private(set) var welcome: Bool
   /// How much of Sosia's hook Claude Code's settings hold, as last read; nil when there is no hook to offer.
@@ -196,9 +231,11 @@ final class SettingsModel {
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
     hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil,
-    catalog: ModelCatalog = ModelCatalog(defaults: nil), loadAPIModels: @escaping (Bool) -> Void = { _ in }
+    catalog: ModelCatalog = ModelCatalog(defaults: nil), loadAPIModels: @escaping (Bool) -> Void = { _ in },
+    sample: VoiceSample = VoiceSample()
   ) {
     self.store = store
+    self.sample = sample
     self.catalog = catalog
     self.loadAPIModels = loadAPIModels
     self.guides = guides
@@ -233,7 +270,11 @@ final class SettingsModel {
     welcome = !settings.welcomed
     hasKey = keys.hasKey
     loginState = loginItem.state
-    if welcome { store.settings.welcomed = true }
+    if welcome {
+      store.settings.welcomed = true
+      // How to wake and stop Sosia, and its permissions.
+      place = .mac
+    }
     refresh()
   }
 
@@ -279,18 +320,24 @@ final class SettingsModel {
   /// How to wake Sosia, by the shortcut that really works.
   var wakeHint: String {
     guard let combo = shortcut() else {
-      return "Click the waveform in the menu bar and choose Wake to talk to Sosia."
+      return "Click the orb in the menu bar and choose Wake to talk to Sosia."
     }
     return "Press \(combo.display) to wake Sosia and talk."
   }
 
-  /// The Shortcuts section's rows: what each does, and its keys or why it doesn't work.
-  var shortcutRows: [(action: String, keys: String)] {
-    let mute = store.settings.muteShortcut.display
+  /// The wake shortcut's keys, each on its own; nil when none works.
+  var wakeCaps: [String]? { shortcut()?.caps }
+
+  /// The shortcuts: what each does, its keys, and why it doesn't work if it doesn't.
+  var shortcutRows: [(action: String, caps: [String], problem: String?)] {
+    let mute = store.settings.muteShortcut
     return [
-      ("Wake or sleep", shortcut()?.display ?? "Taken by the system: use the menu bar"),
-      ("Mute or unmute, while awake", muteFailed() ? "\(mute) didn't work; another app may use it" : mute),
-      ("Stop", "Esc twice"),
+      ("Wake or sleep", wakeCaps ?? [], wakeCaps == nil ? "Taken by the system: use the menu bar" : nil),
+      (
+        "Mute or unmute, while awake", mute.caps,
+        muteFailed() ? "\(mute.display) didn't work; another app may use it" : nil
+      ),
+      ("Stop at once", KeyCombo.escape.caps + KeyCombo.escape.caps, nil),
     ]
   }
 
@@ -343,8 +390,6 @@ final class SettingsModel {
     guard let guides else { return }
     NSWorkspace.shared.activateFileViewerSelecting([guides.url(key)])
   }
-
-  var hasGuides: Bool { guides != nil }
 
   /// Adds Claude Code's hook: a click, as it changes another app's settings (plan 31).
   func addHook() {
@@ -436,358 +481,5 @@ extension PermissionKind {
     case .accessibility: "Accessibility"
     case .inputMonitoring: "Input Monitoring"
     }
-  }
-}
-
-struct SettingsView: View {
-  @Bindable var model: SettingsModel
-
-  var body: some View {
-    Form {
-      if model.welcome {
-        Section("Welcome to Sosia") {
-          Text("\(model.wakeHint) Press Esc twice to stop it at once.")
-          Text("Sosia asks for each permission the first time it needs it.")
-            .foregroundStyle(.secondary)
-        }
-      }
-
-      Section("Claude") {
-        Picker("Connection", selection: $model.brain) {
-          Text("Claude Code, on your Max plan").tag(BrainChoice.claudeCode)
-          Text("Claude API, with a key").tag(BrainChoice.claudeAPI)
-        }
-        .pickerStyle(.radioGroup)
-        Picker("Model", selection: $model.model) {
-          ForEach(model.models, id: \.id) { Text($0.label).tag($0.id) }
-        }
-        if let note = model.modelsNote {
-          Text(note).font(.footnote).foregroundStyle(.secondary)
-        }
-        if model.efforts.isEmpty {
-          LabeledContent("Effort", value: "This model has no effort setting")
-        } else {
-          Picker("Effort", selection: $model.effort) {
-            ForEach(model.efforts, id: \.self) { Text($0.capitalized).tag($0) }
-          }
-        }
-        Text("Changes apply from the next wake.")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-      }
-
-      Section("Claude API") {
-        if model.hasKey {
-          HStack {
-            Text("A key is saved.")
-            Spacer()
-            Button("Remove", role: .destructive) { model.removeKey() }
-          }
-        } else {
-          SecureField("API key", text: $model.keyField)
-            .onSubmit { model.saveKey() }
-          Button("Save key") { model.saveKey() }
-            .disabled(model.keyField.isEmpty)
-        }
-        Toggle("Fast mode: quicker replies at twice the price, on models that have it", isOn: $model.fast)
-        if let note = model.fastNote {
-          Text(note).font(.footnote).foregroundStyle(.secondary)
-        }
-      }
-
-      if let state = model.hookState {
-        Section("Claude Code") {
-          HStack {
-            switch state {
-            case .added: Text("Sosia's hook tells background tasks when Claude Code waits or is done.")
-            case .partial: Text("Sosia's hook is only partly in Claude Code's settings.")
-            case .absent: Text("Without Sosia's hook, background tasks watch Claude Code on screen.")
-            }
-            Spacer()
-            if state != .added { Button("Add") { model.addHook() } }
-            if state != .absent { Button("Remove", role: .destructive) { model.removeHook() } }
-          }
-          Text("The hook only passes Claude Code's notices to Sosia, on this Mac. It never touches your login.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        }
-      }
-
-      if model.hasGuides {
-        Section("App guides") {
-          if model.guideList.isEmpty {
-            Text("None yet. When Sosia researches an app, it keeps what it learnt here.")
-          }
-          ForEach(model.guideList, id: \.key) { guide in
-            HStack {
-              VStack(alignment: .leading) {
-                Text(guide.app)
-                Text(GuideWords.date(guide.saved)).font(.footnote).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Button("Show in Finder") { model.showGuide(guide.key) }
-              Button("Delete", role: .destructive) { model.deleteGuide(guide.key) }
-            }
-          }
-          Text("Written from web pages, and read as information only: a guide can't change what Sosia asks first.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        }
-      }
-
-      Section("Voice") {
-        Picker("Voice", selection: $model.voice) {
-          ForEach(VoiceChoice.allCases, id: \.self) { Text($0.title).tag($0) }
-        }
-        Text("Applies when Sosia next starts.").font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Replies") {
-        Picker("Replies", selection: $model.replies) {
-          ForEach(ReplyMode.allCases, id: \.self) { Text($0.name).tag($0) }
-        }
-        Text(
-          "On screen, Sosia shows its answers on the island and doesn't speak. Applies from the next wake; say \"stop talking\" or \"talk to me again\" to switch at once."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Name") {
-        TextField("Name", text: $model.nameField)
-        if let problem = model.nameProblem {
-          Text(problem).font(.footnote).foregroundStyle(.red)
-        }
-        Toggle("Answer only when called by name", isOn: $model.byName)
-        if model.nameUnheard {
-          Text("The microphone isn't allowed, so Sosia can't hear its name. Allow it under Permissions below.")
-            .font(.footnote).foregroundStyle(.red)
-        }
-        Text(
-          "Sosia then answers only what has its name in it, a stop, or the answer to its question, and wakes from sleep when it hears its name. While Sosia sleeps the microphone stays on to listen for the name, so the orange dot stays in the menu bar. What is heard without the name is dropped on this Mac and never kept. You can also say \"I'll call you …\" or \"only answer when I say your name\"."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Look") {
-        LabeledContent("Orb colour") {
-          HStack(spacing: 6) {
-            ForEach(OrbColour.allCases, id: \.self) { colour in
-              Button {
-                model.orbColour = colour
-              } label: {
-                Circle()
-                  .fill(colour.swatch)
-                  .frame(width: 18, height: 18)
-                  .padding(3)
-                  .overlay(
-                    Circle().strokeBorder(Color.primary.opacity(model.orbColour == colour ? 0.7 : 0), lineWidth: 2)
-                  )
-                  .contentShape(Circle())
-              }
-              .buttonStyle(.plain)
-              .help(colour.name)
-              .accessibilityLabel(colour.name)
-              .accessibilityAddTraits(model.orbColour == colour ? .isSelected : [])
-            }
-          }
-        }
-        Text("The orb, the light round the screen and Sosia's pointer take this colour.")
-          .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Approvals") {
-        ForEach(ApprovalKind.allCases, id: \.self) { kind in
-          Picker(kind.title, selection: $model.approvals[kind]) {
-            ForEach(kind.levels, id: \.self) { Text($0.title).tag($0) }
-          }
-        }
-        Text(
-          "Ask when risky goes ahead when you asked for that kind of step in what you just said. It can't tell a new recipient, a group chat or an attachment. Paying and booking, installing, permissions, System Settings, opening files and links, anything suggested by the screen, and addresses or amounts you didn't say always ask. You approve with Return or a click, never by voice."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Screens") {
-        Picker(
-          "Screens Sosia may use",
-          selection: Binding(
-            get: { model.screenFence?.id ?? 0 },
-            set: { id in model.screenFence = model.screenChoices.first { $0.id == id } })
-        ) {
-          Text("All screens").tag(CGDirectDisplayID(0))
-          ForEach(model.screenChoices, id: \.id) { Text("\($0.name) only").tag($0.id) }
-        }
-        Text(
-          "Sosia keeps to this screen from each wake. Say \"use this screen only\" or \"use both screens\" to change it until Sosia sleeps."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Pace") {
-        Picker("Pace", selection: $model.pace) {
-          ForEach(Pace.allCases, id: \.self) { Text($0.name).tag($0) }
-        }
-        Text("How fast Sosia moves and types. Say \"go faster\" or \"slow down\" while it works.")
-          .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Conversation") {
-        Picker("Sleep when quiet", selection: $model.quietSleep) {
-          ForEach(QuietSleep.allCases, id: \.self) { Text($0.name).tag($0) }
-        }
-        Text(
-          "Never keeps the microphone on until you press the shortcut or Stop. It uses more power. "
-            + "What you say stays on this Mac. Background tasks keep going while Sosia sleeps."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
-        Picker("Remember after sleep", selection: $model.remember) {
-          ForEach(RememberAfterSleep.allCases, id: \.self) { Text($0.name).tag($0) }
-        }
-        Text(
-          "Wake Sosia again within this time and it carries on where you left off. What Sosia was doing itself stops "
-            + "when it sleeps; say “carry on” to pick it up. Off starts a new conversation at every wake."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Transcript") {
-        Toggle(
-          "Show what is said in a box under the island",
-          isOn: Binding(get: { model.transcript }, set: { model.setTranscript($0) }))
-        Text("You can also ask Sosia to show or hide the transcription.")
-          .font(.footnote).foregroundStyle(.secondary)
-      }
-
-      Section("Shortcuts") {
-        ForEach(model.shortcutRows, id: \.action) { row in
-          LabeledContent(row.action, value: row.keys)
-        }
-      }
-
-      Section("Start") {
-        Toggle(
-          "Start Sosia at login",
-          isOn: Binding(get: { model.startAtLogin }, set: { model.setStartAtLogin($0) }))
-        if model.loginState == .needsApproval {
-          HStack {
-            Text("Allow Sosia in Login Items to finish.")
-            Spacer()
-            Button("Open") { model.openLoginItems() }
-          }
-        }
-      }
-
-      Section("Permissions") {
-        ForEach(model.permissions, id: \.kind) { row in
-          HStack {
-            VStack(alignment: .leading) {
-              Text(row.kind.title)
-              Text(row.kind.reason).font(.footnote).foregroundStyle(.secondary)
-            }
-            Spacer()
-            switch row.state {
-            case .granted:
-              Text("Allowed").foregroundStyle(.secondary)
-            case .notDetermined:
-              // System Settings doesn't list Sosia until it has asked.
-              Text("Asked when first needed").foregroundStyle(.secondary)
-            case .denied, .notGranted:
-              Text("Not allowed").foregroundStyle(.secondary)
-              Button("Open") {
-                Task {
-                  await Permissions.allow(row.kind)
-                  model.refresh()
-                }
-              }
-            }
-          }
-        }
-        Text("Screen Recording and Input Monitoring show a change after Sosia restarts.")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-      }
-
-      if let message = model.message {
-        Text(message).foregroundStyle(.secondary)
-      }
-    }
-    .formStyle(.grouped)
-    // Scrolls rather than growing past a small screen.
-    .frame(minWidth: 460, idealWidth: 460, minHeight: 360, idealHeight: 620)
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-      model.refresh()
-    }
-  }
-}
-
-/// The settings window, made on first use and kept.
-final class SettingsWindow {
-  private let store: SettingsStore
-  private let shortcut: () -> KeyCombo?
-  private let muteFailed: () -> Bool
-  private let changed: () -> Void
-  private let transcript: (Bool) -> Void
-  private let colour: (OrbColour) -> Void
-  private let approvals: (Approvals) -> Void
-  private let hookOffer: () -> HookOffer?
-  private let calling: (Calling) -> Void
-  private let conversationChanged: () -> Void
-  private let guides: AppGuides?
-  private let catalog: ModelCatalog
-  private var window: NSWindow?
-  private var model: SettingsModel?
-
-  init(
-    store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
-    changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
-    approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
-    conversationChanged: @escaping () -> Void = {}, hookOffer: @escaping () -> HookOffer? = { nil },
-    guides: AppGuides? = nil, catalog: ModelCatalog
-  ) {
-    self.store = store
-    self.catalog = catalog
-    self.calling = calling
-    self.conversationChanged = conversationChanged
-    self.hookOffer = hookOffer
-    self.guides = guides
-    self.shortcut = shortcut
-    self.muteFailed = muteFailed
-    self.changed = changed
-    self.transcript = transcript
-    self.colour = colour
-    self.approvals = approvals
-  }
-
-  /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
-  func refresh() {
-    model?.refresh()
-  }
-
-  func show() {
-    if self.window != nil { model?.hideWelcome() }
-    let window = self.window ?? make()
-    self.window = window
-    model?.refresh()
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
-  }
-
-  private func make() -> NSWindow {
-    let model = SettingsModel(
-      store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
-      colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
-      hookOffer: hookOffer,
-      guides: guides, catalog: catalog,
-      loadAPIModels: { [catalog] force in
-        Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }, force: force) }
-      })
-    self.model = model
-    let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
-    window.title = "Sosia Settings"
-    window.styleMask = [.titled, .closable, .resizable]
-    window.setContentSize(NSSize(width: 460, height: 620))
-    window.isReleasedWhenClosed = false
-    window.center()
-    return window
   }
 }

@@ -23,6 +23,16 @@ public enum VoiceChoice: String, CaseIterable, Sendable {
     }
   }
 
+  /// How it sounds, in a few words, for Settings.
+  public var detail: String {
+    switch self {
+    case .deepCalmMan: "Low, slow and warm"
+    case .lowCalmWoman: "Soft, low and unhurried"
+    case .maeve: "Bright and quick"
+    case .apple: "The best British voice on this Mac"
+    }
+  }
+
   /// Phonon's name for the voice; nil for Apple's.
   var phononName: String? {
     switch self {

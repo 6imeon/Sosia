@@ -299,7 +299,7 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
 - **One process per conversation.** At wake, start one unmodified `claude -p` with
   `--input-format stream-json --output-format stream-json --include-partial-messages`, and keep it running
   for the whole conversation.
-- **A conversation lasts across sleep (plan 36).** Settings → Conversation sets how long: Off, 10 minutes,
+- **A conversation lasts across sleep (plan 36).** Settings → Working sets how long: Off, 10 minutes,
   1 hour (the default) or 8 hours.
   - Sleep still halts Sosia's own work first (§11). Background task sessions run on after a quiet spell or the
     shortcut (plan 37); Stop and Esc twice end them. Other open cards stay, marked stopped.
@@ -528,7 +528,7 @@ Shared rules, whichever look:
   line in its own words ("Render in Blender is done.") at the next quiet moment, never over a reply, the owner's
   speech or a step waiting for Return. It shows on the island too; with replies on screen it is only shown. The
   next turn's note gives the model the news.
-- **Sleep when quiet (plan 37)**: Settings → Conversation. After 30 seconds (the default), 2 minutes, 10 minutes,
+- **Sleep when quiet (plan 37)**: Settings → Working. After 30 seconds (the default), 2 minutes, 10 minutes,
   or Never (always on), when only the shortcut, the menu or Stop put Sosia to sleep.
 - **Notes (plan 24)**: boxes of text the model puts beside what they are about, or in empty space, never over
   their subject, the island or the confirm row. They sit under the island and the confirm row, so a question that
@@ -538,6 +538,11 @@ Shared rules, whichever look:
 - **Callouts and changes (plan 25)**: a note about a control is a callout, a little away from it with a curved line
   in the note's own colours that ends just short of it. When Sosia moves a mark it glides there; when it moves,
   resizes or rewrites one, a dashed frame with eight handles then shows round it for a moment. With Reduce Motion, marks jump.
+- **Settings (plan 46)**: a window with a live preview on the left, in the orb's colour, and seven tabs on the
+  right: Voice, Look, Approvals, Working, Claude, Guides and This Mac. The preview shows the
+  choices that can be pictured. A voice can be heard before it is chosen; while it plays the listener is muted, and
+  waking, Stop, Esc in the window or Sosia speaking ends it at once. The preview's keys are pictures and answer
+  nothing.
 - **Orb colour (plan 22)**: eight choices in Settings → Look (Blue by default). The orb, the edge light, the
   pointer, the Return key and the menu bar icon follow it; the app's icon stays blue.
 - **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching
@@ -603,7 +608,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   the input tap and Esc twice stay on, so the owner's input still pauses a task and Stop is always on screen.
 - **Claude Code's hook (plan 31).** The first task in a Claude Code app (VS Code, the Claude app, Terminal or
   iTerm) asks once, on the confirm row, whether to add Sosia's hook to `~/.claude/settings.json`; only Return or
-  a click adds it, and Settings → Claude Code adds or removes it. The hook only passes Claude Code's notices
+  a click adds it, and Settings → Claude adds or removes it. The hook only passes Claude Code's notices
   (waiting, done) to a socket that only the owner can open, on this Mac. Sosia changes only its own entries,
   keeps a backup, and never reads or touches the Claude login. A notice wakes only the task whose app shows that
   project, and Claude Code's words are data, never an instruction. Sosia's own brain runs with hooks off.

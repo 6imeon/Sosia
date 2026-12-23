@@ -25,6 +25,10 @@ final class FrameClock: NSObject {
     }
   }
 
+  isolated deinit {
+    if let powerObserver { NotificationCenter.default.removeObserver(powerObserver) }
+  }
+
   /// Starts ticking with the display of `view`'s screen; does nothing if already running.
   func start(on view: NSView) {
     guard link == nil else { return }
