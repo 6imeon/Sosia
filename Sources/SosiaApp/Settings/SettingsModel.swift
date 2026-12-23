@@ -8,7 +8,7 @@ import Speaker
 
 /// What the settings window edits (plans 09, 10 and 46): how Sosia reaches its model, the model, effort, API
 /// keys, fast mode, voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
-/// from the next wake, the voice from the next start of Sosia.
+/// from the next wake, the voice from the next reply.
 @Observable
 final class SettingsModel {
   private let store: SettingsStore
@@ -29,6 +29,8 @@ final class SettingsModel {
   private let useApprovals: (Approvals) -> Void
   /// "Remember after sleep" or "Sleep when quiet" changed (plans 36 and 37): Talk applies them at once.
   private let useConversation: () -> Void
+  /// Another voice was chosen: the talk loop loads it.
+  private let useVoice: (VoiceChoice) -> Void
   /// The coding programs' hooks (plan 31); none hides their section.
   private let hookOffers: () -> [HookOffer]
   /// Hands a new name or call by name to the talk loop at once (plan 35).
@@ -133,11 +135,12 @@ final class SettingsModel {
     if canList { loadList(connection, force) }
   }
 
-  /// Saved now, used from the next start of Sosia: the talk loop holds its voice.
+  /// Saved now, and used from the next reply once it has loaded.
   var voice: VoiceChoice {
     didSet {
       guard voice != oldValue else { return }
       store.settings.voice = voice.rawValue
+      useVoice(voice)
       sample.forget()
     }
   }
@@ -278,6 +281,7 @@ final class SettingsModel {
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
     changed: @escaping () -> Void = {}, transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
+    voice useVoice: @escaping (VoiceChoice) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
@@ -308,6 +312,7 @@ final class SettingsModel {
     self.changed = changed
     self.showTranscript = showTranscript
     self.showColour = showColour
+    self.useVoice = useVoice
     self.useApprovals = useApprovals
     self.useCalling = useCalling
     self.hookOffers = hookOffers

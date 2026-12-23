@@ -42,7 +42,11 @@ public actor SpeakQueue {
   private let eventSink: AsyncStream<Event>.Continuation
   private let chunks: AsyncStream<Chunk>
   private let chunkSink: AsyncStream<Chunk>.Continuation
-  private let voice: any TextToSpeech
+  private var voice: any TextToSpeech
+  /// A voice chosen since, once ready: it takes over at the next reply, so no reply changes voice half way.
+  private var nextVoice: (any TextToSpeech)?
+  /// Counts the changes of voice, so the last one asked for wins whichever is ready first.
+  private var changes = 0
   private let playback: Playback
 
   /// The reply being spoken; 0 before the first.
@@ -63,6 +67,20 @@ public actor SpeakQueue {
     self.playback = playback
     (events, eventSink) = AsyncStream.makeStream(of: Event.self)
     (chunks, chunkSink) = AsyncStream.makeStream(of: Chunk.self)
+  }
+
+  /// Gets the voice ready, so the first reply doesn't wait for it.
+  public func prepare() async throws {
+    try await voice.prepare()
+  }
+
+  /// Speaks with `new` from the next reply after it is ready; the voice in use carries on until then. One that can't
+  /// be readied still takes over, as at launch, and the failure is thrown for the caller to log.
+  public func change(to new: any TextToSpeech) async throws {
+    changes += 1
+    let mine = changes
+    defer { if mine == changes { nextVoice = new } }
+    try await new.prepare()
   }
 
   /// Starts a new reply, leaving any earlier one unsaid: what's left of it fades out. Returns its number, for `text`
@@ -165,6 +183,7 @@ public actor SpeakQueue {
       }
       let first = spokenReply != chunk.reply
       spokenReply = chunk.reply
+      if first, let next = nextVoice { (voice, nextVoice) = (next, nil) }
       let announce = announcedReply != chunk.reply
       let task = Task { [voice, playback, eventSink] in
         var started = false

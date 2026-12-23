@@ -15,7 +15,7 @@ import os
 final class Talk {
   let conversation: Conversation
   private let microphone: Microphone
-  private let voice: any TextToSpeech
+  private let speaker: SpeakQueue
   private let brain: LaunchingBrain
   private let tools: ToolKit
   private let inputs: AsyncStream<ListenerInput>.Continuation
@@ -108,11 +108,11 @@ final class Talk {
       taskNews: { news in newsSink.yield(news) })
     self.tools = tools
     self.replies = replies
-    voice = settings.voiceChoice.make()
     brain = LaunchingBrain { [host = tools.host] in
       try await Self.makeBrain(store, catalog, host: host)
     }
-    let speaker = SpeakQueue(voice: voice, playback: playback)
+    let speaker = SpeakQueue(voice: settings.voiceChoice.make(), playback: playback)
+    self.speaker = speaker
     let stop = tools.stop
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
@@ -396,6 +396,16 @@ final class Talk {
     tools.approvals.set(approvals)
   }
 
+  /// The owner chose another voice: it loads beside the one in use, and speaks from the next reply.
+  func setVoice(_ choice: VoiceChoice) {
+    let speaker = speaker
+    Task {
+      do { try await speaker.change(to: choice.make()) } catch {
+        Self.log.error("The new voice didn't get ready: \(String(describing: error), privacy: .private)")
+      }
+    }
+  }
+
   /// A setting was saved. Asleep, the brain is made again now, warm for the next wake. Awake, the conversation
   /// keeps its brain until it sleeps.
   func settingsChanged() {
@@ -462,9 +472,9 @@ final class Talk {
   /// Starts the brain, readies the voice and loads the speech models, each in the background.
   func warm() {
     inputs.yield(.mute(true))
-    let (voice, brain) = (voice, brain)
+    let (speaker, brain) = (speaker, brain)
     Task.detached {
-      do { try await voice.prepare() } catch {
+      do { try await speaker.prepare() } catch {
         Self.log.error("The voice didn't get ready: \(String(describing: error), privacy: .private)")
       }
     }

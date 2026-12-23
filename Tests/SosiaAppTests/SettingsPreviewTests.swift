@@ -231,6 +231,19 @@ private struct SampleTone: TextToSpeech {
     #expect(sample.problem == nil)
   }
 
+  @Test func choosingAVoiceUsesItAtOnce() {
+    let store = SettingsStore(
+      defaults: UserDefaults(suiteName: "app.sosia.tests.\(UUID().uuidString)") ?? UserDefaults())
+    var used: [VoiceChoice] = []
+    let model = SettingsModel(
+      store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      loginItem: FakeLoginItem(), voice: { used.append($0) }, sample: sample())
+    model.voice = .maeve
+    model.voice = .maeve
+    #expect(used == [.maeve])
+    #expect(store.settings.voiceChoice == .maeve)
+  }
+
   @Test func theStandInIsSaidAsItSpeaks() async {
     let sample = sample(make: { _ in
       FallbackVoice(primary: SampleTone(way: .fails), fallback: SampleTone(way: .endless))

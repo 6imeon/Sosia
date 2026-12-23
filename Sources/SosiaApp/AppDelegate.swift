@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     changed: { [weak self] in self?.talk.settingsChanged() },
     transcript: { [weak self] shown in self?.setTranscript(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
+    voice: { [weak self] voice in self?.talk.setVoice(voice) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
     conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },

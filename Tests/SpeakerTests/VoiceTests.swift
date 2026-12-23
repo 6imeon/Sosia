@@ -108,6 +108,40 @@ final class ScriptedVoice: TextToSpeech {
   }
 }
 
+/// Loads when told to; counts what it says.
+final class LoadingVoice: TextToSpeech {
+  let name = "Loading"
+  let said = Mutex(0)
+  /// Yields once it is asked to load.
+  let asked: AsyncStream<Void>
+  private let askedSink: AsyncStream<Void>.Continuation
+  private let loaded: AsyncStream<Void>
+  private let loadedSink: AsyncStream<Void>.Continuation
+  private let fails: Bool
+
+  init(fails: Bool = false) {
+    self.fails = fails
+    (asked, askedSink) = AsyncStream.makeStream(of: Void.self)
+    (loaded, loadedSink) = AsyncStream.makeStream(of: Void.self)
+  }
+
+  func load() { loadedSink.finish() }
+
+  func prepare() async throws {
+    askedSink.yield()
+    for await _ in loaded {}
+    if fails { throw ScriptedVoice.Failed() }
+  }
+
+  func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error> {
+    said.withLock { $0 += 1 }
+    return AsyncThrowingStream { continuation in
+      continuation.yield(ScriptedVoice.tone)
+      continuation.finish()
+    }
+  }
+}
+
 /// Fails, or not, as told; counts its requests.
 final class SwitchableVoice: TextToSpeech {
   let name: String
@@ -342,6 +376,88 @@ final class SwitchableVoice: TextToSpeech {
     // The failed chunk queued nothing, so the next one brings the reply's first audio.
     #expect(seen.contains(.firstAudio(reply: reply)))
     #expect(voice.said.withLock { $0.last } == "This one is fine.")
+  }
+
+  /// Says one reply of two sentences, and calls `between` once the first is made.
+  private func say(_ queue: SpeakQueue, between: () async throws -> Void = {}) async throws {
+    let reply = await queue.beginReply()
+    await queue.text("First words.", reply: reply)
+    await queue.endOfMessage(reply: reply)
+    for await event in queue.events {
+      if case .chunkQueued(reply, _, _) = event { break }
+    }
+    try await between()
+    await queue.text("Last words.", reply: reply)
+    await queue.endOfReply(reply: reply)
+    _ = await events(queue, until: reply)
+  }
+
+  @Test func anotherVoiceTakesOverAtTheNextReply() async throws {
+    let (old, new) = (ScriptedVoice(), ScriptedVoice())
+    let queue = SpeakQueue(voice: old, playback: Playback())
+    try await say(queue) { try await queue.change(to: new) }
+    #expect(old.said.withLock { $0 } == ["First words.", "Last words."])
+    #expect(new.said.withLock { $0 } == [])
+    try await say(queue)
+    #expect(old.said.withLock { $0.count } == 2)
+    #expect(new.said.withLock { $0 } == ["First words.", "Last words."])
+  }
+
+  @Test func theOldVoiceSpeaksWhileTheNewOneLoadsAndThenGoes() async throws {
+    let new = LoadingVoice()
+    var old: ScriptedVoice? = ScriptedVoice()
+    weak let before = old
+    let queue = SpeakQueue(voice: try #require(old), playback: Playback())
+    old = nil
+    let change = Task { try await queue.change(to: new) }
+    for await _ in new.asked { break }
+    try await say(queue)
+    #expect(before?.said.withLock { $0.count } == 2)
+    new.load()
+    try await change.value
+    try await say(queue)
+    #expect(new.said.withLock { $0 } == 2)
+    #expect(before == nil)
+  }
+
+  @Test func theLastVoiceChosenWinsWhicheverLoadsFirst() async throws {
+    let (slow, quick) = (LoadingVoice(), ScriptedVoice())
+    let queue = SpeakQueue(voice: ScriptedVoice(), playback: Playback())
+    let change = Task { try await queue.change(to: slow) }
+    for await _ in slow.asked { break }
+    try await queue.change(to: quick)
+    slow.load()
+    try await change.value
+    try await say(queue)
+    #expect(quick.said.withLock { $0.count } == 2)
+    #expect(slow.said.withLock { $0 } == 0)
+  }
+
+  @Test func aVoiceThatCantLoadStillTakesOver() async throws {
+    let new = LoadingVoice(fails: true)
+    let queue = SpeakQueue(voice: ScriptedVoice(), playback: Playback())
+    new.load()
+    await #expect(throws: ScriptedVoice.Failed.self) { try await queue.change(to: new) }
+    try await say(queue)
+    #expect(new.said.withLock { $0 } == 2)
+  }
+
+  /// With the real voices: `SOSIA_LIVE=1 swift test --filter realVoicesChange`.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_LIVE"] == "1" && PhononVoice.isInstalled()))
+  func realVoicesChange() async throws {
+    let playback = Playback(seconds: 60)
+    let queue = SpeakQueue(voice: VoiceChoice.deepCalmMan.make(), playback: playback)
+    try await queue.prepare()
+    try await say(queue)
+    let deep = playback.queued
+    for choice in [VoiceChoice.maeve, .lowCalmWoman, .apple] {
+      let before = playback.queued
+      let time = try await ContinuousClock().measure { try await queue.change(to: choice.make()) }
+      try await say(queue)
+      print("\(choice.title): ready in \(time), \(playback.queued - before) samples; the first voice's were \(deep)")
+      #expect(playback.queued > before)
+      #expect(playback.queued - before != deep)
+    }
   }
 
   @Test func textForAnOldReplyIsIgnored() async {

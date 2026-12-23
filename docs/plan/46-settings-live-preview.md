@@ -54,7 +54,7 @@ No new dependency. Settings are saved in the same place, in the same form.
 
 | What | Why |
 |---|---|
-| Changing voice without a restart | As now: the talk loop holds its voice. |
+| Changing voice without a restart | Was left out here; done later, see the end. |
 | Changing the shortcuts in the window | Not there before; its own piece of work. |
 
 ## Checklist
@@ -109,3 +109,14 @@ No new dependency. Settings are saved in the same place, in the same form.
 - Several switches over `SettingsPlace` — the compiler catches a missing case.
 - The chosen and hover background is written in two buttons — they differ in shape.
 - Mute on the island can also leave "hearing" stuck — older than this plan; worth its own fix.
+
+## After: changing voice without a restart — 2026-12-23
+
+The owner asked for it. `SpeakQueue` held one voice from launch; now it can be given another.
+
+- [x] The new voice loads beside the one in use, which carries on until then.
+- [x] It takes over at the start of a reply, never half way through one. The last voice chosen wins.
+- [x] The old voice's model leaves memory.
+- [x] Tests; the words in Settings.
+
+Hand test: with Sosia awake, choose another voice and ask something. The answer is in the new voice.

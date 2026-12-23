@@ -1,6 +1,7 @@
 import AppKit
 import Overlay
 import Safety
+import Speaker
 import SwiftUI
 
 /// The settings window, made on first use and kept.
@@ -11,6 +12,7 @@ final class SettingsWindow {
   private let changed: () -> Void
   private let transcript: (Bool) -> Void
   private let colour: (OrbColour) -> Void
+  private let voice: (VoiceChoice) -> Void
   private let approvals: (Approvals) -> Void
   private let hookOffers: () -> [HookOffer]
   private let calling: (Calling) -> Void
@@ -29,7 +31,8 @@ final class SettingsWindow {
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
     changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
-    approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
+    voice: @escaping (VoiceChoice) -> Void, approvals: @escaping (Approvals) -> Void,
+    calling: @escaping (Calling) -> Void = { _ in },
     conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, catalog: ModelCatalog, art: OrbArt, hush: @escaping (Bool) -> Void,
     maySample: @escaping () -> Bool
@@ -48,6 +51,7 @@ final class SettingsWindow {
     self.changed = changed
     self.transcript = transcript
     self.colour = colour
+    self.voice = voice
     self.approvals = approvals
   }
 
@@ -75,7 +79,7 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
-      colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
+      colour: colour, voice: voice, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
       hookOffers: hookOffers,
       guides: guides, catalog: catalog,
       loadList: { [catalog] id, force in
