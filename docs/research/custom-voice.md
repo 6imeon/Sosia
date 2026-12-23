@@ -148,8 +148,14 @@ What it showed:
   and "Press P." was "Press pay". Fixed for E, J, P, Q, R, T, U, V and W. The rest are right as they are. A capital
   matters here too: "Yoo" is right and "yoo" isn't.
 
+- **A capital can spoil an ordinary word**: "Paused" is "powzed" and "Secret" is "saycret", but "paused" and "secret"
+  are right. Phonon puts a capital on the first word itself, unless a mark comes first. A comma there stops it, and
+  the speech starts about 6 ms later. Of 48 words that went wrong at the start, 36 were right with the comma and a
+  small letter. Words must be tried first in a sentence as well as inside one.
+
 Left as they are:
 
+- "Rating" and "Android" at the start of a sentence, in some voices.
 - "dove", "epidural", "vehicular", "urethra", "bourgeoisie", "ophthalmologist" and "telephony": no respelling tried
   was right.
 - "analyses" as a noun: the verb is spelt the same.

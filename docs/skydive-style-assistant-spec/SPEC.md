@@ -226,8 +226,8 @@ Port these exactly. They were found by measurement, and small changes move the s
   speakable British English. Phonon is also given "read" as it sounds, "reed" or "red", where the sentence
   settles it, and "resume", "refuse", "lead" and "sea bass" likewise. Words it says wrongly are respelt (plans 45
   and 53). Sosia also writes out what Spark's rules don't cover: keys ("Esc", "⌘S"), menus, more units,
-  abbreviations and initials ("U.K."), and, for Phonon, file names and
-  single letters.
+  abbreviations and initials ("U.K."), and, for Phonon, file names,
+  single letters and words it says rightly only in small letters.
 - **Voice**: Phonon `phonon-31m-en`. The standard voice is "Deep calm man", made for Sosia; "Low calm woman" and
   Spark's Maeve (en-GB) are the other choices (plan 45). Spark ran Phonon through the `ptts-openai-server` helper and
   read PCM at 24 kHz in 0.1 s pieces; Sosia runs it in process and takes each 80 ms chunk as it is made

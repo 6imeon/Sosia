@@ -1,0 +1,25 @@
+import Testing
+
+@testable import Speaker
+
+@Suite struct SmallLettersTests {
+  @Test(arguments: [
+    ("Paused.", ", paused."), ("Disabled it.", ", disabled it."), ("“Paused” is on.", ", “paused” is on."),
+    ("Click Rename to go on.", "Click rename to go on."), ("Click Disable.", "Click disable."),
+    ("Done. Paused now.", "Done. paused now."),
+  ])
+  func aWordBetterInSmallLettersLosesItsCapital(text: String, said: String) {
+    #expect(SmallLetters.respell(text) == said)
+  }
+
+  @Test(arguments: [
+    "Click it.", "Nathaniel paused.", "paused", "PAUSED", "I'll go.", "Paused-ish.", "",
+  ])
+  func otherWordsKeepTheirs(text: String) {
+    #expect(SmallLetters.respell(text) == text)
+  }
+
+  @Test func theListIsWrittenAsItIsLookedUp() {
+    for word in SmallLetters.words { #expect(word == word.lowercased()) }
+  }
+}

@@ -82,3 +82,15 @@ Found while fixing: single letters that end a phrase, above. ".zshrc" lost the s
 - min and hr are in both unit tables — Spark's leaves the stop of "30 min.", and its table stays as ported.
 - "W.H.O." and "I.T." — heard: all three voices spell them out.
 - ".zshrc" itself — the letters have no good reading, and it is rare in speech.
+
+## After the first try — 2026-12-23
+
+The owner heard "paste" said wrongly. It was "past" at the start of a sentence, where the sweep had not listened.
+
+- [x] About 8,000 words heard again as the first word of a sentence, and about 1,000 suspects in two longer ones.
+- [x] `SmallLetters`: about 170 words Phonon says rightly only without their capital ("Paused", "Disabled", "Rename",
+  "Social"), at the start or as a button's name. Tested, and heard in all three voices.
+- [x] `Pronunciations`: "paste", "pasted", "pasting", "website" and "kilobyte".
+
+A capital is kept for every other word. Names need theirs, and some respellings go wrong without one ("Simeon",
+"Albuquerque"), so there is a list and not a rule. "Rating" and "Android" have no respelling that is right everywhere.
