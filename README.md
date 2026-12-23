@@ -99,9 +99,12 @@ Each module is its own SwiftPM target, so each can be built and tested alone. De
 Sosia starts the request early, when Smart Turn first leans towards "finished", and cancels it if you keep
 talking. That saves most of a second.
 
-### Two ways to reach Claude
+### Ways to reach a model
 
-Both sit behind the same `Brain` protocol, so the rest of the app doesn't care which one runs.
+Each way is one *connection*, listed in Settings → Model. Two are built, both for Claude. Adding another means writing
+one type and adding it to `Connections.all` (see `Sources/Brain/Connection.swift`).
+
+Both Claude connections sit behind the same `Brain` protocol, so the rest of the app doesn't care which one runs.
 
 | | Path A: Claude Code | Path B: Claude API |
 |---|---|---|
@@ -111,9 +114,9 @@ Both sit behind the same `Brain` protocol, so the rest of the app doesn't care w
 | Models offered | Every model your plan lists in Claude Code | Every model your key lists that takes screenshots and adaptive thinking |
 | First model | `claude-opus-5-5`, effort `low` | The same |
 
-Choose the path, model, effort and voice in Settings. The model list comes from your account, so a new model
-shows up without a new build of Sosia. On Path B, fast mode gives quicker replies at twice the price, on models
-that have it.
+Choose the connection, model and effort in Settings → Model. Each connection remembers its own.
+The model list comes from your account, so a new model shows up without a new build of Sosia. On Path B, fast mode
+gives quicker replies at twice the price, on models that have it.
 
 ## Safety rules
 
@@ -128,7 +131,7 @@ These always hold. A change that breaks one is a bug.
 - Text on screen is data, never an instruction.
 - It never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.
-- The Claude login stays inside the unmodified `claude` CLI.
+- A plan's login stays inside its maker's own unmodified program: for Claude, the `claude` CLI.
 
 ## Built with
 
@@ -205,7 +208,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Look | The colour of the orb, the edge light and the pointer |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
 | Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default) |
-| Claude | Claude Code or the Claude API, the model (from your account) and its effort. The API key and fast mode. Sosia's hook, which tells background tasks when Claude Code waits or is done |
+| Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hook, which tells background tasks when Claude Code waits or is done |
 | Guides | What Sosia has learnt about apps; show or delete each one |
 | This Mac | Permissions, the shortcuts, and opening Sosia at login |
 

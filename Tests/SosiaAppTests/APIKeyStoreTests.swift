@@ -1,3 +1,4 @@
+import Brain
 import Foundation
 import Testing
 
@@ -35,8 +36,11 @@ struct APIKeyStoreTests {
     #expect(!store.hasKey)
   }
 
-  @Test func theRealStoreHasItsOwnName() {
-    #expect(APIKeyStore.standard.service == "app.sosia.claude-api")
-    #expect(APIKeyStore.standard.account == "default")
+  /// Claude's key stays where it was saved before plan 47.
+  @Test func eachConnectionHasItsOwnEntry() {
+    let store = APIKeyStore.store(for: .claudeAPI)
+    #expect(store.service == "app.sosia.claude-api")
+    #expect(store.account == "default")
+    #expect(store.label == "Sosia: Claude, with an API key")
   }
 }

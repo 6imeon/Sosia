@@ -8,19 +8,15 @@ public enum ModelList {
   /// More pages than this means something is wrong: the API returns up to 1000 models a page.
   static let pageLimit = 5
 
-  public struct Failure: Error, Equatable {
-    public let status: Int
-  }
-
   /// Every model the key offers that Sosia's request can use, newest first as the API lists them. Throws on a
   /// network failure or an HTTP error.
-  public static func fetch(key: String, get: Get = live) async throws -> [PlanModel] {
-    var models: [PlanModel] = []
+  public static func fetch(key: String, get: Get = live) async throws -> [ModelInfo] {
+    var models: [ModelInfo] = []
     var after: String?
     for _ in 0..<pageLimit {
       guard let url = url(after: after) else { throw URLError(.badURL) }
       let (status, body) = try await get(url, key)
-      guard (200..<300).contains(status) else { throw Failure(status: status) }
+      guard (200..<300).contains(status) else { throw ModelListFailure(status: status) }
       guard let page = JSONValue.parse(String(decoding: body, as: UTF8.self)) else {
         throw URLError(.cannotParseResponse)
       }
@@ -40,8 +36,8 @@ public enum ModelList {
 
   /// The models Sosia's request can use: Sosia sends screenshots and adaptive thinking, so a model needs both.
   /// Efforts come from `capabilities.effort`; a deprecated model says when it retires.
-  static func parse(_ rows: [JSONValue]) -> [PlanModel] {
-    var out: [PlanModel] = []
+  static func parse(_ rows: [JSONValue]) -> [ModelInfo] {
+    var out: [ModelInfo] = []
     for row in rows {
       guard let id = row["id"]?.string, ClaudeCli.isFullModelID(id), !out.contains(where: { $0.value == id }),
         row["lifecycle"]?.string != "retired"
@@ -53,11 +49,11 @@ public enum ModelList {
       let effort = capabilities?["effort"]
       let efforts =
         effort?["supported"]?.bool == true
-        ? ClaudeCli.Effort.allCases.filter { effort?[$0.rawValue]?["supported"]?.bool == true } : []
+        ? Effort.allCases.filter { effort?[$0.rawValue]?["supported"]?.bool == true } : []
       let name = row["display_name"]?.string ?? ""
       var label = name.isEmpty ? id : name
       if row["lifecycle"]?.string == "deprecated" { label += retiring(row["retires_at"]?.string) }
-      out.append(PlanModel(value: id, label: label, efforts: efforts))
+      out.append(ModelInfo(value: id, label: label, efforts: efforts))
     }
     return out
   }

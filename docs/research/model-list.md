@@ -131,6 +131,6 @@ When fast mode was refused by a model, the settings window says so under the tog
 
 ## 4. The default
 
-The first-run model is Opus 5.5, the CLI's own `default` today. It lives in one constant, `PlanModel.standard`.
+The first-run model is Opus 5.5, the CLI's own `default` today. It lives in one constant, `ClaudeCli.standardModel`.
 It is only a starting choice: the window offers whatever the account has, and a saved model the account no
 longer lists stays selected and is shown as not offered now.

@@ -1,22 +1,29 @@
+import Brain
 import Foundation
 import Security
 import os
 
-/// The Claude API key for Path B, in the Keychain (docs/research/claude-api-brain.md §9). A generic password, read
+/// A connection's API key, in the Keychain (docs/research/claude-api-brain.md §9). A generic password, read
 /// for each request and never kept longer, never logged, never written to a file or the environment.
 ///
 /// It uses the login keychain: the data protection keychain needs a signing entitlement that Sosia's local
 /// certificate can't carry (plan 09). The login keychain ignores "when unlocked, this device only": it is locked
 /// while the Mac is, and it isn't synced, but a backup carries it.
 nonisolated struct APIKeyStore: Sendable {
-  static let standard = APIKeyStore(service: "app.sosia.claude-api")
+  /// The key of one connection: each has an entry of its own.
+  static func store(for id: ConnectionID) -> APIKeyStore {
+    APIKeyStore(service: "app.sosia.\(id.rawValue)", label: "Sosia: \(Connections.with(id).name)")
+  }
 
   let service: String
   let account: String
+  /// The entry's name in Keychain Access.
+  let label: String
 
-  init(service: String, account: String = "default") {
+  init(service: String, account: String = "default", label: String = "Sosia: API key") {
     self.service = service
     self.account = account
+    self.label = label
   }
 
   struct Failure: Error, Equatable {
@@ -62,7 +69,7 @@ nonisolated struct APIKeyStore: Sendable {
     var add = query
     add[kSecValueData] = data
     add[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-    add[kSecAttrLabel] = "Sosia: Claude API key"
+    add[kSecAttrLabel] = label
     let status = SecItemAdd(add as CFDictionary, nil)
     guard status == errSecSuccess else {
       Self.log.error("saving the key failed: \(status)")

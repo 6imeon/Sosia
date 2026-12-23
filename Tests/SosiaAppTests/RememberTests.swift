@@ -16,7 +16,7 @@ struct RememberSettingsTests {
     defaults.set(Data(#"{"effort":"high","remember":"for-ever"}"#.utf8), forKey: SettingsStore.key)
     let odd = SettingsStore(defaults: defaults).settings
     #expect(odd.remember == .hour)
-    #expect(odd.effort == "high")
+    #expect(odd.pick(for: ClaudeCodeConnection()).effort == "high")
   }
 
   @Test func eachLengthHasItsDuration() {
@@ -132,7 +132,7 @@ struct RememberConversationTests {
     #expect(note.contains("stopped what you were doing"))
     #expect(note.contains("stopped task t1"))
     #expect(note.contains(TalkWords.voiceNote))
-    #expect(!note.contains("Claude was restarted"))
+    #expect(!note.contains("You were restarted"))
     // The cut was the sleep, not the owner talking over Sosia.
     #expect(!note.contains("The user cut in"))
     #expect(next.recap?.hasPrefix("User: Build a starship") == true)
@@ -167,7 +167,7 @@ struct RememberConversationTests {
     rig.say("Carry on please")
     await rig.until("the turn that replaced it") { rig.brain.inputs.count == 3 }
     for input in rig.brain.inputs[1...2] {
-      #expect(input.note?.contains("Claude was restarted while Sosia slept") == true)
+      #expect(input.note?.contains("You were restarted while Sosia slept") == true)
       #expect(input.note?.contains("after the owner stopped it") == true)
     }
     // That one was answered: the next has neither.
@@ -175,7 +175,7 @@ struct RememberConversationTests {
     rig.say("And the wings")
     await rig.until("the next turn") { rig.brain.inputs.count == 4 }
     #expect(rig.brain.inputs[3].note?.contains("Sosia slept") == false)
-    #expect(rig.brain.inputs[3].note?.contains("Claude was restarted") == false)
+    #expect(rig.brain.inputs[3].note?.contains("You were restarted") == false)
     await rig.close()
   }
 
@@ -243,12 +243,12 @@ struct RememberConversationTests {
     rig.say("Carry on")
     await rig.until("the next turn") { rig.brain.inputs.count == 2 }
     let note = rig.brain.inputs[1].note ?? ""
-    #expect(note.hasPrefix("Claude was restarted while Sosia slept, so you don't have the conversation so far."))
+    #expect(note.hasPrefix("You were restarted while Sosia slept, so you don't have the conversation so far."))
     #expect(note.contains("User: Build a starship"))
     #expect(note.contains("Sosia slept for less than a minute"))
     rig.say("And the wings")
     await rig.until("the third turn") { rig.brain.inputs.count == 3 }
-    #expect(rig.brain.inputs[2].note?.contains("Claude was restarted") == false)
+    #expect(rig.brain.inputs[2].note?.contains("You were restarted") == false)
     await rig.close()
   }
 
@@ -260,7 +260,7 @@ struct RememberConversationTests {
     await rig.conversation.wake()
     rig.say("Hello")
     await rig.until("the turn") { rig.brain.inputs.count == 1 }
-    #expect(rig.brain.inputs[0].note?.contains("Claude was restarted") == false)
+    #expect(rig.brain.inputs[0].note?.contains("You were restarted") == false)
     await rig.close()
   }
 }

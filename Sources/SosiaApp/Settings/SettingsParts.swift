@@ -102,6 +102,19 @@ struct SettingsRow<Control: View>: View {
   }
 }
 
+/// The round mark of one choice in a list.
+struct ChoiceMark: View {
+  let chosen: Bool
+  let look: WindowLook
+
+  var body: some View {
+    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+      .font(.system(size: 18))
+      .symbolRenderingMode(.palette)
+      .foregroundStyle(chosen ? look.onFill : look.ink2.opacity(0.6), look.fill)
+  }
+}
+
 /// A switch with its words.
 struct SettingsSwitch: View {
   let title: String

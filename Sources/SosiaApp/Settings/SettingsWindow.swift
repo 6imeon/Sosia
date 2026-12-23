@@ -78,9 +78,10 @@ final class SettingsWindow {
       colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
       hookOffer: hookOffer,
       guides: guides, catalog: catalog,
-      loadAPIModels: { [catalog] force in
-        Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }, force: force) }
-      }, sample: VoiceSample(hush: hush, mayPlay: maySample))
+      loadKeyModels: { [catalog] id, force in
+        Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
+      }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
+      sample: VoiceSample(hush: hush, mayPlay: maySample))
     self.model = model
     let window = Self.window(SettingsView(model: model, art: art))
     closing = NotificationCenter.default.addObserver(

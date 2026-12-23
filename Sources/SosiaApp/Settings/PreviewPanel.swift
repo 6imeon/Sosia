@@ -51,7 +51,7 @@ struct PreviewPanel: View {
         step: example.step, button: example.button, asks: model.approvals[model.shownKind] == .alwaysAsk,
         colour: model.orbColour)
     case .working: screen(.travelling(scale: model.pace.pointerScale, rest: rest))
-    case .claude: claude
+    case .model: brain
     case .guides: guides
     case .mac: keys
     }
@@ -82,11 +82,13 @@ struct PreviewPanel: View {
     }
   }
 
-  private var claude: some View {
-    VStack(spacing: 0) {
-      LiveOrb(art, colour: model.orbColour, size: 150)
+  /// The orb joined to its model, or dim and alone when the connection isn't ready.
+  private var brain: some View {
+    let ready = model.rows.first { $0.id == model.connection }?.isReady != false
+    return VStack(spacing: 0) {
+      LiveOrb(art, colour: model.orbColour, size: 150).opacity(ready ? 1 : 0.45)
       Rectangle().fill(.white.opacity(0.5)).frame(width: 2, height: 36)
-      Text(model.models.first { $0.id == model.model }?.label ?? model.model)
+      Text(ready ? model.models.first { $0.id == model.model }?.label ?? model.model : "Not ready")
         .font(.system(size: 16, weight: .semibold))
         .multilineTextAlignment(.center)
         .padding(.horizontal, 18)

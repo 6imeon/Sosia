@@ -13,10 +13,11 @@ import Synchronization
 public enum ClaudeCli {
   /// The oldest CLI the measurements and the live gate ran on.
   public static let minimumVersion = "2.1.286"
-  /// The levels `claude --effort` accepts.
-  public enum Effort: String, Sendable, CaseIterable, Codable {
-    case low, medium, high, xhigh, max
-  }
+  /// The model Sosia starts with, before the owner picks one: the CLI's own default when it was chosen. Only a first
+  /// choice; the settings offer whatever the account has (research model-list.md §4).
+  public static let standardModel = "claude-opus-5-5"
+  /// Who answers, for a sentence.
+  static let maker = "Claude"
 
   /// The in-process MCP server Sosia's tools sit behind. Its tools reach the model as `mcp__sosia__<name>`.
   public static let serverName = "sosia"
@@ -195,11 +196,40 @@ public enum ClaudeCli {
   static func verify(
     cli: String?, version: (String) async throws -> String, signedIn: (String) async -> Bool
   ) async throws -> String {
+    let state = try await check(
+      cli: cli, version: version, signIn: { PlanSignIn(signedIn: await signedIn($0), plan: nil) })
+    switch state {
+    case .ready: break
+    case .notInstalled: throw BrainFailure(PlanWords.missing)
+    case .tooOld(let version): throw BrainFailure(PlanWords.tooOld(version))
+    case .signedOut: throw BrainFailure(PlanWords.signedOut)
+    }
+    // Only a CLI that is there can be ready.
     guard let cli else { throw BrainFailure(PlanWords.missing) }
-    let version = try await version(cli)
-    guard compareVersions(version, minimumVersion) >= 0 else { throw BrainFailure(PlanWords.tooOld(version)) }
-    guard await signedIn(cli) else { throw BrainFailure(PlanWords.signedOut) }
     return cli
+  }
+
+  /// The one set of checks, for the brain and for the settings window.
+  private static func check(
+    cli: String?, version: (String) async throws -> String, signIn: (String) async -> PlanSignIn
+  ) async throws -> PlanState {
+    guard let cli else { return .notInstalled }
+    let version = try await version(cli)
+    guard compareVersions(version, minimumVersion) >= 0 else { return .tooOld(version: version) }
+    let signIn = await signIn(cli)
+    return signIn.signedIn ? .ready(plan: signIn.plan) : .signedOut
+  }
+
+  /// One folder for every settings check of a run, so they don't pile up.
+  private static let checkFolder = BrainFolder()
+
+  /// How the CLI stands, for the settings window. Nil when it is there but didn't answer, such as a slow start: that
+  /// says nothing about the plan.
+  static func state() async -> PlanState? {
+    guard let directory = try? checkFolder.workingDirectory().path else { return nil }
+    return try? await check(
+      cli: find(), version: { try await version(of: $0, directory: directory) },
+      signIn: { await signIn($0, directory: directory) })
   }
 
   /// How the brain's process is started: the CLI, under the allowlist, in the empty working directory.

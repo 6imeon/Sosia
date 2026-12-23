@@ -343,7 +343,7 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   private func dispatch(_ call: ToolCall) async -> ToolResult {
     if call.toolset == ComputerToolset.name {
-      // Claude's computer toolset (Path B): translated into Sosia's own call, which then takes the usual path.
+      // The provider's computer toolset: translated into Sosia's own call, which then takes the usual path.
       switch ComputerToolset.translate(call) {
       // Through `call` again, so a task's own tool list holds for the translated call too.
       case .call(let sosia): return await self.call(sosia)
@@ -2609,7 +2609,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     let kind = Self.confirmRisks.first { $0.key == risk }?.value ?? nil
     var button = risk == "other" ? "Go ahead" : risk == "command" ? "Run" : risk.capitalized
     var shown = String(summary.prefix(120))
-    var reason = "Claude asked first"
+    var reason = "the model asked first"
     var step: Step?
     let context = safetyContext()
     let labelLetThrough = kind.map { !context.asks($0) } ?? false

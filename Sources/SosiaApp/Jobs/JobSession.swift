@@ -39,7 +39,8 @@ actor JobSession {
   let record: OwnerRecord
   private let brain: any Brain
   private let desk: JobDesk
-  private let usage: @Sendable (PlanUsage) -> Void
+  /// Told the plan's usage and whose plan it is.
+  private let usage: @Sendable (PlanUsage, _ maker: String) -> Void
   /// Told when this task's turns run (plan 34), so a task in another app doesn't switch away while this one works
   /// in front.
   private let foreground: Foreground?
@@ -64,7 +65,7 @@ actor JobSession {
 
   init(
     spec: JobSpec, brain: any Brain, host: SosiaToolHost, stop: StopController, record: OwnerRecord, desk: JobDesk,
-    usage: @escaping @Sendable (PlanUsage) -> Void = { _ in }, foreground: Foreground? = nil,
+    usage: @escaping @Sendable (PlanUsage, _ maker: String) -> Void = { _, _ in }, foreground: Foreground? = nil,
     ended: @escaping @Sendable (JobSession) -> Void = { _ in }
   ) {
     self.spec = spec
@@ -191,7 +192,7 @@ actor JobSession {
       var end = TurnEnd.interrupted
       for await event in stream {
         switch event {
-        case .usage(let used): usage(used)
+        case .usage(let used): usage(used, brain.maker)
         case .done(let how): end = how
         default: break
         }
@@ -214,7 +215,7 @@ actor JobSession {
       change { board throws(JobBoard.Failure) in try board.update(self.spec.name, step: words, state: .failed) }
     case .refused:
       change { board throws(JobBoard.Failure) in
-        try board.update(self.spec.name, step: JobWords.refused, state: .failed)
+        try board.update(self.spec.name, step: JobWords.refused(self.brain.maker), state: .failed)
       }
     case .completed, .interrupted:
       if spec.research != nil {
@@ -308,5 +309,5 @@ nonisolated enum JobWords {
   }
 
   static let ranTooLong = "Stopped: it ran too long without finishing"
-  static let refused = "Claude declined this task"
+  static func refused(_ maker: String) -> String { "\(maker) declined this task" }
 }

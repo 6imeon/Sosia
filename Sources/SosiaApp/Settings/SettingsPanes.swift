@@ -1,3 +1,4 @@
+import Brain
 import CoreGraphics
 import Overlay
 import Safety
@@ -17,7 +18,7 @@ struct SettingsPane: View {
       case .look: LookPane(model: model, art: art, look: look)
       case .approvals: ApprovalsPane(model: model, look: look)
       case .working: WorkingPane(model: model, look: look)
-      case .claude: ClaudePane(model: model, look: look)
+      case .model: ModelPane(model: model, look: look)
       case .guides: GuidesPane(model: model, look: look)
       case .mac: MacPane(model: model, look: look)
       }
@@ -84,10 +85,7 @@ private struct VoiceRow: View {
         model.voice = voice
       } label: {
         HStack(spacing: 14) {
-          Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 18))
-            .symbolRenderingMode(.palette)
-            .foregroundStyle(chosen ? look.onFill : look.ink2.opacity(0.6), look.fill)
+          ChoiceMark(chosen: chosen, look: look)
           VStack(alignment: .leading, spacing: 2) {
             Text(voice.title).font(.system(size: 13, weight: .medium))
             Text(voice.detail).font(.system(size: 12)).foregroundStyle(look.ink2)
@@ -251,55 +249,24 @@ private struct WorkingPane: View {
   }
 }
 
-private struct ClaudePane: View {
+/// Every way to reach a model, one row each (plan 47). The one in use opens to its model, effort and usage.
+private struct ModelPane: View {
   @Bindable var model: SettingsModel
   let look: WindowLook
 
   var body: some View {
-    SettingsGroup(look, note: "Changes apply from the next wake.") {
-      SettingsRow("Connection", look) {
-        SettingsPicker(
-          "Connection", selection: $model.brain,
-          choices: [(.claudeCode, "Claude Code, on your Max plan"), (.claudeAPI, "Claude API, with a key")])
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(model.rows) { row in
+        ConnectionCard(model: model, row: row, look: look)
       }
-      SettingsRow("Model", look, detail: model.modelsNote) {
-        SettingsPicker("Model", selection: $model.model, choices: model.models.map { ($0.id, $0.label) })
-      }
-      if model.efforts.isEmpty {
-        SettingsRow("Effort", look, detail: "This model has no effort setting.") {}
-      } else {
-        SettingsRow("Effort", look, detail: "Higher thinks for longer before it answers") {
-          SettingsPicker(
-            "Effort", selection: $model.effort, segmented: true, choices: model.efforts.map { ($0, $0.capitalized) })
-        }
-      }
-    }
-    SettingsGroup(look, title: "Claude API") {
-      if model.hasKey {
-        SettingsRow("API key", look, detail: "Saved in your Keychain") {
-          Button("Remove", role: .destructive) { model.removeKey() }
-        }
-      } else {
-        SettingsRow("API key", look, detail: "Kept in your Keychain") {
-          HStack(spacing: 8) {
-            SecureField("API key", text: $model.keyField)
-              .modifier(SettingsFieldStyle(look: look, width: 180))
-              .onSubmit { model.saveKey() }
-            Button("Save") { model.saveKey() }.disabled(model.keyField.isEmpty)
-          }
-        }
-      }
-      SettingsSwitch(
-        "Fast mode", look,
-        detail: model.fastNote ?? "Quicker replies at twice the price, on models that have it",
-        isOn: $model.fast)
+      SettingsNote("Changes apply from the next wake.", look)
     }
     if let state = model.hookState {
       SettingsGroup(
-        look, title: "Claude Code",
+        look, title: "When Sosia works in a coding app",
         note: "Sosia's hook only passes Claude Code's notices to Sosia, on this Mac. It never touches your login."
       ) {
-        SettingsRow("Notices", look, detail: Self.words(state)) {
+        SettingsRow("Claude Code notices", look, detail: Self.words(state)) {
           HStack(spacing: 8) {
             if state != .added { Button("Add") { model.addHook() } }
             if state != .absent { Button("Remove", role: .destructive) { model.removeHook() } }
@@ -315,6 +282,149 @@ private struct ClaudePane: View {
     case .partial: "Sosia's hook is only partly in Claude Code's settings."
     case .absent: "Without Sosia's hook, background tasks watch Claude Code on screen."
     }
+  }
+}
+
+private struct ConnectionCard: View {
+  @Bindable var model: SettingsModel
+  let row: ConnectionRow
+  let look: WindowLook
+  /// Where a row's words start, after the mark.
+  private static let indent: CGFloat = 36
+
+  var body: some View {
+    let chosen = model.connection == row.id
+    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    VStack(spacing: 0) {
+      head(chosen: chosen)
+      if model.addingKey == row.id { keyField }
+      if chosen, row.isReady { details }
+    }
+    .background(shape.fill(look.card))
+    .clipShape(shape)
+    .overlay(shape.strokeBorder(chosen ? look.fill : look.line, lineWidth: chosen ? 2 : 1))
+  }
+
+  private func head(chosen: Bool) -> some View {
+    HStack(spacing: 14) {
+      if row.isReady {
+        Button {
+          model.connection = row.id
+        } label: {
+          words(chosen: chosen).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+      } else {
+        words(chosen: chosen).accessibilityElement(children: .combine)
+      }
+      switch row.need {
+      case .key where model.addingKey == row.id: Button("Cancel") { model.typeKey(for: nil) }
+      case .key: Button("Add key") { model.typeKey(for: row.id) }.accessibilityLabel("Add key, \(row.name)")
+      case .command(let command): Button("Copy command") { model.copy(command) }
+      case .program(let name, let page): Link("Get \(name)", destination: page)
+      case nil: EmptyView()
+      }
+    }
+    .padding(.horizontal, 15)
+    .padding(.vertical, 11)
+  }
+
+  private func words(chosen: Bool) -> some View {
+    HStack(spacing: 14) {
+      // One in use that stopped being ready still shows as chosen: Sosia would try it at the next wake.
+      ChoiceMark(chosen: chosen, look: look).opacity(row.isReady || chosen ? 1 : 0).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(row.name).font(.system(size: 13.5, weight: .semibold))
+        Text(row.detail)
+          .font(.system(size: 12))
+          .foregroundStyle(chosen && !row.isReady ? look.warning : look.ink2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 0)
+    }
+  }
+
+  private var keyField: some View {
+    line {
+      SettingsRow("API key", look, detail: "Kept in your Keychain") {
+        HStack(spacing: 8) {
+          SecureField("API key", text: $model.keyField)
+            .modifier(SettingsFieldStyle(look: look, width: 180))
+            .onSubmit { model.saveKey() }
+          Button("Save") { model.saveKey() }.disabled(model.keyField.isEmpty)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var details: some View {
+    line {
+      SettingsRow("Model", look, detail: model.modelsNote) {
+        SettingsPicker("Model", selection: $model.model, choices: model.models.map { ($0.id, $0.label) })
+      }
+    }
+    line {
+      if model.efforts.isEmpty {
+        SettingsRow("Effort", look, detail: "This model has no effort setting.") {}
+      } else {
+        SettingsRow("Effort", look, detail: "Higher thinks for longer before it answers") {
+          SettingsPicker(
+            "Effort", selection: $model.effort, segmented: true, choices: model.efforts.map { ($0, $0.capitalized) })
+        }
+      }
+    }
+    ForEach(model.usage, id: \.minutes) { window in
+      line { UsageRow(window: window, look: look) }
+    }
+    if model.chosen.hasFastMode {
+      line {
+        SettingsSwitch(
+          "Fast mode", look, detail: model.fastNote ?? "Quicker replies at twice the price, on models that have it",
+          isOn: $model.fast)
+      }
+    }
+    if model.chosen.payment == .key {
+      line {
+        SettingsRow("API key", look, detail: "Saved in your Keychain") {
+          Button("Remove", role: .destructive) { model.removeKey() }
+        }
+      }
+    }
+  }
+
+  private func line(@ViewBuilder _ content: () -> some View) -> some View {
+    VStack(spacing: 0) {
+      Hairline(look: look)
+      content().padding(.leading, Self.indent)
+    }
+  }
+}
+
+/// How much of a plan's limit is used, with a bar.
+private struct UsageRow: View {
+  let window: UsageWindow
+  let look: WindowLook
+
+  var body: some View {
+    let words = UsageWords(window)
+    VStack(alignment: .leading, spacing: 2) {
+      Text(words.title).font(.system(size: 13, weight: .medium))
+      if let detail = words.detail { Text(detail).font(.system(size: 12)).foregroundStyle(look.ink2) }
+      GeometryReader { space in
+        ZStack(alignment: .leading) {
+          Capsule().fill(look.chosen)
+          Capsule().fill(look.fill).frame(width: space.size.width * min(max(window.used, 0), 1))
+        }
+      }
+      .frame(height: 6)
+      .padding(.top, 5)
+      .accessibilityHidden(true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 15)
+    .padding(.vertical, 10)
+    .accessibilityElement(children: .combine)
   }
 }
 

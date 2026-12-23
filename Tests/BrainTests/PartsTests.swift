@@ -194,8 +194,8 @@ struct PlanStateTests {
     #expect(usage.status == .warning)
     #expect(usage.windowWords == "weekly Opus")
     #expect(usage.resetsAt == Date(timeIntervalSince1970: 1_900_000_000))
-    #expect(usage.sessionUtilization == 0.25)
-    #expect(usage.weeklyUtilization == 0.9)
+    #expect(usage.windows.map(\.minutes) == [300, 10_080])
+    #expect(usage.windows.map(\.used) == [0.25, 0.9])
     #expect(PlanUsage(event: ["type": "result"]) == nil)
   }
 
@@ -212,7 +212,7 @@ struct PlanStateTests {
     let now = Date(timeIntervalSince1970: 1_900_000_000)
     #expect(PlanWords.resetWords(now.addingTimeInterval(3600), now: now, timeZone: london).hasPrefix("at "))
     #expect(PlanWords.resetWords(now.addingTimeInterval(3 * 86400), now: now, timeZone: london).hasPrefix("on "))
-    let usage = PlanUsage(status: .rejected, window: "five_hour")
+    let usage = PlanUsage(status: .rejected, window: "five_hour", words: "session")
     #expect(PlanWords.limit(usage) == "Your Claude plan's session limit is used up.")
     #expect(PlanWords.failure(code: "authentication_failed", usage: nil) == PlanWords.signedOut)
     #expect(PlanWords.failure(code: nil, usage: usage) == PlanWords.limit(usage))
@@ -241,17 +241,17 @@ struct PlanStateTests {
       ["value": "claude-opus-5-5", "displayName": "Duplicate"],
     ]
     #expect(
-      PlanModel.fromHandshake(rows) == [
+      ModelInfo.fromHandshake(rows) == [
         // `default` stands for the `opus` row, so it takes that row's label and efforts.
-        PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", description: "Most capable", efforts: [.low, .medium]),
-        PlanModel(value: "claude-fable-5-1", label: "Fable 5.1"),
-        PlanModel(value: "claude-haiku-4-5-20251001", label: "Haiku 4.5"),
-        PlanModel(value: "claude-sonnet-5", label: "claude-sonnet-5"),
+        ModelInfo(value: "claude-opus-5-5", label: "Opus 5.5", description: "Most capable", efforts: [.low, .medium]),
+        ModelInfo(value: "claude-fable-5-1", label: "Fable 5.1"),
+        ModelInfo(value: "claude-haiku-4-5-20251001", label: "Haiku 4.5"),
+        ModelInfo(value: "claude-sonnet-5", label: "claude-sonnet-5"),
       ])
     // A `default` naming a model no other row has is kept under that model's id, with its own label.
     #expect(
-      PlanModel.fromHandshake([["value": "default", "resolvedModel": "claude-haiku-5-5", "displayName": "Default"]])
-        == [PlanModel(value: "claude-haiku-5-5", label: "Default")])
+      ModelInfo.fromHandshake([["value": "default", "resolvedModel": "claude-haiku-5-5", "displayName": "Default"]])
+        == [ModelInfo(value: "claude-haiku-5-5", label: "Default")])
   }
 
   @Test func aNameWithoutItsVersionTakesItFromTheDescription() {
@@ -272,33 +272,33 @@ struct PlanStateTests {
       ["value": "claude-fable-5-2", "displayName": "Fable", "description": "Mythos 5.2 · Other"],
     ]
     #expect(
-      PlanModel.fromHandshake(rows) == [
-        PlanModel(value: "claude-opus-5-6", label: "Opus 5.6", description: "For complex work and everyday tasks"),
+      ModelInfo.fromHandshake(rows) == [
+        ModelInfo(value: "claude-opus-5-6", label: "Opus 5.6", description: "For complex work and everyday tasks"),
         // A description that is only the name and version.
-        PlanModel(value: "claude-haiku-5-5", label: "Haiku 5.5"),
+        ModelInfo(value: "claude-haiku-5-5", label: "Haiku 5.5"),
         // More than a version before " · ": left as sent.
-        PlanModel(
+        ModelInfo(
           value: "claude-opus-5", label: "Opus", description: "Opus 5 for complex tasks · Reaches limits faster"),
         // Already versioned: "Sonnet 5.5" doesn't start with "Sonnet 5.5 ".
-        PlanModel(value: "claude-sonnet-5-5", label: "Sonnet 5.5", description: "Sonnet 5.5 · Most efficient"),
+        ModelInfo(value: "claude-sonnet-5-5", label: "Sonnet 5.5", description: "Sonnet 5.5 · Most efficient"),
         // A description naming another model is not taken.
-        PlanModel(value: "claude-fable-5-2", label: "Fable", description: "Mythos 5.2 · Other"),
+        ModelInfo(value: "claude-fable-5-2", label: "Fable", description: "Mythos 5.2 · Other"),
       ])
   }
 
   @Test func theEffortSentIsTheModelsNearest() {
-    let model = PlanModel(value: "claude-opus-4-6", label: "Opus 4.6", efforts: [.low, .high, .max])
+    let model = ModelInfo(value: "claude-opus-4-6", label: "Opus 4.6", efforts: [.low, .high, .max])
     #expect(model.effort(nearest: .high) == .high)
     // Medium is as near low as high: the lower goes.
     #expect(model.effort(nearest: .medium) == .low)
     #expect(model.effort(nearest: .xhigh) == .high)
-    #expect(PlanModel(value: "claude-haiku-4-5", label: "Haiku").effort(nearest: .low) == nil)
+    #expect(ModelInfo(value: "claude-haiku-4-5", label: "Haiku").effort(nearest: .low) == nil)
   }
 
   @Test func aModelListSurvivesBeingSaved() throws {
-    let models = [PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", efforts: [.low, .max])]
+    let models = [ModelInfo(value: "claude-opus-5-5", label: "Opus 5.5", efforts: [.low, .max])]
     let data = try JSONEncoder().encode(models)
-    #expect(try JSONDecoder().decode([PlanModel].self, from: data) == models)
+    #expect(try JSONDecoder().decode([ModelInfo].self, from: data) == models)
   }
 }
 

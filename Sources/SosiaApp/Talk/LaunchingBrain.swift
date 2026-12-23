@@ -1,7 +1,7 @@
 import Brain
 import Synchronization
 
-/// The brain, made when first needed: if Claude Code is missing or signed out at launch, the next turn tries again
+/// The brain, made when first needed: if its program is missing or signed out at launch, the next turn tries again
 /// instead of the app needing a restart. Until it exists, a turn says why it can't.
 nonisolated final class LaunchingBrain: Brain {
   typealias Make = @Sendable () async throws -> any Brain
@@ -33,11 +33,14 @@ nonisolated final class LaunchingBrain: Brain {
       state.withLock { if $0.attempt == attempt { $0.ready = brain } }
       return brain
     } catch {
-      // Try again next time: the user may install Claude Code or sign in meanwhile.
+      // Try again next time: the user may install it or sign in meanwhile.
       state.withLock { if $0.attempt == attempt { $0.attempt = nil } }
       throw error
     }
   }
+
+  /// Whoever made the brain in use; nobody in particular before there is one.
+  var maker: String { state.withLock { $0.ready }?.maker ?? "The model" }
 
   func prepare() async throws { try await brain().prepare() }
 
@@ -57,7 +60,7 @@ nonisolated final class LaunchingBrain: Brain {
         }
         for await event in events { continuation.yield(event) }
       } catch {
-        continuation.yield(.done(.failed((error as? BrainFailure)?.words ?? PlanWords.notStarting)))
+        continuation.yield(.done(.failed((error as? BrainFailure)?.words ?? TalkWords.notStarting)))
       }
       continuation.finish()
     }

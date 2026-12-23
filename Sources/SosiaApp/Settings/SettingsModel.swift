@@ -6,13 +6,13 @@ import Overlay
 import Safety
 import Speaker
 
-/// What the settings window edits (plans 09, 10 and 46): which brain, model, effort, the Claude API key, fast mode,
-/// voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
+/// What the settings window edits (plans 09, 10 and 46): how Sosia reaches its model, the model, effort, API
+/// keys, fast mode, voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
 /// from the next wake, the voice from the next start of Sosia.
 @Observable
 final class SettingsModel {
   private let store: SettingsStore
-  private let keys: APIKeyStore
+  private let keys: (ConnectionID) -> APIKeyStore
   private let loginItem: any LoginItem
   private let checkPermission: (PermissionKind) -> PermissionState
   /// The wake shortcut that works now; nil when none is registered or the system takes it.
@@ -33,10 +33,12 @@ final class SettingsModel {
   private let hookOffer: () -> HookOffer?
   /// Hands a new name or call by name to the talk loop at once (plan 35).
   private let useCalling: (Calling) -> Void
-  /// The account's models on each path (plan 42).
+  /// Each connection's models, usage and state (plans 42 and 47).
   private let catalog: ModelCatalog
-  /// Fetches Path B's model list; `true` fetches now, whenever it was last fetched.
-  private let loadAPIModels: (_ force: Bool) -> Void
+  /// Fetches a key's model list; `true` fetches now, whenever it was last fetched.
+  private let loadKeyModels: (_ connection: ConnectionID, _ force: Bool) -> Void
+  /// Asks each plan's program how it stands.
+  private let checkPlans: () -> Void
 
   /// The tab on show. A message is about the tab it came from, so it goes with it, and so does a voice's sample.
   var place = SettingsPlace.voice {
@@ -54,43 +56,71 @@ final class SettingsModel {
   /// The kind of step the preview shows: the one last changed or clicked.
   var shownKind = ApprovalKind.messages
 
-  // Each saves only a real change: a new brain means a cold start of Claude.
-  var brain: BrainChoice {
+  /// The ways to reach a model, in the order they are listed (plan 47).
+  private let connections: [any Connection]
+  /// The connections with a key saved.
+  private var keyed: Set<ConnectionID> = []
+  /// Each connection's choices, as saved.
+  private var picks: [ConnectionID: ModelPick]
+
+  // Each saves only a real change: a new brain means a cold start.
+
+  /// The connection in use. Its own model, effort and fast mode come with it.
+  var connection: ConnectionID {
     didSet {
-      guard brain != oldValue else { return }
-      saveBrain { $0.brain = brain }
-      fetchAPIModels(force: true)
-      fitEffort()
+      guard connection != oldValue else { return }
+      saveBrain { $0.connection = connection }
+      loadModels(force: true)
     }
+  }
+
+  var chosen: any Connection { Connections.with(connection, in: connections) }
+
+  private var pick: ModelPick {
+    get { picks[connection] ?? chosen.standard }
+    set {
+      // A model that doesn't take the effort moves it to its nearest, so the window shows what is sent.
+      var new = newValue
+      new.effort = fitted(new)
+      guard new != pick else { return }
+      picks[connection] = new
+      saveBrain { $0.setPick(new, for: connection) }
+    }
+  }
+
+  /// The effort that is sent for a pick: the model's nearest, once its list has come.
+  private func fitted(_ pick: ModelPick) -> String {
+    guard let known = catalog.entry(for: pick.model, on: connection), let saved = Effort(rawValue: pick.effort) else {
+      return pick.effort
+    }
+    return known.effort(nearest: saved)?.rawValue ?? pick.effort
   }
 
   var model: String {
-    didSet {
-      guard model != oldValue else { return }
-      saveBrain { $0.model = model }
-      fitEffort()
-    }
-  }
-
-  /// A model that doesn't take the saved effort moves it to its nearest, so the window shows what is sent.
-  private func fitEffort() {
-    guard let known = catalog.entry(for: model, on: brain), let saved = ClaudeCli.Effort(rawValue: effort),
-      let nearest = known.effort(nearest: saved), nearest != saved
-    else { return }
-    effort = nearest.rawValue
-  }
-
-  /// Path B's list is fetched only on Path B, with a key.
-  private func fetchAPIModels(force: Bool) {
-    if brain == .claudeAPI, hasKey { loadAPIModels(force) }
+    get { pick.model }
+    set { pick.model = newValue }
   }
 
   var effort: String {
-    didSet { if effort != oldValue { saveBrain { $0.effort = effort } } }
+    get { fitted(pick) }
+    set { pick.effort = newValue }
   }
 
   var fast: Bool {
-    didSet { if fast != oldValue { saveBrain { $0.fast = fast } } }
+    get { pick.fast }
+    set { pick.fast = newValue }
+  }
+
+  var rows: [ConnectionRow] {
+    connections.map { ConnectionRow($0, hasKey: keyed.contains($0.id), state: catalog.planState(on: $0.id)) }
+  }
+
+  /// The plan's limits, for the connection in use.
+  var usage: [UsageWindow] { catalog.usage(on: connection) }
+
+  /// Fetches the chosen connection's list, if it has a key to fetch with.
+  private func loadModels(force: Bool) {
+    if hasKey { loadKeyModels(connection, force) }
   }
 
   /// Saved now, used from the next start of Sosia: the talk loop holds its voice.
@@ -200,7 +230,10 @@ final class SettingsModel {
 
   /// What the user is typing or pasting. Cleared as soon as it is saved.
   var keyField = ""
-  private(set) var hasKey: Bool
+  /// The connection whose key is being typed: its row shows the field.
+  private(set) var addingKey: ConnectionID?
+  /// The connection in use has a key saved.
+  var hasKey: Bool { keyed.contains(connection) }
   private(set) var message: String?
   private(set) var loginState: LoginItemState
   private(set) var permissions: [(kind: PermissionKind, state: PermissionState)] = []
@@ -222,7 +255,8 @@ final class SettingsModel {
   private let guides: AppGuides?
 
   init(
-    store: SettingsStore, keys: APIKeyStore = .standard, loginItem: any LoginItem = MainAppLoginItem(),
+    store: SettingsStore, keys: @escaping (ConnectionID) -> APIKeyStore = APIKeyStore.store(for:),
+    connections: [any Connection] = Connections.all, loginItem: any LoginItem = MainAppLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
     changed: @escaping () -> Void = {}, transcript showTranscript: @escaping (Bool) -> Void = { _ in },
@@ -231,13 +265,16 @@ final class SettingsModel {
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
     hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil,
-    catalog: ModelCatalog = ModelCatalog(defaults: nil), loadAPIModels: @escaping (Bool) -> Void = { _ in },
+    catalog: ModelCatalog = ModelCatalog(defaults: nil),
+    loadKeyModels: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     sample: VoiceSample = VoiceSample()
   ) {
     self.store = store
     self.sample = sample
     self.catalog = catalog
-    self.loadAPIModels = loadAPIModels
+    self.loadKeyModels = loadKeyModels
+    self.checkPlans = checkPlans
+    self.connections = connections
     self.guides = guides
     self.useConversation = useConversation
     self.keys = keys
@@ -252,10 +289,8 @@ final class SettingsModel {
     self.useCalling = useCalling
     self.hookOffer = hookOffer
     let settings = store.settings
-    brain = settings.brain
-    model = settings.model
-    effort = settings.effort
-    fast = settings.fast
+    connection = Connections.with(settings.connection, in: connections).id
+    picks = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, settings.pick(for: $0)) })
     voice = settings.voiceChoice
     pace = settings.pace
     remember = settings.remember
@@ -268,8 +303,8 @@ final class SettingsModel {
     byName = settings.byName
     transcript = settings.transcript
     welcome = !settings.welcomed
-    hasKey = keys.hasKey
     loginState = loginItem.state
+    keyed = Set(connections.filter { $0.payment == .key && keys($0.id).hasKey }.map(\.id))
     if welcome {
       store.settings.welcomed = true
       // How to wake and stop Sosia, and its permissions.
@@ -278,10 +313,10 @@ final class SettingsModel {
     refresh()
   }
 
-  /// The models to offer: the ones the account lists on this path (plan 42), and the saved one if it isn't among
+  /// The models to offer: the ones the account lists on this connection (plan 42), and the saved one if it isn't among
   /// them, marked so once there is a list.
   var models: [(id: String, label: String)] {
-    var models = catalog.models(on: brain).map { (id: $0.value, label: $0.label) }
+    var models = catalog.models(on: connection).map { (id: $0.value, label: $0.label) }
     if !models.contains(where: { $0.id == model }) {
       models.append((id: model, label: models.isEmpty ? model : "\(model) (not offered now)"))
     }
@@ -290,11 +325,11 @@ final class SettingsModel {
 
   /// Why the model list is short or old: until the account's list has come, or when the key's didn't load.
   var modelsNote: String? {
-    if brain == .claudeAPI, hasKey, let problem = catalog.apiProblem { return problem }
-    guard catalog.models(on: brain).isEmpty else { return nil }
-    switch brain {
-    case .claudeCode: return "Your plan's models show once Claude Code has started."
-    case .claudeAPI: return hasKey ? "Your key's models are loading." : "Save a key to see its models."
+    if hasKey, let problem = catalog.problem(on: connection) { return problem }
+    guard catalog.models(on: connection).isEmpty else { return nil }
+    switch chosen.payment {
+    case .plan: return "Your plan's models show once \(chosen.program ?? chosen.name) has started."
+    case .key: return hasKey ? "Your key's models are loading." : "Save a key to see its models."
     }
   }
 
@@ -302,17 +337,17 @@ final class SettingsModel {
   /// account says has no effort setting.
   var efforts: [String] {
     var offered = SosiaSettings.offeredEfforts
-    if let known = catalog.entry(for: model, on: brain) {
-      let levels = Set(known.efforts.map(\.rawValue))
-      if levels.isEmpty { return [] }
-      offered = offered.filter(levels.contains)
+    if let known = catalog.entry(for: model, on: connection) {
+      if known.efforts.isEmpty { return [] }
+      offered = offered.filter(known.efforts.contains)
     }
-    return offered.contains(effort) ? offered : offered + [effort]
+    let names = offered.map(\.rawValue)
+    return names.contains(effort) ? names : names + [effort]
   }
 
   /// Said when this model refused fast mode, so Sosia goes at normal speed with it (plan 42).
   var fastNote: String? {
-    guard fast, RequestFit.dropsFast(model) else { return nil }
+    guard fast, chosen.fastRefused(model) else { return nil }
     let label = models.first { $0.id == model }?.label ?? model
     return "Sosia can't use fast mode with \(label), so it goes at normal speed."
   }
@@ -364,7 +399,8 @@ final class SettingsModel {
     byName = store.settings.byName
     hookState = hookOffer()?.hook.state
     guideList = guides?.list() ?? []
-    fetchAPIModels(force: false)
+    loadModels(force: false)
+    checkPlans()
   }
 
   private func saveName() {
@@ -435,33 +471,54 @@ final class SettingsModel {
 
   func openLoginItems() { loginItem.openSystemSettings() }
 
+  /// Opens a row's key field, or closes it.
+  func typeKey(for id: ConnectionID?) {
+    keyField = ""
+    addingKey = id
+  }
+
+  /// Saves the typed key, and chooses its connection: adding a key is how a key's connection is taken up.
   func saveKey() {
+    guard let id = addingKey else { return }
     defer { keyField = "" }
     guard APIKeyStore.cleaned(keyField) != nil else {
       message = "That doesn't look like an API key."
       return
     }
     do {
-      try keys.save(keyField)
-      hasKey = true
-      message = "The key is saved in your Keychain."
-      // The last key's list is not this one's.
-      catalog.forgetAPI()
-      fetchAPIModels(force: true)
+      try keys(id).save(keyField)
     } catch {
       message = "The key couldn't be saved in the Keychain (error \(error.status))."
+      return
     }
+    addingKey = nil
+    keyed.insert(id)
+    message = "The key is saved in your Keychain."
+    // The last key's list is not this one's.
+    catalog.forget(id)
+    if connection == id { loadModels(force: true) } else { connection = id }
   }
 
+  /// Removes the key of the connection in use, which moves to the first that is ready.
   func removeKey() {
+    let id = connection
     do {
-      try keys.remove()
-      hasKey = false
-      catalog.forgetAPI()
-      message = "The key is removed."
+      try keys(id).remove()
     } catch {
       message = "The key couldn't be removed from the Keychain (error \(error.status))."
+      return
     }
+    keyed.remove(id)
+    catalog.forget(id)
+    if let ready = rows.first(where: \.isReady) { connection = ready.id }
+    message = "The key is removed."
+  }
+
+  /// Puts a sign-in command on the clipboard, to paste in Terminal.
+  func copy(_ command: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(command, forType: .string)
+    message = "Copied. Paste it in Terminal and press Return."
   }
 
   private func saveBrain(_ change: (inout SosiaSettings) -> Void) {

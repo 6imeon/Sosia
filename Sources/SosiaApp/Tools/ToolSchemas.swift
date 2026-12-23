@@ -487,7 +487,7 @@ nonisolated enum ToolSchemas {
           "action": [
             "type": "object",
             "description":
-              "One ui_act, click, key or type call to run on Return. With Claude's computer tools: tool computer, args {action, ...that action's input}",
+              "One ui_act, click, key or type call to run on Return. With the computer tools: tool computer, args {action, ...that action's input}",
             "properties": [
               "tool": ["type": "string", "enum": ["ui_act", "click", "key", "type", "computer"]],
               "args": ["type": "object"],

@@ -1,0 +1,43 @@
+import Foundation
+
+extension ConnectionID {
+  public static let claudeCode = ConnectionID(rawValue: "claude-code")
+}
+
+/// Path A: Claude on the owner's plan, through the unmodified `claude` CLI (SPEC §7.2).
+public struct ClaudeCodeConnection: Connection {
+  public init() {}
+
+  public let id = ConnectionID.claudeCode
+  public let name = "Claude, on your plan"
+  public let maker = ClaudeCli.maker
+  public let payment = Payment.plan
+  public var program: String? { "Claude Code" }
+  public var programPage: URL? { URL(string: "https://claude.com/claude-code") }
+  public var signInCommand: String? { "claude auth login" }
+  public var updateCommand: String? { "claude update" }
+  public var standard: ModelPick { ModelPick(model: ClaudeCli.standardModel) }
+
+  public func planState() async -> PlanState? { await ClaudeCli.state() }
+
+  public func makeBrain(_ request: BrainRequest, host: any ToolHost) async throws -> any Brain {
+    try await ClaudeCodeBrain.live(
+      configuration: Self.configuration(request), host: host, prompt: request.purpose.rawValue)
+  }
+
+  /// Only the conversation's turns may end silently after a step without the CLI's extra round (plan 33): that is
+  /// what was measured, and a task or research session that ends silently may have stopped without reporting.
+  public static func configuration(_ request: BrainRequest) -> ClaudeCodeBrain.Configuration {
+    var configuration = ClaudeCodeBrain.Configuration(model: request.pick.model, effort: request.effort)
+    configuration.onModels = request.onModels
+    configuration.onUsage = request.onUsage
+    switch request.purpose {
+    case .talk: configuration.terminalTools = request.quietTools
+    case .task: break
+    case .research:
+      configuration.webTools = true
+      configuration.maxTurns = BrainPurpose.researchTurns
+    }
+    return configuration
+  }
+}

@@ -1,5 +1,5 @@
 // sosia-chat: a typed conversation with the brain, for development (plan 02). Not bundled in the app.
-//   swift run sosia-chat [--model claude-opus-5-5] [--effort low]
+//   swift run sosia-chat [--connection claude-code] [--model claude-opus-5-5] [--effort low]
 // Ctrl-C interrupts the reply; an empty line or /quit ends.
 import Brain
 import Foundation
@@ -14,33 +14,39 @@ func say(_ text: String, newline: Bool = true) {
   FileHandle.standardOutput.write(Data((text + (newline ? "\n" : "")).utf8))
 }
 
-var configuration = ClaudeCodeBrain.Configuration()
-if let model = option("--model") {
-  guard ClaudeCli.isFullModelID(model) else {
-    say("sosia-chat: --model needs a full model id such as claude-opus-5-5, not an alias.")
-    exit(2)
-  }
-  configuration.model = model
+let id = option("--connection").map(ConnectionID.init(rawValue:)) ?? Connections.with(.claudeCode).id
+guard let connection = Connections.all.first(where: { $0.id == id }) else {
+  say("sosia-chat: --connection is one of \(Connections.all.map(\.id.rawValue).joined(separator: ", ")).")
+  exit(2)
 }
+var pick = connection.standard
+if let model = option("--model") { pick.model = model }
 if let name = option("--effort") {
-  guard let effort = ClaudeCli.Effort(rawValue: name) else {
-    say("sosia-chat: --effort is one of \(ClaudeCli.Effort.allCases.map(\.rawValue).joined(separator: ", ")).")
+  guard Effort(rawValue: name) != nil else {
+    say("sosia-chat: --effort is one of \(Effort.allCases.map(\.rawValue).joined(separator: ", ")).")
     exit(2)
   }
-  configuration.effort = effort
+  pick.effort = name
 }
+// Typed, not shown and not kept: the app's own key is in the app's Keychain entry.
+// `getpass` would cut a long key short.
+func readKey() -> String? {
+  var typed = [CChar](repeating: 0, count: 1_024)
+  guard readpassphrase("API key: ", &typed, typed.count, 0) != nil else { return nil }
+  return String(decoding: typed.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+}
+let typedKey = connection.payment == .key ? readKey() : nil
 
-let brain: ClaudeCodeBrain
+let brain: any Brain
 do {
-  brain = try await ClaudeCodeBrain.live(configuration: configuration, host: StubHost())
+  brain = try await connection.makeBrain(BrainRequest(pick: pick, key: { typedKey }), host: StubHost())
   try await brain.prepare()
 } catch {
   say("sosia-chat: \(error)")
   exit(1)
 }
 say(
-  "Connected to \(configuration.model) (\(configuration.effort?.rawValue ?? "no effort")). Tools: get_time, screenshot. Ctrl-C interrupts."
-)
+  "\(connection.name): \(pick.model), \(pick.effort) effort. Tools: get_time, screenshot. Ctrl-C interrupts.")
 
 signal(SIGINT, SIG_IGN)
 let interrupts = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())

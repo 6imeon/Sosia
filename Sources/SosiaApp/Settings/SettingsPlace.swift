@@ -1,6 +1,6 @@
 /// The settings window's tabs (plan 46), in order.
 enum SettingsPlace: String, CaseIterable, Identifiable {
-  case voice, look, approvals, working, claude, guides, mac
+  case voice, look, approvals, working, model, guides, mac
 
   var id: Self { self }
 
@@ -10,7 +10,7 @@ enum SettingsPlace: String, CaseIterable, Identifiable {
     case .look: "Look"
     case .approvals: "Approvals"
     case .working: "Working"
-    case .claude: "Claude"
+    case .model: "Model"
     case .guides: "Guides"
     case .mac: "This Mac"
     }
@@ -22,7 +22,7 @@ enum SettingsPlace: String, CaseIterable, Identifiable {
     case .look: "paintpalette"
     case .approvals: "return"
     case .working: "cursorarrow"
-    case .claude: "asterisk"
+    case .model: "cpu"
     case .guides: "book"
     case .mac: "laptopcomputer"
     }

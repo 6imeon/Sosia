@@ -62,6 +62,7 @@ public enum SosiaApp {
 }
 
 #if DEBUG
+  import Brain
   import Overlay
 
   /// Plays the Edge mockup's story on the overlay (debug builds only).
@@ -112,9 +113,21 @@ public enum SosiaApp {
       for app in ["Blender", "Figma", "DaVinci Resolve"] {
         _ = try? guides.save(key: "debug.\(app.filter(\.isLetter))", app: app, text: "A guide.", sources: [])
       }
+      let catalog = ModelCatalog(defaults: nil)
+      let first = Connections.with(store.settings.connection)
+      let sample = ModelInfo(value: first.standard.model, label: "Sample 5.5", efforts: Effort.allCases)
+      catalog.set([sample, ModelInfo(value: "sample-2", label: "Sample without effort")], on: first.id)
+      catalog.set(
+        PlanUsage(
+          status: .allowed,
+          windows: [
+            UsageWindow(minutes: 300, used: 0.12, resetsAt: Date(timeIntervalSinceNow: 7_200)),
+            UsageWindow(minutes: 10_080, used: 0.34, resetsAt: Date(timeIntervalSinceNow: 300_000)),
+          ]), on: first.id)
+      catalog.set(arguments.contains("--signed-out") ? .signedOut : .ready(plan: "max"), on: first.id)
       let model = SettingsModel(
-        store: store, keys: APIKeyStore(service: suite), loginItem: NoLoginItem(), guides: guides,
-        catalog: ModelCatalog(defaults: nil))
+        store: store, keys: { APIKeyStore(service: "\(suite).\($0.rawValue)") }, loginItem: NoLoginItem(),
+        guides: guides, catalog: catalog)
       if let colour = SosiaApp.value(after: "--colour", in: arguments).flatMap(OrbColour.init) {
         model.orbColour = colour
       }

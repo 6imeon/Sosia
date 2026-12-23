@@ -13,6 +13,7 @@ import Testing
 
 /// A brain whose replies a test scripts. Each send ends the one before as interrupted, as the real one does.
 nonisolated final class FakeBrain: Brain {
+  let maker = "Fake"
   typealias Script = @Sendable (TurnInput, AsyncStream<BrainEvent>.Continuation) -> Void
   private struct State {
     var inputs: [TurnInput] = []
@@ -577,14 +578,14 @@ struct ConversationTests {
     }
     await rig.conversation.wake()
     rig.say("First")
-    await rig.until("the slow words") { rig.voice.text == TalkWords.slow }
+    await rig.until("the slow words") { rig.voice.text == TalkWords.slow(rig.brain.maker) }
     rig.say("Second")
     await rig.until("the second turn") { rig.brain.inputs.count == 2 }
     // The notice comes through the update stream, which may lag under load; then nothing more may come.
-    await rig.until("the warning") { rig.updates.contains(.notice(TalkWords.usageWarning(warning))) }
+    await rig.until("the warning") { rig.updates.contains(.notice(TalkWords.usageWarning(warning, rig.brain.maker))) }
     try? await Task.sleep(for: .milliseconds(50))
-    #expect(rig.voice.text == TalkWords.slow)
-    #expect(rig.updates.filter { $0 == .notice(TalkWords.usageWarning(warning)) }.count == 1)
+    #expect(rig.voice.text == TalkWords.slow(rig.brain.maker))
+    #expect(rig.updates.filter { $0 == .notice(TalkWords.usageWarning(warning, rig.brain.maker)) }.count == 1)
     await rig.close()
   }
 

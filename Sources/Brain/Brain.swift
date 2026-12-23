@@ -1,7 +1,7 @@
 import Foundation
 
-// The brain's shapes (docs/research/claude-code-brain.md §6.2, plan 02). Both paths, Claude Code on the Max plan
-// (A) and the Claude API (B), take a `ToolHost` and report the same `BrainEvent`s.
+// The brain's shapes (docs/research/claude-code-brain.md §6.2, plan 02). Every connection's brain (plan 47)
+// takes a `ToolHost` and reports the same `BrainEvent`s.
 
 /// One of Sosia's tools, as the model sees it.
 public struct ToolSpec: Sendable, Equatable {
@@ -23,7 +23,7 @@ public struct ToolCall: Sendable, Equatable {
   public var id: String
   public var name: String
   public var arguments: JSONValue
-  /// The toolset the call belongs to: `computerToolset` for Claude's computer toolset on Path B (plan 09), nil
+  /// The toolset the call belongs to: `computerToolset` for a provider's own computer toolset (plan 09), nil
   /// for Sosia's own tools.
   public var toolset: String?
 
@@ -145,7 +145,9 @@ public enum BrainEvent: Sendable, Equatable {
 }
 
 public protocol Brain: AnyObject, Sendable {
-  /// Warms up: starts the CLI and connects the tools (A), or opens the connection (B). Safe to call again.
+  /// Who answers, for a sentence such as "Claude is slow to answer" (plan 47).
+  var maker: String { get }
+  /// Warms up: starts its program and connects the tools, or opens its connection. Safe to call again.
   func prepare() async throws
   /// Starts a turn. The stream always ends with `.done`; a turn still running is interrupted first, and only the
   /// newest of several sends runs.

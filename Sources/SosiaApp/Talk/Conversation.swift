@@ -994,7 +994,7 @@ actor Conversation {
     case .usage(let usage):
       guard usage.status == .warning else { return }
       let window = "\(usage.window ?? "")@\(usage.resetsAt?.timeIntervalSince1970 ?? 0)"
-      if warnedWindows.insert(window).inserted { showNotice(TalkWords.usageWarning(usage)) }
+      if warnedWindows.insert(window).inserted { showNotice(TalkWords.usageWarning(usage, brain.maker)) }
     case .retrying:
       guard !retrying else { return }
       retrying = true
@@ -1190,7 +1190,7 @@ actor Conversation {
   private func slowCheck(reply: Int) async {
     guard reply == self.reply, replyActive, !brainDone, !saidAnything, !slowSaid else { return }
     slowSaid = true
-    await say(TalkWords.slow, reply: reply)
+    await say(TalkWords.slow(brain.maker), reply: reply)
   }
 
   /// Stops the reply under way, if any: the speaker fades out, the brain is interrupted and the next turn is told

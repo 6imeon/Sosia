@@ -36,7 +36,7 @@ struct JobRunnerTests {
         self.rigs.withLock { $0.append(rig) }
         return JobSession(
           spec: spec, brain: brain, host: rig.host, stop: rig.stop, record: record, desk: self.desk,
-          usage: { used in self.usage.withLock { $0.append(used) } }, ended: ended)
+          usage: { used, _ in self.usage.withLock { $0.append(used) } }, ended: ended)
       }
     }
 
@@ -277,17 +277,22 @@ struct JobRunnerTests {
   @Test func theTurnNoteNamesHighUsage() {
     let usage = TaskUsage()
     #expect(usage.line == nil)
-    #expect(!usage.note(PlanUsage(status: .allowed, sessionUtilization: 0.4)))
+    #expect(!usage.note(PlanUsage(status: .allowed, windows: [UsageWindow(minutes: 300, used: 0.4)]), maker: "Claude"))
     #expect(usage.line == nil)
-    #expect(usage.note(PlanUsage(status: .allowed, sessionUtilization: 0.85)))
+    #expect(usage.note(PlanUsage(status: .allowed, windows: [UsageWindow(minutes: 300, used: 0.85)]), maker: "Claude"))
+    #expect(usage.line?.contains("85 %") == true)
+    #expect(usage.line?.contains("Claude limit") == true)
+    // Another plan has a count of its own, and doesn't start this one's again.
+    #expect(!usage.note(PlanUsage(status: .allowed, windows: [UsageWindow(minutes: 300, used: 0.1)]), maker: "Other"))
+    #expect(!usage.note(PlanUsage(status: .warning), maker: "Claude"))
     #expect(usage.line?.contains("85 %") == true)
   }
 
   @Test func usageIsToldOnceWhenItIsHigh() {
     var watch = UsageWatch()
-    let low = watch.note(PlanUsage(status: .allowed, sessionUtilization: 0.5))
-    let high = watch.note(PlanUsage(status: .allowed, sessionUtilization: 0.82))
-    let again = watch.note(PlanUsage(status: .warning, sessionUtilization: 0.9))
+    let low = watch.note(PlanUsage(status: .allowed, windows: [UsageWindow(minutes: 300, used: 0.5)]))
+    let high = watch.note(PlanUsage(status: .allowed, windows: [UsageWindow(minutes: 300, used: 0.82)]))
+    let again = watch.note(PlanUsage(status: .warning, windows: [UsageWindow(minutes: 300, used: 0.9)]))
     #expect(!low && high && !again)
     #expect(watch.highest == 0.9)
     var warned = UsageWatch()

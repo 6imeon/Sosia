@@ -304,7 +304,7 @@ struct ClaudeCodeBrainTests {
     }
     let brain = launches.brain()
     try await brain.prepare()
-    #expect(await brain.models == [PlanModel(value: "claude-opus-5-5", label: "Opus 5.5", efforts: [.low])])
+    #expect(await brain.models == [ModelInfo(value: "claude-opus-5-5", label: "Opus 5.5", efforts: [.low])])
   }
 
   @Test func anAliasIsRefusedBeforeLaunching() async throws {

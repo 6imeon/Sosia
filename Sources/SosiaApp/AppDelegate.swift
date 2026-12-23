@@ -1,4 +1,5 @@
 import AppKit
+import Brain
 import Overlay
 
 /// The menu-bar shell: status item, wake shortcut, stop keys and the overlay.
@@ -46,11 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before the menu bar orb is drawn, so it is drawn in the owner's colour.
     overlay.setOrbColour(settingsStore.settings.orbColour)
     buildStatusItem()
-    // Path B's model list, so the first brain knows the chosen model's efforts (plan 42).
-    if settingsStore.settings.brain == .claudeAPI {
-      let catalog = modelCatalog
-      Task { await catalog.refreshAPI(key: { APIKeyStore.standard.read() }) }
-    }
+    // A key's model list, so the first brain knows the chosen model's efforts (plan 42).
+    let (catalog, id) = (modelCatalog, Connections.with(settingsStore.settings.connection).id)
+    Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }) }
     overlay.onStop = { [weak self] in self?.stop() }
     // Dozing (plan 37): a click on the orb wakes Sosia; and once no task keeps the island up, it goes.
     overlay.onWake = { [weak self] in self?.session.wake() }

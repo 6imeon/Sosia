@@ -9,15 +9,13 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var wakeShortcut: KeyCombo = .controlSpace
   /// Mutes and unmutes while awake, as the island's Mute does (plan 44).
   var muteShortcut: KeyCombo = .controlOptionM
-  /// Full model id; never an alias (docs/research/claude-code-brain.md §1).
-  var model: String = PlanModel.standard
-  var effort: String = "low"
   /// A `VoiceChoice` (SPEC §6.2). Apple's voice covers a Phonon one until the model is fetched.
   var voice: String = VoiceChoice.standard.rawValue
-  /// Which brain talks to Claude. Claude Code on the Max plan stays the default (plan 09).
-  var brain: BrainChoice = .claudeCode
-  /// Path B's fast mode: about 2.5 times the output speed, at twice the price. Off unless the owner turns it on.
-  var fast = false
+  /// How Sosia reaches its model (plan 47). One this build doesn't have stays saved, and `Connections.with` uses the
+  /// first in its place.
+  var connection: ConnectionID = Connections.all.first?.id ?? .claudeCode
+  /// Each connection's model, effort and fast mode, so trying another loses nothing. One never changed isn't here.
+  private(set) var picks: [ConnectionID: ModelPick] = [:]
   /// The first launch's welcome has been shown (plan 10).
   var welcomed = false
   /// The transcript box under the island shows while awake. Off unless the owner asks for it (plan 11).
@@ -46,6 +44,13 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   init() {}
 
+  /// The choices for a connection: the saved ones, or what it starts with.
+  nonisolated func pick(for connection: any Connection) -> ModelPick {
+    picks[connection.id] ?? connection.standard
+  }
+
+  nonisolated mutating func setPick(_ pick: ModelPick, for id: ConnectionID) { picks[id] = pick }
+
   /// The name and the option together, as the talk loop shares them.
   nonisolated var calling: Calling {
     get { Calling(name: name, byName: byName) }
@@ -59,12 +64,33 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated var voiceChoice: VoiceChoice { VoiceChoice(rawValue: voice) ?? .standard }
 
   /// The efforts the window offers. Higher ones think for longer than a spoken reply can wait.
-  nonisolated static let offeredEfforts = [ClaudeCli.Effort.low, .medium, .high].map(\.rawValue)
+  nonisolated static let offeredEfforts = [Effort.low, .medium, .high]
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, muteShortcut, model, effort, voice, brain, fast, welcomed, transcript, pace, replies, orbColour,
+    case wakeShortcut, muteShortcut, voice, picks, welcomed, transcript, pace, replies, orbColour,
       approvals
     case screenFence, claudeHook, name, byName, remember, quietSleep
+    /// The connection keeps the key it had when there were two brains.
+    case connection = "brain"
+  }
+
+  /// One model, effort and fast mode for every brain, as saved before plan 47.
+  private enum OldKeys: String, CodingKey {
+    case model, effort, fast
+  }
+
+  /// The old choices, given to both of the connections there were then. Nil when there are none to carry over.
+  private static func oldPick(_ decoder: any Decoder) throws -> ModelPick? {
+    let old = try decoder.container(keyedBy: OldKeys.self)
+    let model = try old.decodeIfPresent(String.self, forKey: .model)
+    let effort = try old.decodeIfPresent(String.self, forKey: .effort)
+    let fast = try old.decodeIfPresent(Bool.self, forKey: .fast)
+    guard model != nil || effort != nil || fast != nil else { return nil }
+    var pick = Connections.with(.claudeCode).standard
+    if let model { pick.model = model }
+    if let effort { pick.effort = effort }
+    if let fast { pick.fast = fast }
+    return pick
   }
 
   /// Missing keys take their defaults, so adding a setting later doesn't reset the others.
@@ -73,12 +99,13 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     let defaults = SosiaSettings()
     wakeShortcut = try container.decodeIfPresent(KeyCombo.self, forKey: .wakeShortcut) ?? defaults.wakeShortcut
     muteShortcut = try container.decodeIfPresent(KeyCombo.self, forKey: .muteShortcut) ?? defaults.muteShortcut
-    model = try container.decodeIfPresent(String.self, forKey: .model) ?? defaults.model
-    effort = try container.decodeIfPresent(String.self, forKey: .effort) ?? defaults.effort
     voice = try container.decodeIfPresent(String.self, forKey: .voice) ?? defaults.voice
-    // A brain this version doesn't know falls back to the default, not every setting.
-    brain = (try? container.decodeIfPresent(BrainChoice.self, forKey: .brain)) ?? defaults.brain
-    fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? defaults.fast
+    connection = (try? container.decodeIfPresent(ConnectionID.self, forKey: .connection)) ?? defaults.connection
+    if let saved = try? container.decodeIfPresent([ConnectionID: ModelPick].self, forKey: .picks) {
+      picks = saved
+    } else if let old = try Self.oldPick(decoder) {
+      for id in [ConnectionID.claudeCode, .claudeAPI] { setPick(old, for: id) }
+    }
     welcomed = try container.decodeIfPresent(Bool.self, forKey: .welcomed) ?? defaults.welcomed
     transcript = try container.decodeIfPresent(Bool.self, forKey: .transcript) ?? defaults.transcript
     // A pace this build doesn't know (renamed or from a newer build) falls back to Steady rather than losing every
@@ -100,14 +127,6 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
   }
-}
-
-/// The two ways Sosia reaches Claude (SPEC §7.1).
-nonisolated enum BrainChoice: String, Codable, Sendable, CaseIterable {
-  /// Path A: the `claude` CLI on the owner's Max plan.
-  case claudeCode = "claude-code"
-  /// Path B: the Messages API with a key from the Keychain.
-  case claudeAPI = "claude-api"
 }
 
 /// Reads and writes `SosiaSettings` as one JSON value in UserDefaults.

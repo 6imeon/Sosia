@@ -208,18 +208,21 @@ nonisolated final class TaskPauses: Sendable {
 /// The tasks' plan usage, shared by their sessions (plan 30): told on the island once, and named in each turn note
 /// after that.
 nonisolated final class TaskUsage: Sendable {
-  private let watch = Mutex(UsageWatch())
+  /// Each maker's plan has a limit of its own.
+  private let watches = Mutex<[String: UsageWatch]>([:])
 
   /// Notes a session's usage; true the first time it is high.
-  func note(_ usage: PlanUsage) -> Bool { watch.withLock { $0.note(usage) } }
+  func note(_ usage: PlanUsage, maker: String) -> Bool {
+    watches.withLock { $0[maker, default: UsageWatch()].note(usage) }
+  }
 
-  /// The turn note's line, once usage is high.
+  /// The turn note's line, once usage is high: the most used plan's.
   var line: String? {
-    let watch = watch.withLock { $0 }
-    guard watch.told else { return nil }
+    let told = watches.withLock { $0.filter(\.value.told) }
+    guard let (maker, watch) = told.max(by: { $0.value.highest < $1.value.highest }) else { return nil }
     let percent = Int((watch.highest * 100).rounded())
     let used = percent > 0 ? "\(percent) % of" : "most of"
-    return "Usage: background tasks have used \(used) the user's Claude limit; say so before starting another."
+    return "Usage: background tasks have used \(used) the user's \(maker) limit; say so before starting another."
   }
 }
 
@@ -232,7 +235,7 @@ nonisolated struct UsageWatch: Sendable, Equatable {
 
   /// Notes a session's usage; true the first time it is high.
   mutating func note(_ usage: PlanUsage) -> Bool {
-    let used = max(usage.sessionUtilization ?? 0, usage.weeklyUtilization ?? 0)
+    let used = usage.highest
     highest = max(highest, used)
     guard !told, used >= Self.high || usage.status == .warning || usage.status == .rejected else { return false }
     told = true

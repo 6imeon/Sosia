@@ -1,5 +1,6 @@
 import AppKit
 import AudioIO
+import Brain
 import Foundation
 import Overlay
 import Safety
@@ -18,7 +19,8 @@ private func previewModel(
   let store = SettingsStore(defaults: defaults)
   store.settings.welcomed = welcomed
   return SettingsModel(
-    store: store, keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"), loginItem: FakeLoginItem(),
+    store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+    loginItem: FakeLoginItem(),
     checkPermission: permissions, sample: sample)
 }
 

@@ -16,7 +16,7 @@ enum MessagesRequest {
     var plain = false
 
     init(
-      model: String = PlanModel.standard, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
+      model: String = ClaudeCli.standardModel, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
       plain: Bool = false
     ) {
       self.model = model

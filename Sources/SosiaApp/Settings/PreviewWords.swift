@@ -17,7 +17,7 @@ struct PreviewWords: Equatable {
       self.init("This is how Sosia looks on your screen.", "The light round the edge shows it is awake.")
     case .approvals: self = Self.approval(model.shownKind, model.approvals[model.shownKind])
     case .working: self = Self.working(model.pace, quiet: model.quietSleep, remember: model.remember)
-    case .claude: self = Self.claude(model)
+    case .model: self = Self.brain(model)
     case .guides: self = Self.guides(model.guideList.count)
     case .mac: self = Self.mac(model)
     }
@@ -72,7 +72,7 @@ struct PreviewWords: Equatable {
     return PreviewWords(title, "\(sleeps), and \(remembers).")
   }
 
-  private static func claude(_ model: SettingsModel) -> PreviewWords {
+  private static func brain(_ model: SettingsModel) -> PreviewWords {
     let title: String
     if model.efforts.isEmpty {
       title = "This model has no effort setting."
@@ -84,16 +84,12 @@ struct PreviewWords: Equatable {
       default: title = "\(model.effort.capitalized) effort. Expect a long pause before it speaks."
       }
     }
-    let path: String
-    switch model.brain {
-    case .claudeCode: path = "Claude Code, on your Max plan"
-    case .claudeAPI:
-      path =
-        !model.hasKey
-        ? "Claude API: add a key to use it"
-        : model.fast && model.fastNote == nil ? "Claude API, with your key, in fast mode" : "Claude API, with your key"
-    }
-    return PreviewWords(title, path)
+    let row = model.rows.first { $0.id == model.connection }
+    guard row?.isReady != false else { return PreviewWords("No model yet.", row?.detail ?? "") }
+    // A plan's row says how it is reached; a key's name does.
+    let reached = model.chosen.payment == .plan ? row?.detail ?? model.chosen.name : model.chosen.name
+    let fast = model.chosen.hasFastMode && model.fast && model.fastNote == nil
+    return PreviewWords(title, "\(reached)\(fast ? ", in fast mode" : "")")
   }
 
   static func guides(_ count: Int) -> PreviewWords {

@@ -1,4 +1,4 @@
-On this connection you also have Claude's computer tools:
+On this connection you also have computer tools:
 - screenshot, zoom, the clicks (left_click, double_click and the rest), left_click_drag, scroll, key and wait
   take the place of Sosia's screenshot, click, key and scroll. Where the notes above name those, use the computer
   tool instead.

@@ -45,7 +45,7 @@ struct ToolKit {
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(),
-    makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ prompt: String) async throws -> any Brain = { _, _ in
+    makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> any Brain = { _, _ in
       throw BrainFailure("Background tasks aren't set up.")
     },
     claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in },
@@ -159,9 +159,9 @@ struct ToolKit {
           recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence, screenDetails: screenDetails,
           jobs: jobs, role: .task(role), sharing: sharing, researcher: role.research == nil ? researcher : nil))
     }
-    let noteUsage: @Sendable (PlanUsage) -> Void = { usage in
-      guard taskUsage.note(usage) else { return }
-      Task { @MainActor in presenter.notice(TalkWords.tasksUsage) }
+    let noteUsage: @Sendable (PlanUsage, String) -> Void = { usage, maker in
+      guard taskUsage.note(usage, maker: maker) else { return }
+      Task { @MainActor in presenter.notice(TalkWords.tasksUsage(maker)) }
     }
     let runner = JobRunner(
       researched: { spec, saved in researcher.researched(spec, saved: saved) }, leaving: tasksLeft
@@ -174,14 +174,14 @@ struct ToolKit {
         let role = SosiaToolHost.TaskRole(
           job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record, research: research)
         let host = makeTaskHost(role, taskStop)
-        let brain = try await makeTaskBrain(host, "research")
+        let brain = try await makeTaskBrain(host, .research)
         return JobSession(
           spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
           ended: ended)
       }
       let role = SosiaToolHost.TaskRole(job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record)
       let host = makeTaskHost(role, taskStop)
-      let brain = try await makeTaskBrain(host, "task")
+      let brain = try await makeTaskBrain(host, .task)
       let session = JobSession(
         spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
         foreground: foreground, ended: ended)

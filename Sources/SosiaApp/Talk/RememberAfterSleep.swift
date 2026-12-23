@@ -1,5 +1,5 @@
 /// How long a conversation lasts after Sosia sleeps (plan 36, docs/research/remember-across-sleep.md). A wake within
-/// it carries on with the same Claude; after it, the next wake is a new conversation.
+/// it carries on with the same brain; after it, the next wake is a new conversation.
 nonisolated enum RememberAfterSleep: String, CaseIterable, Codable, Sendable {
   case off
   case tenMinutes = "ten-minutes"

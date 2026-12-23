@@ -101,7 +101,7 @@ struct CallNameSettingsTests {
     defaults.set(Data(#"{"effort":"high","byName":"yes"}"#.utf8), forKey: SettingsStore.key)
     let odd = SettingsStore(defaults: defaults).settings
     #expect(odd.byName == false)
-    #expect(odd.effort == "high")
+    #expect(odd.pick(for: ClaudeCodeConnection()).effort == "high")
   }
 
   @Test func theWindowSavesOnlyAValidNameAndSaysWhyNot() throws {
@@ -109,7 +109,7 @@ struct CallNameSettingsTests {
     let store = SettingsStore(defaults: defaults)
     var told: [Calling] = []
     let model = SettingsModel(
-      store: store, keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
       loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, calling: { told.append($0) })
     model.nameField = "ok"
     #expect(model.nameProblem != nil)
@@ -125,7 +125,8 @@ struct CallNameSettingsTests {
   @Test func theWindowSaysWhenTheMicrophoneCantHearTheName() throws {
     let defaults = try #require(UserDefaults(suiteName: "app.sosia.tests.\(UUID().uuidString)"))
     let model = SettingsModel(
-      store: SettingsStore(defaults: defaults), keys: APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)"),
+      store: SettingsStore(defaults: defaults),
+      keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
       loginItem: FakeLoginItem(), checkPermission: { $0 == .microphone ? .denied : .granted })
     #expect(!model.nameUnheard)
     model.byName = true

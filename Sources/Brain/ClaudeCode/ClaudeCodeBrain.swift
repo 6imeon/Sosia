@@ -10,7 +10,7 @@ public actor ClaudeCodeBrain: Brain {
     /// A full model id, never an alias (research §1). Checked when the process starts.
     public var model: String
     /// Nil for a model with no effort setting (research model-list.md §1).
-    public var effort: ClaudeCli.Effort?
+    public var effort: Effort?
     /// The CLI's limit of model turns in one of Sosia's turns. 60, as the API brain allows a turn that waits for
     /// the user (plan 26): the CLI's limit can't change part way through a turn.
     public var maxTurns: Int
@@ -25,10 +25,12 @@ public actor ClaudeCodeBrain: Brain {
     /// Sosia's tools after which a turn may end without words, so the CLI adds no extra round (plan 33).
     public var terminalTools: [String] = []
     /// Told the account's models after each `initialize`, so the settings offer them (plan 42).
-    public var onModels: (@Sendable ([PlanModel]) -> Void)?
+    public var onModels: (@Sendable ([ModelInfo]) -> Void)?
+    /// Told the plan's usage as the CLI reports it, for the settings window (plan 47).
+    public var onUsage: (@Sendable (PlanUsage) -> Void)?
 
     public init(
-      model: String = PlanModel.standard, effort: ClaudeCli.Effort? = .low, maxTurns: Int = 60,
+      model: String = ClaudeCli.standardModel, effort: Effort? = .low, maxTurns: Int = 60,
       startTimeout: Duration = .seconds(20), interruptGrace: Duration = .seconds(1), steerWait: Duration = .seconds(30)
     ) {
       self.model = model
@@ -44,6 +46,8 @@ public actor ClaudeCodeBrain: Brain {
   public typealias Launch = @Sendable (_ arguments: [String]) throws -> any ClaudeTransport
 
   static let log = Logger(subsystem: "app.sosia", category: "brain")
+
+  public nonisolated var maker: String { ClaudeCli.maker }
 
   private let configuration: Configuration
   private let mcp: McpServer
@@ -93,7 +97,7 @@ public actor ClaudeCodeBrain: Brain {
   /// one after each answer; either way they come before the next `message_start`.
   private var batchFailed = false
   /// The models the plan offers, from the last `initialize`.
-  public private(set) var models: [PlanModel] = []
+  public private(set) var models: [ModelInfo] = []
 
   // The turn.
   private struct Turn {
@@ -232,7 +236,7 @@ public actor ClaudeCodeBrain: Brain {
       throw BrainFailure(PlanWords.notStarting)
     }
     // The answer also holds an `account` object: it is never read.
-    models = PlanModel.fromHandshake(answer["models"]?.array ?? [])
+    models = ModelInfo.fromHandshake(answer["models"]?.array ?? [])
     if !models.isEmpty { configuration.onModels?(models) }
     ready = true
     Self.log.info("ready")
@@ -396,6 +400,7 @@ public actor ClaudeCodeBrain: Brain {
       batchFailed = false
     case .usage(let usage):
       lastUsage = usage
+      configuration.onUsage?(usage)
       emit(.usage(usage))
     case .retrying(let attempt):
       emit(.retrying(attempt: attempt))

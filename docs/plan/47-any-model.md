@@ -1,7 +1,7 @@
 # Plan 47: Any model
 
 **Date:** 2026-12-23
-**Status:** in progress. The owner chose **One list** on 2026-12-23
+**Status:** built, 2026-12-23. The owner chose **One list** on 2026-12-23
 **Based on:** `docs/research/openai-and-any-model.md` §5, `docs/design/models.html`. From the owner: "whatever we can
 do with Claude we should be able to do with OpenAI", and "it should be model agnostic, we can plug and play any model
 in future".
@@ -52,6 +52,22 @@ This plan adds no new provider. Claude works exactly as before, through the new 
 
 No new dependency.
 
+### Changes while building
+
+| Planned | Built | Why |
+|---|---|---|
+| A set of features | `hasFastMode` and `startsOverAtSleep` | They are the only two the app asks about. Computer actions, web search and usage already show themselves: a brain has them or it doesn't. |
+| One state for every connection | `PlanState` for a plan; a key is there or it isn't | A key has no program to be missing or too old. |
+| Prompt additions by feature | The three API additions no longer name Claude, but keep its action names | The words can only be shared once a second API exists; plan 49 decides. |
+| A neutral shape for computer actions | The shape Claude's toolset has already | It is plain (an action, a coordinate, some text). Plan 49 turns OpenAI's actions into it. |
+| An unknown connection falls back to the first | It does, and the saved choice is kept | Going back to a build that has it brings it back. |
+| Efforts Sosia doesn't know are kept, not offered | They are left out as the list is read | Nothing used them. A model with none that Sosia knows is sent no effort, and its maker's own default applies. |
+| A Sign in button | "Copy command", with the command to type in Terminal | Claude Code signs in only there. Plan 48 adds a real button for ChatGPT. |
+| — | A connection that isn't ready hides its model and effort | As in the design. They come back when it is ready. |
+| — | A key is removed only from the row in use | A row that isn't in use stays one line. Choose it, then remove. |
+| — | Removing the key in use moves to the first ready connection, and saving a key chooses its own | A connection without its key can't answer. |
+| — | A plan's state is asked for when the window comes forward | It notices a sign-in made in Terminal. |
+
 ## Settings → Model
 
 From `docs/design/models.html`, the owner chose **One list**. It is also the one that grows without changing shape.
@@ -68,24 +84,56 @@ Until plan 48 lands the list holds the two Claude rows, and "Add another model" 
 
 ## Checklist
 
-- [ ] `Brain`: `Effort`, `ModelInfo`, `UsageWindow`, `Connection`, `ConnectionState`, `ConnectionFeature`.
-- [ ] `ClaudeCodeConnection` and `ClaudeAPIConnection`, with everything Claude-only moved behind them.
-- [ ] `Connections.all`; `BrainChoice` goes.
-- [ ] Settings saved per connection; the old form still reads, tested with a real old value.
-- [ ] `ModelCatalog` holds a list per connection; the old saved lists still read.
-- [ ] `APIKeyStore` per connection; the saved Claude key stays where it is.
-- [ ] Usage by window length: Settings, the warning, background tasks' warning.
-- [ ] Prompt additions by feature.
-- [ ] Spoken and shown words take the connection's name.
-- [ ] Computer actions in one neutral shape; Claude's mapped to it.
-- [ ] Settings → Model, day and night, by keyboard and VoiceOver.
-- [ ] `sosia-chat --connection <id>`.
-- [ ] A pretend connection in the tests: added, chosen, talked to.
-- [ ] A test that no provider is named outside its own folder and the coding apps.
-- [ ] SPEC §7 and §11, CLAUDE.md's login rule, README, roadmap.
+- [x] `Brain`: `Effort`, `ModelInfo`, `UsageWindow`, `Connection`, `PlanState`.
+- [x] `ClaudeCodeConnection` and `ClaudeAPIConnection`, with everything Claude-only moved behind them.
+- [x] `Connections.all`; `BrainChoice` goes.
+- [x] Settings saved per connection; the old form still reads, tested with a real old value.
+- [x] `ModelCatalog` holds a list per connection; the old saved lists still read.
+- [x] `APIKeyStore` per connection; the saved Claude key stays where it is.
+- [x] Usage by window length: Settings, the warning, background tasks' warning.
+- [ ] Prompt additions by feature. Moved to plan 49; here they only stopped naming Claude.
+- [x] Spoken and shown words take the connection's name.
+- [x] Computer actions: the shape Claude's toolset has is the neutral one. OpenAI's are mapped to it in plan 49.
+- [x] Settings → Model, day and night. By keyboard and VoiceOver: hand test 4.
+- [x] `sosia-chat --connection <id>`.
+- [x] A pretend connection in the tests: added, chosen, talked to.
+- [x] A test that no provider is named outside its own folder and the coding apps.
+- [x] SPEC §7 and §11, CLAUDE.md's login rule, README, roadmap.
 
 ## Hand tests (at the end)
 
 1. After the update, Settings → Model shows the connection, model and effort you had.
 2. Talk to Sosia on Claude: nothing has changed.
 3. Change the effort on one connection, switch to the other and back: it is remembered.
+4. In Settings → Model, use Tab, Space and VoiceOver: each row says its name, how it stands and whether it is chosen.
+
+## Code review — 2026-12-23, against c9d136a
+
+Three axes: Standards, Spec and Correctness. No break of a safety rule.
+
+### Fixes
+
+- [x] [Correctness, Spec] Settings could show an effort that wasn't sent, after a switch or once a list came — the window now works out the one that is sent.
+- [x] [Correctness] Each check of the plan left a temporary folder — one folder for a run.
+- [x] [Correctness] A `claude` that was slow to answer showed as not installed — no answer now changes nothing.
+- [x] [Correctness] A fetch begun with a removed key could bring its list back — it is dropped.
+- [x] [Correctness] A plan check asked for during another was lost — it runs after.
+- [x] [Correctness] A part added to a saved choice later would have lost all choices — a missing part takes its default.
+- [x] [Correctness] Tasks on two plans would repeat the usage warning — one count per maker.
+- [x] [Correctness] `sosia-chat` cut a long key short — it reads up to 1,023 characters.
+- [x] [Spec] The debug window named Claude's models, which the test for names catches — sample names.
+- [x] [Spec] SPEC §11 lacked the rule on logins — added.
+- [x] [Spec] The preview didn't say how the model is reached, or dim when it can't be — it does both.
+- [x] [Spec] A program that is too old had no way on — it gives the command to update.
+- [x] [Standards] The checks for the brain and for Settings were written twice — once.
+- [x] [Standards] A brain could forget to say its maker — it must say.
+- [x] [Standards] Ids as plain strings in saved tables, `Connections` as a struct, `UsageWords` in the wrong file, a file named for a type it no longer held, and comments that still said Claude or Path B.
+
+### Not fixing
+
+- `ModelPick.effort` as text — it is saved as text, and a value from a newer build must not lose the model beside it.
+- A shared `Claude` type for the API and CLI folders — three small facts, all in one file already.
+- A key reader inside `ModelCatalog` — two callers, one line each.
+- `quietTools` and `terminalTools` — the first is Sosia's idea, the second is Claude Code's name for it.
+- The switch on plan or key in several places — two cases. A third would move the details into `Payment`.
+- A sign-in button, a note by a row, connections added while running, models with no key, and a flag for web search — plans 48 and 51 add them when they need them.

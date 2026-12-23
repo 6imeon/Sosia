@@ -29,7 +29,7 @@ public actor ClaudeAPIBrain: Brain {
     public var webTools = false
 
     public init(
-      model: String = PlanModel.standard, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
+      model: String = ClaudeCli.standardModel, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
       maxRounds: Int = 25, waitingRounds: Int = 60, waitTools: Set<String> = ["wait_for_user"],
       retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)]
     ) {
@@ -48,6 +48,8 @@ public actor ClaudeAPIBrain: Brain {
   public typealias KeySource = @Sendable () -> String?
 
   static let log = Logger(subsystem: "app.sosia", category: "brain-api")
+
+  public nonisolated var maker: String { ClaudeCli.maker }
 
   private let configuration: Configuration
   private let host: any ToolHost

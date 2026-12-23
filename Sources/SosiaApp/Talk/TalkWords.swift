@@ -130,7 +130,7 @@ nonisolated enum TalkWords {
 
   /// The recap, for a brain replaced while the conversation was kept (plan 36).
   static func recapAfterSleep(_ recap: String) -> String {
-    "Claude was restarted while Sosia slept, so you don't have the conversation so far. It went like this:\n\(recap)"
+    "You were restarted while Sosia slept, so you don't have the conversation so far. It went like this:\n\(recap)"
   }
 
   /// "less than a minute", "about 4 minutes", "about 2 hours".
@@ -159,18 +159,23 @@ nonisolated enum TalkWords {
   }
 
   /// After 4 s of retries with nothing said (docs/research/claude-code-brain.md §5.2).
-  static let slow = "Claude is slow to answer, still trying."
+  static func slow(_ maker: String) -> String { "\(maker) is slow to answer, still trying." }
+
+  /// The brain couldn't be made, for a reason it has no words for.
+  static let notStarting = "The model couldn't start. Please try again."
 
   /// A refusal, said plainly (plan 02's review).
   static let refused = "I can't help with that one."
 
   /// Shown once per plan window, never spoken (docs/research/claude-code-brain.md §5.2).
-  static func usageWarning(_ usage: PlanUsage) -> String {
-    "Heads up: you've used most of your \(usage.windowWords) Claude limit."
+  static func usageWarning(_ usage: PlanUsage, _ maker: String) -> String {
+    "Heads up: you've used most of your \(usage.windowWords) \(maker) limit."
   }
 
   /// Background tasks have used most of the plan (plan 30), shown once.
-  static let tasksUsage = "Heads up: your background tasks have used most of your Claude limit."
+  static func tasksUsage(_ maker: String) -> String {
+    "Heads up: your background tasks have used most of your \(maker) limit."
+  }
 
   /// When the audio stops working, said on screen (it can't be heard).
   static let audioStopped = "Sosia can't use the microphone or speakers right now."

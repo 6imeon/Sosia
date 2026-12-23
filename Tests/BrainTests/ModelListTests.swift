@@ -42,14 +42,14 @@ struct ModelListTests {
     ]
     #expect(
       ModelList.parse(rows) == [
-        PlanModel(value: "claude-fable-5-2", label: "Claude Fable 5.2", efforts: [.low, .medium, .high, .xhigh, .max]),
-        PlanModel(value: "claude-opus-4-6", label: "Claude Opus 4.6", efforts: [.low, .medium, .high, .max]),
-        PlanModel(
+        ModelInfo(value: "claude-fable-5-2", label: "Claude Fable 5.2", efforts: [.low, .medium, .high, .xhigh, .max]),
+        ModelInfo(value: "claude-opus-4-6", label: "Claude Opus 4.6", efforts: [.low, .medium, .high, .max]),
+        ModelInfo(
           value: "claude-opus-4-5", label: "Claude Opus 4.5, retires 22 Jan 2027",
           efforts: [.low, .medium, .high, .xhigh, .max]),
-        PlanModel(
+        ModelInfo(
           value: "claude-opus-4-1", label: "Claude Opus 4.1, retiring", efforts: [.low, .medium, .high, .xhigh, .max]),
-        PlanModel(value: "claude-no-effort", label: "claude-no-effort"),
+        ModelInfo(value: "claude-no-effort", label: "claude-no-effort"),
       ])
   }
 
@@ -77,7 +77,7 @@ struct ModelListTests {
   }
 
   @Test func anHTTPErrorThrows() async {
-    await #expect(throws: ModelList.Failure(status: 401)) {
+    await #expect(throws: ModelListFailure(status: 401)) {
       try await ModelList.fetch(key: "bad") { _, _ in (401, Data()) }
     }
   }

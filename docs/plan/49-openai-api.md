@@ -37,6 +37,7 @@ No new dependency: `URLSession`, as for Claude.
 
 - [ ] Request, stream reader and history, tested with recorded shapes from the API description.
 - [ ] Computer actions, key names and scroll sizes mapped to Sosia's.
+- [ ] Prompt additions by feature, not by provider (moved here from plan 47).
 - [ ] Safety checks through the confirm row.
 - [ ] Web search in research; its sources go in the guide.
 - [ ] Errors and retries, in plain words.

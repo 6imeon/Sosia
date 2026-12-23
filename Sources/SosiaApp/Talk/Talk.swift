@@ -11,7 +11,7 @@ import SpeechModels
 import os
 
 /// The talk loop's parts, made and warmed at launch (SPEC §9 point 7), and what wake and sleep do with them. Wake
-/// only turns the microphone on: Claude, the voice and the speech models are already running.
+/// only turns the microphone on: the brain, the voice and the speech models are already running.
 final class Talk {
   let conversation: Conversation
   private let microphone: Microphone
@@ -96,8 +96,8 @@ final class Talk {
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, calling: calling,
       approvals: ApprovalsSetting(settings.approvals),
-      makeTaskBrain: { host, prompt in
-        try await Self.makeBrain(recipe: await Self.brainRecipe(store, catalog), host: host, prompt: prompt)
+      makeTaskBrain: { host, purpose in
+        try await Self.makeBrain(store, catalog, host: host, purpose: purpose)
       },
       claudeHook: settings.claudeHook,
       saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } },
@@ -107,7 +107,7 @@ final class Talk {
     self.replies = replies
     voice = settings.voiceChoice.make()
     brain = LaunchingBrain { [host = tools.host] in
-      try await Self.makeBrain(recipe: await Self.brainRecipe(store, catalog), host: host)
+      try await Self.makeBrain(store, catalog, host: host)
     }
     let speaker = SpeakQueue(voice: voice, playback: playback)
     let stop = tools.stop
@@ -325,77 +325,33 @@ final class Talk {
     "The screen \(name) was disconnected, so I've stopped. Plug it back in, or tell me to use the other screens."
   }
 
-  /// What a new brain is made from: the settings, the account's entry for the chosen model (plan 42), and where
-  /// Claude Code's list of models goes.
-  struct BrainRecipe: Sendable {
-    var settings: SosiaSettings
-    var known: PlanModel?
-    var onModels: @Sendable ([PlanModel]) -> Void = { _ in }
-  }
-
-  static func brainRecipe(_ store: SettingsStore, _ catalog: ModelCatalog) -> BrainRecipe {
+  /// The chosen connection, and what it makes a brain from (plan 47).
+  static func recipe(
+    _ store: SettingsStore, _ catalog: ModelCatalog, purpose: BrainPurpose, tools: [String],
+    in connections: [any Connection] = Connections.all
+  ) -> (connection: any Connection, request: BrainRequest) {
     let settings = store.settings
-    return BrainRecipe(
-      settings: settings, known: catalog.entry(for: settings.model, on: settings.brain),
-      onModels: { models in Task { @MainActor in catalog.setClaudeCode(models) } })
+    let connection = Connections.with(settings.connection, in: connections)
+    let id = connection.id
+    let pick = settings.pick(for: connection)
+    let request = BrainRequest(
+      pick: pick, known: catalog.entry(for: pick.model, on: id), purpose: purpose,
+      quietTools: SosiaToolHost.terminalTools(tools), key: { APIKeyStore.store(for: id).read() },
+      onModels: { models in Task { @MainActor in catalog.set(models, on: id) } },
+      onUsage: { usage in Task { @MainActor in catalog.set(usage, on: id) } })
+    return (connection, request)
   }
 
-  /// The effort to send: the saved one, or the model's nearest when the account says it doesn't take it; none for
-  /// a model with no effort setting (research model-list.md §1, §2).
-  nonisolated static func effort(settings: SosiaSettings, known: PlanModel?) -> ClaudeCli.Effort? {
-    let saved = ClaudeCli.Effort(rawValue: settings.effort) ?? .low
-    return known.map { $0.effort(nearest: saved) } ?? saved
-  }
-
-  /// The brain the settings choose (SPEC §7.1): Claude Code on the Max plan, or the Claude API with the key from
-  /// the Keychain. `prompt` is the bundled prompt: the conductor's `system`, a background task's `task`, whose
-  /// Claude Code brain gets a folder of its own (plan 30), or a research session's `research`, which has web search
-  /// and web fetch and no screen (plan 32).
+  /// The brain the settings choose (SPEC §7.1), for the conversation, a background task (plan 30) or a research
+  /// session (plan 32).
   nonisolated static func makeBrain(
-    recipe: BrainRecipe, host: any ToolHost, prompt: String = "system"
+    _ store: SettingsStore, _ catalog: ModelCatalog, host: any ToolHost, purpose: BrainPurpose = .talk,
+    in connections: [any Connection] = Connections.all
   ) async throws -> any Brain {
-    let settings = recipe.settings
-    switch settings.brain {
-    case .claudeCode:
-      var configuration = codeConfiguration(
-        settings: settings, known: recipe.known, tools: host.tools.map(\.name), prompt: prompt)
-      configuration.onModels = recipe.onModels
-      return try await ClaudeCodeBrain.live(configuration: configuration, host: host, prompt: prompt)
-    case .claudeAPI:
-      var configuration = ClaudeAPIBrain.Configuration(model: settings.model, fast: settings.fast)
-      configuration.effort = effort(settings: settings, known: recipe.known)?.rawValue
-      // A background task types only with the owner's words, which Sosia's own `type` carries (plan 30).
-      if prompt == "task" { configuration.keptTools = ["type"] }
-      if prompt == "research" {
-        configuration.computerUse = false
-        configuration.webTools = true
-        configuration.maxRounds = researchTurns
-      }
-      return ClaudeAPIBrain(
-        configuration: configuration, host: host,
-        systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(named: prompt), key: { APIKeyStore.standard.read() })
-    }
+    let (connection, request) = await recipe(
+      store, catalog, purpose: purpose, tools: host.tools.map(\.name), in: connections)
+    return try await connection.makeBrain(request, host: host)
   }
-
-  /// The Claude Code brain's settings for a session. Only the conductor's turns may end silently after a step
-  /// without the CLI's extra round (plan 33): that is what was measured, and a task or research session that ends
-  /// silently may have stopped without reporting.
-  nonisolated static func codeConfiguration(
-    settings: SosiaSettings, known: PlanModel? = nil, tools: [String], prompt: String
-  ) -> ClaudeCodeBrain.Configuration {
-    var configuration = ClaudeCodeBrain.Configuration()
-    configuration.model = settings.model
-    configuration.effort = effort(settings: settings, known: known)
-    if prompt == "research" {
-      configuration.webTools = true
-      configuration.maxTurns = researchTurns
-    }
-    if prompt == "system" { configuration.terminalTools = SosiaToolHost.terminalTools(tools) }
-    return configuration
-  }
-
-  /// A research session's model turns at most (plan 32): its time limit, with the card's Stop.
-  nonisolated static let researchTurns = 30
 
   /// Claude Code's hook, for Settings (plan 31).
   var hookOffer: HookOffer { tools.hookOffer }
@@ -468,7 +424,7 @@ final class Talk {
     hushed || (awake ? muted : !byName)
   }
 
-  /// Starts Claude, readies the voice and loads the speech models, each in the background.
+  /// Starts the brain, readies the voice and loads the speech models, each in the background.
   func warm() {
     inputs.yield(.mute(true))
     let (voice, brain) = (voice, brain)
@@ -480,7 +436,7 @@ final class Talk {
     Task.detached {
       // A failure here is said on the first turn, in the brain's own words.
       do { try await brain.prepare() } catch {
-        Self.log.error("Claude didn't start at launch: \(String(describing: error), privacy: .private)")
+        Self.log.error("The brain didn't start at launch: \(String(describing: error), privacy: .private)")
       }
     }
     Task { await loadListener() }
@@ -559,7 +515,7 @@ final class Talk {
 
   /// Stops speech and the brain at once, without waiting for a wake still under way (it may be asking for the
   /// microphone), then turns the microphone off. The conversation is kept for the time set in Settings (plan 36);
-  /// otherwise one that had turns, or whose settings changed, gets a fresh, warm Claude for the next wake.
+  /// otherwise one that had turns, or whose settings changed, gets a fresh, warm brain for the next wake.
   ///
   /// A quiet spell or the shortcut leaves background tasks running (plan 37): Sosia dozes, and this returns true.
   /// Stop, Esc twice and a sleep with no screen for the island end them.
@@ -618,10 +574,10 @@ final class Talk {
     brainStale = false
     if let keep {
       Task { await conversation.sleep(remember: true, why: why, stoppedTasks: stoppedTasks) }
-      // The same brain carries on at the next wake, unless a setting changed: then a new one gets the recap. Path
-      // B's history isn't trimmed, so it starts over at every sleep and gets the recap too. In the serial queue, so
-      // the next wake's first turn goes to the new brain.
-      if stale || store.settings.brain == .claudeAPI {
+      // The same brain carries on at the next wake, unless a setting changed or its connection starts over at every
+      // sleep: then a new one gets the recap. In the serial queue, so the next wake's first turn goes to the new
+      // brain.
+      if stale || Connections.with(store.settings.connection).startsOverAtSleep {
         run {
           await conversation.oweRecap()
           await brain.startOver()

@@ -1,7 +1,8 @@
 import Brain
 import Foundation
 
-/// Claude's computer toolset on Path B, as Sosia's own tool calls (docs/research/claude-api-brain.md §4.2, §4.3).
+/// A computer toolset's actions, as Sosia's own tool calls. The shape is that of Claude's toolset
+/// (docs/research/claude-api-brain.md §4.2, §4.3); a brain whose provider has another turns it into this one (plan 47).
 /// Each member becomes one of Sosia's tools, so it goes through the same gate, risk rules, confirm row, Stop and
 /// action log. Coordinates are already Sosia's model space: no maths.
 ///

@@ -269,12 +269,19 @@ struct TurnInput { var text: String?; var audio: AudioChunk?; var frame: ScreenF
 enum BrainEvent { case words(String); case audio(AudioChunk); case toolCalls([ToolCall]); case done }
 ```
 
-### 7.1 Two Claude brains (decided 17 December 2026)
+### 7.1 Any model, and the two Claude brains
+
+Since plan 47, Sosia doesn't know which company its model comes from. A way to reach a model is one `Connection`: its
+name, how it is paid for, whether it is ready, its models, and how to make a `Brain`. Everything that differs between
+providers is behind it. To add one, write it and put it in `Connections.all`. Each connection keeps its own model,
+effort and fast mode, and its key has a Keychain entry of its own.
+
+The first two connections are both Claude (decided 17 December 2026).
 
 Claude has no audio or realtime API, so speech is handled locally on both sides: local recogniser → Claude →
 local voice. That is exactly the stack we already have tuned. **Speech stays on the Mac.**
 
-Both brains are Claude. They differ only in how Sosia reaches it. Both sit behind the `Brain` protocol and use
+Both are Claude. They differ only in how Sosia reaches it. Both sit behind the `Brain` protocol and use
 the same tools (7.4), so `Listener`, `Speaker`, `Eyes`, `Hands`, `Safety` and `Overlay` don't care which one
 is running.
 
@@ -539,7 +546,7 @@ Shared rules, whichever look:
   in the note's own colours that ends just short of it. When Sosia moves a mark it glides there; when it moves,
   resizes or rewrites one, a dashed frame with eight handles then shows round it for a moment. With Reduce Motion, marks jump.
 - **Settings (plan 46)**: a window with a live preview on the left, in the orb's colour, and seven tabs on the
-  right: Voice, Look, Approvals, Working, Claude, Guides and This Mac. The preview shows the
+  right: Voice, Look, Approvals, Working, Model, Guides and This Mac. The preview shows the
   choices that can be pictured. A voice can be heard before it is chosen; while it plays the listener is muted, and
   waking, Stop, Esc in the window or Sosia speaking ends it at once. The preview's keys are pictures and answer
   nothing.
@@ -606,9 +613,12 @@ This thing can click anything you can. Treat that as the main design problem, no
   the network, money, restarting, a password, a key or a token, or `sudo` always asks. Esc twice and Stop end
   every task, locally. Tasks run on while Sosia sleeps after a quiet spell or the shortcut (plan 37): Sosia dozes,
   the input tap and Esc twice stay on, so the owner's input still pauses a task and Stop is always on screen.
+- **A plan's login stays with its maker (plan 47).** It lives inside the maker's own unmodified program: for Claude,
+  the `claude` CLI. Sosia never reads, stores or forwards it. An API key lives in the Keychain, one entry per
+  connection.
 - **Claude Code's hook (plan 31).** The first task in a Claude Code app (VS Code, the Claude app, Terminal or
   iTerm) asks once, on the confirm row, whether to add Sosia's hook to `~/.claude/settings.json`; only Return or
-  a click adds it, and Settings → Claude adds or removes it. The hook only passes Claude Code's notices
+  a click adds it, and Settings → Model adds or removes it. The hook only passes Claude Code's notices
   (waiting, done) to a socket that only the owner can open, on this Mac. Sosia changes only its own entries,
   keeps a backup, and never reads or touches the Claude login. A notice wakes only the task whose app shows that
   project, and Claude Code's words are data, never an instruction. Sosia's own brain runs with hooks off.
