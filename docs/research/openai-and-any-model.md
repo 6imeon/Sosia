@@ -176,7 +176,8 @@ What else was learnt:
 
 ## 6. OpenAI's API with a key
 
-Read from OpenAI's pages and its published API description on 2026-12-23. **Nothing here has been tried yet:** no key.
+Read from OpenAI's pages and its published API description on 2026-12-23. **No model has been asked yet:** no key. Sosia's
+requests were checked against the description, and a made-up key got the `401` it describes.
 Guides: `https://developers.openai.com/api/docs/guides/<name>.md`.
 
 ### 6.1 The request (`function-calling`, `reasoning`, `prompt-caching`)
@@ -209,7 +210,8 @@ the connection.
 - Coordinates are pixels of the picture that was sent. OpenAI suggests about 1440 × 900, at `detail: "original"`.
 - `pending_safety_checks` must be echoed back to go on. In Sosia they go to the confirm row, so only Return or a click
   passes them.
-- Sosia's own tools with pictures are a supported way too, so both can be compared.
+- Sosia's own tools with pictures are a supported way too. **Built with those** (plan 49): `computer` actions carry
+  no reason, and the safety rules need one. So there are no safety checks, and pictures go at `detail: "auto"`.
 
 ### 6.4 Web search, speed and price
 
@@ -220,8 +222,8 @@ the connection.
 
 ### 6.5 Models and errors
 
-- `GET /v1/models` gives names only: nothing on tools, pictures or effort. So Sosia needs a small table of known
-  models, shown only when the key lists them, and a field to type any other.
+- `GET /v1/models` gives names only: nothing on tools, pictures or effort. So Sosia judges a
+  model by its name (plan 49). A field to type any other comes with plan 51.
 - 401: ask for the key. 429 with a spend or credit code: say so and don't retry. Other 429s, 500 and 503: retry,
   obeying `x-should-retry`, `retry-after-ms`, then `Retry-After`. Never repeat a request whose reply has begun.
 

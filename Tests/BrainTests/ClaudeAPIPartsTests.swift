@@ -337,22 +337,22 @@ struct MessagesRequestTests {
   }
 }
 
-struct MessagesTransportTests {
+struct APITransportTests {
   @Test func linesKeepTheBlankOnesThatEndEvents() async throws {
     let (bytes, continuation) = AsyncStream<UInt8>.makeStream()
     for byte in Array("event: a\r\ndata: 1\n\ndata: 2".utf8) { continuation.yield(byte) }
     continuation.finish()
     var lines: [String] = []
-    for try await line in URLSessionMessagesTransport.lines(bytes) { lines.append(line) }
+    for try await line in URLSessionTransport.lines(bytes) { lines.append(line) }
     #expect(lines == ["event: a", "data: 1", "", "data: 2"])
   }
 
   @Test func retryAfterIsReadInSeconds() {
-    #expect(URLSessionMessagesTransport.retryAfter("2") == .seconds(2))
-    #expect(URLSessionMessagesTransport.retryAfter(" 0.5 ") == .milliseconds(500))
-    #expect(URLSessionMessagesTransport.retryAfter(nil) == nil)
-    #expect(URLSessionMessagesTransport.retryAfter("-1") == nil)
-    #expect(URLSessionMessagesTransport.retryAfter("Wed, 21 Oct 2026 07:28:00 GMT") == nil)
-    #expect(URLSessionMessagesTransport.retryAfter("1e300") == nil)
+    #expect(URLSessionTransport.retryAfter("2") == .seconds(2))
+    #expect(URLSessionTransport.retryAfter(" 0.5 ") == .milliseconds(500))
+    #expect(URLSessionTransport.retryAfter(nil) == nil)
+    #expect(URLSessionTransport.retryAfter("-1") == nil)
+    #expect(URLSessionTransport.retryAfter("Wed, 21 Oct 2026 07:28:00 GMT") == nil)
+    #expect(URLSessionTransport.retryAfter("1e300") == nil)
   }
 }

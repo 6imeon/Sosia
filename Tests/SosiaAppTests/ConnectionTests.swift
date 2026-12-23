@@ -57,7 +57,7 @@ struct ConnectionTests {
     let model = SettingsModel(
       store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
       connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, catalog: catalog)
-    #expect(model.rows.map(\.id) == [.claudeCode, .codex, .claudeAPI, .pretend])
+    #expect(model.rows.map(\.id) == [.claudeCode, .codex, .claudeAPI, .openAI, .pretend])
     model.connection = .pretend
     #expect(model.model == "pretend-1")
     #expect(model.effort == "medium")
@@ -200,7 +200,9 @@ struct ConnectionTests {
   @Test nonisolated func noProviderIsNamedOutsideItsOwnFolder() throws {
     let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources")
-    let own = ["/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/SosiaApp/Coding/", "/sosia-chat/"]
+    let own = [
+      "/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/Brain/OpenAI/", "/SosiaApp/Coding/", "/sosia-chat/",
+    ]
     let exceptions = ["Connection.swift", "Settings.swift", "ModelCatalog.swift"]
     let codingApps = [
       "Claude Code", "ClaudeCode(", "ClaudeHook", "claudeHook", "claude_hook", "claudeAsking", "claudeFinished",

@@ -5,9 +5,9 @@ extension ConnectionID {
 /// Path B: Claude's Messages API with the owner's key (SPEC §7.1).
 public struct ClaudeAPIConnection: Connection {
   /// Gets a page of the key's models; tests pass their own.
-  private let get: ModelList.Get
+  private let get: APIGet
 
-  public init(get: @escaping ModelList.Get = ModelList.live) { self.get = get }
+  public init(get: @escaping APIGet = ModelList.live) { self.get = get }
 
   public let id = ConnectionID.claudeAPI
   public let name = "Claude, with an API key"
@@ -23,11 +23,11 @@ public struct ClaudeAPIConnection: Connection {
   public func makeBrain(_ request: BrainRequest, host: any ToolHost) async throws -> any Brain {
     ClaudeAPIBrain(
       configuration: Self.configuration(request), host: host,
-      systemPrompt: try ClaudeAPIBrain.bundledSystemPrompt(named: request.purpose.rawValue), key: request.key)
+      systemPrompt: try ClaudeMessages.bundledSystemPrompt(named: request.purpose.rawValue), key: request.key)
   }
 
-  static func configuration(_ request: BrainRequest) -> ClaudeAPIBrain.Configuration {
-    var configuration = ClaudeAPIBrain.Configuration(
+  static func configuration(_ request: BrainRequest) -> ClaudeMessages.Configuration {
+    var configuration = ClaudeMessages.Configuration(
       model: request.pick.model, effort: request.effort?.rawValue, fast: request.pick.fast)
     switch request.purpose {
     case .talk: break

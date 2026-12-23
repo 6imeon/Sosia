@@ -96,10 +96,10 @@ struct ModelListTests {
 /// has a model of its own, as what a model takes is kept for the whole run.
 @Suite(.timeLimit(.minutes(1)))
 struct RequestFitTests {
-  private static let refused = FakeMessages.Reply.status(
+  private static let refused = FakeAPI.Reply.status(
     400, body: #"{"type":"error","error":{"type":"invalid_request_error","message":"speed"}}"#)
 
-  private func brain(_ transport: FakeMessages, model: String, fast: Bool) -> ClaudeAPIBrain {
+  private func brain(_ transport: FakeAPI, model: String, fast: Bool) -> ClaudeAPIBrain {
     ClaudeAPIBrain(
       configuration: .init(model: model, fast: fast, retryDelays: [.zero]), host: APITestHost(),
       systemPrompt: "Be brief.", key: { "test-key" }, transport: transport)
@@ -111,7 +111,7 @@ struct RequestFitTests {
 
   @Test func fastModeIsDroppedForAModelThatRefusesIt() async throws {
     let model = "claude-test-fit-fast"
-    let transport = FakeMessages([Self.refused, .ok(SSE.reply("Hi.")), .ok(SSE.reply("Again."))])
+    let transport = FakeAPI([Self.refused, .ok(SSE.reply("Hi.")), .ok(SSE.reply("Again."))])
     #expect(
       await collect(brain(transport, model: model, fast: true).send(TurnInput(text: "Hello"))).last
         == .done(.completed))
@@ -130,7 +130,7 @@ struct RequestFitTests {
 
   @Test func aModelThatRefusesTheExtrasGetsAPlainRequestWithSosiasOwnTools() async throws {
     let model = "claude-test-fit-plain"
-    let transport = FakeMessages([Self.refused, .ok(SSE.reply("Hi."))])
+    let transport = FakeAPI([Self.refused, .ok(SSE.reply("Hi."))])
     #expect(
       await collect(brain(transport, model: model, fast: false).send(TurnInput(text: "Hello"))).last
         == .done(.completed))
@@ -143,7 +143,7 @@ struct RequestFitTests {
     let names = (bodies[1]["tools"]?.array ?? []).compactMap { $0["name"]?.string }
     for own in ["screenshot", "click", "type", "key", "scroll"] { #expect(names.contains(own), "\(own)") }
     // The prompt says Sosia's own tools stand in; the full request's prompt doesn't.
-    #expect(bodies[1]["system"]?.array?.first?["text"]?.string == "Be brief." + ClaudeAPIBrain.plainNote)
+    #expect(bodies[1]["system"]?.array?.first?["text"]?.string == "Be brief." + ClaudeMessages.plainNote)
     #expect(bodies[0]["system"]?.array?.first?["text"] == "Be brief.")
     #expect(RequestFit.start(for: model) == .plain)
     // Fast mode was never sent, so it isn't counted as refused.
@@ -152,7 +152,7 @@ struct RequestFitTests {
 
   @Test func aModelThatRefusesOnlyTheExtrasKeepsFastMode() async throws {
     let model = "claude-test-fit-extras"
-    let transport = FakeMessages([Self.refused, Self.refused, .ok(SSE.reply("Hi."))])
+    let transport = FakeAPI([Self.refused, Self.refused, .ok(SSE.reply("Hi."))])
     _ = await collect(brain(transport, model: model, fast: true).send(TurnInput(text: "Hello")))
     let bodies = transport.bodies
     #expect(bodies.count == 3)
@@ -165,9 +165,9 @@ struct RequestFitTests {
 
   @Test func whenEvenTheLastStepFailsNothingIsKept() async throws {
     let model = "claude-test-fit-none"
-    let transport = FakeMessages([Self.refused, Self.refused, Self.refused, Self.refused, .ok(SSE.reply("Hi."))])
+    let transport = FakeAPI([Self.refused, Self.refused, Self.refused, Self.refused, .ok(SSE.reply("Hi."))])
     let events = await collect(brain(transport, model: model, fast: true).send(TurnInput(text: "Hello")))
-    #expect(events.last == .done(.failed(APIWords.failure(status: 400))))
+    #expect(events.last == .done(.failed(MessagesWords.failure(status: 400))))
     #expect(transport.bodies.count == 4)
     #expect(RequestFit.start(for: model) == .full)
     #expect(!RequestFit.dropsFast(model))
@@ -176,7 +176,7 @@ struct RequestFitTests {
   @Test func aFailedStepDownLeavesTheBrainWhereItWas() async throws {
     // Say the account was out of credit: every step fails. Topped up, the next turn goes with everything again.
     let model = "claude-test-fit-restored"
-    let transport = FakeMessages([Self.refused, Self.refused, .ok(SSE.reply("Hi."))])
+    let transport = FakeAPI([Self.refused, Self.refused, .ok(SSE.reply("Hi."))])
     let brain = brain(transport, model: model, fast: false)
     _ = await collect(brain.send(TurnInput(text: "Hello")))
     #expect(await collect(brain.send(TurnInput(text: "Again"))).last == .done(.completed))
@@ -189,22 +189,22 @@ struct RequestFitTests {
 
   @Test func onceTheModelHasAnsweredARefusalIsNotAboutTheRequest() async throws {
     let model = "claude-test-fit-later"
-    let transport = FakeMessages([.ok(SSE.reply("Hi.")), Self.refused, .ok(SSE.reply("Again."))])
+    let transport = FakeAPI([.ok(SSE.reply("Hi.")), Self.refused, .ok(SSE.reply("Again."))])
     let brain = brain(transport, model: model, fast: true)
     _ = await collect(brain.send(TurnInput(text: "Hello")))
     let events = await collect(brain.send(TurnInput(text: "Again")))
-    #expect(events.last == .done(.failed(APIWords.failure(status: 400))))
+    #expect(events.last == .done(.failed(MessagesWords.failure(status: 400))))
     #expect(transport.bodies.count == 2)
     #expect(RequestFit.start(for: model) == .full)
   }
 
   @Test func anotherKindOfBadRequestDoesNotStepDown() async throws {
     let model = "claude-test-fit-other"
-    let transport = FakeMessages([
+    let transport = FakeAPI([
       .status(400, body: #"{"type":"error","error":{"type":"not_found_error"}}"#), .ok(SSE.reply("Hi.")),
     ])
     let events = await collect(brain(transport, model: model, fast: true).send(TurnInput(text: "Hello")))
-    #expect(events.last == .done(.failed(APIWords.failure(status: 400))))
+    #expect(events.last == .done(.failed(MessagesWords.failure(status: 400))))
     #expect(transport.bodies.count == 1)
   }
 }

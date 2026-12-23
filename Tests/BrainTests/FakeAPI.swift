@@ -3,15 +3,15 @@ import Synchronization
 
 @testable import Brain
 
-/// A scripted stand-in for the Messages API. Each post takes the next reply; with none left it hangs until
+/// A scripted stand-in for a maker's API. Each post takes the next reply; with none left it hangs until
 /// cancelled. Records every body and key it was sent.
-final class FakeMessages: MessagesTransport {
+final class FakeAPI: APITransport {
   enum Reply: Sendable {
     /// 200, with these lines, then the body ends.
     case ok([String])
     /// 200, with these lines, then the body stays open until cancelled.
     case hang([String])
-    case status(Int, retryAfter: Duration? = nil, body: String = "")
+    case status(Int, retryAfter: Duration? = nil, shouldRetry: Bool? = nil, body: String = "")
     /// The network fails before a reply starts.
     case offline
   }
@@ -36,7 +36,7 @@ final class FakeMessages: MessagesTransport {
     return bodies[index]["messages"]?.array ?? []
   }
 
-  func post(_ body: Data, key: String) async throws -> MessagesReply {
+  func post(_ body: Data, key: String) async throws -> APIResponse {
     let reply = state.withLock { state -> Reply? in
       state.bodies.append(JSONValue.parse(String(decoding: body, as: UTF8.self)) ?? .null)
       state.keys.append(key)
@@ -44,15 +44,16 @@ final class FakeMessages: MessagesTransport {
     }
     switch reply {
     case .ok(let lines):
-      return MessagesReply(status: 200, lines: Self.stream(lines, end: true))
+      return APIResponse(status: 200, lines: Self.stream(lines, end: true))
     case .hang(let lines):
-      return MessagesReply(status: 200, lines: Self.stream(lines, end: false))
-    case .status(let status, let retryAfter, let body):
-      return MessagesReply(status: status, retryAfter: retryAfter, lines: Self.stream([body], end: true))
+      return APIResponse(status: 200, lines: Self.stream(lines, end: false))
+    case .status(let status, let retryAfter, let shouldRetry, let body):
+      return APIResponse(
+        status: status, retryAfter: retryAfter, shouldRetry: shouldRetry, lines: Self.stream([body], end: true))
     case .offline:
       throw URLError(.notConnectedToInternet)
     case nil:
-      return MessagesReply(status: 200, lines: Self.stream([], end: false))
+      return APIResponse(status: 200, lines: Self.stream([], end: false))
     }
   }
 

@@ -4,21 +4,7 @@ import Foundation
 // events, keeping every field the API sent, so the blocks go back into history exactly as they came (§5). Says
 // the reply's words, and the notes between tool calls, as they arrive.
 
-/// An error the API reported, by its type (`overloaded_error`, `invalid_request_error`, …). The message is never
-/// kept: it can quote the request.
-struct APIErrorType: Error, Equatable, Sendable {
-  var type: String
-}
-
-/// Token counts, for the log. Numbers only.
-struct APIUsage: Sendable, Equatable {
-  var input = 0
-  var cacheRead = 0
-  var cacheWrite = 0
-  var output = 0
-}
-
-struct ResponseReader: Sendable {
+struct ResponseReader: APIReader {
   /// Stands in for unfinished work when a response stops on `max_tokens` (§3.1). Never spoken.
   static let interruptedSentinel = "This part of the response was interrupted before it finished."
 
@@ -131,6 +117,30 @@ struct ResponseReader: Sendable {
       content.append(.object(block))
     }
     return Response(content: content, stopReason: stopReason, invalidInputs: invalid)
+  }
+
+  func reply() -> APIReply {
+    let response = response()
+    let stop: APIReply.Stop =
+      switch response.stopReason {
+      case "refusal": .refused
+      case "tool_use": .calls
+      case "pause_turn": .paused
+      case "max_tokens" where !spoke: .cutShort
+      // `end_turn`, `max_tokens` after some words, `stop_sequence` and anything new.
+      default: .finished
+      }
+    return APIReply(
+      content: response.content, calls: Self.calls(in: History.echoed(response.content)),
+      invalid: response.invalidInputs, stop: stop)
+  }
+
+  private static func calls(in content: [JSONValue]) -> [ToolUse] {
+    content.compactMap { block in
+      guard block["type"]?.string == "tool_use", let id = block["id"]?.string, let name = block["name"]?.string
+      else { return nil }
+      return ToolUse(id: id, name: name, input: block["input"] ?? [:], toolset: block["toolset_name"]?.string)
+    }
   }
 
   // MARK: - Blocks

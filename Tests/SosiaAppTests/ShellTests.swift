@@ -1,4 +1,3 @@
-import Brain
 import Carbon.HIToolbox
 import Foundation
 import Overlay
@@ -7,6 +6,7 @@ import Speaker
 import Synchronization
 import Testing
 
+@testable import Brain
 @testable import SosiaApp
 
 struct DoubleTapTests {
@@ -551,7 +551,7 @@ struct SettingsTests {
   }
 
   /// A catalogue whose key's list comes from `get`.
-  private func keyCatalog(_ get: @escaping ModelList.Get) -> ModelCatalog {
+  private func keyCatalog(_ get: @escaping APIGet) -> ModelCatalog {
     ModelCatalog(defaults: nil, connections: [ClaudeCodeConnection(), ClaudeAPIConnection(get: get)])
   }
 

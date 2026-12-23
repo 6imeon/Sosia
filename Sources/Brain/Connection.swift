@@ -183,7 +183,9 @@ extension Connection {
 
 /// The connections Sosia has, in the order Settings shows them.
 public enum Connections {
-  public static let all: [any Connection] = [ClaudeCodeConnection(), CodexConnection(), ClaudeAPIConnection()]
+  public static let all: [any Connection] = [
+    ClaudeCodeConnection(), CodexConnection(), ClaudeAPIConnection(), OpenAIConnection(),
+  ]
 
   /// The connection with this id, or the first: a saved id from another build must not leave Sosia with no model.
   public static func with(_ id: ConnectionID, in list: [any Connection] = all) -> any Connection {

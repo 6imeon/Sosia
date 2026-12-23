@@ -2,15 +2,12 @@ import Foundation
 
 /// The models the owner's API key offers, from `GET /v1/models` (docs/research/model-list.md §2).
 public enum ModelList {
-  /// Fetches one page: the URL to get, with the key. Returns the status and the body.
-  public typealias Get = @Sendable (_ url: URL, _ key: String) async throws -> (status: Int, body: Data)
-
   /// More pages than this means something is wrong: the API returns up to 1000 models a page.
   static let pageLimit = 5
 
   /// Every model the key offers that Sosia's request can use, newest first as the API lists them. Throws on a
   /// network failure or an HTTP error.
-  public static func fetch(key: String, get: Get = live) async throws -> [ModelInfo] {
+  public static func fetch(key: String, get: APIGet = live) async throws -> [ModelInfo] {
     var models: [ModelInfo] = []
     var after: String?
     for _ in 0..<pageLimit {
@@ -78,21 +75,9 @@ public enum ModelList {
     return formatter
   }
 
-  /// The real fetch, over the brain's ephemeral session settings: no cache, no cookies.
-  public static let live: Get = { url, key in
-    var request = URLRequest(url: url)
-    request.setValue(MessagesRequest.apiVersion, forHTTPHeaderField: "anthropic-version")
-    request.setValue(key, forHTTPHeaderField: "x-api-key")
-    let (data, response) = try await session.data(for: request)
-    return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+  /// The real fetch.
+  public static let live: APIGet = { url, key in
+    try await URLSessionTransport.get(
+      url, headers: ["anthropic-version": MessagesRequest.apiVersion, "x-api-key": key])
   }
-
-  private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.urlCache = nil
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    configuration.timeoutIntervalForRequest = 20
-    return URLSession(configuration: configuration)
-  }()
 }

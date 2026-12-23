@@ -59,7 +59,7 @@ No new dependency.
 | A set of features | `hasFastMode` and `startsOverAtSleep` | They are the only two the app asks about. Computer actions, web search and usage already show themselves: a brain has them or it doesn't. |
 | One state for every connection | `PlanState` for a plan; a key is there or it isn't | A key has no program to be missing or too old. |
 | Prompt additions by feature | The three API additions no longer name Claude, but keep its action names | The words can only be shared once a second API exists; plan 49 decides. |
-| A neutral shape for computer actions | The shape Claude's toolset has already | It is plain (an action, a coordinate, some text). Plan 49 turns OpenAI's actions into it. |
+| A neutral shape for computer actions | The shape Claude's toolset has already | It is plain (an action, a coordinate, some text). OpenAI's connection uses Sosia's own tools instead (plan 49). |
 | An unknown connection falls back to the first | It does, and the saved choice is kept | Going back to a build that has it brings it back. |
 | Efforts Sosia doesn't know are kept, not offered | They are left out as the list is read | Nothing used them. A model with none that Sosia knows is sent no effort, and its maker's own default applies. |
 | A Sign in button | "Copy command", with the command to type in Terminal | Claude Code signs in only there. Plan 48 adds a real button for ChatGPT. |
@@ -91,9 +91,9 @@ Until plan 48 lands the list holds the two Claude rows, and "Add another model" 
 - [x] `ModelCatalog` holds a list per connection; the old saved lists still read.
 - [x] `APIKeyStore` per connection; the saved Claude key stays where it is.
 - [x] Usage by window length: Settings, the warning, background tasks' warning.
-- [ ] Prompt additions by feature. Moved to plan 49; here they only stopped naming Claude.
+- [x] ~~Prompt additions by feature.~~ None needed (plan 49); here they only stopped naming Claude.
 - [x] Spoken and shown words take the connection's name.
-- [x] Computer actions: the shape Claude's toolset has is the neutral one. OpenAI's are mapped to it in plan 49.
+- [x] Computer actions: the shape Claude's toolset has is the neutral one. OpenAI's connection uses Sosia's own tools instead (plan 49).
 - [x] Settings → Model, day and night. By keyboard and VoiceOver: hand test 4.
 - [x] `sosia-chat --connection <id>`.
 - [x] A pretend connection in the tests: added, chosen, talked to.

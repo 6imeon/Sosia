@@ -181,7 +181,7 @@ Swift packages, one per box, so each can be built and tested alone:
 | `SpeechModels` | Silero VAD, Smart Turn, Parakeet (features, decoder) on ONNX Runtime | `Spark.Speech/Models`, `Spark.Speech/Audio` |
 | `Listener` | The turn-taking state machine; emits speech start, early words, turn end, interrupt | `Spark.Speech/Listening` |
 | `Speaker` | Reply chunker, text clean-up for speech, trim, TTS client, playback queue with interrupt | `Spark.App/Voice` |
-| `Brain` | Protocol plus `ClaudeCodeBrain` (Max plan), `ClaudeAPIBrain`; the tool server; tool loop | New, with launch code from Lathe |
+| `Brain` | Protocol plus `ClaudeCodeBrain` (Max plan), `CodexBrain` (ChatGPT plan), `APIBrain` (API keys); the tool server; tool loop | New, with launch code from Lathe |
 | `Eyes` | ScreenCaptureKit stream, latest-frame store, accessibility snapshots | New |
 | `Hands` | Accessibility actions, synthetic events, the ghost pointer's position | New |
 | `Safety` | Risk rules, confirm gate, stop, input priority, action log | New |
@@ -286,6 +286,10 @@ to it over stdin and stdout.
 - A research session has web search and nothing else of Codex's. The owner's own global Codex instructions still reach it.
 - Any command, file change or MCP call that appears all the same ends the turn and the program.
 - Nothing said or seen is written to disk. The environment is an allowlist, with no `OPENAI_*` variable.
+
+**OpenAI with an API key (plan 49)** is the fourth: the Responses API, with `store: false`, Sosia's own tools, and web
+search in a research session. It shares one turn loop with path B (`APIBrain`); each maker adds only its format. Not yet
+tried with a real key.
 
 Claude has no audio or realtime API, so speech is handled locally, on every connection: local recogniser → model →
 local voice. That is exactly the stack we already have tuned. **Speech stays on the Mac.**
@@ -651,7 +655,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   first time `media` is used). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
 - **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
-  use: Anthropic for Claude, OpenAI for ChatGPT. Settings says so where that maker may learn from them. Audio never leaves the Mac. Nothing is stored locally beyond the
+  use: Anthropic for Claude, OpenAI for ChatGPT and its API. Settings says so where that maker may learn from them. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing
@@ -692,7 +696,7 @@ minimal overlay. Done when speechy's suite scores at least as well as Spark does
 email-reply story from the mock-ups, stopping before Send.
 
 **Phase 4 — feel.** Early start, batching, speak-while-acting, progress lines, history trimmed to heard
-words. Add ClaudeAPIBrain and compare the two paths on the section 9 targets. Done when the targets are met on
+words. Add path B and compare the two paths on the section 9 targets. Done when the targets are met on
 at least one path.
 
 **Phase 5 — finish.** Settings, Edge polished, signing with a stable developer identity so macOS keeps the

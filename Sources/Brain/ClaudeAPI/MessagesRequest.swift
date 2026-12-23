@@ -96,4 +96,6 @@ enum MessagesRequest {
     "content-type": "application/json",
     "accept": "text/event-stream",
   ]
+
+  static let transport = URLSessionTransport(url: url, headers: headers) { ("x-api-key", $0) }
 }

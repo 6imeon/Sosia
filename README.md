@@ -61,7 +61,7 @@ Sosia is one Swift process:
   microphone ─► AudioIO ─► Listener ─► turn text ─┐
   (echo-cancelled)         (VAD, Smart Turn, ASR) │
                                                   ▼
-  speaker ◄── AudioIO ◄── Speaker ◄── words ── Brain ◄──► Claude Code  /  Claude API
+  speaker ◄── AudioIO ◄── Speaker ◄── words ── Brain ◄──► Claude or ChatGPT, by plan or key
                      (chunk, clean, TTS)          ▲ │
                                                   │ └─ tool calls ─► Safety gate ─► Hands ─► your apps
   screen ─► Eyes (frames + accessibility tree) ───┘                       │
@@ -101,12 +101,14 @@ talking. That saves most of a second.
 
 ### Ways to reach a model
 
-Each way is one *connection*, listed in Settings → Model. Three are built: Claude on your plan, ChatGPT on your
-plan, and Claude with an API key. Adding another means writing one type and adding it to `Connections.all` (see
+Each way is one *connection*, listed in Settings → Model. Four are built: Claude or ChatGPT on your plan,
+and Claude or OpenAI with an API key. Adding another means writing one type and adding it to `Connections.all` (see
 `Sources/Brain/Connection.swift`).
 
 ChatGPT works as Path A does, through the unmodified `codex` program that comes with the ChatGPT app: its
 conversation is isolated, so Sosia's tools are the only ones it has. Settings can sign in for you.
+
+OpenAI with an API key uses Sosia's own tools over the Responses API. **It hasn't been tried with a real key yet.**
 
 Both Claude connections sit behind the same `Brain` protocol, so the rest of the app doesn't care which one runs.
 
@@ -119,8 +121,8 @@ Both Claude connections sit behind the same `Brain` protocol, so the rest of the
 | First model | `claude-opus-5-5`, effort `low` | The same |
 
 Choose the connection, model and effort in Settings → Model. Each connection remembers its own.
-The model list comes from your account, so a new model shows up without a new build of Sosia. On Path B, fast mode
-gives quicker replies at twice the price, on models that have it.
+The model list comes from your account, so a new model shows up without a new build of Sosia. With an API key,
+fast mode gives quicker replies at twice the price, on models that have it.
 
 ## Safety rules
 
@@ -156,7 +158,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
   `Resources/app/AppIcon.icon`, run `scripts/compile-icon.sh` on a Mac with Xcode and commit the result.
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
 - For ChatGPT: the [ChatGPT app](https://chatgpt.com/download), signed in, or the `codex` CLI.
-- For Path B: a Claude API key.
+- For Path B: a Claude API key. For OpenAI's API: an OpenAI key.
 - About 920 MB of disk: 76 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Without
   Phonon, Sosia uses Apple's voice.
 

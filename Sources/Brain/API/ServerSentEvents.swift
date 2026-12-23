@@ -1,7 +1,7 @@
 import Foundation
 
-// Server-sent events, as the Messages API streams them (docs/research/claude-api-brain.md §3). Lines come in
-// already split, blank ones kept (`URLSessionMessagesTransport.lines`); this turns them into events.
+// Server-sent events, as the APIs stream them (docs/research/claude-api-brain.md §3). Lines come in
+// already split, blank ones kept (`URLSessionTransport.lines`); this turns them into events.
 
 /// One event: its `event:` name, if any, and its `data:` lines joined with line ends.
 struct ServerSentEvent: Sendable, Equatable {
