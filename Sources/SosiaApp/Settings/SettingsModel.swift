@@ -35,8 +35,8 @@ final class SettingsModel {
   private let useCalling: (Calling) -> Void
   /// Each connection's models, usage and state (plans 42 and 47).
   private let catalog: ModelCatalog
-  /// Fetches a key's model list; `true` fetches now, whenever it was last fetched.
-  private let loadKeyModels: (_ connection: ConnectionID, _ force: Bool) -> Void
+  /// Fetches a connection's model list; `true` fetches now, whenever it was last fetched.
+  private let loadList: (_ connection: ConnectionID, _ force: Bool) -> Void
   /// Asks each plan's program how it stands.
   private let checkPlans: () -> Void
 
@@ -56,8 +56,11 @@ final class SettingsModel {
   /// The kind of step the preview shows: the one last changed or clicked.
   var shownKind = ApprovalKind.messages
 
-  /// The ways to reach a model, in the order they are listed (plan 47).
-  private let connections: [any Connection]
+  /// The ways to reach a model that Sosia comes with, in the order they are listed (plan 47).
+  private let own: [any Connection]
+  /// The ones the owner added, as saved (plan 51).
+  private var added: [AddedModel]
+  private var connections: [any Connection] { own + added.map { AddedConnection($0) } }
   /// The connections with a key saved.
   private var keyed: Set<ConnectionID> = []
   /// Each connection's choices, as saved.
@@ -69,6 +72,7 @@ final class SettingsModel {
   var connection: ConnectionID {
     didSet {
       guard connection != oldValue else { return }
+      addForm?.takesUp = false
       saveBrain { $0.connection = connection }
       loadModels(force: true)
     }
@@ -112,15 +116,21 @@ final class SettingsModel {
   }
 
   var rows: [ConnectionRow] {
-    connections.map { ConnectionRow($0, hasKey: keyed.contains($0.id), state: catalog.planState(on: $0.id)) }
+    connections.map {
+      ConnectionRow(
+        $0, hasKey: keyed.contains($0.id), state: catalog.planState(on: $0.id), model: picks[$0.id]?.model)
+    }
   }
 
   /// The plan's limits, for the connection in use.
   var usage: [UsageWindow] { catalog.usage(on: connection) }
 
-  /// Fetches the chosen connection's list, if it has a key to fetch with.
+  /// The connection in use has a key to list its models with, or needs none.
+  private var canList: Bool { hasKey || chosen.payment == .nothing }
+
+  /// Fetches the chosen connection's list, if it has a key to fetch with or needs none.
   private func loadModels(force: Bool) {
-    if hasKey { loadKeyModels(connection, force) }
+    if canList { loadList(connection, force) }
   }
 
   /// Saved now, used from the next start of Sosia: the talk loop holds its voice.
@@ -273,7 +283,9 @@ final class SettingsModel {
     conversationChanged useConversation: @escaping () -> Void = {},
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
-    loadKeyModels: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
+    loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
+    checkModel: @escaping AddModelForm.Check = ModelCheck.run,
+    listModels: @escaping AddModelForm.List = ModelCheck.models,
     sample: VoiceSample = VoiceSample(),
     openPage: @escaping @MainActor @Sendable (URL) -> Void = { NSWorkspace.shared.open($0) }
   ) {
@@ -281,9 +293,11 @@ final class SettingsModel {
     self.store = store
     self.sample = sample
     self.catalog = catalog
-    self.loadKeyModels = loadKeyModels
+    self.loadList = loadList
     self.checkPlans = checkPlans
-    self.connections = connections
+    own = connections
+    self.checkModel = checkModel
+    self.listModels = listModels
     self.guides = guides
     self.useConversation = useConversation
     self.keys = keys
@@ -298,6 +312,8 @@ final class SettingsModel {
     self.useCalling = useCalling
     self.hookOffers = hookOffers
     let settings = store.settings
+    let connections = settings.connections(after: connections)
+    added = settings.added
     connection = Connections.with(settings.connection, in: connections).id
     picks = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, settings.pick(for: $0)) })
     voice = settings.voiceChoice
@@ -334,11 +350,14 @@ final class SettingsModel {
 
   /// Why the model list is short or old: until the account's list has come, or when the key's didn't load.
   var modelsNote: String? {
-    if hasKey, let problem = catalog.problem(on: connection) { return problem }
+    if canList, let problem = catalog.problem(on: connection) { return problem }
     guard catalog.models(on: connection).isEmpty else { return nil }
+    // A server may list none, or leave its models out for what it says they can't do.
+    if chosen.added != nil { return nil }
     switch chosen.payment {
     case .plan: return "Your plan's models show once \(chosen.program ?? chosen.name) has started."
     case .key: return hasKey ? "Your key's models are loading." : "Save a key to see its models."
+    case .nothing: return nil
     }
   }
 
@@ -349,6 +368,9 @@ final class SettingsModel {
     if let known = catalog.entry(for: model, on: connection) {
       if known.efforts.isEmpty { return [] }
       offered = offered.filter(known.efforts.contains)
+    } else if chosen.added != nil {
+      // None is sent to a model that isn't known to take one.
+      return []
     }
     let names = offered.map(\.rawValue)
     return names.contains(effort) ? names : names + [effort]
@@ -506,7 +528,7 @@ final class SettingsModel {
       return
     }
     do {
-      try keys(id).save(keyField)
+      try keys(id).labelled(Connections.with(id, in: connections).name).save(keyField)
     } catch {
       message = "The key couldn't be saved in the Keychain (error \(error.status))."
       return
@@ -532,6 +554,141 @@ final class SettingsModel {
     catalog.forget(id)
     if let ready = rows.first(where: \.isReady) { connection = ready.id }
     message = "The key is removed."
+  }
+
+  // MARK: - Models the owner adds (plan 51)
+
+  private let checkModel: AddModelForm.Check
+  private let listModels: AddModelForm.List
+  /// "Add another model", while it is open.
+  private(set) var addForm: AddModelForm?
+  /// The added model being checked again, after another was chosen on it.
+  private(set) var rechecking: ConnectionID?
+  private var recheckTask: Task<Void, Never>?
+
+  func openAddForm() {
+    message = nil
+    addForm = AddModelForm(list: listModels, check: checkModel) { [weak self] added, key, models in
+      self?.add(added, key: key, models: models)
+    }
+  }
+
+  func closeAddForm() {
+    addForm?.cancel()
+    addForm = nil
+  }
+
+  /// Keeps a model that passed its check, and takes it up. Returns why it couldn't.
+  private func add(_ new: AddedModel, key: String?, models: [ModelInfo]) -> String? {
+    var new = new
+    // Two rows with one name couldn't be told apart.
+    let names = Set(connections.map(\.name))
+    var number = 2
+    let name = new.name
+    while names.contains(new.name) {
+      new.name = "\(name) \(number)"
+      number += 1
+    }
+    if let key {
+      do { try keys(new.id).labelled(new.name).save(key) } catch {
+        return "The key couldn't be saved in the Keychain (error \(error.status))."
+      }
+      keyed.insert(new.id)
+    }
+    added.append(new)
+    saveBrain { $0.keep(new) }
+    catalog.set(models, on: new.id)
+    let takesUp = addForm?.takesUp == true
+    closeAddForm()
+    if takesUp { connection = new.id }
+    message = "\(new.name) is added."
+    return nil
+  }
+
+  /// Takes an added model out, with its key.
+  func removeAdded(_ id: ConnectionID) {
+    guard let old = added.first(where: { $0.id == id }) else { return }
+    if old.takesKey {
+      do { try keys(id).remove() } catch {
+        message = "The key couldn't be removed from the Keychain (error \(error.status))."
+        return
+      }
+    }
+    // At once, even for a conversation or task that still has it.
+    AddedConnection.stop(id)
+    if rechecking == id { cancelRecheck() }
+    if addingKey == id { typeKey(for: nil) }
+    keyed.remove(id)
+    let wasChosen = connection == id
+    added.removeAll { $0.id == id }
+    picks[id] = nil
+    saveBrain { $0.removeAdded(id) }
+    catalog.forget(id)
+    if wasChosen { connection = (rows.first(where: \.isReady) ?? rows[0]).id }
+    message = "\(old.name) is removed."
+  }
+
+  /// The model's name as the owner types it on an added connection; used on Return or a click in the list.
+  var modelTyped: String {
+    get { typed.flatMap { $0.connection == connection ? $0.text : nil } ?? model }
+    set { typed = (connection, newValue) }
+  }
+  private var typed: (connection: ConnectionID, text: String)?
+
+  var modelMatches: [ModelInfo] { ModelSearch.matches(modelTyped, in: catalog.models(on: connection)) }
+
+  func useTypedModel() {
+    let name = modelTyped.trimmingCharacters(in: .whitespacesAndNewlines)
+    typed = nil
+    if !name.isEmpty { model = name }
+  }
+
+  /// The chosen model isn't the one its added connection was checked with.
+  var isUnchecked: Bool { chosen.added.map { $0.model != model } ?? false }
+
+  /// Why the model chosen on an added connection failed its check. It may still be used: that is the owner's choice.
+  var checkProblem: String? {
+    failedCheck.flatMap { $0.connection == connection && $0.model == model ? $0.words : nil }
+  }
+  private var failedCheck: (connection: ConnectionID, model: String, words: String)?
+
+  /// The window closes: nothing it started may change a choice now.
+  func close() {
+    sample.close()
+    closeAddForm()
+    cancelRecheck()
+    typeKey(for: nil)
+  }
+
+  /// Checks the model chosen on an added connection, as when it was added.
+  func recheck() {
+    guard var changed = chosen.added, rechecking == nil else { return }
+    let store = keys(changed.id)
+    changed.model = model
+    rechecking = changed.id
+    message = nil
+    failedCheck = nil
+    recheckTask = Task { [checkModel, changed] in
+      let key = changed.takesKey ? await Task.detached { store.read() }.value : nil
+      let outcome = await checkModel(changed, key)
+      guard !Task.isCancelled else { return }
+      rechecking = nil
+      guard case .works(let pictures) = outcome else {
+        if let words = outcome.words { failedCheck = (changed.id, changed.model, words) }
+        return
+      }
+      guard let place = added.firstIndex(where: { $0.id == changed.id }) else { return }
+      added[place].model = changed.model
+      added[place].pictures = pictures
+      let checked = added[place]
+      saveBrain { $0.keep(checked) }
+      message = "\(changed.model) works."
+    }
+  }
+
+  func cancelRecheck() {
+    recheckTask?.cancel()
+    rechecking = nil
   }
 
   /// The connection being signed in to in the browser.

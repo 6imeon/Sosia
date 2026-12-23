@@ -21,6 +21,14 @@ struct APIErrorType: Error, Equatable, Sendable {
   var type: String
   var code: String?
   var param: String?
+
+  /// Its code or type if that is one short name. A server the owner added could put anything there.
+  var nameForLog: String {
+    let name = code ?? type
+    let isName =
+      name.count <= 64 && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-.".contains($0)) }
+    return isName ? name : "unnamed"
+  }
 }
 
 /// Token counts, for the log. Numbers only.
@@ -138,6 +146,8 @@ protocol APIFormat: Sendable {
 
   // Errors.
 
+  /// An error body's type, code and field. Its message is never kept: it can quote the request.
+  func error(in body: JSONValue) -> APIErrorType?
   func verdict(status: Int, _ error: APIErrorType?, fit sent: Fit, answered: Bool) -> APIVerdict<Fit>
   /// For an error inside a reply that had begun.
   func verdict(inReply error: APIErrorType) -> APIVerdict<Fit>
@@ -145,6 +155,12 @@ protocol APIFormat: Sendable {
 
 extension APIFormat {
   func answer(_ answer: JSONValue, showing shot: ToolResult) -> JSONValue? { nil }
+
+  func error(in body: JSONValue) -> APIErrorType? {
+    guard let error = body["error"] else { return nil }
+    return APIErrorType(
+      type: error["type"]?.string ?? "unknown_error", code: error["code"]?.string, param: error["param"]?.string)
+  }
 }
 
 /// What the model is told about calls that weren't run, and the words every API brain shares.

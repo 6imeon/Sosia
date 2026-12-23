@@ -13,6 +13,7 @@ public struct ClaudeAPIConnection: Connection {
   public let name = "Claude, with an API key"
   public let maker = ClaudeCli.maker
   public let payment = Payment.key
+  public let hasWebSearch = true
   public var standard: ModelPick { ModelPick(model: ClaudeCli.standardModel) }
   public let hasFastMode = true
   public func fastRefused(_ model: String) -> Bool { RequestFit.dropsFast(model) }

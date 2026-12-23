@@ -16,6 +16,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var connection: ConnectionID = Connections.all.first?.id ?? .claudeCode
   /// Each connection's model, effort and fast mode, so trying another loses nothing. One never changed isn't here.
   private(set) var picks: [ConnectionID: ModelPick] = [:]
+  /// The models the owner added (plan 51). Their keys are in the Keychain.
+  private(set) var added: [AddedModel] = []
   /// The first launch's welcome has been shown (plan 10).
   var welcomed = false
   /// The transcript box under the island shows while awake. Off unless the owner asks for it (plan 11).
@@ -53,6 +55,21 @@ struct SosiaSettings: Codable, Equatable, Sendable {
 
   nonisolated mutating func setPick(_ pick: ModelPick, for id: ConnectionID) { picks[id] = pick }
 
+  /// Sosia's own connections, then the ones the owner added.
+  nonisolated func connections(after own: [any Connection] = Connections.all) -> [any Connection] {
+    own + added.map { AddedConnection($0) }
+  }
+
+  /// Keeps an added model, in place of the one with its id.
+  nonisolated mutating func keep(_ model: AddedModel) {
+    if let place = added.firstIndex(where: { $0.id == model.id }) { added[place] = model } else { added.append(model) }
+  }
+
+  nonisolated mutating func removeAdded(_ id: ConnectionID) {
+    added.removeAll { $0.id == id }
+    picks[id] = nil
+  }
+
   /// The name and the option together, as the talk loop shares them.
   nonisolated var calling: Calling {
     get { Calling(name: name, byName: byName) }
@@ -69,7 +86,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [Effort.low, .medium, .high]
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, muteShortcut, voice, picks, welcomed, transcript, pace, replies, orbColour,
+    case wakeShortcut, muteShortcut, voice, picks, added, welcomed, transcript, pace, replies, orbColour,
       approvals
     case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep
     /// The connection keeps the key it had when there were two brains.
@@ -108,6 +125,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     } else if let old = try Self.oldPick(decoder) {
       for id in [ConnectionID.claudeCode, .claudeAPI] { setPick(old, for: id) }
     }
+    added =
+      (try? container.decodeIfPresent([Readable<AddedModel>].self, forKey: .added))?.compactMap(\.value)
+      ?? defaults.added
     welcomed = try container.decodeIfPresent(Bool.self, forKey: .welcomed) ?? defaults.welcomed
     transcript = try container.decodeIfPresent(Bool.self, forKey: .transcript) ?? defaults.transcript
     // A pace this build doesn't know (renamed or from a newer build) falls back to Steady rather than losing every
@@ -130,6 +150,12 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
   }
+}
+
+/// One entry of a saved list. One this build can't read is nil, so it doesn't take the others with it.
+private nonisolated struct Readable<Value: Decodable>: Decodable {
+  let value: Value?
+  init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
 }
 
 /// Reads and writes `SosiaSettings` as one JSON value in UserDefaults.

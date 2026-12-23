@@ -97,7 +97,10 @@ final class Talk {
       overlay: overlay, transcript: transcript, replies: replies, calling: calling,
       approvals: ApprovalsSetting(settings.approvals),
       makeTaskBrain: { host, purpose in
-        try await Self.makeBrain(store, catalog, host: host, purpose: purpose)
+        guard purpose == .research else {
+          return (try await Self.makeBrain(store, catalog, host: host, purpose: purpose), nil)
+        }
+        return try await Self.makeResearchBrain(store, catalog, host: host)
       },
       hookAnswers: settings.hookAnswers,
       saveHook: { tool, answer in Task { @MainActor in store.settings.hookAnswers[tool] = answer } },
@@ -325,13 +328,18 @@ final class Talk {
     "The screen \(name) was disconnected, so I've stopped. Plug it back in, or tell me to use the other screens."
   }
 
-  /// The chosen connection, and what it makes a brain from (plan 47).
+  private static func chosen(_ store: SettingsStore) -> any Connection {
+    let settings = store.settings
+    return Connections.with(settings.connection, in: settings.connections())
+  }
+
+  /// The chosen connection, or `lender` in its place, and what it makes a brain from (plan 47).
   static func recipe(
     _ store: SettingsStore, _ catalog: ModelCatalog, purpose: BrainPurpose, tools: [String],
-    in connections: [any Connection] = Connections.all
+    in connections: [any Connection] = Connections.all, lender: (any Connection)? = nil
   ) -> (connection: any Connection, request: BrainRequest) {
     let settings = store.settings
-    let connection = Connections.with(settings.connection, in: connections)
+    let connection = lender ?? Connections.with(settings.connection, in: settings.connections(after: connections))
     let id = connection.id
     let pick = settings.pick(for: connection)
     let request = BrainRequest(
@@ -346,11 +354,38 @@ final class Talk {
   /// session (plan 32).
   nonisolated static func makeBrain(
     _ store: SettingsStore, _ catalog: ModelCatalog, host: any ToolHost, purpose: BrainPurpose = .talk,
-    in connections: [any Connection] = Connections.all
+    in connections: [any Connection] = Connections.all, lender: (any Connection)? = nil
   ) async throws -> any Brain {
     let (connection, request) = await recipe(
-      store, catalog, purpose: purpose, tools: host.tools.map(\.name), in: connections)
+      store, catalog, purpose: purpose, tools: host.tools.map(\.name), in: connections, lender: lender)
     return try await connection.makeBrain(request, host: host)
+  }
+
+  /// A research session's brain. A connection that can't search the web borrows the first ready one that can, and
+  /// its name comes with the brain so the owner hears who reads for them (plan 51).
+  nonisolated static func makeResearchBrain(
+    _ store: SettingsStore, _ catalog: ModelCatalog, host: any ToolHost,
+    in connections: [any Connection] = Connections.all,
+    hasKey: @escaping @Sendable (ConnectionID) -> Bool = { APIKeyStore.store(for: $0).hasKey }
+  ) async throws -> (brain: any Brain, lentBy: String?) {
+    let chosen = await recipe(store, catalog, purpose: .research, tools: [], in: connections).connection
+    guard !chosen.hasWebSearch else {
+      return (try await makeBrain(store, catalog, host: host, purpose: .research, in: connections), nil)
+    }
+    for lender in connections where lender.hasWebSearch {
+      let isReady =
+        switch lender.payment {
+        case .key: hasKey(lender.id)
+        case .plan: if case .ready = await lender.planState() { true } else { false }
+        case .nothing: true
+        }
+      guard isReady else { continue }
+      let brain = try await makeBrain(
+        store, catalog, host: host, purpose: .research, in: connections, lender: lender)
+      return (brain, lender.name)
+    }
+    throw BrainFailure(
+      "\(chosen.name) can't search the web, and no other connection in Sosia's settings that can is ready.")
   }
 
   /// The coding programs' hooks, for Settings (plan 31).
@@ -577,7 +612,7 @@ final class Talk {
       // The same brain carries on at the next wake, unless a setting changed or its connection starts over at every
       // sleep: then a new one gets the recap. In the serial queue, so the next wake's first turn goes to the new
       // brain.
-      if stale || Connections.with(store.settings.connection).startsOverAtSleep {
+      if stale || Self.chosen(store).startsOverAtSleep {
         run {
           await conversation.oweRecap()
           await brain.startOver()

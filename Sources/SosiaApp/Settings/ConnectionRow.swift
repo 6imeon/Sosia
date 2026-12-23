@@ -21,18 +21,26 @@ struct ConnectionRow: Identifiable, Equatable {
   let isReady: Bool
   let need: Need?
   let note: ConnectionNote?
+  /// The owner added it, and may take it out (plan 51).
+  let isAdded: Bool
   /// The note is for before the owner chooses, so it shows as soon as choosing or signing in is possible.
   var showsNote: Bool { note != nil && (isReady || need == .signIn) }
 
-  init(_ connection: any Connection, hasKey: Bool, state: PlanState?) {
+  /// `model` is the one chosen on it, for one whose place depends on that.
+  init(_ connection: any Connection, hasKey: Bool, state: PlanState?, model: String? = nil) {
     id = connection.id
     name = connection.name
     note = connection.note
+    isAdded = connection.added != nil
     let program = connection.program ?? connection.name
+    let place = connection.added?.place(model: model ?? connection.standard.model)
     switch connection.payment {
     case .key:
-      (detail, isReady, need) =
-        hasKey ? ("Key saved in your Keychain", true, nil) : ("Pay for what you use", false, .key)
+      let words = hasKey ? "Key saved in your Keychain" : "Pay for what you use"
+      (detail, isReady, need) = (
+        place.map { "\($0). \(hasKey ? words : "Its key is missing")" } ?? words, hasKey, hasKey ? nil : .key
+      )
+    case .nothing: (detail, isReady, need) = (place ?? "Nothing to set up", true, nil)
     case .plan:
       switch state {
       // Not asked yet: the program is there more often than not, and choosing it does no harm.

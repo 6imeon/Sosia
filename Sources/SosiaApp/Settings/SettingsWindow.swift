@@ -78,7 +78,7 @@ final class SettingsWindow {
       colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
       hookOffers: hookOffers,
       guides: guides, catalog: catalog,
-      loadKeyModels: { [catalog] id, force in
+      loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
       sample: VoiceSample(hush: hush, mayPlay: maySample))
@@ -88,7 +88,7 @@ final class SettingsWindow {
       forName: NSWindow.willCloseNotification, object: window, queue: .main
     ) { [weak model] _ in
       // Safe: the observer was added with `queue: .main`, so this block runs on the main thread.
-      MainActor.assumeIsolated { model?.sample.close() }
+      MainActor.assumeIsolated { model?.close() }
     }
     return window
   }

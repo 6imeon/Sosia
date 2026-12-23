@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import Synchronization
 import Testing
 
@@ -337,13 +336,15 @@ private enum Events {
 
   /// A redirect would take the key and the screen to another address.
   @Test func aRedirectIsNotFollowed() async throws {
-    let server = try RedirectingServer()
+    let server = try LocalServer { _ in
+      "HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    }
     defer { server.stop() }
-    let url = try await server.url()
+    let url = try await server.url("/first")
     let transport = URLSessionTransport(url: url, headers: [:]) { ("authorization", "Bearer \($0)") }
     #expect(try await transport.post(Data("{}".utf8), key: "k").status == 307)
     #expect(try await URLSessionTransport.get(url, headers: [:]).status == 307)
-    #expect(server.requests == 2)
+    #expect(server.requests.count == 2)
   }
 
   // MARK: - Models
@@ -366,41 +367,6 @@ private enum Events {
     let refused = OpenAIConnection { _, _ in (401, Data()) }
     await #expect(throws: ModelListFailure(status: 401)) { try await refused.models(key: "k") }
   }
-}
-
-/// A server on this Mac that sends every request on to another path of its own.
-private final class RedirectingServer: Sendable {
-  private let listener: NWListener
-  private let count = Mutex(0)
-  private let ready = AsyncStream<UInt16>.makeStream()
-
-  var requests: Int { count.withLock { $0 } }
-
-  init() throws {
-    let parameters = NWParameters.tcp
-    parameters.requiredInterfaceType = .loopback
-    listener = try NWListener(using: parameters)
-    listener.stateUpdateHandler = { [listener, ready] state in
-      if case .ready = state, let port = listener.port { ready.continuation.yield(port.rawValue) }
-    }
-    listener.newConnectionHandler = { [weak self] connection in
-      connection.start(queue: .global())
-      connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] _, _, _, _ in
-        self?.count.withLock { $0 += 1 }
-        let reply =
-          "HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
-      }
-    }
-    listener.start(queue: .global())
-  }
-
-  func url() async throws -> URL {
-    for await port in ready.stream { return try #require(URL(string: "http://127.0.0.1:\(port)/first")) }
-    throw URLError(.cannotConnectToHost)
-  }
-
-  func stop() { listener.cancel() }
 }
 
 /// A few small turns with the owner's OpenAI key, which they pay for. Runs only by hand, and never yet:

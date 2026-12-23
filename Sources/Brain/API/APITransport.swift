@@ -58,17 +58,20 @@ struct URLSessionTransport: APITransport {
   let url: URL?
   /// The headers beside the key.
   let headers: [String: String]
-  /// The key's header.
-  let keyHeader: @Sendable (_ key: String) -> (name: String, value: String)
+  /// The key's header. Nil for a server that takes none.
+  let keyHeader: @Sendable (_ key: String) -> (name: String, value: String)?
+  /// How long the server may stay silent, in seconds: longer than `session`'s for a model on this Mac, which may first
+  /// have to load. Nil for the session's.
+  var patience: Double?
 
   func post(_ body: Data, key: String) async throws -> APIResponse {
     guard let url else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.httpBody = body
+    if let patience { request.timeoutInterval = patience }
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    let sent = keyHeader(key)
-    request.setValue(sent.value, forHTTPHeaderField: sent.name)
+    if let sent = keyHeader(key) { request.setValue(sent.value, forHTTPHeaderField: sent.name) }
     let (bytes, response) = try await Self.session.bytes(for: request)
     let http = response as? HTTPURLResponse
     func header(_ name: String) -> String? { http?.value(forHTTPHeaderField: name) }

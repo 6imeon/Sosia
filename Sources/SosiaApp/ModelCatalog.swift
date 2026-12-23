@@ -54,7 +54,9 @@ final class ModelCatalog {
 
   /// Nil keeps everything in memory only, for tests.
   private let defaults: UserDefaults?
-  private let connections: [any Connection]
+  private let own: [any Connection]
+  /// The models the owner added (plan 51), as they are now.
+  private let added: () -> [any Connection]
   private var lists: [ConnectionID: [ModelInfo]]
   private var windows: [ConnectionID: [UsageWindow]]
   /// Why the last fetch of a key's list failed, in the window's words; none once one succeeds.
@@ -67,9 +69,13 @@ final class ModelCatalog {
   @ObservationIgnored private var fetches: [ConnectionID: Fetches] = [:]
   private static let log = Logger(subsystem: "app.sosia", category: "models")
 
-  init(defaults: UserDefaults? = .standard, connections: [any Connection] = Connections.all) {
+  init(
+    defaults: UserDefaults? = .standard, connections: [any Connection] = Connections.all,
+    added: @escaping () -> [any Connection] = { [] }
+  ) {
     self.defaults = defaults
-    self.connections = connections
+    own = connections
+    self.added = added
     let saved = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
     lists = saved?.lists ?? [:]
     windows = saved?.usage ?? [:]
@@ -116,7 +122,7 @@ final class ModelCatalog {
     }
     if let nextCheck, Date() < nextCheck { return }
     checkingPlans = true
-    for connection in connections where connection.payment == .plan {
+    for connection in own where connection.payment == .plan {
       // No answer this time says nothing new.
       if let state = await Task.detached(operation: { await connection.planState() }).value {
         set(state, on: connection.id)
@@ -140,10 +146,12 @@ final class ModelCatalog {
     save()
   }
 
-  /// Fetches a key's list: at most every `refetchAfter`, or a minute after a failure, unless `force`. A failure keeps
-  /// the last list and says why. Does nothing for a plan.
+  /// Fetches a key's list, or that of a server that takes no key: at most every `refetchAfter`, or a minute after a
+  /// failure, unless `force`. A failure keeps the last list and says why. Does nothing for a plan.
   func refresh(_ id: ConnectionID, key: @escaping @Sendable () -> String?, force: Bool = false) async {
-    guard let connection = connections.first(where: { $0.id == id }), connection.payment == .key else { return }
+    guard let connection = (own + added()).first(where: { $0.id == id }),
+      connection.payment != .plan
+    else { return }
     guard fetches[id]?.running != true else {
       if force { fetches[id]?.forcedWaiting = true }
       return
@@ -161,10 +169,12 @@ final class ModelCatalog {
   private func fetch(_ connection: any Connection, key: @escaping @Sendable () -> String?) async {
     let id = connection.id
     let keyNumber = fetches[id]?.keyNumber
+    let takesKey = connection.payment == .key
     // Off the main actor: a Keychain prompt would otherwise hold up the window.
-    guard let key = await Task.detached(operation: { key() }).value, !key.isEmpty else { return }
+    let key = takesKey ? await Task.detached(operation: { key() }).value : nil
+    guard !takesKey || key?.isEmpty == false else { return }
     do {
-      let models = try await connection.models(key: key)
+      let models = try await connection.models(key: key ?? "")
       guard let models, fetches[id]?.keyNumber == keyNumber else { return }
       fetches[id]?.next = Date().addingTimeInterval(Self.refetchAfter)
       problems[id] = nil
@@ -172,12 +182,20 @@ final class ModelCatalog {
       lists[id] = models
       save()
     } catch let failure as ModelListFailure {
-      Self.log.error("a key's model list didn't load: HTTP \(failure.status, privacy: .public)")
-      if fetches[id]?.keyNumber == keyNumber { failed(id, Self.problem(status: failure.status)) }
+      Self.log.error("a model list didn't load: HTTP \(failure.status, privacy: .public)")
+      if fetches[id]?.keyNumber == keyNumber {
+        failed(
+          id,
+          takesKey ? Self.problem(status: failure.status) : "Its models couldn't be listed (error \(failure.status)).")
+      }
     } catch {
-      Self.log.error("a key's model list didn't load: \(String(describing: type(of: error)), privacy: .public)")
+      Self.log.error("a model list didn't load: \(String(describing: type(of: error)), privacy: .public)")
       guard fetches[id]?.keyNumber == keyNumber else { return }
-      failed(id, "Your key's models couldn't be loaded. Sosia will try again.")
+      failed(
+        id,
+        takesKey
+          ? "Your key's models couldn't be loaded. Sosia will try again."
+          : "\(connection.name) didn't answer, so its models can't be listed.")
     }
   }
 

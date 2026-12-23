@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let menuBarOrbPoints: CGFloat = 16
 
   private let settingsStore = SettingsStore()
-  private let modelCatalog = ModelCatalog()
+  private let modelCatalog = ModelCatalog(added: { SettingsStore().settings.connections(after: []) })
   private let session = Session()
   private let overlay = Overlay()
   private var statusItem: NSStatusItem?
@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     overlay.setOrbColour(settingsStore.settings.orbColour)
     buildStatusItem()
     // A key's model list, so the first brain knows the chosen model's efforts (plan 42).
-    let (catalog, id) = (modelCatalog, Connections.with(settingsStore.settings.connection).id)
+    let (catalog, id) = (modelCatalog, settingsStore.settings.connection)
     Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }) }
     overlay.onStop = { [weak self] in self?.stop() }
     // Dozing (plan 37): a click on the orb wakes Sosia; and once no task keeps the island up, it goes.

@@ -1,8 +1,8 @@
-import Brain
 import Foundation
 import Synchronization
 import Testing
 
+@testable import Brain
 @testable import SosiaApp
 
 extension ConnectionID {
@@ -22,6 +22,7 @@ private nonisolated struct PretendConnection: Connection {
   let name = "Pretend, on your plan"
   let maker = "Pretend"
   let payment = Payment.plan
+  var hasWebSearch = false
   var program: String? { "Pretend Program" }
   var programPage: URL? { URL(string: "https://example.com") }
   var signInWay: PlanSignInWay? = .command("pretend login")
@@ -181,6 +182,194 @@ struct ConnectionTests {
     #expect(Talk.recipe(store, catalog, purpose: .talk, tools: [], in: connections).request.effort == .low)
   }
 
+  // MARK: - Models the owner adds (plan 51)
+
+  private struct Bench {
+    let store: SettingsStore
+    let catalog: ModelCatalog
+    let model: SettingsModel
+  }
+
+  /// Settings with a pretend list and check, and keys under names of their own.
+  private func bench(_ outcome: ModelCheck.Outcome = .works(.inResult), store: SettingsStore? = nil) -> Bench {
+    let store = store ?? self.store()
+    let catalog = ModelCatalog(defaults: nil, added: { store.settings.connections(after: []) })
+    let prefix = UUID().uuidString
+    let model = SettingsModel(
+      store: store, keys: { APIKeyStore(service: "app.sosia.tests.\(prefix).\($0.rawValue)") },
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, catalog: catalog,
+      checkModel: { _, _ in outcome },
+      listModels: { _, _ in [ModelInfo(value: "one", label: "One"), ModelInfo(value: "two", label: "Two")] })
+    return Bench(store: store, catalog: catalog, model: model)
+  }
+
+  @Test func aModelIsAddedChosenKeptAndRemovedWithItsKey() async throws {
+    let bench = bench()
+    let model = bench.model
+    model.openAddForm()
+    let form = try #require(model.addForm)
+    form.choice = "Mistral"
+    #expect(!form.canCheck)
+    form.key = " a-key "
+    form.model = "one"
+    #expect(form.canCheck)
+    #expect(form.destination?.contains("api.mistral.ai") == true)
+    form.checkAndAdd()
+    while form.isChecking { await Task.yield() }
+    #expect(form.problem == nil)
+    #expect(model.addForm == nil)
+    let id = model.connection
+    #expect(model.rows.last?.name == "Mistral" && model.rows.last?.id == id && model.rows.last?.isReady == true)
+    #expect(model.model == "one" && model.efforts.isEmpty && !model.isUnchecked)
+    // It is saved, and the brain comes from it.
+    #expect(bench.store.settings.added.map(\.pictures) == [.inResult])
+    #expect(Talk.recipe(bench.store, bench.catalog, purpose: .talk, tools: []).connection.id == id)
+    // The key is in the Keychain alone.
+    let settings = String(decoding: try JSONEncoder().encode(bench.store.settings), as: UTF8.self)
+    #expect(!settings.contains("a-key"))
+    #expect(model.hasKey)
+
+    model.removeAdded(id)
+    #expect(model.rows.count == Connections.all.count)
+    #expect(model.connection == .claudeCode && bench.store.settings.added.isEmpty)
+    #expect(bench.store.settings.connection == .claudeCode)
+    #expect(!model.hasKey)
+  }
+
+  @Test func aModelThatFailsItsCheckIsNotAdded() async throws {
+    let model = bench(.noPictures).model
+    model.openAddForm()
+    let form = try #require(model.addForm)
+    form.choice = "LM Studio"
+    form.model = "one"
+    form.checkAndAdd()
+    while form.isChecking { await Task.yield() }
+    #expect(form.problem?.contains("can't see your screen") == true)
+    #expect(model.rows.count == Connections.all.count)
+  }
+
+  @Test func anotherModelOnAnAddedRowIsCheckedAgain() async throws {
+    let bench = bench()
+    let model = bench.model
+    for _ in 0..<2 {
+      model.openAddForm()
+      let form = try #require(model.addForm)
+      form.choice = "Ollama"
+      form.model = "one"
+      form.checkAndAdd()
+      while form.isChecking { await Task.yield() }
+    }
+    #expect(model.rows.suffix(2).map(\.name) == ["Ollama", "Ollama 2"])
+    #expect(model.rows.last?.detail == "On this Mac, at localhost:11434")
+    model.modelTyped = "tw"
+    #expect(model.model == "one" && model.modelMatches.map(\.value) == ["two"])
+    model.modelTyped = " two "
+    model.useTypedModel()
+    #expect(model.model == "two" && model.isUnchecked)
+    model.recheck()
+    while model.rechecking != nil { await Task.yield() }
+    #expect(!model.isUnchecked)
+    #expect(bench.store.settings.added.map(\.model) == ["one", "two"])
+  }
+
+  @Test func closingTheFormAddsNothing() async throws {
+    let store = store()
+    let gate = AsyncStream<Void>.makeStream()
+    let asked = Mutex(false)
+    let model = SettingsModel(
+      store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      checkModel: { _, _ in
+        asked.withLock { $0 = true }
+        for await _ in gate.stream { break }
+        return .works(.after)
+      }, listModels: { _, _ in [] })
+    model.openAddForm()
+    let form = try #require(model.addForm)
+    form.choice = "Ollama"
+    form.model = "one"
+    form.checkAndAdd()
+    while !asked.withLock({ $0 }) { await Task.yield() }
+    model.closeAddForm()
+    gate.continuation.yield()
+    for _ in 0..<50 { await Task.yield() }
+    #expect(store.settings.added.isEmpty)
+  }
+
+  /// A choice made while a model is checked stands.
+  @Test func aModelAddedLateDoesntTakeOver() async throws {
+    let store = store()
+    let gate = AsyncStream<Void>.makeStream()
+    let model = SettingsModel(
+      store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      checkModel: { _, _ in
+        for await _ in gate.stream { break }
+        return .works(.after)
+      }, listModels: { _, _ in [] })
+    model.openAddForm()
+    let form = try #require(model.addForm)
+    form.choice = "Ollama"
+    form.model = "one"
+    form.checkAndAdd()
+    model.connection = .codex
+    gate.continuation.yield()
+    while store.settings.added.isEmpty { await Task.yield() }
+    #expect(model.connection == .codex && model.addForm == nil)
+  }
+
+  @Test func aFailedCheckStaysOnTheRow() async throws {
+    let store = store()
+    let added = AddedModel(name: "L", address: try AddedModel.address("localhost:1/v1"), takesKey: false, model: "a")
+    store.settings.keep(added)
+    store.settings.connection = added.id
+    let model = bench(.noTools, store: store).model
+    model.model = "b"
+    #expect(model.isUnchecked && model.checkProblem == nil)
+    model.recheck()
+    while model.rechecking != nil { await Task.yield() }
+    #expect(model.isUnchecked && model.checkProblem?.contains("can't work your Mac") == true)
+    model.model = "c"
+    #expect(model.checkProblem == nil)
+  }
+
+  /// A model saved by another build doesn't take the others with it.
+  @Test func anUnreadableModelDoesntLoseTheOthers() throws {
+    let json =
+      #"{"added":[{"id":"added-1"},{"id":"added-2","name":"N","address":"https://example.com/v1","takesKey":true,"model":"m","pictures":"new"}]}"#
+    let settings = try JSONDecoder().decode(SosiaSettings.self, from: Data(json.utf8))
+    #expect(settings.added.map(\.name) == ["N"] && settings.added.first?.pictures == .after)
+  }
+
+  @Test func aModelIsFoundByAnyOfItsWords() {
+    let models = [ModelInfo(value: "a/big-1", label: "Big One"), ModelInfo(value: "b/small", label: "Small")]
+    #expect(ModelSearch.matches("one big", in: models).map(\.value) == ["a/big-1"])
+    #expect(ModelSearch.matches("", in: models).count == 2)
+    #expect(ModelSearch.matches("b/small", in: models).isEmpty)
+  }
+
+  /// A connection that can't search the web borrows one that can, and says which; with none, it says so.
+  @Test func researchBorrowsAConnectionThatCanSearch() async throws {
+    var lender = PretendConnection()
+    lender.hasWebSearch = true
+    let store = store()
+    let added = AddedModel(
+      name: "Local", address: try AddedModel.address("localhost:1/v1"), takesKey: false, model: "m")
+    store.settings.keep(added)
+    store.settings.connection = added.id
+    let catalog = ModelCatalog(defaults: nil)
+    let lent = try await Talk.makeResearchBrain(store, catalog, host: NoTools(), in: [lender], hasKey: { _ in false })
+    #expect(lent.lentBy == "Pretend, on your plan" && lent.brain is FakeBrain)
+    lender.state = .signedOut
+    await #expect(throws: BrainFailure.self) {
+      try await Talk.makeResearchBrain(store, catalog, host: NoTools(), in: [lender], hasKey: { _ in false })
+    }
+    // One that can search uses its own.
+    store.settings.connection = .pretend
+    let own = try await Talk.makeResearchBrain(store, catalog, host: NoTools(), in: [lender], hasKey: { _ in false })
+    #expect(own.lentBy == nil)
+  }
+
   @Test func usageIsNamedByItsLengthAndSaysWhenItResets() {
     let now = Date(timeIntervalSince1970: 1_900_000_000)  // Sunday 17 March 2030, 17:46 UTC
     let utc = TimeZone.gmt
@@ -201,7 +390,8 @@ struct ConnectionTests {
     let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources")
     let own = [
-      "/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/Brain/OpenAI/", "/SosiaApp/Coding/", "/sosia-chat/",
+      "/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/Brain/OpenAI/", "/Brain/Added/",
+      "/SosiaApp/Coding/", "/sosia-chat/",
     ]
     let exceptions = ["Connection.swift", "Settings.swift", "ModelCatalog.swift"]
     let codingApps = [

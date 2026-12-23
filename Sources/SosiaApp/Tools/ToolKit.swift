@@ -37,7 +37,8 @@ struct ToolKit {
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets, and `calling` the name and call by name the `call` tool sets (plan 35).
   /// `makeTaskBrain` makes a background task's brain for its own host, with the bundled prompt it names: `task`
-  /// (plan 30), or `research` for a research session (plan 32).
+  /// (plan 30), or `research` for a research session (plan 32). `lentBy` names the connection used in place of one
+  /// that can't search the web (plan 51).
   /// `hookAnswers` are the owner's saved answers about each coding program's hook, and `saveHook` keeps a new one
   /// (plan 31).
   /// `tasksLeft` is told when a background task's session leaves, and whether it ended by itself (plan 37).
@@ -46,9 +47,12 @@ struct ToolKit {
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(),
-    makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> any Brain = { _, _ in
-      throw BrainFailure("Background tasks aren't set up.")
-    },
+    makeTaskBrain:
+      @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> (brain: any Brain, lentBy: String?) =
+      {
+        _, _ in
+        throw BrainFailure("Background tasks aren't set up.")
+      },
     hookAnswers: [CodingTool: HookOffer.Answer] = [:],
     saveHook: @escaping @Sendable (CodingTool, HookOffer.Answer) -> Void = { _, _ in },
     tasksLeft: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in },
@@ -176,14 +180,15 @@ struct ToolKit {
         let role = SosiaToolHost.TaskRole(
           job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record, research: research)
         let host = makeTaskHost(role, taskStop)
-        let brain = try await makeTaskBrain(host, .research)
+        let (brain, lentBy) = try await makeTaskBrain(host, .research)
+        researcher.setLender(lentBy)
         return JobSession(
           spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
           ended: ended)
       }
       let role = SosiaToolHost.TaskRole(job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record)
       let host = makeTaskHost(role, taskStop)
-      let brain = try await makeTaskBrain(host, .task)
+      let brain = try await makeTaskBrain(host, .task).brain
       let session = JobSession(
         spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
         foreground: foreground, ended: ended)

@@ -41,6 +41,6 @@ struct APIKeyStoreTests {
     let store = APIKeyStore.store(for: .claudeAPI)
     #expect(store.service == "app.sosia.claude-api")
     #expect(store.account == "default")
-    #expect(store.label == "Sosia: Claude, with an API key")
+    #expect(store.labelled("Claude, with an API key").label == "Sosia: Claude, with an API key")
   }
 }

@@ -12,6 +12,7 @@ public struct ClaudeCodeConnection: Connection {
   public let name = "Claude, on your plan"
   public let maker = ClaudeCli.maker
   public let payment = Payment.plan
+  public let hasWebSearch = true
   public var program: String? { "Claude Code" }
   public var programPage: URL? { URL(string: "https://claude.com/claude-code") }
   public var signInWay: PlanSignInWay? { .command("claude auth login") }

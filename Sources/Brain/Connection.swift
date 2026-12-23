@@ -16,6 +16,8 @@ public enum Payment: Sendable, Equatable {
   case plan
   /// An API key, kept in the Keychain.
   case key
+  /// No key and no plan: a model on this Mac, or a server that asks for none (plan 51).
+  case nothing
 }
 
 /// What a plan's own program says about itself.
@@ -153,6 +155,10 @@ public protocol Connection: Sendable {
   /// It has a fast mode. `fastRefused` says when a model turned out not to take it.
   var hasFastMode: Bool { get }
   func fastRefused(_ model: String) -> Bool
+  /// It can search the web in a research session. For one that can't, another that can is used (plan 51).
+  var hasWebSearch: Bool { get }
+  /// What the owner added it with, so they can check it again or take it out (plan 51). Nil for one Sosia comes with.
+  var added: AddedModel? { get }
   /// Its history isn't trimmed, so each sleep starts it over and the next wake brings the recap (plan 36).
   var startsOverAtSleep: Bool { get }
 
@@ -175,13 +181,15 @@ extension Connection {
   public var note: ConnectionNote? { nil }
   public var hasFastMode: Bool { false }
   public func fastRefused(_ model: String) -> Bool { false }
+  public var hasWebSearch: Bool { false }
+  public var added: AddedModel? { nil }
   public var startsOverAtSleep: Bool { false }
   public func planState() async -> PlanState? { .ready(plan: nil) }
   public func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool { false }
   public func models(key: String) async throws -> [ModelInfo]? { nil }
 }
 
-/// The connections Sosia has, in the order Settings shows them.
+/// The connections Sosia comes with, in the order Settings shows them. The owner's own come after them (plan 51).
 public enum Connections {
   public static let all: [any Connection] = [
     ClaudeCodeConnection(), CodexConnection(), ClaudeAPIConnection(), OpenAIConnection(),

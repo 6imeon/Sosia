@@ -14,6 +14,7 @@ public struct OpenAIConnection: Connection {
   public let name = "OpenAI, with an API key"
   public let maker = Responses.maker
   public let payment = Payment.key
+  public let hasWebSearch = true
   public var standard: ModelPick { ModelPick(model: "gpt-6.2-sol") }
   public let hasFastMode = true
   public func fastRefused(_ model: String) -> Bool { Responses.start(for: model).refusedTier == Responses.fastTier }

@@ -10,6 +10,7 @@ nonisolated final class Researcher: Sendable {
   private let runner = Mutex<JobRunner?>(nil)
   /// The research session running now, if any: set when its card is made, cleared when it ends or doesn't start.
   private let active = Mutex<Int?>(nil)
+  private let lender = Mutex<String?>(nil)
 
   enum Failure: Error, Equatable {
     case unavailable
@@ -33,6 +34,11 @@ nonisolated final class Researcher: Sendable {
     self.guides = guides
     self.desk = desk
   }
+
+  /// The connection the running session borrowed, as the owner's own can't search the web (plan 51). One session runs
+  /// at a time.
+  var lentBy: String? { lender.withLock { $0 } }
+  func setLender(_ name: String?) { lender.withLock { $0 = name } }
 
   func attach(_ runner: JobRunner) {
     self.runner.withLock { $0 = runner }
@@ -71,6 +77,12 @@ nonisolated final class Researcher: Sendable {
       }
       throw .couldntStart(error.words)
     }
+    if let lentBy {
+      // On its card, so the owner sees it whoever asked.
+      _ = try? desk.change { board throws(JobBoard.Failure) in
+        try board.update(job.name, step: "Reading the web with \(lentBy)")
+      }
+    }
     return job
   }
 
@@ -78,6 +90,7 @@ nonisolated final class Researcher: Sendable {
   /// guide, if this session saved one, or that there is none.
   func researched(_ spec: JobSpec, saved: Bool) -> String {
     active.withLock { if $0 == spec.id { $0 = nil } }
+    setLender(nil)
     guard let ask = spec.research else { return "" }
     return GuideWords.researched(app: spec.app, guide: guides.read(ask.key), saved: saved)
   }

@@ -2167,6 +2167,7 @@ nonisolated final class SosiaToolHost: ToolHost {
           : "You get the guide in a message when it ends; until then report waiting_on_app and end your turn."
         return .text(
           "ok: research \(job.name) started about \(name): it reads the web on its own, in a session of its own. "
+            + (researcher.lentBy.map { "It uses \($0), as the owner's model can't search the web: tell them. " } ?? "")
             + after)
       } catch {
         throw Failure(error.words)

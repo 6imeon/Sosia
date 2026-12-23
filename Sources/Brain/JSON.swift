@@ -73,6 +73,9 @@ public enum JSONValue: Sendable, Equatable, Codable, ExpressibleByStringLiteral,
     return nil
   }
 
+  /// Nil for a number that isn't whole, or is too large to hold.
+  public var whole: Int? { number.flatMap { Int(exactly: $0) } }
+
   public var array: [JSONValue]? {
     if case .array(let value) = self { return value }
     return nil

@@ -139,7 +139,18 @@ public enum SosiaApp {
       if arguments.contains("--hooks") { for hook in hooks { _ = try? hook.add() } }
       let model = SettingsModel(
         store: store, keys: { APIKeyStore(service: "\(suite).\($0.rawValue)") }, loginItem: NoLoginItem(),
-        hookOffers: { hooks }, guides: guides, catalog: catalog)
+        hookOffers: { hooks }, guides: guides, catalog: catalog, checkModel: { _, _ in .works(.after) },
+        listModels: { _, _ in (1...40).map { ModelInfo(value: "maker/sample-\($0)", label: "Sample \($0)") } })
+      // `--add Mistral` opens the form there, and `--added Mistral` adds a made-up model from it.
+      for flag in ["--add", "--added"] {
+        guard let choice = SosiaApp.value(after: flag, in: arguments) else { continue }
+        model.openAddForm()
+        model.addForm?.choice = choice
+        model.addForm?.loadList()
+        guard flag == "--added" else { continue }
+        model.addForm?.model = "maker/sample-1"
+        model.addForm?.checkAndAdd()
+      }
       if let colour = SosiaApp.value(after: "--colour", in: arguments).flatMap(OrbColour.init) {
         model.orbColour = colour
       }

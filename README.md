@@ -51,7 +51,7 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   kinds through; money, installs and anything the screen suggested always ask.
 - **Stops at once.** Press Esc twice, or use the Stop control. Moving your own mouse or typing pauses it.
 - **Keeps speech on the Mac.** Speech recognition and the voice both run on the Mac. Only the text of the
-  conversation goes to Claude.
+  conversation goes to the model you choose, with pictures of the screen when it looks.
 
 ## How it works
 
@@ -89,7 +89,7 @@ Each module is its own SwiftPM target, so each can be built and tested alone. De
 
 1. **Listening.** Silero VAD finds speech. Smart Turn v3.2 decides when you've finished. Parakeet TDT 0.6B v3
    turns the audio into text. All three run locally on ONNX Runtime.
-2. **Thinking.** The text goes to Claude, which can call Sosia's tools: `ui_snapshot`, `ui_act`, `open`,
+2. **Thinking.** The text goes to the model you chose, which can call Sosia's tools: `ui_snapshot`, `ui_act`, `open`,
    `point`, `highlight`, `note`, `draw`, `ask_confirm`, `screenshot`, `click`, `type`, `key`, `scroll`, `task`,
    `research` and others.
 3. **Speaking.** Words are spoken as they stream in, a clause at a time. The voice is
@@ -101,7 +101,7 @@ talking. That saves most of a second.
 
 ### Ways to reach a model
 
-Each way is one *connection*, listed in Settings → Model. Four are built: Claude or ChatGPT on your plan,
+Each way is one *connection*, listed in Settings → Model. Four are built in: Claude or ChatGPT on your plan,
 and Claude or OpenAI with an API key. Adding another means writing one type and adding it to `Connections.all` (see
 `Sources/Brain/Connection.swift`).
 
@@ -109,6 +109,11 @@ ChatGPT works as Path A does, through the unmodified `codex` program that comes 
 conversation is isolated, so Sosia's tools are the only ones it has. Settings can sign in for you.
 
 OpenAI with an API key uses Sosia's own tools over the Responses API. **It hasn't been tried with a real key yet.**
+
+**Add another model** in Settings takes any other: OpenRouter, xAI, Mistral, DeepSeek, Gemini, Ollama, LM Studio, or the
+address of any server that speaks Chat Completions. Sosia says where your words and screen will go, then checks that the
+model can call a tool and see a made-up picture before adding it. **No provider has been tried with a real key yet.**
+A model that can't search the web borrows another ready connection for research, and says which.
 
 Both Claude connections sit behind the same `Brain` protocol, so the rest of the app doesn't care which one runs.
 

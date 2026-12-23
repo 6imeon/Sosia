@@ -12,6 +12,7 @@ public struct CodexConnection: Connection {
   public let name = "ChatGPT, on your plan"
   public let maker = CodexCli.maker
   public let payment = Payment.plan
+  public let hasWebSearch = true
   public var program: String? { "Codex" }
   public var programPage: URL? { URL(string: "https://chatgpt.com/download") }
   public var signInWay: PlanSignInWay? { .browser }

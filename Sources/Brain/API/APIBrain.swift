@@ -283,8 +283,8 @@ actor APIBrain<Format: APIFormat>: Brain {
           log.error("the stream ended early")
           verdict = .retry(spoken.lost)
         } else {
-          let error = await Self.error(reply.lines)
-          log.error("HTTP \(reply.status) \(error?.code ?? error?.type ?? "unknown", privacy: .public)")
+          let error = await Self.body(reply.lines).flatMap(format.error(in:))
+          log.error("HTTP \(reply.status) \(error?.nameForLog ?? "unknown", privacy: .public)")
           retryAfter = reply.retryAfter
           let given = format.verdict(status: reply.status, error, fit: sentFit, answered: answered)
           // The API can say that trying again won't help.
@@ -295,7 +295,7 @@ actor APIBrain<Format: APIFormat>: Brain {
           }
         }
       } catch let error as APIErrorType {
-        log.error("stream error \(error.code ?? error.type, privacy: .public)")
+        log.error("stream error \(error.nameForLog, privacy: .public)")
         verdict = format.verdict(inReply: error)
       } catch {
         if !isCurrent(sequence) { return .failed(APINotes.interrupted) }
@@ -341,8 +341,8 @@ actor APIBrain<Format: APIFormat>: Brain {
   /// The longest `retry-after` Sosia waits for in a turn.
   private var longestWait: Duration { .seconds(20) }
 
-  /// An error body's type, code and field. The message is never read: it can quote the request.
-  private static func error(_ lines: AsyncThrowingStream<String, any Error>) async -> APIErrorType? {
+  /// A failed reply's body.
+  private static func body(_ lines: AsyncThrowingStream<String, any Error>) async -> JSONValue? {
     var text = ""
     do {
       for try await line in lines {
@@ -352,9 +352,7 @@ actor APIBrain<Format: APIFormat>: Brain {
     } catch {
       return nil
     }
-    guard let error = JSONValue.parse(text)?["error"] else { return nil }
-    return APIErrorType(
-      type: error["type"]?.string ?? "unknown_error", code: error["code"]?.string, param: error["param"]?.string)
+    return JSONValue.parse(text)
   }
 
   // MARK: - Tools

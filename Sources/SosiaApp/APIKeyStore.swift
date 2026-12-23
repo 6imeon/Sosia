@@ -10,9 +10,14 @@ import os
 /// certificate can't carry (plan 09). The login keychain ignores "when unlocked, this device only": it is locked
 /// while the Mac is, and it isn't synced, but a backup carries it.
 nonisolated struct APIKeyStore: Sendable {
-  /// The key of one connection: each has an entry of its own.
+  /// The key of one connection: each has an entry of its own. The label is only written by a save, and `labelled`
+  /// gives the name of one the owner added, which isn't known here.
   static func store(for id: ConnectionID) -> APIKeyStore {
-    APIKeyStore(service: "app.sosia.\(id.rawValue)", label: "Sosia: \(Connections.with(id).name)")
+    APIKeyStore(service: "app.sosia.\(id.rawValue)", label: "Sosia: API key")
+  }
+
+  func labelled(_ name: String) -> APIKeyStore {
+    APIKeyStore(service: service, account: account, label: "Sosia: \(name)")
   }
 
   let service: String

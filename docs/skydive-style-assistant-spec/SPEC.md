@@ -291,6 +291,15 @@ to it over stdin and stdout.
 search in a research session. It shares one turn loop with path B (`APIBrain`); each maker adds only its format. Not yet
 tried with a real key.
 
+**Models the owner adds (plan 51)** follow: a provider or an address, a key if it needs one, and a model.
+
+- They all speak Chat Completions, over the same turn loop. Fields Sosia doesn't know go back unchanged, unless the
+  server refuses them.
+- The address is `https`, or plain `http` on this Mac only. Settings says where words and pictures will go.
+- A model is added only once it has called a tool and named three colours in a made-up picture.
+- The address and model are saved with the settings, the key only in the Keychain. Removing a row removes both.
+- Without web search of its own, a research session uses the first ready connection that has it, and Sosia says which.
+
 Claude has no audio or realtime API, so speech is handled locally, on every connection: local recogniser → model →
 local voice. That is exactly the stack we already have tuned. **Speech stays on the Mac.**
 
@@ -659,7 +668,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   first time `media` is used). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
 - **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
-  use: Anthropic for Claude, OpenAI for ChatGPT and its API. Settings says so where that maker may learn from them. Audio never leaves the Mac. Nothing is stored locally beyond the
+  use: Anthropic for Claude, OpenAI for ChatGPT and its API. For a model
+  the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing

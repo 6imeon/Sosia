@@ -419,12 +419,12 @@ struct SettingsTests {
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
     changed: @escaping () -> Void = {},
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
-    loadKeyModels: @escaping (ConnectionID, Bool) -> Void = { _, _ in }
+    loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }
   ) -> SettingsModel {
     SettingsModel(
       store: SettingsStore(defaults: defaults), keys: { _ in keys }, loginItem: loginItem,
       checkPermission: checkPermission,
-      shortcut: shortcut, muteFailed: muteFailed, changed: changed, catalog: catalog, loadKeyModels: loadKeyModels)
+      shortcut: shortcut, muteFailed: muteFailed, changed: changed, catalog: catalog, loadList: loadList)
   }
 
   /// Claude Code's list as the CLI gives it, cut short (research model-list.md §1).
@@ -535,7 +535,7 @@ struct SettingsTests {
     let defaults = freshDefaults()
     let keys = APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)")
     var loads: [Bool] = []
-    let model = settingsModel(defaults, keys: keys, catalog: planCatalog(), loadKeyModels: { loads.append($1) })
+    let model = settingsModel(defaults, keys: keys, catalog: planCatalog(), loadList: { loads.append($1) })
     model.connection = .claudeAPI
     // No key yet: nothing to fetch with.
     #expect(loads.isEmpty)

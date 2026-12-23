@@ -223,7 +223,7 @@ the connection.
 ### 6.5 Models and errors
 
 - `GET /v1/models` gives names only: nothing on tools, pictures or effort. So Sosia judges a
-  model by its name (plan 49). A field to type any other comes with plan 51.
+  model by its name (plan 49). Any other can be added by its address (plan 51).
 - 401: ask for the key. 429 with a spend or credit code: say so and don't retry. Other 429s, 500 and 503: retry,
   obeying `x-should-retry`, `retry-after-ms`, then `Retry-After`. Never repeat a request whose reply has begun.
 
@@ -246,9 +246,42 @@ app on 2026-12-23: both hooks ran, once approved under Settings → Hooks** (pla
   (<https://github.com/openai/codex/issues/28833>). So it means "look", never "it is waiting".
 - `~/.codex` also holds the login. Sosia touches `hooks.json` and nothing else there.
 
+### 7.1 Telling a task's conversation from the owner's
+
+Researched on 2026-12-23, against Codex 0.180.0-alpha.5's source and the program itself with a made-up home. No model was
+reached and the owner's `~/.codex` wasn't opened.
+
+**There is a way: match the message Sosia typed.** Codex has a third event, `UserPromptSubmit`, which gives the prompt and
+the `session_id` as the message is sent. `PermissionRequest` and `Stop` carry the same `session_id`.
+
+1. Before a task types into Codex, Sosia leaves a salted hash of the text in a file only the owner can read.
+2. The hook's script compares each prompt with it. On a match it passes on the event and the `session_id`.
+3. From then on that task hears only that conversation.
+
+| Case | Result |
+|---|---|
+| A new conversation, or an old one the task writes in | Matched at the task's first message |
+| A task that only watches | Not matched: as now, it is told to look |
+| Two tasks | A hash each. The same text from both matches neither |
+| The owner sends the same few words | Could match wrongly, so very short text isn't used |
+| The owner edits the text first, or the hook isn't trusted | Not matched: as now |
+| Codex's own sub-agents | They share the conversation's `session_id` |
+
+- Codex hands every prompt to the script. One that doesn't match goes no further.
+- The script prints nothing: its output would reach the model.
+- Only the new hook needs Trust. Conversations open while `hooks.json` changes may stop running hooks
+  (<https://github.com/openai/codex/issues/21160>), so the app is best restarted.
+- `Stop` doesn't fire when a turn ends in an error, so a task still watches the screen.
+- **Not confirmed:** that the ChatGPT app runs this event, and what it adds around a plain message.
+
+Looked at and left: the title (late, can change, not unique), the time it started (Codex's own hidden conversations fire
+hooks too, <https://github.com/openai/codex/issues/33229>), the folder (shared by a project's conversations), and "Copy
+deeplink" (exact, but takes over the clipboard).
+
 ## 8. Any other model
 
-**Most providers now speak OpenAI's Responses format.** So the client for §6, given a different address, reaches them.
+**Most providers speak OpenAI's Responses format, and all of them its older Chat Completions.** Plan 51 uses the older one
+for every added model, so there is one format to keep right.
 
 | Provider | Address | Responses | Says what a model can do |
 |---|---|---|---|
@@ -263,6 +296,16 @@ app on 2026-12-23: both hooks ran, once approved under Settings → Hooks** (pla
 The older format differs where it matters to Sosia: many servers take only text in a tool's result, so the picture must
 follow in a user message; and Gemini wants an unknown field on each tool call sent back unchanged. So unknown fields are
 always kept.
+
+Asked on 2026-12-23, with no key or a made-up one:
+
+| Provider | A wrong key gets |
+|---|---|
+| xAI | 400, with the error as plain words. It answers at `api.x.ai` too |
+| Gemini | 400; its chat errors come in a list |
+| Mistral | 401, with `detail` |
+| DeepSeek | 401, in OpenAI's shape |
+| OpenRouter | Its list needs no key: 488 models, 334 of them with pictures and tools |
 
 A model must be able to call tools and see pictures to be Sosia's. Models on the Mac keep everything at home, but their
 speed and aim are unknown until tried.

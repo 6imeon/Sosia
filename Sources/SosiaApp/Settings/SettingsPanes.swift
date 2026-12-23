@@ -259,6 +259,11 @@ private struct ModelPane: View {
       ForEach(model.rows) { row in
         ConnectionCard(model: model, row: row, look: look)
       }
+      if let form = model.addForm {
+        AddModelCard(form: form, look: look) { model.closeAddForm() }
+      } else {
+        Button("Add another model") { model.openAddForm() }.padding(.vertical, 2)
+      }
       SettingsNote("Changes apply from the next wake.", look)
     }
     if !model.hookRows.isEmpty {
@@ -293,6 +298,7 @@ private struct ConnectionCard: View {
       head(chosen: chosen)
       if model.addingKey == row.id { keyField }
       if chosen, row.isReady { details }
+      if row.isAdded, chosen || !row.isReady { removal }
       if row.showsNote, let note = row.note {
         line {
           SettingsRow(note.title, look, detail: note.text) { PageButton(note.button, page: note.page) }
@@ -361,8 +367,12 @@ private struct ConnectionCard: View {
 
   @ViewBuilder private var details: some View {
     line {
-      SettingsRow("Model", look, detail: model.modelsNote) {
-        SettingsPicker("Model", selection: $model.model, choices: model.models.map { ($0.id, $0.label) })
+      if row.isAdded {
+        AddedModelRow(model: model, look: look)
+      } else {
+        SettingsRow("Model", look, detail: model.modelsNote) {
+          SettingsPicker("Model", selection: $model.model, choices: model.models.map { ($0.id, $0.label) })
+        }
       }
     }
     line {
@@ -388,8 +398,22 @@ private struct ConnectionCard: View {
     if model.chosen.payment == .key {
       line {
         SettingsRow("API key", look, detail: "Saved in your Keychain") {
-          Button("Remove", role: .destructive) { model.removeKey() }
+          if !row.isAdded {
+            Button("Remove", role: .destructive) { model.removeKey() }
+          } else if model.addingKey == row.id {
+            Button("Cancel") { model.typeKey(for: nil) }
+          } else {
+            Button("Replace") { model.typeKey(for: row.id) }
+          }
         }
+      }
+    }
+  }
+
+  private var removal: some View {
+    line {
+      SettingsRow("Remove", look, detail: "Takes \(row.name) out of Sosia, and its key if it has one") {
+        Button("Remove", role: .destructive) { model.removeAdded(row.id) }.accessibilityLabel("Remove \(row.name)")
       }
     }
   }
