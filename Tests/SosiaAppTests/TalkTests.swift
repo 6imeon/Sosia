@@ -175,7 +175,11 @@ final class Rig {
 
   var dropped: [Int] { updates.compactMap { if case .dropLine(let id) = $0 { id } else { nil } } }
 
-  /// What the island was asked to show, in order; nil clears it.
+  /// The reply's messages on screen (plan 56), each as it was at every change; nil is one taken away.
+  var replies: [ShownReply?] { updates.compactMap { if case .reply(let reply) = $0 { .some(reply) } else { nil } } }
+  /// The words of the reply on screen now.
+  var reply: String? { replies.last??.text }
+  /// The notices the island was asked to show, in order; nil clears it.
   var notices: [String?] { updates.compactMap { if case .notice(let text) = $0 { .some(text) } else { nil } } }
 
   /// Waits until `condition` holds, or fails after 5 s.
@@ -1099,7 +1103,7 @@ struct OnScreenReplyTests {
     await rig.conversation.wake()
     rig.say("What time is it")
     await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
-    #expect(rig.notices.last == "It's noon.")
+    #expect(rig.reply == "It's noon.")
     #expect(rig.lineTexts.last == "It's noon.")
     #expect(rig.brain.inputs.first?.note == TalkWords.screenNote)
     try? await Task.sleep(for: .milliseconds(50))
@@ -1132,24 +1136,24 @@ struct OnScreenReplyTests {
     }
     await rig.conversation.wake()
     rig.say("Hello")
-    await rig.until("the failure") { rig.notices.last == "I can't reach Claude." }
+    await rig.until("the failure") { rig.reply == "I can't reach Claude." }
     #expect(rig.voice.all.isEmpty)
     await rig.close()
   }
 
-  @Test func theCaptionStaysForItsReadingTimeThenGoes() async {
+  @Test func theReplyStaysForItsReadingTimeThenGoes() async {
     var timing = Conversation.Timing()
     timing.readingTime = { _ in .milliseconds(600) }
     let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Noon."))
     await rig.conversation.wake()
     rig.say("What time is it")
     await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
-    #expect(rig.notices.last == "Noon.")
-    await rig.until("the caption to go") { rig.notices.last == .some(nil) }
+    #expect(rig.reply == "Noon.")
+    await rig.until("the reply to go") { rig.replies.last == .some(nil) }
     await rig.close()
   }
 
-  /// A question waits in the card for the answer: it isn't timed out (plan 22).
+  /// A question waits on screen for the answer: it isn't timed out (plan 22).
   @Test func aQuestionStaysUntilTheUserSpeaks() async {
     var timing = Conversation.Timing()
     timing.readingTime = { _ in .milliseconds(50) }
@@ -1158,7 +1162,7 @@ struct OnScreenReplyTests {
     rig.say("Is the game over")
     await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
     try? await Task.sleep(for: .milliseconds(250))
-    #expect(rig.notices.last == "Start a new one?")
+    #expect(rig.reply == "Start a new one?")
     await rig.close()
   }
 
@@ -1168,40 +1172,155 @@ struct OnScreenReplyTests {
     await rig.conversation.wake()
     rig.say("Is the game over")
     await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
-    await rig.until("the question") { rig.notices.last == "Start a new one?" }
+    await rig.until("the question") { rig.reply == "Start a new one?" }
     rig.listen.yield(.speechStarted(atMs: 0))
     rig.listen.yield(.words(atMs: 0, text: "um", ms: 1))
     rig.listen.yield(.speechIgnored(atMs: 0))
     await rig.until("the question again") {
-      rig.notices.filter { $0 == "Start a new one?" }.count >= 2
+      rig.replies.filter { $0?.asks == true }.count == 2
     }
     await rig.close()
   }
 
-  @Test func aNoticeAfterTheReplyIsShownThenTheReplyComesBackForItsTime() async {
+  /// Plan 56: a notice has its own place, so it neither hides the reply nor brings it back.
+  @Test func aNoticeLeavesTheReplyAlone() async {
     var timing = Conversation.Timing()
-    timing.readingTime = { _ in .milliseconds(600) }
+    timing.readingTime = { _ in .milliseconds(400) }
     let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Noon."))
     await rig.conversation.wake()
     rig.say("What time is it")
     await rig.until("the reply to end") { rig.phases.last == .listening && rig.phases.contains(.working) }
+    let before = rig.replies.count
     await rig.conversation.notice("Audio stopped.")
     await rig.until("the notice") { rig.notices.last == "Audio stopped." }
-    await rig.until("the reply again") { rig.notices.last == "Noon." }
-    await rig.until("the caption to go") { rig.notices.last == .some(nil) }
+    #expect(rig.reply == "Noon.")
+    await rig.until("the reply to go") { rig.replies.last == .some(nil) }
+    // It goes once; the notice stays.
+    #expect(rig.replies.count == before + 1)
+    #expect(rig.notices.last == "Audio stopped.")
     await rig.close()
   }
 
-  @Test func theWordsStreamIntoTheCaption() async {
+  /// The owner's report: a message said early in a long job came back with every step that used the pointer.
+  @Test func aMessageShowsOnceHoweverManyStepsFollow() async {
+    var timing = Conversation.Timing()
+    timing.readingTime = { _ in .milliseconds(60) }
+    let go = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen)) { _, continuation in
+      continuation.yield(.words("I'll draw it now."))
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "click", arguments: [:]), summary: "Drawing"))
+      Task {
+        for await _ in go.stream {}
+        continuation.yield(.toolFinished(id: "1", ok: true))
+        continuation.yield(.done(.completed))
+        continuation.finish()
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("Draw a house")
+    await rig.until("the message") { rig.replies.contains { $0?.isDone == true } }
+    // It has its reading time and goes while Sosia still works.
+    await rig.until("the message to go") { rig.replies.last == .some(nil) }
+    #expect(rig.phases.last == .working)
+    for _ in 0..<4 {
+      await rig.conversation.usingPointer()
+      try? await Task.sleep(for: .milliseconds(90))
+    }
+    // The pointer's notice is said once a turn, and goes by itself.
+    #expect(rig.notices.filter { $0 == TalkWords.usingPointer }.count == 1)
+    #expect(rig.notices.last == .some(nil))
+    go.continuation.finish()
+    await rig.until("the end") { rig.phases.last == .listening }
+    #expect(rig.replies.last == .some(nil))
+    #expect(Set(rig.replies.compactMap { $0?.id }).count == 1)
+    #expect(rig.updates.filter { $0 == .announce("I'll draw it now.") }.count == 1)
+    await rig.close()
+  }
+
+  /// Words said before a mark and two waits stay up through both, however short their reading time.
+  @Test func wordsStayThroughAMarkAndEveryWaitAfterIt() async {
+    var timing = Conversation.Timing()
+    timing.readingTime = { _ in .milliseconds(80) }
+    let go = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen)) { _, continuation in
+      func wait(_ id: String) {
+        continuation.yield(
+          .toolStarted(ToolCall(id: id, name: SosiaToolHost.waitTool, arguments: [:]), summary: "Your turn"))
+      }
+      continuation.yield(.words("Open the File menu."))
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "highlight", arguments: [:]), summary: "Pointing"))
+      continuation.yield(.toolFinished(id: "1", ok: true))
+      wait("2")
+      Task {
+        try? await Task.sleep(for: .milliseconds(200))
+        continuation.yield(.toolFinished(id: "2", ok: true))
+        wait("3")
+        for await _ in go.stream {}
+        continuation.yield(.toolFinished(id: "3", ok: true))
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("Show me")
+    await rig.until("the words") { rig.replies.contains { $0?.isDone == true } }
+    try? await Task.sleep(for: .milliseconds(500))
+    #expect(rig.reply == "Open the File menu.")
+    go.continuation.finish()
+    await rig.until("the words to go") { rig.replies.last == .some(nil) }
+    await rig.close()
+  }
+
+  /// A notice that goes by itself gives way to the one it covered.
+  @Test func aStandingNoticeComesBackAfterThePointers() async {
+    var timing = Conversation.Timing()
+    timing.readingTime = { _ in .milliseconds(40) }
+    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Noon."))
+    await rig.conversation.wake()
+    await rig.conversation.notice("Audio stopped.")
+    await rig.conversation.usingPointer()
+    // Read from the record: the pointer's notice is up too briefly to be sure of seeing it.
+    let shown = ["Audio stopped.", TalkWords.usingPointer, "Audio stopped."]
+    await rig.until("the first notice again") { rig.notices.compactMap(\.self).suffix(3) == shown[...] }
+    // With no turn, a second step soon after says nothing.
+    await rig.conversation.usingPointer()
+    try? await Task.sleep(for: .milliseconds(60))
+    #expect(rig.notices.filter { $0 == TalkWords.usingPointer }.count == 1)
+    await rig.close()
+  }
+
+  /// Words that go with the owner's own step stay until the step is over.
+  @Test func wordsBeforeAWaitStayUntilItEnds() async {
+    var timing = Conversation.Timing()
+    timing.readingTime = { _ in .milliseconds(50) }
+    let go = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen)) { _, continuation in
+      continuation.yield(.words("Click New."))
+      continuation.yield(
+        .toolStarted(ToolCall(id: "1", name: SosiaToolHost.waitTool, arguments: [:]), summary: "Your turn"))
+      Task {
+        for await _ in go.stream {}
+        continuation.yield(.toolFinished(id: "1", ok: true))
+      }
+    }
+    await rig.conversation.wake()
+    rig.say("Show me")
+    await rig.until("the words") { rig.replies.contains { $0?.isDone == true } }
+    try? await Task.sleep(for: .milliseconds(200))
+    #expect(rig.reply == "Click New.")
+    go.continuation.finish()
+    await rig.until("the words to go") { rig.replies.last == .some(nil) }
+    await rig.close()
+  }
+
+  @Test func theWordsStreamIntoTheNote() async {
     let rig = Rig(replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("It's ", "noon."))
     await rig.conversation.wake()
     rig.say("What time is it")
-    await rig.until("the whole answer") { rig.notices.last == "It's noon." }
-    #expect(rig.notices.contains("It's"))
+    await rig.until("the whole answer") { rig.reply == "It's noon." }
+    #expect(rig.replies.contains { $0?.text == "It's" })
     await rig.close()
   }
 
-  @Test func theCaptionShowsTheMessageAfterTheLastTool() async {
+  @Test func eachMessageIsItsOwn() async {
     let rig = Rig(replies: ReplyModeSetting(.onScreen)) { _, continuation in
       continuation.yield(.words("Opening Notes."))
       let call = ToolCall(id: "1", name: "open", arguments: [:])
@@ -1213,8 +1332,9 @@ struct OnScreenReplyTests {
     }
     await rig.conversation.wake()
     rig.say("Open Notes")
-    await rig.until("the last message") { rig.notices.last == "It's open." }
-    #expect(rig.notices.contains("Opening Notes."))
+    await rig.until("the last message") { rig.reply == "It's open." }
+    let first = rig.replies.first { $0?.text == "Opening Notes." }
+    #expect(first??.id != rig.replies.last??.id)
     await rig.close()
   }
 
@@ -1224,9 +1344,9 @@ struct OnScreenReplyTests {
     }
     await rig.conversation.wake()
     rig.say("Send it")
-    await rig.until("the words") { rig.notices.last == "Ready to send." }
+    await rig.until("the words") { rig.reply == "Ready to send." }
     await rig.conversation.confirm(pending: "Send the reply")
-    await rig.until("the confirm line") { rig.notices.last == TalkWords.confirmByKey }
+    await rig.until("the confirm line") { rig.reply == TalkWords.confirmByKey }
     #expect(rig.voice.all.isEmpty)
     await rig.close()
   }
@@ -1237,7 +1357,7 @@ struct OnScreenReplyTests {
     }
     await rig.conversation.wake()
     rig.say("Tell me")
-    await rig.until("the answer") { rig.notices.last == "Here is the answer." }
+    await rig.until("the answer") { rig.reply == "Here is the answer." }
     rig.say("ok")
     try? await Task.sleep(for: .milliseconds(100))
     #expect(rig.brain.inputs.count == 1)
@@ -1248,27 +1368,12 @@ struct OnScreenReplyTests {
     await rig.close()
   }
 
-  @Test func aNoticeOverTheAnswerGivesWayToItOnceRead() async {
-    var timing = Conversation.Timing()
-    timing.readingTime = { _ in .milliseconds(100) }
-    let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen)) { _, continuation in
-      continuation.yield(.words("Here is the answer."))
-    }
-    await rig.conversation.wake()
-    rig.say("Tell me")
-    await rig.until("the answer") { rig.notices.last == "Here is the answer." }
-    await rig.conversation.notice(TalkWords.tookOver)
-    await rig.until("the notice") { rig.notices.last == TalkWords.tookOver }
-    await rig.until("the answer again") { rig.notices.last == "Here is the answer." }
-    await rig.close()
-  }
-
   @Test func switchingBackSpeaksAgainFromTheNextWords() async {
     let replies = ReplyModeSetting(.onScreen)
     let rig = Rig(replies: replies, script: FakeBrain.replying("Hello."))
     await rig.conversation.wake()
     rig.say("Hi")
-    await rig.until("the first reply") { rig.notices.last == "Hello." && rig.phases.last == .listening }
+    await rig.until("the first reply") { rig.reply == "Hello." && rig.phases.last == .listening }
     #expect(rig.voice.all.isEmpty)
     replies.set(.spoken)
     rig.say("Hi again")
@@ -1282,7 +1387,7 @@ struct OnScreenReplyTests {
   @Test func theReadingTimeGrowsWithTheWordsUpToACap() {
     #expect(ReplyMode.readingTime("") == .seconds(4))
     #expect(ReplyMode.readingTime(String(repeating: "a", count: 50)) == .seconds(7))
-    #expect(ReplyMode.readingTime(String(repeating: "a", count: 1_000)) == .seconds(15))
+    #expect(ReplyMode.readingTime(String(repeating: "a", count: 1_000)) == .seconds(30))
   }
 
   @Test func eachModeAskedForIsSavedAndAResetIsNot() {

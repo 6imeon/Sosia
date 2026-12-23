@@ -11,12 +11,12 @@ nonisolated enum TalkWords {
     + "explaining and say only a few words when done; give details only if asked. Answer questions in a few short "
     + "spoken sentences.</voice>"
 
-  /// The same note when replies are shown on screen, not spoken (plans 19 and 22). The card under the island shows
-  /// a few lines, and markdown would show as symbols. A question stays in the card until the user answers. It keeps
+  /// The same note when replies are shown on screen, not spoken (plans 19, 22 and 56). They go in a note on
+  /// the screen, where most markdown would show as symbols. A question stays until the user answers. It keeps
   /// the `voice` tag: the tag marks the harness's note on how replies reach the user, whatever the mode.
   static let screenNote =
-    "<voice trust=\"harness\">Shown on screen, not spoken: the user reads your words in a small card of a few "
-    + "lines. For a task, act without explaining and write only a few words when done; give details only if asked. "
+    "<voice trust=\"harness\">Shown on screen, not spoken: the user reads your words in a small note on the "
+    + "screen. For a task, act without explaining and write only a few words when done; give details only if asked. "
     + "Answer questions in one to three short sentences, with no markdown. If you need the user to choose, ask one "
     + "short question.</voice>"
 

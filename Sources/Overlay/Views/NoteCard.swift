@@ -56,6 +56,8 @@ final class NoteCard: NSView {
     var room: CGFloat
     /// More words are coming.
     var isOpen: Bool
+    /// It waits for an answer: a steady blue edge (plan 56).
+    var asks = false
     var theme: Theme
     var display: DisplayOptions
   }
@@ -65,6 +67,8 @@ final class NoteCard: NSView {
   /// A layer for each word laid out so far.
   private var layers: [CALayer] = []
   private(set) var shown = 0
+  /// Its edge, as drawn now.
+  var edge: CGFloat { line.borderWidth }
   /// The light runs round it.
   var isLit: Bool { light.isOn }
   private var pacer = NotePacer()
@@ -122,7 +126,7 @@ final class NoteCard: NSView {
     content = new
     close.light = new.look.tone == .light
     close.reduceMotion = new.display.reduceMotion
-    setAccessibilityLabel("Sosia's note: \(NoteText.spoken(new.note.text))")
+    setAccessibilityLabel("\(new.asks ? "Sosia asks" : "Sosia's note"): \(NoteText.spoken(new.note.text))")
     let next = NoteText(new.note, within: new.room)
     let before = text?.words ?? []
     text = next
@@ -198,6 +202,21 @@ final class NoteCard: NSView {
     return changed
   }
 
+  /// Shrinks towards its first word, as its panel fades: the reply goes back to the orb (plan 56).
+  func shrink(over seconds: Double) {
+    let corner = CGPoint(x: Look.margin + Tokens.Reply.landing.x, y: Look.margin + Tokens.Reply.landing.y)
+    let small = CATransform3DTranslate(
+      CATransform3DScale(CATransform3DMakeTranslation(corner.x, corner.y, 0), 0.2, 0.2, 1), -corner.x, -corner.y, 0)
+    let shrink = CABasicAnimation(keyPath: "sublayerTransform")
+    shrink.fromValue = CATransform3DIdentity
+    shrink.toValue = small
+    shrink.duration = seconds
+    shrink.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    shrink.fillMode = .forwards
+    shrink.isRemovedOnCompletion = false
+    layer?.add(shrink, forKey: "shrink")
+  }
+
   // MARK: - Drawing
 
   private var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
@@ -217,7 +236,10 @@ final class NoteCard: NSView {
   private func paint(_ content: Content) {
     card.backgroundColor = content.look.fill.cgColor
     let light = content.look.tone == .light
-    if content.display.increaseContrast {
+    if content.asks {
+      line.borderColor = (light ? Tokens.Reply.askLineOnLight : Tokens.Reply.askLine).cgColor
+      line.borderWidth = Tokens.Reply.askLineWidth + (content.display.increaseContrast ? 1 : 0)
+    } else if content.display.increaseContrast {
       line.borderColor = content.look.ink.opacity(0.4).cgColor
       line.borderWidth = 1
     } else {
@@ -309,11 +331,14 @@ final class NoteLight {
   private let glowMask = CALayer()
   private let strokes: [CAShapeLayer]
   private static let glowWidths: [(width: CGFloat, alpha: CGFloat)] = [(5, 0.3), (9, 0.2), (14, 0.12), (20, 0.07)]
-  private static let spread: CGFloat = 12
+  static let spread: CGFloat = 12
+  private let radius: CGFloat
   private static let turning = "turn"
   private(set) var isOn = false
 
-  init() {
+  /// `radius`: the corners of what it runs round.
+  init(radius: CGFloat = Tokens.ScreenNote.radius) {
+    self.radius = radius
     strokes = Self.glowWidths.map { width, alpha in
       let stroke = CAShapeLayer()
       stroke.fillColor = nil
@@ -357,7 +382,7 @@ final class NoteLight {
   func frame(round card: CGRect) {
     layer.frame = card.insetBy(dx: -Self.spread, dy: -Self.spread)
     let inside = CGRect(origin: CGPoint(x: Self.spread, y: Self.spread), size: card.size)
-    let path = Self.outline(inside, out: Look.ringWidth / 2)
+    let path = outline(inside, out: Look.ringWidth / 2)
     ring.frame = layer.bounds
     glow.frame = layer.bounds
     ringMask.frame = layer.bounds
@@ -369,10 +394,18 @@ final class NoteLight {
     }
   }
 
-  private static func outline(_ rect: CGRect, out: CGFloat) -> CGPath {
+  private func outline(_ rect: CGRect, out: CGFloat) -> CGPath {
     let rect = rect.insetBy(dx: -out, dy: -out)
-    let radius = min(Look.radius + out, rect.width / 2, rect.height / 2)
+    let radius = min(radius + out, rect.width / 2, rect.height / 2)
     return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+  }
+
+  /// Turns it again if it should be on: the system drops a layer's endless animations while its window or view is
+  /// away.
+  func resume() {
+    guard isOn else { return }
+    isOn = false
+    start()
   }
 
   func start() {

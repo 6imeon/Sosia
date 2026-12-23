@@ -24,7 +24,7 @@ actor Conversation {
     var slowAfter: Duration = .seconds(4)
     /// Nothing said by either side after the last reply: the session ends.
     var idleAfter: Duration = .seconds(30)
-    /// How long a finished reply shown on screen stays (plan 19).
+    /// How long a finished message shown on screen stays (plan 19).
     var readingTime: @Sendable (String) -> Duration = ReplyMode.readingTime
   }
 
@@ -35,9 +35,11 @@ actor Conversation {
     case line(TranscriptLine)
     /// Speech that came to nothing: its line goes.
     case dropLine(Int)
-    /// Shown on the island, not spoken: a plan warning, audio that stopped, or with replies on screen the reply
-    /// itself (plan 19). Nil clears it.
+    /// Shown on the island, not spoken: a plan warning, audio that stopped. Nil clears it.
     case notice(String?)
+    /// With replies on screen (plan 19), the reply's message as it is written. Nil takes it away. Notices never
+    /// replace it, so it never has to come back (plan 56).
+    case reply(ShownReply?)
     /// The session has been idle for `idleAfter`: the app should sleep.
     case idle
     /// For VoiceOver: a reply shown on screen, whole, once it is complete (plan 19).
@@ -178,8 +180,6 @@ actor Conversation {
   /// Task news being said, and the speaker's reply saying it: one line at a time, told once heard to the end.
   private var saying: [JobNews] = []
   private var newsReply: Int?
-  /// Clears the news from the island once read.
-  private var newsShown: Task<Void, Never>?
   /// Turns on their way, before their replies are: no news starts meanwhile. A count, as a newer turn can start
   /// while an older one is still getting ready.
   private var startingTurns = 0
@@ -208,22 +208,29 @@ actor Conversation {
   private var shown: Update?
   /// The speaker says words: it follows `replies`, matched before any words go to it.
   private var voiceOn = true
-  // Replies on screen (plan 19). The island has one caption: the reply's words and notices share it.
-  /// The island's notice as last sent, so a reply's caption is cleared only if nothing has replaced it.
+  /// The island's notice as last sent, so only that one is cleared once read.
   private var lastNotice: String?
-  /// The reply's current message as shown on the island: from the last tool, or from Sosia's own line.
-  private var replyCaption: String?
-  /// A question the user's speech took off the island. If that speech comes to nothing, the question comes back
-  /// (plan 22's review); a turn or sleep drops it.
-  private var questionAnswering: String?
-  /// Where in `replyWords` the caption's message starts.
-  private var captionFrom = 0
-  /// Sosia's own line (a progress or confirm line) is the caption: the brain's next words start a new one.
-  private var captionIsOwnLine = false
-  /// Clears a finished reply's caption once it has had time to be read.
-  private var captionHold: Task<Void, Never>?
-  /// A notice shown over the reply: the reply's words wait behind it until it has had time to be read.
-  private var noticeOver: Task<Void, Never>?
+  /// Clears a notice that goes by itself.
+  private var noticeHold: Task<Void, Never>?
+  /// The notice that stays until the user speaks: it comes back after one that goes by itself.
+  private var standingNotice: String?
+  /// When the pointer's notice last showed, since this turn began (plan 56).
+  private var pointerNoticed: ContinuousClock.Instant?
+  // Replies on screen (plans 19 and 56).
+  /// The reply's message on screen now: from the last tool, or from Sosia's own line.
+  private var message: ShownReply?
+  private var messageSerial = 0
+  /// Something of this turn's reply has been on screen, there still or not.
+  private var replyWasShown = false
+  /// Where in `replyWords` the next message, or the one being written, starts.
+  private var messageFrom = 0
+  /// The message is Sosia's own line (a progress or confirm line): the brain's next words start a new one.
+  private var messageIsOwnLine = false
+  /// Takes a finished message away once it has had time to be read.
+  private var messageHold: Task<Void, Never>?
+  /// A question the user's speech took away. If that speech comes to nothing, the question comes back (plan 22's
+  /// review); a turn or sleep drops it.
+  private var questionAnswering: ShownReply?
 
   init(
     brain: any Brain, speaker: SpeakQueue, playback: Playback, heard: SpokenWords = SpokenWords(),
@@ -275,6 +282,8 @@ actor Conversation {
     forgetWaits()
     startedAsleep = false
     turnsAtWake = turns
+    pointerNoticed = nil
+    standingNotice = nil
     notify(nil)
     publish()
     startIdle()
@@ -319,10 +328,8 @@ actor Conversation {
     awake = false
     userSpeaking = false
     idleTask?.cancel()
-    captionHold?.cancel()
-    noticeOver?.cancel()
-    noticeOver = nil
-    replyCaption = nil
+    noticeHold?.cancel()
+    forgetMessage()
     questionAnswering = nil
     forgetWaits()
     nextTurnFree = false
@@ -333,7 +340,6 @@ actor Conversation {
     // task is (plan 37).
     await stopNews()
     unsaid = []
-    newsShown?.cancel()
     // A turn still waiting for the brain to stop belongs to this session, not the next.
     turns += 1
     let talked = transcript.recap != nil
@@ -410,18 +416,7 @@ actor Conversation {
     let words = news.map(TalkWords.taskNews).joined(separator: " ")
     transcript.sosia(words)
     sink.yield(.line(TranscriptLine(id: nextLine(), source: .sosia, text: words)))
-    showNotice(words)
-    newsShown?.cancel()
-    newsShown = nil
-    // With no reply's caption to come back to, the news goes from the island once read.
-    if replyCaption == nil {
-      let wait = timing.readingTime(words)
-      newsShown = Task {
-        try? await Task.sleep(for: wait)
-        if Task.isCancelled { return }
-        if self.lastNotice == words { self.notify(nil) }
-      }
-    }
+    showNotice(words, goesOnceRead: true)
     guard replies.current == .spoken else {
       // Shown is as good as heard.
       sink.yield(.announce(words))
@@ -467,6 +462,18 @@ actor Conversation {
   func notice(_ text: String) {
     guard awake else { return }
     showNotice(text)
+  }
+
+  /// How long background tasks can go on using the pointer before it is said again.
+  private static let pointerNoticeGap: Duration = .seconds(60)
+
+  /// A step is about to move the user's own pointer: said once a turn, and gone once read, so it doesn't come up again
+  /// with every step (plan 56). A background task has no turn, so its steps say it once a minute at most.
+  func usingPointer() {
+    guard awake else { return }
+    if let last = pointerNoticed, replyActive || last + Self.pointerNoticeGap > .now { return }
+    pointerNoticed = .now
+    showNotice(TalkWords.usingPointer, goesOnceRead: true)
   }
 
   /// The owner clicked an answer on a task's card (plan 29): `text` says which, for the brain. It steers a task under
@@ -555,10 +562,10 @@ actor Conversation {
         cutWaitsForName = false
         await cutIn()
       }
-      // The island clears its caption as the user's words come: a finished reply's caption is done with.
-      if !replyActive, let caption = replyCaption {
-        if Caption.looksLikeQuestion(caption) { questionAnswering = caption }
-        forgetCaption()
+      // A finished reply is done with once the user speaks.
+      if !replyActive, let message {
+        if message.asks { questionAnswering = message }
+        forgetMessage()
       }
       onHearing(userWords)
       putUserLine(userWords, provisionalWords: 2)
@@ -633,10 +640,7 @@ actor Conversation {
       userWords = ""
       finishUserLine("")
       // Noise, not an answer: the question goes back up.
-      if !replyActive, let question = questionAnswering {
-        replyCaption = question
-        notify(question)
-      }
+      if !replyActive, let question = questionAnswering { show(question) }
       questionAnswering = nil
       publish()
       if !replyActive, owned { startIdle() }
@@ -731,6 +735,8 @@ actor Conversation {
 
   /// The user's words as they come: the last two may still change, so they show fainter (edge-look.md §1.3).
   private func putUserLine(_ words: String, provisionalWords: Int) {
+    // The island clears its notice as the user's words come.
+    standingNotice = nil
     let id = userLine ?? nextLine()
     userLine = id
     newestUserLine = id
@@ -775,6 +781,7 @@ actor Conversation {
   private func startTurn(_ text: String, timing turnTiming: TurnTiming, said: Bool = true) async {
     startingTurns += 1
     defer { startingTurns -= 1 }
+    forgetMessage()
     // A turn while a reply is under way supersedes it, as talking over it would; news being said stops too.
     await cutReply(.superseded)
     await stopNews()
@@ -782,6 +789,8 @@ actor Conversation {
     pace.turnStarted()
     turns += 1
     let mine = turns
+    pointerNoticed = nil
+    replyWasShown = false
     await brainStop?.value
     guard mine == turns, awake else { return }
     // The turn note, with the front window's snapshot (plan 33): a newer turn or sleep meanwhile wins.
@@ -831,11 +840,10 @@ actor Conversation {
     idleTask?.cancel()
     replyLine = nil
     replyLineFrom = 0
-    forgetCaption()
-    captionFrom = 0
-    captionIsOwnLine = false
-    noticeOver?.cancel()
-    noticeOver = nil
+    // Again: noise while the turn got ready may have brought an old question back.
+    forgetMessage()
+    messageFrom = 0
+    messageIsOwnLine = false
     publish()
     gate.begin()
     self.turnTiming = turnTiming
@@ -866,6 +874,8 @@ actor Conversation {
     Self.log.info("steered")
     onUserSpoke()
     cutOffNote = nil
+    // The user has spoken past it. One still being written goes on.
+    if message?.isDone == true { forgetMessage() }
     narration.steered()
     transcript.user(text)
     if said { heard.add(text, newTurn: false) }
@@ -905,12 +915,13 @@ actor Conversation {
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
     transcript.sosia(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
+    endMessage()
     let reply = await speaker.beginReply()
     guard replyActive else { return }
     self.reply = reply
     chunks = HeardReply()
     replyWords = ""
-    captionFrom = 0
+    messageFrom = 0
     replyLine = nil
     replyLineFrom = 0
     replyLineShown = 0
@@ -989,10 +1000,12 @@ actor Conversation {
       runningTools[call.id] = .now
       if call.name == SosiaToolHost.waitTool {
         ownersTurn.insert(call.id)
+        // What to do stays up for as long as the user has to do it, even if its reading time had begun.
+        messageHold?.cancel()
       } else {
         turnTiming?.toolStarted(call.id)
       }
-      newCaptionMessage()
+      endMessage()
       await voice(.endOfMessage, reply: reply)
       step = summary
       talking = false
@@ -1003,7 +1016,11 @@ actor Conversation {
       // A call cancelled before it started finishes without a start: it changes nothing that runs.
       runningTools[id] = nil
       turnTiming?.toolFinished(id)
-      if ownersTurn.remove(id) != nil { publish() }
+      if ownersTurn.remove(id) != nil {
+        publish()
+        // The words that went with the wait have been acted on: from now they have their reading time.
+        holdMessage()
+      }
       // The quiet that counts towards a progress line starts when the step is over (plan 22).
       quietSince = .now
     case .usage(let usage):
@@ -1103,46 +1120,101 @@ actor Conversation {
   /// The brain's words, shown and said.
   private func sayWords(_ text: String, reply: Int) async {
     mark(.firstWord)
-    if captionIsOwnLine {
-      captionIsOwnLine = false
-      newCaptionMessage()
+    if messageIsOwnLine {
+      messageIsOwnLine = false
+      endMessage()
     }
     saidAnything = true
     if !brainSpoke { brainSpoke = Speakable.from(text).contains { $0.isLetter || $0.isNumber } }
     replyWords += text
     quietSince = .now
-    if held == nil { showReply() }
+    if held == nil { showWords() }
     await voice(.text(text), reply: reply)
   }
 
   /// Sosia's own words in the reply, said and shown as if the brain had said them.
   private func say(_ words: String, reply: Int) async {
-    newCaptionMessage()
-    captionIsOwnLine = true
+    endMessage()
+    messageIsOwnLine = true
     replyWords += replyWords.isEmpty ? words : " " + words
     narration.sosiaSpoke()
-    if held == nil { showReply() }
+    if held == nil {
+      showWords()
+      endMessage()
+    }
     await voice(.text(words + " "), reply: reply)
     await voice(.endOfMessage, reply: reply)
   }
 
-  /// The reply's words so far, in the transcript and, with replies on screen, its current message on the island.
-  private func showReply() {
+  /// The reply's words so far, in the transcript and, with replies on screen, its current message on the screen.
+  private func showWords() {
     putReplyLine(replyWords)
     guard replies.current == .onScreen else { return }
-    let caption = String(replyWords.dropFirst(min(captionFrom, replyWords.count)))
+    let words = String(replyWords.dropFirst(min(messageFrom, replyWords.count)))
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !caption.isEmpty else { return }
+    guard !words.isEmpty else { return }
     // Shown is as good as heard: talking now no longer holds the reply.
     begun = true
-    captionHold?.cancel()
-    replyCaption = caption
-    if noticeOver == nil { notify(caption) }
+    replyWasShown = true
+    if let message, !message.isDone {
+      show(ShownReply(id: message.id, text: words))
+    } else {
+      messageSerial += 1
+      show(ShownReply(id: messageSerial, text: words))
+    }
   }
 
-  /// A new message starts in the caption: after a tool, or before Sosia's own line.
-  private func newCaptionMessage() {
-    captionFrom = replyWords.count
+  private func show(_ new: ShownReply) {
+    messageHold?.cancel()
+    guard new != message else { return }
+    message = new
+    sink.yield(.reply(new))
+  }
+
+  /// The message being written is whole: a tool started, Sosia's own line was said, or the reply is over. What comes
+  /// next is a new message, so this one can't be shown again once it has gone (plan 56). VoiceOver hears it once,
+  /// whole: the screen is the only way it reaches the user.
+  private func endMessage() {
+    messageFrom = replyWords.count
+    guard var done = message, !done.isDone else { return }
+    done.isDone = true
+    show(done)
+    sink.yield(.announce(done.text))
+    holdMessage()
+  }
+
+  /// A finished message stays for its reading time, unless the user speaks or the next one replaces it first. A
+  /// question stays until then, and one that goes with a wait for the user's own step until the wait is over.
+  private func holdMessage() {
+    guard let message, message.isDone, ownersTurn.isEmpty, !Caption.looksLikeQuestion(message.text) else { return }
+    messageHold?.cancel()
+    let wait = timing.readingTime(message.text)
+    messageHold = Task {
+      try? await Task.sleep(for: wait)
+      if Task.isCancelled { return }
+      self.messageRead(message.id)
+    }
+  }
+
+  private func messageRead(_ id: Int) {
+    guard message?.id == id else { return }
+    forgetMessage()
+  }
+
+  /// The turn is over with a question on screen: it waits for the answer, and goes when the user speaks or Sosia
+  /// sleeps (plan 22).
+  private func waitForAnswer() {
+    guard var question = message, Caption.looksLikeQuestion(question.text) else { return }
+    question.asks = true
+    show(question)
+  }
+
+  /// The message is done with: it has been read, the user spoke after it, or a new turn or sleep came.
+  private func forgetMessage() {
+    messageHold?.cancel()
+    guard message != nil else { return }
+    message = nil
+    sink.yield(.reply(nil))
   }
 
   /// Shows `text` on the island, or clears it with nil.
@@ -1151,59 +1223,27 @@ actor Conversation {
     sink.yield(.notice(text))
   }
 
-  /// A notice from outside the reply: the microphone, the user taking over, usage. Over a reply shown on screen, it
-  /// stays for its own reading time, then the reply comes back.
-  private func showNotice(_ text: String) {
+  /// A notice from outside the reply: the microphone, the user taking over, usage. It stays until the user speaks or
+  /// another replaces it. One that goes by itself once read gives way to the one that was up.
+  private func showNotice(_ text: String, goesOnceRead: Bool = false) {
+    noticeHold?.cancel()
     notify(text)
-    guard replyCaption != nil else { return }
-    noticeOver?.cancel()
+    guard goesOnceRead else {
+      standingNotice = text
+      return
+    }
     let wait = timing.readingTime(text)
-    noticeOver = Task {
+    noticeHold = Task {
       try? await Task.sleep(for: wait)
       if Task.isCancelled { return }
-      self.noticeRead(text)
+      if self.lastNotice == text { self.notify(self.standingNotice) }
     }
-  }
-
-  private func noticeRead(_ text: String) {
-    noticeOver = nil
-    guard lastNotice == text, let caption = replyCaption else { return }
-    notify(caption)
-    if !replyActive { holdCaption() }
-  }
-
-  /// A finished reply's caption stays for its reading time, unless the user speaks or a notice replaces it first.
-  /// VoiceOver hears it once, whole: the caption is the only way the reply reaches the user.
-  private func holdCaption() {
-    guard let text = replyCaption, lastNotice == text else { return }
-    sink.yield(.announce(text))
-    captionHold?.cancel()
-    // A question waits for the answer: it goes when the user speaks or Sosia sleeps (plan 22).
-    if Caption.looksLikeQuestion(text) { return }
-    let wait = timing.readingTime(text)
-    captionHold = Task {
-      try? await Task.sleep(for: wait)
-      if Task.isCancelled { return }
-      self.captionRead(text)
-    }
-  }
-
-  private func captionRead(_ text: String) {
-    guard lastNotice == text else { return }
-    notify(nil)
-    replyCaption = nil
-  }
-
-  /// The reply's caption is done with: a new turn, or the user speaking after it.
-  private func forgetCaption() {
-    replyCaption = nil
-    captionHold?.cancel()
   }
 
   /// A word or so said while a reply is on screen and no task runs: talk back ("ok"), not a turn. A stop phrase or a
   /// pace phrase still counts. Two words is what the listener needs to cut in over the voice (SPEC §6).
   private func isBackchannel(_ said: String) -> Bool {
-    guard replyActive, !acting, replyCaption != nil, !said.isEmpty else { return false }
+    guard replyActive, !acting, replyWasShown, !said.isEmpty else { return false }
     guard !SteerWords.isStop(said), SteerWords.pace(said) == nil else { return false }
     return said.split(whereSeparator: \.isWhitespace).count < 2
   }
@@ -1244,7 +1284,8 @@ actor Conversation {
     while let items = held, replyActive, reply == self.reply {
       if items.isEmpty {
         held = nil
-        if !replyWords.isEmpty { showReply() }
+        if !replyWords.isEmpty { showWords() }
+        if messageIsOwnLine || brainDone { endMessage() }
         return
       }
       held = []
@@ -1276,6 +1317,7 @@ actor Conversation {
     transcript.sosia(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
     let brainWasDone = brainDone
+    endMessage()
     endReply()
     turns += 1
     notes = NoteTagReader()
@@ -1297,6 +1339,10 @@ actor Conversation {
     talking = false
     held = nil
     step = nil
+    if !ownersTurn.isEmpty {
+      ownersTurn = []
+      holdMessage()
+    }
     progressTask?.cancel()
     turnTask?.cancel()
     turnTask = nil
@@ -1346,8 +1392,9 @@ actor Conversation {
     // Shown on screen, the record is what was shown: the chunker's spoken limit doesn't apply.
     transcript.sosia(voiceOn ? chunks.all : replyWords)
     nextTurnFree = Caption.looksLikeQuestion(replyWords)
+    endMessage()
+    waitForAnswer()
     endReply()
-    holdCaption()
     publish()
     startIdle()
   }

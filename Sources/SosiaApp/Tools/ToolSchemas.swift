@@ -421,7 +421,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "replies",
       description:
-        "Whether your replies are spoken or shown on screen as a caption. Only when the user asks, such as \"stop talking\", \"just show me\" or \"talk to me again\". It is saved and lasts until changed.",
+        "Whether your replies are spoken or shown in a note on the screen. Only when the user asks, such as \"stop talking\", \"just show me\" or \"talk to me again\". It is saved and lasts until changed.",
       inputSchema: object(
         ["mode": oneOf(ReplyMode.self)], required: ["mode"])),
     ToolSpec(

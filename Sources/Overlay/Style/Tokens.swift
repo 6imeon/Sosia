@@ -136,22 +136,66 @@ nonisolated enum Tokens {
     static let badgeGap: CGFloat = 10
   }
 
-  /// The pill under the quiet island's orb (plan 24, mockup F2).
+  /// The pill under the quiet island's orb (plan 24, mockup F2; its look is "Lit edge", docs/design/reply-box.html).
+  /// The same near-black in both appearances, as the light round it needs a dark edge to show.
   enum Pill {
-    static let height: CGFloat = 26
-    static let radius: CGFloat = 13
+    static let height: CGFloat = 32
+    static let radius: CGFloat = 16
+    static let fill = ScreenNote.darkFill
+    static let ink = ScreenNote.darkInk
+    static let line = RGBA(0xFFFFFF, alpha: 0.12)
+    /// Mute, and Stop with nothing to stop.
+    static let icon = RGBA(0xA7AEBD)
+    static let muted = RGBA(0xFFB86B)
+    /// Stop's circle while Sosia is at work.
+    static let stopFill = RGBA(0xFFFFFF, alpha: 0.12)
     /// Between the orb's cell and the pill.
     static let gap: CGFloat = 5
-    static let leading: CGFloat = 10
-    static let trailing: CGFloat = 3
+    static let leading: CGFloat = 13
+    static let trailing: CGFloat = 5
     static let spacing: CGFloat = 4
-    static let buttonSize: CGFloat = 20
+    static let buttonSize: CGFloat = 24
     /// Mute's and Stop's icons in the pill.
-    static let muteIcon: CGFloat = 9
-    static let stopIcon: CGFloat = 7
-    static let fontSize: CGFloat = 11.5
+    static let muteIcon: CGFloat = 12
+    static let stopIcon: CGFloat = 9
+    static let fontSize: CGFloat = 13
     /// The most characters of status before "…".
     static let statusLimit = 24
+  }
+
+  /// The sound wave in the pill (plan 56).
+  enum Wave {
+    static let bars = 5
+    static let barWidth: CGFloat = 3
+    static let gap: CGFloat = 2.5
+    static let width = CGFloat(bars) * barWidth + CGFloat(bars - 1) * gap
+    /// Between the wave and the status.
+    static let after: CGFloat = 9
+    static let rest: CGFloat = 3
+    /// The tallest a bar goes: a loud voice.
+    static let height: CGFloat = 21
+    static let live = RGBA(0x8FB8FF)
+    static let still = RGBA(0x5E6677)
+  }
+
+  /// The reply's note and the spark that opens it (plan 56, docs/design/reply-notes.html 18).
+  enum Reply {
+    /// The most letters shown: more than any reply should have.
+    static let limit = 1200
+    /// How long a reply waits to know where the screen is quiet. The model often pauses about as long after its
+    /// first letters.
+    static let mapWait: Duration = .milliseconds(300)
+    static let flight = 0.3
+    static let flightHome = 0.4
+    /// The strokes that make the spark's tail, and how strong each is.
+    static let tail = 12
+    static let tailOpacity = 0.16
+    /// A question's edge.
+    static let askLine = RGBA(0x8FB8FF)
+    static let askLineOnLight = RGBA(0x2F62B5)
+    static let askLineWidth: CGFloat = 1.5
+    /// Where the spark lands: inside the note's first word.
+    static let landing = CGPoint(x: 30, y: 24)
   }
 
   /// A note on the screen (plan 24, mockup D).

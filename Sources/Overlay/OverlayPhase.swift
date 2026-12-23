@@ -7,6 +7,9 @@ public enum OverlayPhase: String, Sendable, CaseIterable {
   case speaking
   case waiting
 
+  /// Sosia has asked something and waits for the owner's words, or for their step in a lesson.
+  public nonisolated static let yourTurn = "Your turn"
+
   /// The word shown on the island.
   public var word: String {
     switch self {

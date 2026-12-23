@@ -51,6 +51,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var writeNote: @MainActor @Sendable (Int, String) -> Void = { _, _ in }
     var endNote: @MainActor @Sendable (Int, String) -> Bool = { _, _ in false }
     var cutNote: @MainActor @Sendable (Int) -> Void = { _ in }
+    /// The screen has settled after a step: a good time to find room for a reply shown on it (plan 56).
+    var readyReply: @MainActor @Sendable () -> Void = {}
   }
 
   enum Need: Sendable, Hashable {
@@ -231,6 +233,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var replyNoteResults: [String] = []
     /// The screen's busy map made while the model thinks, until a step changes the screen (plan 54).
     var earlyMap: (display: CGDirectDisplayID, made: ContinuousClock.Instant, map: Task<BusyMap?, Never>)?
+    /// Counts what changes the screen, so a map is made only once a step has nothing after it.
+    var screenChanges = 0
   }
 
   /// A note in the model's reply. Holds its words: never log it.
@@ -401,7 +405,9 @@ nonisolated final class SosiaToolHost: ToolHost {
       if TurnTiming.isSeen(call.name) { parts.turnSeen() }
       // A step may change the screen, so the map made before it no longer holds.
       // So may the owner's, when it is their turn.
-      if !Self.readOnly.contains(call.name) || call.name == Self.waitTool { state.withLock { $0.earlyMap = nil } }
+      let changesScreen = !Self.readOnly.contains(call.name) || call.name == Self.waitTool
+      if changesScreen { screenChanged() }
+      defer { if changesScreen { readyReplySoon() } }
       switch call.name {
       case "ui_snapshot": return try await snapshot(args)
       case "screenshot": return try await screenshot(args)
@@ -1015,12 +1021,52 @@ nonisolated final class SosiaToolHost: ToolHost {
     return await (parts.busyMap ?? screenBusyMap)(display)
   }
 
+  /// Where the screen with this frame (Quartz) is busy, for a reply's note (plan 56).
+  func busyMap(of frame: CGRect) async -> BusyMap? {
+    let displays = parts.displays()
+    // A screen the owner has kept Sosia off isn't looked at, even for this (plan 28).
+    guard let display = displays.first(where: { $0.frame == frame }),
+      parts.fence.current?.id ?? display.id == display.id
+    else { return nil }
+    return await busyMap(display)
+  }
+
   /// Makes the busy map while the model thinks, so a note's first word doesn't wait for it (plan 54).
   private func readyBusyMap() {
     guard task == nil, let display = try? display(0) else { return }
     let make = parts.busyMap ?? screenBusyMap
     let map = Task { await make(display) }
     state.withLock { $0.earlyMap = (display.id, .now, map) }
+  }
+
+  private func screenChanged() {
+    state.withLock { state in
+      state.earlyMap = nil
+      state.screenChanges += 1
+    }
+  }
+
+  /// Nothing has changed the screen since the last busy map was made, so room found from it still holds (plan 56).
+  func screenHolds() -> Bool {
+    state.withLock { $0.earlyMap.map { $0.made + Self.earlyMapLife > .now } ?? false }
+  }
+
+  /// How long after a step the next one usually comes when the model sent several together.
+  private static let stepGap: Duration = .milliseconds(300)
+
+  /// A step is over: once no other follows, the map is made again while the model thinks, so a reply after a step
+  /// opens as fast as one before any (plan 56). Only with replies on screen.
+  private func readyReplySoon() {
+    guard task == nil, parts.replies.current == .onScreen, parts.stop.halted == nil else { return }
+    screenChanged()
+    let mine = state.withLock { $0.screenChanges }
+    Task {
+      try? await Task.sleep(for: Self.stepGap)
+      // After Stop Sosia doesn't look at the screen.
+      guard parts.stop.halted == nil, state.withLock({ $0.screenChanges == mine && $0.earlyMap == nil }) else { return }
+      readyBusyMap()
+      await parts.screen.readyReply()
+    }
   }
 
   /// The busy map from the latest screenshot of `display`, when Sosia may see the screen.
@@ -1189,7 +1235,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   static func terminalTools(_ names: [String]) -> [String] {
     names.filter { !looks.contains($0) && $0 != waitTool }
   }
-  static let yourTurn = "Your turn"
+  static let yourTurn = OverlayPhase.yourTurn
   static let cantWatch =
     "not_available: Sosia can't see the user's clicks (Input Monitoring is off); ask them to say when they're done"
 

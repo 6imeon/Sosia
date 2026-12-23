@@ -24,9 +24,6 @@ nonisolated enum Pace: String, CaseIterable, Codable, Sendable {
     }
   }
 
-  /// The island's tag: none at Steady, the normal pace.
-  var tag: String? { self == .steady ? nil : name }
-
   /// The ghost pointer's travel time as a share of Steady's; 0 means it jumps.
   var pointerScale: Double {
     switch self {
@@ -88,8 +85,8 @@ nonisolated enum Pace: String, CaseIterable, Codable, Sendable {
 }
 
 /// The pace now, shared by the conversation (spoken changes), the tools (key gap, settle cap, the `pace` tool)
-/// and the overlay (pointer travel, the island's tag). A pace the model hasn't heard of is owed to it: the next
-/// acting step's result carries the note.
+/// and the overlay (pointer travel). A pace the model hasn't heard of is owed to it: the next acting step's result
+/// carries the note.
 nonisolated final class PaceSetting: Sendable {
   private struct State {
     var pace: Pace = .steady
@@ -101,8 +98,8 @@ nonisolated final class PaceSetting: Sendable {
   }
 
   private let state = Mutex(State())
-  /// Shows the pace: the island's tag and the pointer's travel. It is handed the setting, not the pace, so a
-  /// late call shows the pace as it is then, not as it was.
+  /// Shows the pace: the pointer's travel. It is handed the setting, not the pace, so a late call shows the pace as it
+  /// is then, not as it was.
   private let shown: @Sendable (PaceSetting) -> Void
 
   init(shown: @escaping @Sendable (PaceSetting) -> Void = { _ in }) {

@@ -238,7 +238,7 @@ final class HostRig {
             shown.written.withLock { $0.append(.end(id, words)) }
             return !words.isEmpty
           },
-          cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }),
+          cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") }),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()

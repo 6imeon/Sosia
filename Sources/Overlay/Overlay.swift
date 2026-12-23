@@ -18,6 +18,10 @@ public final class Overlay {
   public var onNotesChanged: (([ShownNote]) -> Void)?
   /// The owner clicked a button on a task's card (plan 29).
   public var onJobAction: ((Int, JobAction) -> Void)?
+  /// Where the screen with this frame (Quartz) is quiet, for the reply's note (plan 56); nil when Sosia can't see it.
+  public var quietSpace: (@Sendable (CGRect) async -> BusyMap?)?
+  /// Whether the screen is as it was when `quietSpace` last looked: no step since.
+  public var screenHolds: () -> Bool = { true }
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 
@@ -31,6 +35,10 @@ public final class Overlay {
   private var orbColour = OrbColour.blue
   private let orbSurface = OrbSurface(
     frame: CGRect(origin: .zero, size: CGSize(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)))
+  /// The pill's sound wave, moved each frame, and the light round it.
+  private let wave = SoundWave(
+    frame: CGRect(origin: .zero, size: CGSize(width: Tokens.Wave.width, height: Tokens.Wave.height)))
+  private let pillLight = PillLight(frame: .zero)
   private var renderer: OverlayRenderer?
   /// The shaders compiling at launch; also awaited by `menuBarOrb` and `orbArt`, so they are built once.
   private var rendererLoading: Task<OverlayRenderer?, Never>?
@@ -42,7 +50,7 @@ public final class Overlay {
   /// Pointer watchers while awake: the island's panel takes clicks only with the pointer over the island or its card.
   private var pointerMonitors: [Any] = []
   /// The screen the island and the edge light are on, kept for the whole session (§5.1: don't follow the mouse).
-  private var activeScreenFrame: CGRect?
+  private(set) var activeScreenFrame: CGRect?
   /// Bumped on every wake and sleep, so an older fade's completion can't act on a newer state.
   private var generation = 0
   private var observers: [NSObjectProtocol] = []
@@ -55,6 +63,15 @@ public final class Overlay {
   private var notePanels: [Int: NotePanel] = [:]
   /// A panel made ahead of time for the next note (plan 54).
   private var spareNote: NotePanel?
+  /// The reply shown on screen, and the last message the owner closed (plan 56; `ReplyNote.swift`).
+  var replyNote: ReplyNote?
+  var closedReply: Int?
+  /// The room found for the next reply while the model thinks.
+  var replyRoom: ReplyRoom?
+  /// Counts the looks for it, so an older look that ends later is dropped.
+  var replyRoomLooks = 0
+  /// The last pointer move was Sosia's own, so a note stays closed to the click that may follow it.
+  private var pointerIsOurs = false
   /// The note the model is writing in its reply, until it is finished (plan 54).
   private var writing: WrittenNote?
   /// What `onNotesChanged` last said.
@@ -156,6 +173,7 @@ public final class Overlay {
     isAwake = true
     model.dozing = false
     generation += 1
+    closedReply = nil
     activeScreenFrame = target.frame
     // A task card left open comes back armed afresh.
     jobCardShownAt = .now
@@ -168,7 +186,7 @@ public final class Overlay {
       panel.alphaValue = 1
       panel.orderFrontRegardless()
     }
-    readySpareNote()
+    if let spareNote { spareNote.standBy() } else { readySpareNote() }
     wokeAt = nil
     lastTick = 0
     model.elapsed = elapsedOverride ?? 0
@@ -191,6 +209,7 @@ public final class Overlay {
     stopWatchingPointer()
     hideConfirm()
     clearMarks()
+    endReply(flyingHome: false)
     hidePointer()
     transcriptPanel?.orderOut(nil)
     setPhase(.idle)
@@ -203,6 +222,7 @@ public final class Overlay {
       guard let self, self.generation == current else { return }
       self.clock.stop()
       self.allPanels.forEach { $0.orderOut(nil) }
+      self.spareNote?.panel.orderOut(nil)
     }
   }
 
@@ -214,6 +234,7 @@ public final class Overlay {
     generation += 1
     model.dozing = true
     clearMarks()
+    endReply(flyingHome: false)
     hidePointer()
     transcriptPanel?.orderOut(nil)
     setPhase(.idle)
@@ -236,11 +257,14 @@ public final class Overlay {
   /// Sets the state, and optionally the current step's label (shown instead of the state's word).
   public func setPhase(_ phase: OverlayPhase, step: String? = nil) {
     let changed = phase != model.phase || step != model.step
+    let starting = phase == .working && model.phase != .working && step == nil
     model.phase = phase
     model.step = step
     // While anyone talks, Sosia works or a question waits, the captions stay up.
     transcriptModel.busy = phase != .listening && phase != .idle
+    lightPill()
     pace()
+    if starting { readyReply() }
     // The turn is over: the ghost pointer goes.
     if phase == .listening || phase == .hearing || phase == .idle { hidePointer() }
     if isAwake { pointerMoved() }
@@ -249,11 +273,15 @@ public final class Overlay {
     layoutIsland()
   }
 
-  /// Replies are shown, not spoken: the island becomes the orb, Mute and Stop, and its words go in a card under it
-  /// (plan 22).
+  /// The light runs round the pill while Sosia works.
+  func lightPill() { pillLight.show(model.pillIsLit, theme: noteTheme) }
+
+  /// Replies are shown, not spoken: the island becomes the orb over a small pill (plan 22), and the reply goes in a
+  /// note where there's room (plan 56).
   public func setQuiet(_ quiet: Bool) {
     guard quiet != model.quiet else { return }
     model.quiet = quiet
+    lightPill()
     layoutIsland()
   }
 
@@ -291,13 +319,9 @@ public final class Overlay {
     transcriptModel.log.put(line)
   }
 
-  /// The pace (plan 18): the island's tag, nil at the usual pace, and the pointer's travel time as a share of the
-  /// usual; at 0 the pointer jumps.
-  public func setPace(tag: String?, pointerScale: Double) {
+  /// The pace (plan 18): the pointer's travel time as a share of the usual; at 0 the pointer jumps.
+  public func setPace(pointerScale: Double) {
     self.pointerScale = max(0, pointerScale)
-    guard tag != model.paceTag else { return }
-    model.paceTag = tag
-    layoutIsland()
   }
 
   /// The one screen Sosia is limited to (plan 28), in Quartz: moved and resized marks must stay on it.
@@ -405,6 +429,7 @@ public final class Overlay {
   /// Shows whether the microphone is muted. Muted, the light doesn't move with the microphone.
   public func setMuted(_ muted: Bool) {
     model.muted = muted
+    layoutIsland()
   }
 
   // MARK: - The ghost pointer
@@ -666,17 +691,13 @@ public final class Overlay {
     let width = NoteMetrics.textRoom(room.visible.size)
     var note = NoteMetrics.fitted(Self.note(open.request, text: text), in: room.visible.size)
     let size = NoteMetrics.size(of: note, within: width)
-    let outgrown = size.height > open.spot.frame.height || size.width > open.spot.frame.width
     // Its display may have gone before its first word.
-    if outgrown || !room.visible.intersects(open.spot.frame) {
-      // Room for a few more lines at once, so a long note is placed again at most once or twice.
-      let more = CGSize(
-        width: max(size.width, open.spot.frame.width),
-        height: size.height + 3 * NoteMetrics.lineHeight(NoteMetrics.font(of: note)))
+    if !NotePlacer.holds(open.spot.frame, size) || !room.visible.intersects(open.spot.frame) {
+      let more = NoteMetrics.grown(size, from: open.spot.frame.size, font: NoteMetrics.font(of: note))
       let now = MarkGeometry.cocoa(open.spot.frame, primaryHeight: primaryHeight)
       let again = placeNote(
         size: more, anchor: open.request.anchor, line: note.line, display: open.request.display,
-        busy: open.request.busy, stay: (open.serial ?? -1, now))
+        busy: open.request.busy, stay: (open.serial, now))
       open.spot = NotePlacer.Spot(
         frame: again.frame, besideAnchor: again.besideAnchor,
         // It keeps its colour while it is written, wherever it goes.
@@ -708,7 +729,7 @@ public final class Overlay {
 
   /// The screen a note will go on (AppKit) and its room there (Quartz points): the visible frame, less a small
   /// margin. On its anchor's screen, else the display asked for, else the active one.
-  private func noteRoom(anchor: CGRect?, display: CGRect?) -> (screen: CGRect, visible: CGRect) {
+  func noteRoom(anchor: CGRect?, display: CGRect?) -> (screen: CGRect, visible: CGRect) {
     let h = primaryHeight
     let centre = (anchor ?? display).map {
       ScreenSpace.appKit(fromAX: CGPoint(x: $0.midX, y: $0.midY), primaryHeight: h)
@@ -723,10 +744,11 @@ public final class Overlay {
 
   /// Where a note of `size` goes, Quartz points: on its anchor's screen, else the display asked for, else the active
   /// one; clear of its anchor, the island, the transcript box, the confirm row and its target, and the other notes.
-  /// `stay` is where a rewritten note is now, AppKit points; that note is left out of the others.
-  private func placeNote(
+  /// `stay` is where a rewritten note is now, AppKit points; that note is left out of the others. `forReply`: it is
+  /// the reply's own note, which also keeps off what the notes and highlights are about.
+  func placeNote(
     size: CGSize, anchor: CGRect?, line: Bool = false, display: CGRect?, busy: BusyMap?,
-    stay: (serial: Int, rect: CGRect)? = nil, leaving serial: Int? = nil
+    stay: (serial: Int?, rect: CGRect)? = nil, leaving serial: Int? = nil, forReply: Bool = false
   ) -> NotePlacer.Spot {
     let h = primaryHeight
     let (screenFrame, visible) = noteRoom(anchor: anchor, display: display)
@@ -734,6 +756,16 @@ public final class Overlay {
       // A note being written holds the room found for it.
       guard let open = writing, open.serial == mark.serial else { return mark.rect }
       return MarkGeometry.cocoa(open.spot.frame, primaryHeight: primaryHeight)
+    }
+    if forReply {
+      keepOut += marks.compactMap { mark in
+        if case .screenNote(let note) = mark.kind {
+          return note.anchor.map { MarkGeometry.cocoa($0, primaryHeight: h) }
+        }
+        return mark.rect
+      }
+    } else if let reply = replyNote?.frame(primaryHeight: h) {
+      keepOut.append(MarkGeometry.cocoa(reply, primaryHeight: h))
     }
     var home = CGPoint(x: visible.midX, y: visible.minY)
     if let active = activeScreen {
@@ -876,7 +908,7 @@ public final class Overlay {
     return mark.made == "writing" ? noteLife : markLife
   }
 
-  private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
+  var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
   private func add(
     _ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool, tag: MarkTag? = nil, made: String? = nil,
@@ -954,7 +986,7 @@ public final class Overlay {
   }
 
   /// A note's tone: from the screen behind it, or the theme's when Sosia couldn't see the screen.
-  private func tone(of note: ScreenNote) -> NoteTone { note.tone ?? (model.theme.isNight ? .dark : .light) }
+  func tone(of note: ScreenNote) -> NoteTone { note.tone ?? (model.theme.isNight ? .dark : .light) }
 
   /// Keeps one panel per note mark: new notes write themselves, changed ones follow, gone ones fade out.
   private func syncNotes() {
@@ -972,11 +1004,8 @@ public final class Overlay {
       if let old = notePanels[serial] {
         panel = old
       } else {
-        panel = spareNote ?? NotePanel()
-        spareNote = nil
-        panel.card.close.onClose = { [weak self] in self?.closeNote(serial) }
+        panel = takeSpareNote { [weak self] in self?.closeNote(serial) }
         notePanels[serial] = panel
-        readySpareNote()
       }
       let isOpen = writing?.serial == serial
       let centre = CGPoint(x: mark.rect.midX, y: mark.rect.midY)
@@ -987,7 +1016,7 @@ public final class Overlay {
       panel.show(
         NoteCard.Content(
           note: note, look: note.look(auto: tone(of: note)), room: NoteMetrics.textRoom(room.visible.size),
-          isOpen: isOpen, theme: Theme.day.tinted(orbColour), display: model.display),
+          isOpen: isOpen, theme: noteTheme, display: model.display),
         at: CGPoint(x: mark.rect.minX, y: mark.rect.maxY), size: mark.rect.size, on: room.screen)
       // The model hears of a note once it is finished.
       if isOpen { continue }
@@ -1004,11 +1033,25 @@ public final class Overlay {
     if isAwake { pointerMoved() }
   }
 
+  /// The colours of a note's light, the pill's and the spark: the orb's by day, as they are drawn over the screen.
+  var noteTheme: Theme { Theme.day.tinted(orbColour) }
+
+  /// The panel made ahead of time, or a new one.
+  func takeSpareNote(onClose: @escaping () -> Void) -> NotePanel {
+    let panel = spareNote ?? NotePanel()
+    spareNote = nil
+    panel.card.close.onClose = onClose
+    readySpareNote()
+    return panel
+  }
+
   /// Makes the next note's panel once this one is up.
   private func readySpareNote() {
     Task { [weak self] in
       guard let self, self.isAwake, self.spareNote == nil else { return }
-      self.spareNote = NotePanel()
+      let spare = NotePanel()
+      spare.standBy()
+      self.spareNote = spare
     }
   }
 
@@ -1020,6 +1063,10 @@ public final class Overlay {
       if panel.card.step(dt: dt), marks.contains(where: { $0.serial == serial && $0.isCallout }) { grew = true }
       finished = finished || panel.card.isDone
     }
+    if let card = replyNote?.panel?.card, !card.isDone {
+      card.step(dt: dt)
+      finished = finished || card.isDone
+    }
     if grew { drawMarks() }
     if finished {
       pace()
@@ -1028,9 +1075,12 @@ public final class Overlay {
     }
   }
 
+  /// Every note on screen, the reply's among them.
+  private var openPanels: [NotePanel] { notePanels.values + [replyNote?.panel].compactMap { $0 } }
+
   /// The frame clock's speed: full while anything moves quickly.
-  private func pace() {
-    clock.slow = (model.phase == .waiting || model.dozing) && notePanels.values.allSatisfy(\.card.isDone)
+  func pace() {
+    clock.slow = (model.phase == .waiting || model.dozing) && openPanels.allSatisfy(\.card.isDone)
   }
 
   // MARK: - Confirm
@@ -1119,6 +1169,7 @@ public final class Overlay {
     let dark = model.theme.isNight
     orb.step(dt: dt, now: now * 1000, phase: model.phase, level: level, dark: dark, reduceMotion: reduceMotion)
     edge.step(dt: dt, now: now, phase: model.phase, level: level, reduceMotion: reduceMotion)
+    if model.showsPill { wave.step(dt: dt, now: now, level: levelOverride ?? mic, mode: model.wave) }
     if let renderer {
       var items: [OverlayRenderer.Item] = []
       if isAwake || model.shown { items.append(orbFrame()) }
@@ -1165,13 +1216,16 @@ public final class Overlay {
       stages[index].view.apply(theme, contrast: model.display.increaseContrast)
       stages[index].themed = true
     }
+    lightPill()
   }
 
   private func displayOptionsChanged() {
     model.display = .current
     transcriptModel.display = model.display
     for stage in stages { stage.view.apply(model.theme, contrast: model.display.increaseContrast) }
+    lightPill()
     syncNotes()
+    redrawReply()
   }
 
   /// VoiceOver hears state changes and questions; not captions, which Sosia is already saying.
@@ -1185,7 +1239,7 @@ public final class Overlay {
 
   // MARK: - Panels
 
-  private struct StagePanel {
+  struct StagePanel {
     let panel: OverlayPanel
     let view: StageView
     let frame: CGRect
@@ -1200,7 +1254,7 @@ public final class Overlay {
   }
 
   private var activeScreen: NSScreen? { NSScreen.screens.first { $0.frame == activeScreenFrame } }
-  private var activeStage: StagePanel? { stages.first { $0.frame == activeScreenFrame } }
+  var activeStage: StagePanel? { stages.first { $0.frame == activeScreenFrame } }
 
   private func stageIndex(ofAX point: CGPoint) -> Int? {
     ScreenSpace.screenIndex(ofAX: point, frames: stages.map(\.frame), primaryHeight: primaryHeight)
@@ -1241,7 +1295,7 @@ public final class Overlay {
 
   /// Sizes the island's panel to the island plus its margins. It grows at once and shrinks after the drawer
   /// animation, so the island never draws outside it and its transparent margins stay small.
-  private func layoutIsland() {
+  func layoutIsland() {
     guard let island, let screen = activeScreen else { return }
     let target = panelFrame(on: screen)
     let current = island.frame
@@ -1267,6 +1321,17 @@ public final class Overlay {
     IslandPlacement.frame(
       screenFrame: screen.frame, visibleFrame: screen.visibleFrame, safeAreaTop: screen.safeAreaInsets.top,
       menuBarThickness: NSStatusBar.system.thickness, size: model.groupSize)
+  }
+
+  /// The orb's middle on the screen while it sits over the pill (AppKit), or over the wide island's row.
+  var orbCentre: CGPoint? {
+    guard let screen = activeScreen else { return nil }
+    let group = islandFrame(on: screen)
+    let across =
+      model.showsPill
+      ? group.midX : group.midX - model.width / 2 + Tokens.Island.padding.left + Tokens.Island.orbColumn / 2
+    let down = Tokens.Island.padding.top + (model.showsPill ? Tokens.Island.orbCell : Tokens.Island.rowHeight) / 2
+    return CGPoint(x: across, y: group.maxY - down)
   }
 
   /// Puts the transcript box 8 pt under the island, centred on it, when it is on and Sosia is awake.
@@ -1344,23 +1409,23 @@ public final class Overlay {
     pointerMonitors.forEach(NSEvent.removeMonitor)
     pointerMonitors = []
     island?.ignoresMouseEvents = true
-    notePanels.values.forEach { $0.setOpen(false) }
+    openPanels.forEach { $0.setOpen(false) }
   }
 
   /// `event` is the move that brought the pointer here, when there is one. A note opens to clicks only for the
   /// owner's own pointer and only while Sosia listens or rests: a step can run while Sosia speaks or hears, so then
   /// none of Sosia's own clicks, aimed at the app under a note, can land on it (plan 24).
-  private func pointerMoved(_ event: NSEvent? = nil) {
+  func pointerMoved(_ event: NSEvent? = nil) {
     let mouse = NSEvent.mouseLocation
-    let ours = event?.cgEvent.map(SyntheticMarker.isOurs)
+    if let event { pointerIsOurs = event.cgEvent.map(SyntheticMarker.isOurs) ?? false }
     if let island, let screen = activeScreen {
       // Sosia's own pointer passes over the task icons and card, so a step's click lands in the app beneath them.
-      let rects = model.hitRects(in: islandFrame(on: screen), withJobs: ours != true)
+      let rects = model.hitRects(in: islandFrame(on: screen), withJobs: !pointerIsOurs)
       let over = rects.contains { $0.contains(mouse) }
       if island.ignoresMouseEvents == over { island.ignoresMouseEvents = !over }
     }
-    let notesOpen = isAwake && ours != true && (model.phase == .listening || model.phase == .idle)
-    for panel in notePanels.values {
+    let notesOpen = isAwake && !pointerIsOurs && (model.phase == .listening || model.phase == .idle)
+    for panel in openPanels {
       // A note still being written has no close button yet.
       panel.setOpen(
         notesOpen && panel.card.isDone && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
@@ -1372,7 +1437,8 @@ public final class Overlay {
     model.screenWidth = screen.frame.width
     if island == nil {
       let panel = OverlayPanel(frame: panelFrame(on: screen), interactive: true)
-      panel.contentView = FirstMouseHostingView(rootView: IslandView(model: model, orb: orbSurface))
+      panel.contentView = FirstMouseHostingView(
+        rootView: IslandView(model: model, orb: orbSurface, wave: wave, pillLight: pillLight))
       island = panel
     }
     island?.setFrame(panelFrame(on: screen), display: true)
@@ -1401,6 +1467,7 @@ public final class Overlay {
       drawMarks()
     }
     if let screen = activeScreen { placeIsland(on: screen) }
+    replaceReply()
     placeTranscript()
     for panel in allPanels {
       panel.alphaValue = 1

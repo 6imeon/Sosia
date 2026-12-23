@@ -39,10 +39,12 @@ nonisolated enum NotePlacer {
     // Busy cells cost most; then the distance: from the anchor's edge, or from home; then a small penalty that
     // prefers right, left, below, above, then the scan.
     func consider(_ frame: CGRect, beside: Bool, penalty: Double) {
-      guard visible.contains(frame), !blocked.contains(where: { $0.intersects(frame) }) else { return }
-      let share = busy?.busyShare(of: frame) ?? 0
       let away = anchor.map { distance(between: frame, and: $0) } ?? hypot(frame.midX - home.x, frame.midY - home.y)
-      let cost = share * 1000 + Double(away) / 10 + penalty
+      let least = Double(away) / 10 + penalty
+      // First, as it is quick and rules most spots out: too far away to win, however quiet.
+      if let best, least >= best.cost { return }
+      guard visible.contains(frame), !blocked.contains(where: { $0.intersects(frame) }) else { return }
+      let cost = (busy?.busyShare(of: frame) ?? 0) * 1000 + least
       if best.map({ cost < $0.cost }) ?? true { best = (frame, cost, beside) }
     }
     if let stay {
@@ -50,6 +52,7 @@ nonisolated enum NotePlacer {
       consider(
         CGRect(origin: stay.origin, size: size), beside: anchor.map { !$0.intersects(stay) } ?? false,
         penalty: -.infinity)
+      if let best { return spot(best.frame, beside: best.beside, busy: busy) }
     }
     if let anchor {
       for (index, frame) in sides(of: anchor, size: size, gap: line ? lineGap : gap).enumerated() {
@@ -83,9 +86,17 @@ nonisolated enum NotePlacer {
     let frame =
       best?.frame
       ?? keep(CGRect(x: home.x - size.width / 2, y: home.y, width: size.width, height: size.height), in: visible)
-    let tone = busy?.brightness(of: frame).map { $0 > bright ? NoteTone.dark : .light }
-    return Spot(frame: frame, besideAnchor: best?.beside ?? false, tone: tone)
+    return spot(frame, beside: best?.beside ?? false, busy: busy)
   }
+
+  private static func spot(_ frame: CGRect, beside: Bool, busy: BusyMap?) -> Spot {
+    Spot(
+      frame: frame, besideAnchor: beside,
+      tone: busy?.brightness(of: frame).map { $0 > bright ? NoteTone.dark : .light })
+  }
+
+  /// Whether a card of `size` fits the room found for it.
+  static func holds(_ room: CGRect, _ size: CGSize) -> Bool { size.width <= room.width && size.height <= room.height }
 
   /// Where a card of `size` goes in the `room` found for it: at its top left, unless the anchor is to the right of the
   /// room or below it; then against that side, so a short callout isn't left far from its control (plan 54).

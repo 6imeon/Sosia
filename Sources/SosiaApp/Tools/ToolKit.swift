@@ -65,7 +65,7 @@ struct ToolKit {
       Task { @MainActor in
         // Read the pace here, not when the change was made, so changes that race show the latest one.
         let pace = setting.current
-        overlay?.setPace(tag: pace.tag, pointerScale: pace.pointerScale)
+        overlay?.setPace(pointerScale: pace.pointerScale)
       }
     }
     let screenDetails = ScreenDetails()
@@ -141,7 +141,8 @@ struct ToolKit {
       startNote: { [weak overlay] request in overlay?.startNote(request) ?? false },
       writeNote: { [weak overlay] id, words in overlay?.writeNote(id, words) },
       endNote: { [weak overlay] id, words in overlay?.endNote(id, words) ?? false },
-      cutNote: { [weak overlay] id in overlay?.cutNote(id) })
+      cutNote: { [weak overlay] id in overlay?.cutNote(id) },
+      readyReply: { [weak overlay] in overlay?.readyReply() })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }
@@ -268,6 +269,8 @@ struct ToolKit {
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
         taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher))
     researcher.attach(runner)
+    overlay.quietSpace = { [host] screen in await host.busyMap(of: screen) }
+    overlay.screenHolds = { [host] in host.screenHolds() }
     self.hookOffers = hookOffers
     self.runner = runner
     self.foreground = foreground
@@ -334,7 +337,7 @@ final class ToolPresenter {
   /// A click or scroll is about to move the user's own pointer.
   func usingPointer() {
     let conversation = conversation
-    Task { await conversation?.notice(TalkWords.usingPointer) }
+    Task { await conversation?.usingPointer() }
   }
 
   /// A line on the island, such as the tasks' high usage (plan 30).

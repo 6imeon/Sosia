@@ -11,9 +11,9 @@ struct DozingIslandTests {
     model.dozing = true
     #expect(model.label == IslandModel.asleepLabel)
     #expect(model.showsPill)
-    #expect(model.width == IslandMetrics.pillWidth(IslandModel.asleepLabel, withMute: false))
+    #expect(model.width == IslandMetrics.pillWidth(IslandModel.asleepLabel, awake: false))
     #expect(
-      IslandMetrics.pillWidth(IslandModel.asleepLabel, withMute: false)
+      IslandMetrics.pillWidth(IslandModel.asleepLabel, awake: false)
         < IslandMetrics.pillWidth(IslandModel.asleepLabel))
   }
 

@@ -1,3 +1,4 @@
+import AXKit
 import Brain
 import CoreGraphics
 import Speaker
@@ -59,8 +60,8 @@ import Testing
       script: FakeBrain.replying("<note>Five steps</note>", "Done."))
     await rig.conversation.wake()
     rig.say("Make a plan")
-    await rig.until("the caption") { rig.notices.contains("Done.") }
-    #expect(!rig.notices.contains { $0?.contains("Five") == true })
+    await rig.until("the reply") { rig.reply == "Done." }
+    #expect(!rig.replies.contains { $0?.text.contains("Five") == true })
     await rig.close()
   }
 
@@ -278,6 +279,50 @@ import Testing
     _ = await write(rig, .open([:]), .words("Hi"), .close)
     _ = await rig.call("note", ["text": "Hi"])
     #expect(maps() == (step == nil ? 1 : 3))
+  }
+
+  /// With replies on screen, a step that has nothing after it gets a new map while the model thinks, so the reply
+  /// after it opens as fast as one before any (plan 56).
+  @Test func aReplyAfterAStepFindsItsRoomAhead() async {
+    let map = BusyMap(
+      frame: CGRect(x: 0, y: 0, width: 1440, height: 900), columns: 1, rows: 1, busy: [false], brightness: [200])
+    for mode in [ReplyMode.onScreen, .spoken] {
+      let rig = HostRig(answer: .confirmed, replies: ReplyModeSetting(mode), map: map)
+      let readied = { rig.seen.all.filter { $0 == "ready" }.count }
+      _ = await rig.host.newTurn()
+      #expect(rig.host.screenHolds())
+      _ = await rig.call("key", ["keys": "a"])
+      _ = await rig.call("key", ["keys": "b"])
+      #expect(!rig.host.screenHolds())
+      try? await Task.sleep(for: .milliseconds(mode == .onScreen ? 0 : 450))
+      if mode == .onScreen { await untilTrue { readied() == 1 } }
+      #expect(readied() == (mode == .onScreen ? 1 : 0))
+      #expect(rig.host.screenHolds() == (mode == .onScreen))
+    }
+  }
+
+  /// Kept to one screen, Sosia doesn't look at the other, even to find room for a reply (plan 28).
+  @Test func aScreenOffLimitsIsNotLookedAt() async {
+    let displays = [
+      DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900)),
+      DisplayInfo(number: 2, id: 2, frame: CGRect(x: 1440, y: 0, width: 1440, height: 900)),
+    ]
+    let map = BusyMap(frame: displays[0].frame, columns: 1, rows: 1, busy: [false], brightness: [200])
+    let rig = HostRig(
+      answer: .confirmed, displays: displays, fence: ScreenFenceSetting(ScreenFence(id: 2, name: "Desk")), map: map)
+    #expect(await rig.host.busyMap(of: displays[0].frame) == nil)
+    #expect(rig.seen.all.isEmpty)
+    #expect(await rig.host.busyMap(of: displays[1].frame) == map)
+  }
+
+  @Test func afterStopTheScreenIsNotLookedAt() async {
+    let map = BusyMap(
+      frame: CGRect(x: 0, y: 0, width: 1440, height: 900), columns: 1, rows: 1, busy: [false], brightness: [200])
+    let rig = HostRig(answer: .confirmed, replies: ReplyModeSetting(.onScreen), map: map)
+    _ = await rig.call("key", ["keys": "a"])
+    rig.stop.stop()
+    try? await Task.sleep(for: .milliseconds(450))
+    #expect(!rig.seen.all.contains("map") && !rig.seen.all.contains("ready"))
   }
 
   private func untilTrue(_ condition: () -> Bool) async {

@@ -1,6 +1,6 @@
 import Synchronization
 
-/// How Sosia replies: spoken, or shown on the island without a voice, as Skydive's are (docs/plan/19-text-replies.md;
+/// How Sosia replies: spoken, or shown on the screen without a voice, as Skydive's are (docs/plan/19-text-replies.md;
 /// research text-replies.md §4).
 nonisolated enum ReplyMode: String, CaseIterable, Codable, Sendable {
   case spoken
@@ -37,14 +37,14 @@ nonisolated enum ReplyMode: String, CaseIterable, Codable, Sendable {
     }
   }
 
-  /// How long a reply shown on screen stays once it is complete, so it can be read: 4 s and 60 ms a character, at
-  /// most 15 s (research §4).
+  /// How long a message shown on screen stays once it is complete, so it can be read: 4 s and 60 ms a character, at
+  /// most 30 s (research §4; plan 56 raised it from 15 s with the length a reply can have).
   static func readingTime(_ text: String) -> Duration {
-    min(.seconds(4) + .milliseconds(60 * text.count), .seconds(15))
+    min(.seconds(4) + .milliseconds(60 * text.count), .seconds(30))
   }
 }
 
-/// The reply mode now, shared by the conversation (the voice, the island's caption, the note) and the `replies` tool.
+/// The reply mode now, shared by the conversation (the voice, the note on screen, the note) and the `replies` tool.
 /// The tool's change is saved to the settings; a change in the settings window applies from the next wake.
 nonisolated final class ReplyModeSetting: Sendable {
   private let mode: Mutex<ReplyMode>

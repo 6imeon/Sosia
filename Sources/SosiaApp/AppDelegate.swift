@@ -197,8 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     wakeItem?.title = workingShortcut.map { "\(verb) (\($0.display))" } ?? verb
   }
 
-  /// What the conversation shows. What is said goes to the transcript; the island shows notices only (with replies
-  /// on screen, the reply is one), and one stays until the user speaks or another replaces it.
+  /// What the conversation shows. What is said goes to the transcript; the island shows notices only, and most stay
+  /// until the user speaks or another replaces them. With replies on screen, the reply is a note of its own (plan 56).
   private func show(_ update: Conversation.Update) {
     // The transcript keeps what was said even as Sosia goes to sleep: the last line's final words, or its drop,
     // come after Stop, and the box shows them again on the next wake.
@@ -221,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       overlay.setPhase(phase, step: step)
       talk.conductorPhase(phase)
     case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
+    case .reply(let reply): overlay.showReply(reply)
     case .announce(let text): overlay.announce(text)
     // Background tasks run on while Sosia sleeps (plan 37), so nothing holds it awake.
     case .idle: sleep(.idle)

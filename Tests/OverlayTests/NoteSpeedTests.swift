@@ -35,7 +35,7 @@ struct NoteSpeedTests {
 
   @Test func eachStep() throws {
     let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
-    let jpeg = try picture(of: screen.size)
+    let jpeg = try Self.picture(of: screen.size)
     let busy = try #require(BusyMap.make(jpeg: jpeg, frame: screen))
     try time("busy map from a screenshot") { _ = try #require(BusyMap.make(jpeg: jpeg, frame: screen)) }
     let note = ScreenNote(text: Self.text)
@@ -83,8 +83,13 @@ struct NoteSpeedTests {
       note: note, look: note.look(auto: .dark), room: 1000, isOpen: open, theme: .day, display: DisplayOptions())
   }
 
+  /// The busy map of a page of words.
+  static func busyMap(of frame: CGRect) throws -> BusyMap {
+    try #require(BusyMap.make(jpeg: try picture(of: frame.size), frame: frame))
+  }
+
   /// A screenshot-like JPEG: rows of dark words on a pale page.
-  private func picture(of size: CGSize) throws -> Data {
+  private static func picture(of size: CGSize) throws -> Data {
     let context = try #require(
       CGContext(
         data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,

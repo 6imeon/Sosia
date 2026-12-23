@@ -425,7 +425,7 @@ Claude Console.
 | `save_guide(text, sources)` | A research session's own tool: saves the app's guide, up to 12,000 characters, with up to 10 web addresses (plan 32) |
 | `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` takes `owner_words`, the owner's words that back the text (plan 30); without them Sosia asks the owner first, showing the text's first line (plan 40) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
-| `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a card under the island, when the user asks; saved to the setting (plans 19 and 22) |
+| `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a note on the screen, when the user asks; saved to the setting (plans 19, 22 and 56) |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
 | `diagram(add?, link?, change?, remove?, clear?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20). `clear` takes away only what Sosia drew (plan 39) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
@@ -503,14 +503,18 @@ Where Skydive gets speed from the model, we get it from not waiting:
 10. **Pace (plan 18).** Three paces, like Skydive's action speed: Steady, Quick and Fastest. "Go faster", "speed
    up", "fastest" or "slow down" said alone change it at once, without cutting anything; the model hears of it
    with its next step. Pace sets the pointer's travel (Steady, half, or a jump), the gap between keys (120, 60 or
-   30 ms) and the settle cap (1,500, 1,000 or 700 ms). It never changes the confirm gate, the user's input
-   pausing Sosia, Stop, the risk rules or the settle minimum. It returns to the setting when Sosia sleeps.
-11. **Replies on screen (plans 19 and 22).** An option, in Settings or by voice, for Sosia not to speak. The
-   island shrinks to the orb, Mute and Stop. Replies show in a card under it as they stream (up to 8 lines and
-   380 pt wide), and stay for their reading time (4 s and 60 ms a character, at most 15 s) or until the user
-   speaks. A reply that asks something has a "?" badge and stays until the user answers or Sosia sleeps. No
-   text-to-speech runs; the done knock still plays. A single word said while an answer shows ("ok") is let go,
-   as it is over the voice.
+   30 ms) and the settle cap (1,500, 1,000 or 700 ms). The island doesn't show it (plan 56). It never changes the
+   confirm gate, the user's input pausing Sosia, Stop, the risk rules or the settle minimum. It returns to the
+   setting when Sosia sleeps.
+11. **Replies on screen (plans 19, 22 and 56).** An option, in Settings or by voice, for Sosia not to speak. The
+   island shrinks to the orb over a small pill. A reply opens as a note in the quietest space near it: a spark
+   leaves the orb and opens into it, and flies home when it goes. It writes itself as the model does (up to 1,200
+   characters). Each message shows once: when it ends, because a step starts or the reply is over, it has its
+   reading time (4 s and 60 ms a character, at most 30 s), even while Sosia works on, or until the user speaks. A
+   reply that asks something keeps a blue edge and stays until the user answers or Sosia sleeps. The model isn't
+   told of the reply's note, and clearing the marks leaves it. Notices go in a small card under the pill and
+   never cover the reply; the one for the user's own pointer shows once a turn, or once a minute at most for
+   background tasks. No text-to-speech runs; the done knock still plays. A single word said while an answer shows ("ok") is let go, as it is over the voice.
 12. **Diagrams as you explain (plans 20 and 39).** Each thing the user describes adds its boxes and arrows in one
    call while the task runs. In Excalidraw each box goes on in turn, followed by its arrows, as a person draws; in
    draw.io new boxes go in with one paste; on the overlay they go straight on. A change touches only its box.
@@ -552,8 +556,10 @@ tag are worth borrowing into Edge.
 Shared rules, whichever look:
 
 - **States**: idle (nothing visible), listening, hearing you, working, speaking, waiting for you. Each has one
-  word and one motion. With replies on screen, the island is the orb alone with a small pill under it: a few words
-  for what Sosia is doing, Mute and Stop (plan 24).
+  word and one motion. With replies on screen, the island is the orb alone with a small dark pill under it: a sound
+  wave, a few words for what Sosia is doing, Mute and Stop (plans 24 and 56). The wave follows the microphone while
+  Sosia listens and lies flat otherwise. A light runs round the pill while Sosia works, and round the reply's note
+  while it is written.
 - **Dozing (plan 37)**: asleep while background tasks run on, the island stays in that small form, saying
   "Asleep", with the task icons and Stop, and no Mute or transcript. The edge light stays off, except dimly while a
   task's step waits for Return, as the cue to look. A task that needs the owner,

@@ -26,6 +26,13 @@ final class NotePanel {
     panel.contentView = card
   }
 
+  /// Goes on screen with nothing to see, so its first word has only to be drawn: the window server can take several
+  /// milliseconds to bring a window up (plan 56).
+  func standBy() {
+    panel.alphaValue = 1
+    panel.orderFrontRegardless()
+  }
+
   /// Room for a card of `size` to grow, but only on its own screen: a window mostly on another display shows there and
   /// not here.
   static func canvas(for size: CGSize, at corner: CGPoint, on screen: CGRect) -> CGSize {
@@ -59,13 +66,12 @@ final class NotePanel {
         panel.animator().setFrame(frame, display: true)
       }
     } else if moved || resized || shownAt == nil {
-      panel.setFrame(frame, display: true)
+      panel.setFrame(frame, display: false)
     }
     card.show(content)
     guard shownAt == nil else { return }
     shownAt = .now
-    panel.alphaValue = 1
-    panel.orderFrontRegardless()
+    if !panel.isVisible { standBy() }
   }
 
   /// Takes clicks, and shows its close button, only when `open`.
@@ -74,9 +80,10 @@ final class NotePanel {
     if card.close.shown != open { card.close.shown = open }
   }
 
-  /// Fades out, then goes.
-  func close() {
+  /// Fades out, then goes. `shrinking`: into its first word on the way.
+  func close(shrinking: Bool = false) {
     setOpen(false)
+    if shrinking { card.shrink(over: Tokens.Time.markFade) }
     let panel = panel
     NSAnimationContext.runAnimationGroup(
       { context in

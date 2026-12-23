@@ -38,8 +38,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   finishes, fails or needs you, Sosia says so, and remembers it if you ask later.
 - **Looks things up.** It can research an app on the web, quietly or where you can watch, and keeps what it
   learns as an app guide.
-- **Replies out loud or on screen.** Say "just show me" for replies in a card under the orb, and "talk to me
-  again" to hear them.
+- **Replies out loud or on screen.** Say "just show me" for replies in a note where there's room, and "talk
+  to me again" to hear them.
 - **Answers to a name.** Give it a name, and choose to have it answer only when called by it. With that on,
   saying the name also wakes it.
 - **Sleeps, and remembers.** After a quiet spell it sleeps (or never, if you choose always on). It keeps the

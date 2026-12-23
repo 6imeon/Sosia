@@ -7,6 +7,8 @@ import SwiftUI
 struct IslandView: View {
   let model: IslandModel
   let orb: OrbSurface
+  let wave: SoundWave
+  let pillLight: PillLight
 
   /// Room round the island inside its panel, for the orb's halo and the shadow.
   static let margin = NSEdgeInsets(top: 10, left: 36, bottom: 40, right: 36)
@@ -110,7 +112,7 @@ struct IslandView: View {
       Color.clear
         .frame(width: Tokens.Island.orbCell, height: Tokens.Island.orbCell)
         .overlay {
-          OrbView(surface: orb).frame(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)
+          OwnedView(view: orb).frame(width: Tokens.Island.orbDrawable, height: Tokens.Island.orbDrawable)
         }
         .frame(width: Tokens.Island.orbColumn, height: model.showsPill ? Tokens.Island.orbCell : nil)
         // Dozing, a click on the orb wakes Sosia (plan 37); the overlay checks it is the owner's own.
@@ -134,24 +136,52 @@ struct IslandView: View {
     .frame(minHeight: model.showsPill ? nil : Tokens.Island.rowHeight)
   }
 
-  /// The status, Mute and Stop in a small glass pill (plan 24, mockup F2).
+  /// The sound wave, the status, Mute and Stop in a small dark pill (plan 24, mockup F2; plan 56, "Lit edge").
   private var pillView: some View {
     let pill = Tokens.Pill.self
     return HStack(spacing: pill.spacing) {
+      // Dozing, nothing listens, so there is no wave and nothing to mute (plan 37).
+      if !model.dozing {
+        OwnedView(view: wave)
+          .frame(width: Tokens.Wave.width, height: Tokens.Wave.height)
+          .padding(.trailing, Tokens.Wave.after - pill.spacing)
+          .accessibilityHidden(true)
+      }
       Text(model.status)
         // The font `IslandMetrics` measures with, so the pill fits the words.
         .font(Font(IslandMetrics.pillFont as CTFont))
-        .foregroundStyle(theme.ink.color)
+        .foregroundStyle(pill.ink.color)
         .lineLimit(1)
         .fixedSize()
-      // Dozing, nothing listens, so there is nothing to mute (plan 37).
-      if !model.dozing { muteButton(size: pill.buttonSize, icon: pill.muteIcon) }
-      stopButton(size: pill.buttonSize, icon: pill.stopIcon)
+      if !model.dozing {
+        muteButton(
+          size: pill.buttonSize, icon: pill.muteIcon, ink: model.muted ? pill.muted : pill.icon, fill: nil)
+      }
+      stopButton(
+        size: pill.buttonSize, icon: pill.stopIcon, ink: model.isBusy ? pill.ink : pill.icon,
+        fill: model.isBusy ? pill.stopFill : nil)
     }
     .padding(.leading, pill.leading)
     .padding(.trailing, pill.trailing)
     .frame(height: pill.height)
-    .background(glass(radius: pill.radius))
+    .background {
+      ZStack {
+        OwnedView(view: pillLight).padding(-PillLight.spread).accessibilityHidden(true)
+        darkGlass(radius: pill.radius)
+      }
+    }
+  }
+
+  /// The pill's and the notice card's back: solid, as a note's is.
+  private func darkGlass(radius: CGFloat) -> some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    let contrast = model.display.increaseContrast
+    return shape.fill(Tokens.Pill.fill.color)
+      .overlay {
+        shape.strokeBorder(
+          contrast ? Tokens.Pill.ink.opacity(0.5).color : Tokens.Pill.line.color, lineWidth: contrast ? 1 : 0.5)
+      }
+      .shadow(color: RGBA(0x000000, alpha: 0.3).color, radius: 7, x: 0, y: 6)
   }
 
   private var stateLine: some View {
@@ -197,32 +227,33 @@ struct IslandView: View {
 
   private var buttons: some View {
     HStack(spacing: Tokens.Island.buttonGap) {
-      muteButton(size: Tokens.Island.buttonSize, icon: 14)
-      stopButton(size: Tokens.Island.buttonSize, icon: 12)
+      muteButton(
+        size: Tokens.Island.buttonSize, icon: 14, ink: theme.ink, fill: theme.ink.opacity(model.muted ? 0.2 : 0.09))
+      stopButton(size: Tokens.Island.buttonSize, icon: 12, ink: theme.window, fill: theme.ink)
     }
   }
 
-  private func muteButton(size: CGFloat, icon: CGFloat) -> some View {
+  private func muteButton(size: CGFloat, icon: CGFloat, ink: RGBA, fill: RGBA?) -> some View {
     Button(action: model.onMute) {
       Image(systemName: model.muted ? "mic.slash" : "mic")
         .font(.system(size: icon, weight: .medium))
-        .foregroundStyle(theme.ink.color)
+        .foregroundStyle(ink.color)
         .frame(width: size, height: size)
-        .background(Circle().fill(theme.ink.opacity(model.muted ? 0.2 : 0.09).color))
+        .background(Circle().fill(fill?.color ?? .clear))
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel(model.muted ? "Unmute microphone" : "Mute microphone")
   }
 
-  /// A stop icon in a filled circle, the size of Mute (plan 11: the words didn't fit their pill).
-  private func stopButton(size: CGFloat, icon: CGFloat) -> some View {
+  /// A stop icon, the size of Mute (plan 11: the words didn't fit their pill).
+  private func stopButton(size: CGFloat, icon: CGFloat, ink: RGBA, fill: RGBA?) -> some View {
     Button(action: model.onStop) {
       Image(systemName: "stop.fill")
         .font(.system(size: icon, weight: .semibold))
-        .foregroundStyle(theme.window.color)
+        .foregroundStyle(ink.color)
         .frame(width: size, height: size)
-        .background(Circle().fill(theme.ink.color))
+        .background(Circle().fill(fill?.color ?? .clear))
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
@@ -246,7 +277,7 @@ struct IslandView: View {
     .frame(height: Tokens.Island.askHeight)
   }
 
-  /// The card under the quiet island: Sosia's words, with a badge when they ask something (plan 22).
+  /// The card under the quiet island: a notice, with a badge when it asks something (plan 22).
   private func cardView(_ card: Caption, size: CGSize) -> some View {
     HStack(alignment: .top, spacing: Tokens.Card.badgeGap) {
       if card.isQuestion {
@@ -259,7 +290,7 @@ struct IslandView: View {
       }
       Text(card.text)
         .font(.system(size: Tokens.Card.fontSize, weight: .medium))
-        .foregroundStyle(theme.ink.color)
+        .foregroundStyle(Tokens.Pill.ink.color)
         .lineSpacing(Tokens.Card.lineSpacing)
         .lineLimit(Tokens.Card.maxLines)
         .truncationMode(.tail)
@@ -269,7 +300,7 @@ struct IslandView: View {
     .padding(.horizontal, Tokens.Card.padding.width)
     .padding(.vertical, Tokens.Card.padding.height)
     .frame(width: size.width, alignment: .leading)
-    .background(glass(radius: Tokens.Card.radius))
+    .background(darkGlass(radius: Tokens.Card.radius))
     .accessibilityElement(children: .combine)
     .accessibilityLabel(card.isQuestion ? "Sosia asks: \(card.text)" : card.text)
   }
@@ -384,11 +415,12 @@ final class OrbSurface: NSView {
   }
 }
 
-struct OrbView: NSViewRepresentable {
-  let surface: OrbSurface
+/// A view the overlay owns and moves each frame, shown in the island.
+struct OwnedView<Owned: NSView>: NSViewRepresentable {
+  let view: Owned
 
-  func makeNSView(context: Context) -> OrbSurface { surface }
-  func updateNSView(_ view: OrbSurface, context: Context) {}
+  func makeNSView(context: Context) -> Owned { view }
+  func updateNSView(_ view: Owned, context: Context) {}
 }
 
 /// Lets the first click on the non-activating island act straight away.

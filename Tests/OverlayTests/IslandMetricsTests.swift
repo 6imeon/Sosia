@@ -82,8 +82,7 @@ import Testing
   }
 }
 
-/// The pace (plan 18): the pointer's travel scales, and at the fastest it jumps; the island names a pace that
-/// isn't the usual one.
+/// The pace (plan 18): the pointer's travel scales, and at the fastest it jumps. The island doesn't show it (plan 56).
 @MainActor
 @Suite struct PacePointerTests {
   @Test(arguments: [1.0, 0.5, 0.0])
@@ -95,28 +94,13 @@ import Testing
     #expect(pointer.position == CGPoint(x: 400, y: 0))
   }
 
-  @Test func theIslandNamesAPaceThatIsntTheUsualOne() {
-    let model = IslandModel()
-    model.phase = .working
-    model.step = "Typing"
-    #expect(model.label == "Typing")
-    model.paceTag = "Quick"
-    #expect(model.label == "Quick · Typing")
-    model.phase = .listening
-    #expect(model.label == "Quick · Listening")
-    model.phase = .idle
-    #expect(model.label.isEmpty)
-  }
-
-  /// "Screen 2 only" comes first, then the pace (plan 28).
+  /// "Screen 2 only" comes before what Sosia is doing (plan 28).
   @Test func theIslandNamesTheScreenLimit() {
     let model = IslandModel()
     model.phase = .working
     model.step = "Typing"
     model.fenceTag = "Screen 2 only"
     #expect(model.label == "Screen 2 only · Typing")
-    model.paceTag = "Quick"
-    #expect(model.label == "Screen 2 only · Quick · Typing")
     model.phase = .idle
     #expect(model.label.isEmpty)
   }

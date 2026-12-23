@@ -12,12 +12,12 @@ import Testing
     model.phase = .listening
     #expect(model.showsPill)
     #expect(model.status == "Listening")
-    // Padding 10 and 3, the words, two gaps of 4, two buttons of 20.
+    // Padding 13 and 5, the wave 25 and its gap 9, the words, two gaps of 4, two buttons of 24.
     #expect(
-      IslandMetrics.pillWidth("Listening") == 10 + IslandMetrics.textWidth("Listening", IslandMetrics.pillFont) + 51)
+      IslandMetrics.pillWidth("Listening") == 108 + IslandMetrics.textWidth("Listening", IslandMetrics.pillFont))
     #expect(model.width == IslandMetrics.pillWidth("Listening"))
-    // The top padding 4, the orb's cell 36, the gap 5 and the pill 26.
-    #expect(model.height == 71)
+    // The top padding 4, the orb's cell 36, the gap 5 and the pill 32.
+    #expect(model.height == 77)
     // A question brings back the island with its ask row.
     model.ask = ConfirmCard(summary: "Send it?", button: "Send", frame: nil)
     #expect(!model.showsPill)
@@ -39,7 +39,41 @@ import Testing
     #expect(model.label == "Working")
   }
 
-  @Test func quietWordsGoInACardUnderTheIsland() throws {
+  /// Plan 56: the pill says what the reply's note is doing, and its light and wave follow.
+  @Test func thePillFollowsTheReply() {
+    let model = IslandModel()
+    model.quiet = true
+    model.phase = .working
+    #expect(model.pillIsLit && model.wave == .flat)
+    model.replying = true
+    // The light is round the note while it is written.
+    #expect(model.status == "Replying" && !model.pillIsLit)
+    model.replying = false
+    model.asking = true
+    #expect(model.status == "Thinking")
+    model.phase = .listening
+    #expect(model.status == "Your turn" && model.wave == .live)
+    // The owner speaks while a reply is written: Sosia is hearing them.
+    model.replying = true
+    model.phase = .hearing
+    #expect(model.status == "Listening" && model.wave == .live)
+    model.replying = false
+    model.muted = true
+    #expect(model.status == "Muted" && model.wave == .flat)
+    model.muted = false
+    model.display.reduceMotion = true
+    #expect(model.wave == .still)
+    model.phase = .working
+    #expect(!model.pillIsLit)
+    // A step the owner is to do, and a question for Return.
+    model.phase = .waiting
+    model.step = OverlayPhase.yourTurn
+    #expect(model.status == "Your turn")
+    model.step = "Send the reply"
+    #expect(model.status == "Waiting for you")
+  }
+
+  @Test func quietNoticesGoInACardUnderTheIsland() throws {
     let model = IslandModel()
     model.quiet = true
     model.caption = Caption(.sosia, "It's 9:14 pm in Tokyo.")

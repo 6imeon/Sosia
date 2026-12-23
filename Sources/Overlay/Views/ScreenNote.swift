@@ -256,6 +256,12 @@ nonisolated enum NoteMetrics {
       height: lines * lineHeight(font(of: note)) + Look.padding.top + Look.padding.bottom)
   }
 
+  /// The room to look for when a note outgrew the `room` it had: a few more lines at once, so a long note is placed
+  /// again at most once or twice.
+  static func grown(_ size: CGSize, from room: CGSize, font: NSFont) -> CGSize {
+    CGSize(width: max(size.width, room.width), height: size.height + 3 * lineHeight(font))
+  }
+
   /// The box's size: the wrapped text and its padding.
   static func size(of text: String, _ size: Writing.Size = .medium) -> CGSize {
     self.size(of: ScreenNote(text: text, size: size))

@@ -7,7 +7,8 @@
 
   /// Plays the mockup's 22.5 s story on the real overlay:
   /// `Sosia --debug-story [--at ms] [--pause] [--quiet] [--dark | --light]`. `--quiet` shows replies on screen, with
-  /// the pill, a note beside the reply and one being written (plans 24 and 54). Debug builds only.
+  /// the pill, the reply in its note, a note beside a control and one being written (plans 24, 54 and 56). Debug builds
+  /// only.
   public final class StoryPlayer {
     private let overlay: Overlay
     private let pause: Bool
@@ -93,6 +94,20 @@
       return nil
     }
 
+    /// The words so far: spoken, on the island; with `--quiet`, Sosia's in the reply's note (plan 56).
+    private func show(_ caption: Caption?) {
+      guard quiet else { return overlay.showCaption(caption) }
+      let line = Self.say.firstIndex { t >= $0.0 && t < $0.0 + $0.1 + 1100 }
+      overlay.showReply(
+        line.flatMap { index in
+          let isDone = t >= Self.say[index].0 + Self.say[index].1
+          return caption.map {
+            // Every other word is still half one, as from a model.
+            ShownReply(id: index, text: $0.text + (isDone ? "" : " "), isDone: isDone, asks: isDone && $0.isQuestion)
+          }
+        })
+    }
+
     /// A note written as a model writes one: in bursts, cut anywhere (plan 54).
     private func write() {
       noteWriting?.cancel()
@@ -133,6 +148,15 @@
         y: from.y + (to.y - from.y) * p - sin(.pi * p) * Tokens.Pointer.lift(distance: distance))
     }
 
+    /// A screen busy in its middle third.
+    private nonisolated static func page(_ frame: CGRect) -> BusyMap {
+      let columns = Int((frame.width / BusyMap.cell).rounded(.up))
+      let rows = Int((frame.height / BusyMap.cell).rounded(.up))
+      let busy = (0..<columns * rows).map { (columns / 3..<columns * 2 / 3).contains($0 % columns) }
+      return BusyMap(
+        frame: frame, columns: columns, rows: rows, busy: busy, brightness: busy.map { _ in 240 })
+    }
+
     // MARK: - Playing
 
     private func tick() {
@@ -145,6 +169,8 @@
         shownPhase = nil
         overlay.wake(on: screen)
         if quiet {
+          // A page with its words in the middle, so the reply's spark has somewhere to go.
+          overlay.quietSpace = { Self.page($0) }
           overlay.setQuiet(true)
           // A callout to a small control, then moved on to the next one (plans 24 and 25).
           let scale = CGSize(width: screen.frame.width / 1440, height: screen.frame.height / 900)
@@ -179,7 +205,7 @@
       }
       overlay.levelOverride = Self.level(phase, t)
       overlay.elapsedOverride = max(0, Int((t - Self.on.lowerBound) / 1000))
-      overlay.showCaption(Self.caption(t))
+      show(Self.caption(t))
       let scale = CGSize(width: screen.frame.width / 1440, height: screen.frame.height / 900)
       func ax(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * scale.width, y: p.y * scale.height) }
       let wantsConfirm = Self.confirm.contains(t)

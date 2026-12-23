@@ -38,11 +38,12 @@ final class IslandModel {
   var step: String?
   /// The task's checklist: while working, the state line names its current item instead of the step (plan 17).
   var plan: TaskList?
-  /// The pace's name when it isn't the usual one, such as "Quick" (plan 18).
-  var paceTag: String?
   /// "Screen 2 only" while the owner has limited Sosia to one screen (plan 28).
   var fenceTag: String?
   var caption: Caption?
+  /// With replies on screen (plan 56): the reply's note is being written, or it asks something and waits.
+  var replying = false
+  var asking = false
   /// The question waiting for Return, shown in the ask row.
   var ask: ConfirmCard?
   var muted = false
@@ -52,8 +53,8 @@ final class IslandModel {
   var shown = false
   var theme = Theme.day
   var display = DisplayOptions()
-  /// Replies are shown, not spoken: the island is the orb, Mute and Stop, and its words go in a card under it
-  /// (plan 22).
+  /// Replies are shown, not spoken: the island is the orb over a small pill (plan 22), notices go in a card
+  /// under it, and the reply in a note of its own (plan 56).
   var quiet = false
   /// Asleep while background tasks run on (plan 37): the island is small, says "Asleep" and has no Mute, and a click
   /// on the orb wakes Sosia.
@@ -78,19 +79,41 @@ final class IslandModel {
   var onAnswer: (Bool) -> Void = { _ in }
 
   /// What the state line says: the plan's current item or the step while working, else the state's word, after the
-  /// screen limit and the pace when they are set. While waiting, the question is in the ask row, so the line says
+  /// screen limit when it is set. While waiting, the question is in the ask row, so the line says
   /// "Waiting for you".
   var label: String {
     if dozing { return Self.asleepLabel }
-    // Quiet, the pill says "Thinking" until the first tool names what Sosia is doing (plan 24).
-    let working = quiet ? "Thinking" : phase.word
-    let doing = phase == .working ? plan?.label ?? step ?? working : phase.word
-    let tags = [fenceTag, paceTag].compactMap { $0 }
-    guard !doing.isEmpty, !tags.isEmpty else { return doing }
-    return (tags + [doing]).joined(separator: " · ")
+    let doing = quiet ? quietLabel : phase == .working ? plan?.label ?? step ?? phase.word : phase.word
+    guard !doing.isEmpty, let fenceTag else { return doing }
+    return "\(fenceTag) · \(doing)"
+  }
+
+  /// The pill's words: what the reply's note is doing, and whether Sosia can hear, come before the state's word.
+  private var quietLabel: String {
+    switch phase {
+    // "Thinking" until the first tool names what Sosia is doing (plan 24).
+    case .working: replying ? "Replying" : plan?.label ?? step ?? "Thinking"
+    case .listening, .hearing:
+      muted ? Self.mutedLabel : asking && phase == .listening ? OverlayPhase.yourTurn : phase.word
+    // The owner's step in a lesson (plan 26), not a question for Return.
+    case .waiting: ask == nil && step == OverlayPhase.yourTurn ? OverlayPhase.yourTurn : phase.word
+    case .idle, .speaking: phase.word
+    }
+  }
+
+  /// There is something for Stop to stop, so its button stands out.
+  var isBusy: Bool { dozing || phase == .working || phase == .waiting || replying }
+
+  /// The light runs round the pill: Sosia is at work, and isn't writing its reply, which then has the light.
+  var pillIsLit: Bool { showsPill && phase == .working && !replying && !display.reduceMotion }
+  /// What the pill's sound wave does.
+  var wave: SoundWave.Mode {
+    guard phase == .listening || phase == .hearing, !muted else { return .flat }
+    return display.reduceMotion ? .still : .live
   }
 
   static let asleepLabel = "Asleep"
+  static let mutedLabel = "Muted"
 
   /// Quiet or dozing, the island takes its small form.
   var compact: Bool { quiet || dozing }
@@ -111,7 +134,7 @@ final class IslandModel {
   /// The island's own width and height, without the card.
   var width: CGFloat {
     showsPill
-      ? max(IslandMetrics.pillWidth(status, withMute: !dozing), Tokens.Island.orbColumn)
+      ? max(IslandMetrics.pillWidth(status, awake: !dozing), Tokens.Island.orbColumn)
       : IslandMetrics.width(label: label, wide: wide)
   }
   var height: CGFloat {
@@ -242,11 +265,13 @@ enum IslandMetrics {
 
   static let pillFont = NSFont.systemFont(ofSize: Tokens.Pill.fontSize, weight: .semibold)
 
-  /// The pill's width: its padding, the status, and Mute and Stop, or Stop alone while dozing (plan 37).
-  static func pillWidth(_ status: String, withMute: Bool = true) -> CGFloat {
+  /// The pill's width: its padding, the wave, the status, and Mute and Stop. Dozing, the status and Stop alone
+  /// (plan 37).
+  static func pillWidth(_ status: String, awake: Bool = true) -> CGFloat {
     let pill = Tokens.Pill.self
     let each = pill.spacing + pill.buttonSize
-    return pill.leading + textWidth(status, pillFont) + (withMute ? 2 : 1) * each + pill.trailing
+    let wave = awake ? Tokens.Wave.width + Tokens.Wave.after : 0
+    return pill.leading + wave + textWidth(status, pillFont) + (awake ? 2 : 1) * each + pill.trailing
   }
 
   /// The orb's cell, the gap and the pill, under the island's top padding so the orb doesn't jump.
