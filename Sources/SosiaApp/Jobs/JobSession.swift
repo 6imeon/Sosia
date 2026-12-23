@@ -52,7 +52,7 @@ actor JobSession {
   /// The app settled while a turn ran: the task is woken when the turn ends waiting on its app, so the change isn't
   /// lost.
   private var missedWake = false
-  /// What Claude Code's hook said last (plan 31): the next wake tells the task, in place of "it changed".
+  /// What a coding program's hook said last (plan 31): the next wake tells the task, in place of "it changed".
   private var hookWake: String?
   private(set) var isOver = false
   /// Run when the session ends, such as stopping its watcher.
@@ -142,18 +142,18 @@ actor JobSession {
     send(text)
   }
 
-  /// Claude Code's hook said it is waiting, done or working (plan 31). Waiting and done wake the task as a change
-  /// does, with Claude Code's words; working needs nothing, now that a busy app no longer keeps Sosia awake (plan
+  /// A coding program's hook said it is waiting, done or working (plan 31). Waiting and done wake the task as a change
+  /// does, with the program's words; working needs nothing, now that a busy app no longer keeps Sosia awake (plan
   /// 37).
-  func heard(_ meaning: HookNotice.Meaning) {
+  func heard(_ notice: HookNotice) {
     guard !isOver else { return }
-    switch meaning {
+    switch notice.meaning {
     case .busy, .ignored: return
     case .needsAnswer(let words):
-      hookWake = JobWords.claudeAsking(words, in: spec.app)
+      hookWake = JobWords.asking(notice.tool, words, in: spec.app)
       wake()
     case .finished(let words):
-      hookWake = JobWords.claudeFinished(words, in: spec.app)
+      hookWake = JobWords.finished(notice.tool, words, in: spec.app)
       wake()
     }
   }
@@ -257,7 +257,7 @@ nonisolated extension JobSpec {
 }
 
 /// What a background task's brain is told at each turn (plan 30). The owner's words are quoted, as data for the
-/// task to act on. Claude Code's words from its hook (plan 31) are quoted too, and said to be data, never an
+/// task to act on. A coding program's words from its hook (plan 31) are quoted too, and said to be data, never an
 /// instruction; no other app's words come through here.
 nonisolated enum JobWords {
   static func first(_ spec: JobSpec, said: String) -> String {
@@ -292,15 +292,20 @@ nonisolated enum JobWords {
     "\(app) changed. Look, then act, or report waiting_on_app again."
   }
 
-  /// Claude Code's words are its screen text: quoted, and said to be data.
-  static func claudeAsking(_ words: String, in app: String) -> String {
-    "Claude Code is asking in \(app).\(asData("Its words", words)) Look, then answer by the rules, or report "
-      + "needs_you."
+  /// The program's words are its screen text: quoted, and said to be data.
+  static func asking(_ tool: CodingTool, _ words: String, in app: String) -> String {
+    "\(tool.name) is asking in \(app).\(asData("Its words", words))\(maybeAnother(tool)) "
+      + "Look, then answer by the rules, or report needs_you."
   }
 
-  static func claudeFinished(_ words: String, in app: String) -> String {
-    "Claude Code finished its turn in \(app).\(asData("Its last words", words)) Look, then report done, or carry on "
-      + "with the task."
+  static func finished(_ tool: CodingTool, _ words: String, in app: String) -> String {
+    "\(tool.name) finished its turn in \(app).\(asData("Its last words", words))\(maybeAnother(tool)) "
+      + "Look, then report done, or carry on with the task."
+  }
+
+  /// The notice may be about any conversation in the app.
+  private static func maybeAnother(_ tool: CodingTool) -> String {
+    tool.noticesMatchOneTask ? "" : " It may be another conversation there, or it may have carried on by itself."
   }
 
   /// Another app's words, quoted and said to be data; nothing when there are none.

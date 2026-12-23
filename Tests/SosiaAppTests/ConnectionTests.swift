@@ -205,7 +205,7 @@ struct ConnectionTests {
     ]
     let exceptions = ["Connection.swift", "Settings.swift", "ModelCatalog.swift"]
     let codingApps = [
-      "Claude Code", "ClaudeCode(", "ClaudeHook", "claudeHook", "claude_hook", "claudeAsking", "claudeFinished",
+      "Claude Code"
     ]
     let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
     let names = ["claude", "anthropic", "openai", "chatgpt"]

@@ -7,7 +7,7 @@ nonisolated enum Log {
   static let app = Logger(subsystem: subsystem, category: "app")
   static let keys = Logger(subsystem: subsystem, category: "keys")
   static let permissions = Logger(subsystem: subsystem, category: "permissions")
-  /// Claude Code's hook (plan 31).
+  /// The coding programs' hooks (plan 31).
   static let hooks = Logger(subsystem: subsystem, category: "hooks")
 
   /// `~/Library/Logs/Sosia/`, created on demand. The action log lives here (plan 06).

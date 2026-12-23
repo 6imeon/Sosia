@@ -99,8 +99,8 @@ final class Talk {
       makeTaskBrain: { host, purpose in
         try await Self.makeBrain(store, catalog, host: host, purpose: purpose)
       },
-      claudeHook: settings.claudeHook,
-      saveHook: { answer in Task { @MainActor in store.settings.claudeHook = answer } },
+      hookAnswers: settings.hookAnswers,
+      saveHook: { tool, answer in Task { @MainActor in store.settings.hookAnswers[tool] = answer } },
       tasksLeft: { id, byItself in leftSink.yield((id: id, byItself: byItself)) },
       taskNews: { news in newsSink.yield(news) })
     self.tools = tools
@@ -353,8 +353,8 @@ final class Talk {
     return try await connection.makeBrain(request, host: host)
   }
 
-  /// Claude Code's hook, for Settings (plan 31).
-  var hookOffer: HookOffer { tools.hookOffer }
+  /// The coding programs' hooks, for Settings (plan 31).
+  var hookOffers: [HookOffer] { tools.hookOffers }
 
   /// The owner changed which steps ask first: it applies from the next step, even mid-task.
   func setApprovals(_ approvals: Approvals) {

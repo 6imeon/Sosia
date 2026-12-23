@@ -103,9 +103,9 @@ nonisolated final class JobRunner: Sendable {
     return true
   }
 
-  /// Claude Code's hook said something for a task (plan 31). The caller sends notices in order, one at a time.
-  func heard(_ id: Int, _ meaning: HookNotice.Meaning) async {
-    await session(id)?.heard(meaning)
+  /// A coding program's hook said something for a task (plan 31). The caller sends notices in order, one at a time.
+  func heard(_ id: Int, _ notice: HookNotice) async {
+    await session(id)?.heard(notice)
   }
 
   /// The running tasks, for the hook's notices: their ids, apps and app processes. Research sessions have no app.

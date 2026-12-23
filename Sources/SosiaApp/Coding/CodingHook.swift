@@ -1,27 +1,29 @@
 import Foundation
 
-/// Sosia's Claude Code hook (plan 31, docs/research/coding-apps.md): a small script that passes Claude Code's
-/// notice to Sosia's socket on this Mac, and the two entries in the owner's `~/.claude/settings.json` that run it.
-/// Added only with the owner's yes; Settings removes it. Sosia never touches the Claude login.
-nonisolated struct ClaudeHook: Sendable {
+/// Sosia's hook in a coding program (plans 31 and 50, docs/research/coding-apps.md): a small script that passes the
+/// program's notice to Sosia's socket on this Mac, and the entries in the owner's file that run it. Added only with
+/// the owner's yes; Settings removes it. Sosia never touches the program's login.
+nonisolated struct CodingHook: Sendable {
+  let tool: CodingTool
   /// Sosia's hooks folder, the script and the socket.
   var folder: URL
-  /// The owner's Claude Code settings.
+  /// The owner's file of hooks.
   var settings: URL
 
-  static let standard = ClaudeHook(
-    folder: URL.applicationSupportDirectory.appending(path: "Sosia/Hooks", directoryHint: .isDirectory),
-    settings: URL.homeDirectory.appending(path: ".claude/settings.json"))
+  static func standard(_ tool: CodingTool) -> CodingHook {
+    CodingHook(
+      tool: tool,
+      folder: URL.applicationSupportDirectory.appending(path: "Sosia/Hooks", directoryHint: .isDirectory),
+      settings: tool.settings)
+  }
 
-  static let scriptName = "claude-notice.sh"
-  static let socketName = "claude.sock"
-  /// Each run's limit in Claude Code, in seconds: the script takes well under one.
+  /// Each run's limit, in seconds: the script takes well under one.
   static let timeout = 5
 
-  var script: URL { folder.appending(path: Self.scriptName) }
-  var socket: URL { folder.appending(path: Self.socketName) }
+  var script: URL { folder.appending(path: "\(tool.rawValue)-notice.sh") }
+  var socket: URL { folder.appending(path: "\(tool.rawValue).sock") }
 
-  /// The command in Claude Code's settings: the script's path, quoted for the shell ("Application Support" has a
+  /// The command in the owner's file: the script's path, quoted for the shell ("Application Support" has a
   /// space).
   var command: String { Self.quoted(script.path) }
 
@@ -30,12 +32,12 @@ nonisolated struct ClaudeHook: Sendable {
     "'" + path.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
   }
 
-  /// The script: it passes stdin to the socket and always exits 0, so Claude Code carries on when Sosia isn't
-  /// running.
+  /// The script: it passes stdin to the socket and always exits 0, so the program carries on when Sosia isn't
+  /// running. It prints nothing: words from a hook would reach the program.
   var scriptText: String {
     """
     #!/bin/sh
-    # Sosia's Claude Code hook: passes Claude Code's notice to Sosia, on this Mac, and nothing else.
+    # Sosia's \(tool.name) hook: passes \(tool.name)'s notice to Sosia, on this Mac, and nothing else.
     /usr/bin/nc -U -w 2 \(Self.quoted(socket.path)) >/dev/null 2>&1
     exit 0
 
@@ -45,25 +47,26 @@ nonisolated struct ClaudeHook: Sendable {
   enum Failure: Error, Equatable {
     /// The settings file isn't a JSON object, so it is left alone.
     case notAnObject
-    /// Its `hooks` isn't the shape Claude Code documents, so it is left alone.
+    /// Its `hooks` isn't the shape the program documents, so it is left alone.
     case oddHooks
     /// It is a link to a file that isn't there, so it is left alone.
     case danglingLink
     case couldntRead
     case couldntWrite(String)
 
-    var words: String {
-      switch self {
-      case .notAnObject: "Claude Code's settings file isn't plain JSON, so Sosia left it alone."
-      case .oddHooks: "The hooks in Claude Code's settings file aren't in the usual shape, so Sosia left it alone."
-      case .danglingLink: "Claude Code's settings file is a link to a file that isn't there, so Sosia left it alone."
-      case .couldntRead: "Sosia couldn't read Claude Code's settings file, so it left it alone."
-      case .couldntWrite(let why): "Sosia couldn't change Claude Code's settings: \(why)."
+    func words(_ tool: CodingTool) -> String {
+      let file = tool.file
+      return switch self {
+      case .notAnObject: "\(file) isn't plain JSON, so Sosia left it alone."
+      case .oddHooks: "The hooks in \(file) aren't in the usual shape, so Sosia left it alone."
+      case .danglingLink: "\(file) is a link to a file that isn't there, so Sosia left it alone."
+      case .couldntRead: "Sosia couldn't read \(file), so it left it alone."
+      case .couldntWrite(let why): "Sosia couldn't change \(file): \(why)."
       }
     }
   }
 
-  /// How much of Sosia's hook Claude Code's settings hold.
+  /// How much of Sosia's hook the owner's file holds.
   enum State: Sendable, Equatable {
     case absent
     /// One event's entry is there and the other isn't: Add puts it right, Remove takes it out.
@@ -73,24 +76,24 @@ nonisolated struct ClaudeHook: Sendable {
 
   /// A copy of the settings as they were before Sosia's last change, kept in Sosia's own folder: not beside the
   /// file, which may be in a dotfiles repo.
-  var backup: URL { folder.appending(path: "settings-backup.json") }
+  var backup: URL { folder.appending(path: tool.backupName) }
 
   // MARK: - On disk
 
   var state: State {
     guard let object = try? read() else { return .absent }
-    if Self.hasEntries(object, command: command) { return .added }
-    return Self.hasAnyEntry(object, command: command) ? .partial : .absent
+    if Self.hasEntries(object, events: tool.events, command: command) { return .added }
+    return Self.hasAnyEntry(object, events: tool.events, command: command) ? .partial : .absent
   }
 
-  /// Whether Claude Code's settings run Sosia's hook on every event.
+  /// Whether the owner's file runs Sosia's hook on every event.
   var isAdded: Bool { state == .added }
 
   /// Adds the entries, then writes the script they run. The settings are read first, so a file Sosia leaves alone
   /// leaves no script behind.
   func add() throws(Failure) {
     let object = try read()
-    guard Self.fits(object) else { throw .oddHooks }
+    guard Self.fits(object, events: tool.events) else { throw .oddHooks }
     do {
       try makeFolder()
       try Data(scriptText.utf8).write(to: script, options: .atomic)
@@ -98,7 +101,7 @@ nonisolated struct ClaudeHook: Sendable {
     } catch {
       throw .couldntWrite("the hook's script wasn't written")
     }
-    let added = Self.adding(to: object, command: command, timeout: Self.timeout)
+    let added = Self.adding(to: object, events: tool.events, command: command, timeout: Self.timeout)
     if !NSDictionary(dictionary: added).isEqual(to: object) { try write(added) }
   }
 
@@ -152,18 +155,17 @@ nonisolated struct ClaudeHook: Sendable {
         withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
       try (data + Data("\n".utf8)).write(to: target, options: .atomic)
     } catch {
-      throw .couldntWrite("the settings file wasn't written")
+      throw .couldntWrite("the file wasn't written")
     }
   }
 
   // MARK: - The edit, pure
 
-  /// The events Sosia's hook runs on.
-  static let events = ["Notification", "Stop"]
-
   /// The settings with Sosia's entries added to each event, unless they are there already. Every other key and
   /// entry stays as it was.
-  static func adding(to settings: [String: Any], command: String, timeout: Int) -> [String: Any] {
+  static func adding(
+    to settings: [String: Any], events: [String], command: String, timeout: Int
+  ) -> [String: Any] {
     var settings = settings
     var hooks = settings["hooks"] as? [String: Any] ?? [:]
     for event in events {
@@ -196,15 +198,15 @@ nonisolated struct ClaudeHook: Sendable {
     return settings
   }
 
-  /// Whether `hooks` and its events are the shape Claude Code documents, or absent.
-  static func fits(_ settings: [String: Any]) -> Bool {
+  /// Whether `hooks` and its events are the shape the program documents, or absent.
+  static func fits(_ settings: [String: Any], events: [String]) -> Bool {
     guard let value = settings["hooks"] else { return true }
     guard let hooks = value as? [String: Any] else { return false }
     return events.allSatisfy { hooks[$0] == nil || hooks[$0] is [Any] }
   }
 
   /// Whether any event runs Sosia's hook.
-  static func hasAnyEntry(_ settings: [String: Any], command: String) -> Bool {
+  static func hasAnyEntry(_ settings: [String: Any], events: [String], command: String) -> Bool {
     guard let hooks = settings["hooks"] as? [String: Any] else { return false }
     return events.contains { event in
       (hooks[event] as? [Any] ?? []).contains { holds($0, command: command) }
@@ -212,7 +214,7 @@ nonisolated struct ClaudeHook: Sendable {
   }
 
   /// Whether every event runs Sosia's hook.
-  static func hasEntries(_ settings: [String: Any], command: String) -> Bool {
+  static func hasEntries(_ settings: [String: Any], events: [String], command: String) -> Bool {
     guard let hooks = settings["hooks"] as? [String: Any] else { return false }
     return events.allSatisfy { event in
       (hooks[event] as? [Any] ?? []).contains { holds($0, command: command) }

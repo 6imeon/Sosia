@@ -12,7 +12,7 @@ final class SettingsWindow {
   private let transcript: (Bool) -> Void
   private let colour: (OrbColour) -> Void
   private let approvals: (Approvals) -> Void
-  private let hookOffer: () -> HookOffer?
+  private let hookOffers: () -> [HookOffer]
   private let calling: (Calling) -> Void
   private let conversationChanged: () -> Void
   private let guides: AppGuides?
@@ -30,7 +30,7 @@ final class SettingsWindow {
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
     changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     approvals: @escaping (Approvals) -> Void, calling: @escaping (Calling) -> Void = { _ in },
-    conversationChanged: @escaping () -> Void = {}, hookOffer: @escaping () -> HookOffer? = { nil },
+    conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, catalog: ModelCatalog, art: OrbArt, hush: @escaping (Bool) -> Void,
     maySample: @escaping () -> Bool
   ) {
@@ -41,7 +41,7 @@ final class SettingsWindow {
     self.catalog = catalog
     self.calling = calling
     self.conversationChanged = conversationChanged
-    self.hookOffer = hookOffer
+    self.hookOffers = hookOffers
     self.guides = guides
     self.shortcut = shortcut
     self.muteFailed = muteFailed
@@ -76,7 +76,7 @@ final class SettingsWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
       colour: colour, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
-      hookOffer: hookOffer,
+      hookOffers: hookOffers,
       guides: guides, catalog: catalog,
       loadKeyModels: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }

@@ -216,7 +216,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Look | The colour of the orb, the edge light and the pointer |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
 | Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default) |
-| Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hook, which tells background tasks when Claude Code waits or is done |
+| Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hooks, which tell background tasks when Claude Code or Codex waits or is done |
 | Guides | What Sosia has learnt about apps; show or delete each one |
 | This Mac | Permissions, the shortcuts, and opening Sosia at login |
 

@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
     conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },
-    hookOffer: { [weak self] in self?.talk.hookOffer }, guides: .standard, catalog: modelCatalog,
+    hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard, catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.

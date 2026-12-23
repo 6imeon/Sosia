@@ -3,11 +3,12 @@ import Foundation
 import Synchronization
 import os
 
-/// The socket Claude Code's hook writes to (plan 31): a Unix socket in Sosia's own folder, owner-only. One JSON
-/// object per connection, at most `sizeLimit` bytes, read for at most `timeLimit`. Anything else is dropped. Claude
-/// Code's words are never logged.
+/// The socket a coding program's hook writes to (plan 31): a Unix socket in Sosia's own folder, owner-only. One JSON
+/// object per connection, at most `sizeLimit` bytes, read for at most `timeLimit`. Anything else is dropped. The
+/// program's words are never logged.
 nonisolated final class HookListener: Sendable {
-  static let sizeLimit = 64 * 1024
+  /// Codex's notice holds the whole change it asks about, so it can be long.
+  static let sizeLimit = 4 * 1024 * 1024
   static let timeLimit: Duration = .seconds(2)
 
   enum Failure: Error, Equatable {
@@ -22,6 +23,7 @@ nonisolated final class HookListener: Sendable {
     nonisolated(unsafe) var source: any DispatchSourceRead
   }
 
+  private let tool: CodingTool
   private let socket: URL
   private let heard: @Sendable (HookNotice) -> Void
   private let open = Mutex<Open?>(nil)
@@ -30,7 +32,8 @@ nonisolated final class HookListener: Sendable {
   private let queue = DispatchQueue(label: "app.sosia.hooks")
   private static let log = Log.hooks
 
-  init(socket: URL, heard: @escaping @Sendable (HookNotice) -> Void) {
+  init(tool: CodingTool, socket: URL, heard: @escaping @Sendable (HookNotice) -> Void) {
+    self.tool = tool
     self.socket = socket
     self.heard = heard
   }
@@ -86,7 +89,7 @@ nonisolated final class HookListener: Sendable {
     source.setCancelHandler { close(fd) }
     open.withLock { $0 = Open(fd: fd, source: source) }
     source.resume()
-    Self.log.info("listening for Claude Code's hook")
+    Self.log.info("listening for the \(self.tool.rawValue, privacy: .public) hook")
   }
 
   /// Closes the socket and takes its file away.
@@ -105,7 +108,7 @@ nonisolated final class HookListener: Sendable {
   }
 
   /// Takes each waiting connection in turn, on the listener's own queue, so notices keep their order. The
-  /// connection closes before the notice is routed: Claude Code's `nc` waits for it, and Claude Code with it.
+  /// connection closes before the notice is routed: the hook's `nc` waits for it, and the program with it.
   private func acceptAll(_ listener: Int32) {
     while true {
       let client = accept(listener, nil, nil)
@@ -122,8 +125,11 @@ nonisolated final class HookListener: Sendable {
       }
       let data = Self.read(client)
       close(client)
-      guard let data else { continue }
-      guard let notice = HookNotice(json: data) else {
+      guard let data else {
+        Self.log.info("dropped a hook message: too long, too slow or not the owner's")
+        continue
+      }
+      guard let notice = HookNotice(json: data, tool: tool) else {
         Self.log.info("dropped a hook message that isn't a notice")
         continue
       }

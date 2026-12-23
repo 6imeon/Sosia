@@ -130,9 +130,16 @@ public enum SosiaApp {
       for plan in Connections.all where plan.payment == .plan {
         catalog.set(arguments.contains("--signed-out") ? .signedOut : .ready(plan: "go"), on: plan.id)
       }
+      // Never the owner's own files.
+      let scratch = FileManager.default.temporaryDirectory.appending(path: "sosia-debug-hooks-\(UUID().uuidString)")
+      let hooks = CodingTool.allCases.map { tool in
+        HookOffer(
+          answer: nil, hook: CodingHook(tool: tool, folder: scratch, settings: scratch.appending(path: tool.rawValue)))
+      }
+      if arguments.contains("--hooks") { for hook in hooks { _ = try? hook.add() } }
       let model = SettingsModel(
         store: store, keys: { APIKeyStore(service: "\(suite).\($0.rawValue)") }, loginItem: NoLoginItem(),
-        guides: guides, catalog: catalog)
+        hookOffers: { hooks }, guides: guides, catalog: catalog)
       if let colour = SosiaApp.value(after: "--colour", in: arguments).flatMap(OrbColour.init) {
         model.orbColour = colour
       }
@@ -140,6 +147,9 @@ public enum SosiaApp {
         model.place = tab
       }
       let window = SettingsWindow.window(SettingsView(model: model, art: overlay.orbArt))
+      if let height = SosiaApp.value(after: "--height", in: arguments).flatMap(Double.init) {
+        window.setContentSize(CGSize(width: window.frame.width, height: height))
+      }
       self.window = window
       NSApp.activate()
       window.makeKeyAndOrderFront(nil)

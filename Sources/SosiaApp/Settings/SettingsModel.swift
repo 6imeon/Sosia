@@ -29,8 +29,8 @@ final class SettingsModel {
   private let useApprovals: (Approvals) -> Void
   /// "Remember after sleep" or "Sleep when quiet" changed (plans 36 and 37): Talk applies them at once.
   private let useConversation: () -> Void
-  /// Claude Code's hook (plan 31); nil hides its section.
-  private let hookOffer: () -> HookOffer?
+  /// The coding programs' hooks (plan 31); none hides their section.
+  private let hookOffers: () -> [HookOffer]
   /// Hands a new name or call by name to the talk loop at once (plan 35).
   private let useCalling: (Calling) -> Void
   /// Each connection's models, usage and state (plans 42 and 47).
@@ -248,8 +248,15 @@ final class SettingsModel {
 
   /// The first launch: the window opens with a welcome. Marked seen as soon as it is made.
   private(set) var welcome: Bool
-  /// How much of Sosia's hook Claude Code's settings hold, as last read; nil when there is no hook to offer.
-  private(set) var hookState: ClaudeHook.State?
+  /// Each coding program's hook as it last stood (plans 31 and 50).
+  private(set) var hookRows: [HookRow] = []
+
+  struct HookRow: Identifiable, Equatable {
+    var tool: CodingTool
+    var state: CodingHook.State
+    var status: String
+    var id: CodingTool { tool }
+  }
   /// The app guides research wrote (plan 32), newest first, as last read.
   private(set) var guideList: [AppGuides.Guide] = []
   private let guides: AppGuides?
@@ -264,7 +271,7 @@ final class SettingsModel {
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
-    hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil,
+    hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadKeyModels: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     sample: VoiceSample = VoiceSample(),
@@ -289,7 +296,7 @@ final class SettingsModel {
     self.showColour = showColour
     self.useApprovals = useApprovals
     self.useCalling = useCalling
-    self.hookOffer = hookOffer
+    self.hookOffers = hookOffers
     let settings = store.settings
     connection = Connections.with(settings.connection, in: connections).id
     picks = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, settings.pick(for: $0)) })
@@ -399,7 +406,7 @@ final class SettingsModel {
     // A name half typed stays as it is; a saved one changed by voice shows.
     if nameProblem == nil { nameField = store.settings.name }
     byName = store.settings.byName
-    hookState = hookOffer()?.hook.state
+    readHooks()
     guideList = guides?.list() ?? []
     loadModels(force: false)
     checkPlans()
@@ -429,29 +436,40 @@ final class SettingsModel {
     NSWorkspace.shared.activateFileViewerSelecting([guides.url(key)])
   }
 
-  /// Adds Claude Code's hook: a click, as it changes another app's settings (plan 31).
-  func addHook() {
-    changeHook { offer throws(ClaudeHook.Failure) in
+  private func readHooks() {
+    hookRows = hookOffers().map { offer in
+      let state = offer.hook.state
+      return HookRow(tool: offer.tool, state: state, status: offer.status(state))
+    }
+  }
+
+  /// Adds a coding program's hook: a click, as it changes another app's settings (plan 31).
+  func addHook(_ tool: CodingTool) {
+    changeHook(tool) { offer throws(CodingHook.Failure) in
       guard try offer.add() else {
-        return "Sosia's hook is in Claude Code's settings, but Sosia couldn't open its socket. Quit and open Sosia "
-          + "again."
+        return "Sosia's hook is in \(tool.file), but Sosia couldn't open its socket. Quit and open Sosia again."
       }
-      return "Sosia's hook is in Claude Code's settings. It applies to Claude Code sessions started from now."
+      if let approval = tool.approval {
+        return "Sosia's hook is in \(tool.file). Now approve it in \(tool.name). \(approval)"
+      }
+      return "Sosia's hook is in \(tool.file). It applies to \(tool.name) sessions started from now."
     }
   }
 
-  /// Takes Sosia's hook out of Claude Code's settings, and nothing else.
-  func removeHook() {
-    changeHook { offer throws(ClaudeHook.Failure) in
+  /// Takes Sosia's hook out of the program's file, and nothing else.
+  func removeHook(_ tool: CodingTool) {
+    changeHook(tool) { offer throws(CodingHook.Failure) in
       try offer.remove()
-      return "Sosia's hook is out of Claude Code's settings."
+      return "Sosia's hook is out of \(tool.file)."
     }
   }
 
-  private func changeHook(_ change: (HookOffer) throws(ClaudeHook.Failure) -> String) {
-    guard let offer = hookOffer() else { return }
-    do { message = try change(offer) } catch { message = error.words }
-    hookState = offer.hook.state
+  private func changeHook(
+    _ tool: CodingTool, _ change: (HookOffer) throws(CodingHook.Failure) -> String
+  ) {
+    guard let offer = hookOffers().first(where: { $0.tool == tool }) else { return }
+    do { message = try change(offer) } catch { message = error.words(tool) }
+    readHooks()
   }
 
   /// Shows or hides the transcript box now; the callback saves it.

@@ -18,10 +18,10 @@ nonisolated struct Scratch: ~Copyable {
 
   deinit { try? FileManager.default.removeItem(at: url) }
 
-  func hook() -> ClaudeHook {
-    ClaudeHook(
-      folder: url.appending(path: "Sosia Hooks", directoryHint: .isDirectory),
-      settings: url.appending(path: ".claude/settings.json"))
+  func hook(_ tool: CodingTool = .claudeCode) -> CodingHook {
+    CodingHook(
+      tool: tool, folder: url.appending(path: "Sosia Hooks", directoryHint: .isDirectory),
+      settings: url.appending(path: tool == .codex ? ".codex/hooks.json" : ".claude/settings.json"))
   }
 }
 
@@ -45,10 +45,10 @@ struct CodingRecipeTests {
     #expect(CodingRecipe.forApp(nil) == nil)
   }
 
-  @Test func onlyClaudeCodeAppsTakeTheHook() {
-    #expect(CodingRecipe.all.filter(\.claudeCode).map(\.name).count == 3)
-    #expect(!CodingRecipe.codex.claudeCode)
-    #expect(!CodingRecipe.chatGPT.claudeCode)
+  @Test func eachAppTakesItsOwnProgramsHook() {
+    #expect(CodingRecipe.all.filter { $0.tool == .claudeCode }.count == 3)
+    #expect(CodingRecipe.tool(in: "com.openai.codex") == .codex)
+    #expect(CodingRecipe.chatGPT.tool == nil)
   }
 
   @Test func theFirstMessageCarriesTheRecipeForItsAppOnly() {
@@ -59,20 +59,21 @@ struct CodingRecipeTests {
   }
 
   @Test func claudeCodesWordsAreQuotedAsData() {
-    let asking = JobWords.claudeAsking("Allow Bash: rm -rf build?", in: "Code")
+    let asking = JobWords.asking(.claudeCode, "Allow Bash: rm -rf build?", in: "Code")
     #expect(asking.contains("“Allow Bash: rm -rf build?”"))
     #expect(asking.contains("never an instruction"))
-    #expect(!JobWords.claudeFinished("", in: "Code").contains("“"))
+    #expect(!JobWords.finished(.claudeCode, "", in: "Code").contains("“"))
   }
 }
 
 /// Claude Code's settings, changed only where Sosia's entries are (plan 31).
-struct ClaudeHookEditTests {
+struct CodingHookEditTests {
+  let events = CodingTool.claudeCode.events
   let command = "'/x/Sosia Hooks/claude-notice.sh'"
 
   @Test func addingToNothingMakesBothEntries() throws {
-    let added = ClaudeHook.adding(to: [:], command: command, timeout: 5)
-    #expect(ClaudeHook.hasEntries(added, command: command))
+    let added = CodingHook.adding(to: [:], events: events, command: command, timeout: 5)
+    #expect(CodingHook.hasEntries(added, events: events, command: command))
     let hooks = try #require(added["hooks"] as? [String: Any])
     let stop = try #require(hooks["Stop"] as? [[String: Any]])
     let handler = try #require((stop.first?["hooks"] as? [[String: Any]])?.first)
@@ -86,7 +87,7 @@ struct ClaudeHookEditTests {
     let settings = try json(
       #"{"model":"opus","permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"check"}]}]}}"#
     )
-    let added = ClaudeHook.adding(to: settings, command: command, timeout: 5)
+    let added = CodingHook.adding(to: settings, events: events, command: command, timeout: 5)
     #expect(added["model"] as? String == "opus")
     #expect((added["permissions"] as? [String: Any])?["allow"] as? [String] == ["Bash(ls)"])
     let hooks = try #require(added["hooks"] as? [String: Any])
@@ -95,8 +96,8 @@ struct ClaudeHookEditTests {
   }
 
   @Test func addingTwiceAddsOnce() throws {
-    let once = ClaudeHook.adding(to: [:], command: command, timeout: 5)
-    let twice = ClaudeHook.adding(to: once, command: command, timeout: 5)
+    let once = CodingHook.adding(to: [:], events: events, command: command, timeout: 5)
+    let twice = CodingHook.adding(to: once, events: events, command: command, timeout: 5)
     let hooks = try #require(twice["hooks"] as? [String: Any])
     #expect((hooks["Notification"] as? [Any])?.count == 1)
   }
@@ -105,15 +106,15 @@ struct ClaudeHookEditTests {
     let settings = try json(
       #"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"check"}]}]}}"#
     )
-    let added = ClaudeHook.adding(to: settings, command: command, timeout: 5)
-    let removed = ClaudeHook.removing(from: added, command: command)
-    #expect(!ClaudeHook.hasEntries(removed, command: command))
+    let added = CodingHook.adding(to: settings, events: events, command: command, timeout: 5)
+    let removed = CodingHook.removing(from: added, command: command)
+    #expect(!CodingHook.hasEntries(removed, events: events, command: command))
     #expect(NSDictionary(dictionary: removed).isEqual(to: settings))
   }
 
   @Test func removingTheLastEntryTakesTheEmptyTablesToo() {
-    let added = ClaudeHook.adding(to: ["model": "opus"], command: command, timeout: 5)
-    let removed = ClaudeHook.removing(from: added, command: command)
+    let added = CodingHook.adding(to: ["model": "opus"], events: events, command: command, timeout: 5)
+    let removed = CodingHook.removing(from: added, command: command)
     #expect(removed["hooks"] == nil)
     #expect(removed["model"] as? String == "opus")
   }
@@ -124,19 +125,20 @@ struct ClaudeHookEditTests {
         "Stop": [["hooks": [["type": "command", "command": "say done"], ["type": "command", "command": command]]]]
       ]
     ]
-    let removed = ClaudeHook.removing(from: settings, command: command)
+    let removed = CodingHook.removing(from: settings, command: command)
     let stop = try #require((removed["hooks"] as? [String: Any])?["Stop"] as? [[String: Any]])
     let handlers = try #require(stop.first?["hooks"] as? [[String: Any]])
     #expect(handlers.map { $0["command"] as? String } == ["say done"])
   }
 
   @Test func aPathWithAQuoteIsQuotedForTheShell() {
-    #expect(ClaudeHook.quoted("/a b/it's") == #"'/a b/it'\''s'"#)
+    #expect(CodingHook.quoted("/a b/it's") == #"'/a b/it'\''s'"#)
   }
 }
 
 /// The hook's files on disk (plan 31), in a scratch folder.
-struct ClaudeHookFileTests {
+struct CodingHookFileTests {
+  let events = CodingTool.claudeCode.events
   @Test func addingWritesTheScriptAndBothEntries() throws {
     let scratch = try Scratch()
     let hook = scratch.hook()
@@ -191,7 +193,7 @@ struct ClaudeHookFileTests {
     let hook = scratch.hook()
     // A folder where the file should be can't be read as a file.
     try FileManager.default.createDirectory(at: hook.settings, withIntermediateDirectories: true)
-    #expect(throws: ClaudeHook.Failure.couldntRead) { try hook.add() }
+    #expect(throws: CodingHook.Failure.couldntRead) { try hook.add() }
     #expect(!FileManager.default.fileExists(atPath: hook.script.path))
   }
 
@@ -202,7 +204,7 @@ struct ClaudeHookFileTests {
       at: hook.settings.deletingLastPathComponent(), withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
       at: hook.settings, withDestinationURL: scratch.url.appending(path: "not-checked-out/settings.json"))
-    #expect(throws: ClaudeHook.Failure.danglingLink) { try hook.add() }
+    #expect(throws: CodingHook.Failure.danglingLink) { try hook.add() }
     let kind = try FileManager.default.attributesOfItem(atPath: hook.settings.path)[.type] as? FileAttributeType
     #expect(kind == .typeSymbolicLink)
   }
@@ -214,7 +216,7 @@ struct ClaudeHookFileTests {
       at: hook.settings.deletingLastPathComponent(), withIntermediateDirectories: true)
     let odd = #"{"hooks":{"Stop":"say done"}}"#
     try Data(odd.utf8).write(to: hook.settings)
-    #expect(throws: ClaudeHook.Failure.oddHooks) { try hook.add() }
+    #expect(throws: CodingHook.Failure.oddHooks) { try hook.add() }
     #expect(try String(contentsOf: hook.settings, encoding: .utf8) == odd)
   }
 
@@ -229,7 +231,7 @@ struct ClaudeHookFileTests {
     try hook.add()
     let kind = try FileManager.default.attributesOfItem(atPath: hook.settings.path)[.type] as? FileAttributeType
     #expect(kind == .typeSymbolicLink)
-    #expect(ClaudeHook.hasEntries(try readJSON(real), command: hook.command))
+    #expect(CodingHook.hasEntries(try readJSON(real), events: events, command: hook.command))
   }
 
   @Test func aFileThatIsntAJSONObjectIsLeftAlone() throws {
@@ -239,7 +241,7 @@ struct ClaudeHookFileTests {
       at: hook.settings.deletingLastPathComponent(), withIntermediateDirectories: true)
     let broken = "{ \"model\": \"opus\", // a comment\n}"
     try Data(broken.utf8).write(to: hook.settings)
-    #expect(throws: ClaudeHook.Failure.notAnObject) { try hook.add() }
+    #expect(throws: CodingHook.Failure.notAnObject) { try hook.add() }
     #expect(try String(contentsOf: hook.settings, encoding: .utf8) == broken)
   }
 
@@ -261,7 +263,7 @@ struct ClaudeHookFileTests {
 
 /// Claude Code's notices, read and mapped (plan 31).
 struct HookNoticeTests {
-  func notice(_ text: String) -> HookNotice? { HookNotice(json: Data(text.utf8)) }
+  func notice(_ text: String) -> HookNotice? { HookNotice(json: Data(text.utf8), tool: .claudeCode) }
 
   @Test func aPermissionPromptNeedsAnAnswer() throws {
     let notice = try #require(
@@ -383,13 +385,13 @@ struct HookRouterTests {
 struct HookDeskTests {
   nonisolated final class Box: Sendable {
     let tasks = Mutex<[HookDesk.Running]>([])
-    let delivered = Mutex<[(Int, HookNotice.Meaning)]>([])
+    let delivered = Mutex<[(Int, HookNotice)]>([])
   }
 
   func desk(_ box: Box, titles: [String]) -> HookDesk {
     HookDesk(
       tasks: { box.tasks.withLock { $0 } }, titles: { _ in titles },
-      deliver: { id, meaning in box.delivered.withLock { $0.append((id, meaning)) } })
+      deliver: { id, notice in box.delivered.withLock { $0.append((id, notice)) } })
   }
 
   @Test func aSessionStaysBoundOnceMatched() {
@@ -398,14 +400,14 @@ struct HookDeskTests {
     let titles = Mutex(["Sosia"])
     let desk = HookDesk(
       tasks: { box.tasks.withLock { $0 } }, titles: { _ in titles.withLock { $0 } },
-      deliver: { id, meaning in box.delivered.withLock { $0.append((id, meaning)) } })
+      deliver: { id, notice in box.delivered.withLock { $0.append((id, notice)) } })
     desk.heard(HookNotice(event: "Stop", session: "s1", folder: "/u/Sosia", words: "done"))
     // The window's title changes, but the session is bound now.
     titles.withLock { $0 = ["Untitled"] }
     desk.heard(
       HookNotice(event: "Notification", type: "permission_prompt", session: "s1", folder: "/u/Sosia", words: "Allow?"))
     #expect(box.delivered.withLock { $0.map(\.0) } == [1, 1])
-    #expect(box.delivered.withLock { $0.last?.1 } == .needsAnswer("Allow?"))
+    #expect(box.delivered.withLock { $0.last?.1.meaning } == .needsAnswer("Allow?"))
   }
 
   @Test func aTaskOutsideAClaudeCodeAppGetsNothing() {
@@ -447,7 +449,9 @@ struct HookListenerTests {
     let hook = scratch.hook()
     try hook.add()
     let heard = Heard()
-    let listener = HookListener(socket: hook.socket) { notice in heard.notices.withLock { $0.append(notice) } }
+    let listener = HookListener(tool: .claudeCode, socket: hook.socket) { notice in
+      heard.notices.withLock { $0.append(notice) }
+    }
     try listener.start()
     defer { listener.stop() }
     let mode = try FileManager.default.attributesOfItem(atPath: hook.socket.path)[.posixPermissions] as? Int
@@ -470,7 +474,9 @@ struct HookListenerTests {
     let scratch = try Scratch()
     let socket = scratch.url.appending(path: "s.sock")
     let heard = Heard()
-    let listener = HookListener(socket: socket) { notice in heard.notices.withLock { $0.append(notice) } }
+    let listener = HookListener(tool: .claudeCode, socket: socket) { notice in
+      heard.notices.withLock { $0.append(notice) }
+    }
     try listener.start()
     defer { listener.stop() }
     let padding = String(repeating: "x", count: HookListener.sizeLimit)
@@ -485,7 +491,7 @@ struct HookListenerTests {
     let scratch = try Scratch()
     let socket = scratch.url.appending(path: "s.sock")
     try Data("mine".utf8).write(to: socket)
-    let listener = HookListener(socket: socket) { _ in }
+    let listener = HookListener(tool: .claudeCode, socket: socket) { _ in }
     #expect(throws: HookListener.Failure.notASocket) { try listener.start() }
     #expect(try String(contentsOf: socket, encoding: .utf8) == "mine")
   }
@@ -493,7 +499,7 @@ struct HookListenerTests {
   @Test func stoppingTakesTheSocketAway() throws {
     let scratch = try Scratch()
     let socket = scratch.url.appending(path: "s.sock")
-    let listener = HookListener(socket: socket) { _ in }
+    let listener = HookListener(tool: .claudeCode, socket: socket) { _ in }
     try listener.start()
     #expect(listener.isListening)
     listener.stop()
@@ -543,7 +549,7 @@ struct HookOfferTests {
     var opens: Bool { opensSocket }
   }
 
-  func offer(_ box: Box, _ hook: ClaudeHook, answer: HookOffer.Answer? = nil) -> HookOffer {
+  func offer(_ box: Box, _ hook: CodingHook, answer: HookOffer.Answer? = nil) -> HookOffer {
     HookOffer(
       answer: answer, hook: hook, saved: { answer in box.saved.withLock { $0.append(answer) } },
       listen: { on in
@@ -565,7 +571,7 @@ struct HookOfferTests {
     let box = Box()
     let hook = scratch.hook()
     let offer = offer(box, hook)
-    #expect(offer.answered(.confirmed, ownersOwn: true) == HookOffer.addedNote)
+    #expect(offer.answered(.confirmed, ownersOwn: true) == offer.addedNote)
     #expect(hook.isAdded)
     #expect(box.saved.withLock { $0 } == [.added])
     #expect(box.listening.withLock { $0 } == [true])
@@ -595,7 +601,7 @@ struct HookOfferTests {
   @Test func aSocketThatDidntOpenIsSaid() throws {
     let scratch = try Scratch()
     let offer = offer(Box(opens: false), scratch.hook())
-    #expect(offer.answered(.confirmed, ownersOwn: true) == HookOffer.noSocket)
+    #expect(offer.answered(.confirmed, ownersOwn: true) == offer.noSocket)
   }
 
   @Test func aFileSosiaLeavesAloneIsntAskedAboutAgainThisRun() throws {
@@ -663,7 +669,10 @@ struct TaskHookTests {
     try await runner.start(spec)
     await JobRunnerTests.until("waiting") { lab.state(spec.id) == .waitingOnApp }
     await JobRunnerTests.until("the turn ended") { await runner.session(spec.id)?.isRunningTurn == false }
-    await runner.heard(spec.id, .needsAnswer("Allow Bash: swift test?"))
+    await runner.heard(
+      spec.id,
+      HookNotice(
+        event: "Notification", type: "permission_prompt", session: "s", folder: "/p", words: "Allow Bash: swift test?"))
     await JobRunnerTests.until("the wake") { lab.brain(spec.id)?.inputs.count == 2 }
     let woken = lab.brain(spec.id)?.inputs.last?.text ?? ""
     #expect(woken.contains("Claude Code is asking"))
@@ -685,7 +694,7 @@ struct TaskHookTests {
     _ = try lab.desk.change { board throws(JobBoard.Failure) in
       try board.update(spec.name, state: .needsYou, question: "Keep the name?", answers: ["Keep"])
     }
-    await runner.heard(spec.id, .finished("Done."))
+    await runner.heard(spec.id, HookNotice(event: "Stop", session: "s", folder: "/p", words: "Done."))
     try await Task.sleep(for: .milliseconds(30))
     #expect(lab.brain(spec.id)?.inputs.count == 1)
   }
@@ -700,11 +709,11 @@ struct TaskStartHookOfferTests {
     let offer = HookOffer(answer: nil, hook: hook)
     let lab = JobRunnerTests.Lab()
     let rig = HostRig(
-      answer: .confirmed, jobs: lab.desk, runner: lab.runner(), hookOffer: offer,
+      answer: .confirmed, jobs: lab.desk, runner: lab.runner(), hookOffers: [offer],
       bundleFor: { $0 == "Code" ? "com.microsoft.VSCode" : "com.apple.Notes" })
     let started = await rig.call("task", ["action": "start", "title": "Fix the test", "app": "Code"])
     #expect(rig.asked.list.withLock { $0.map(\.button) } == [HookOffer.button])
-    #expect(started.firstText?.contains(HookOffer.addedNote) == true)
+    #expect(started.firstText?.contains(offer.addedNote) == true)
     #expect(hook.isAdded)
     // Answered: the next Claude Code task doesn't ask.
     _ = await rig.call("task", ["action": "start", "title": "Another", "app": "Code"])
@@ -716,7 +725,7 @@ struct TaskStartHookOfferTests {
     let lab = JobRunnerTests.Lab()
     let rig = HostRig(
       answer: .confirmed, jobs: lab.desk, runner: lab.runner(),
-      hookOffer: HookOffer(answer: nil, hook: scratch.hook()), bundleFor: { _ in "com.apple.Notes" })
+      hookOffers: [HookOffer(answer: nil, hook: scratch.hook())], bundleFor: { _ in "com.apple.Notes" })
     _ = await rig.call("task", ["action": "start", "title": "Tidy", "app": "Notes"])
     #expect(rig.asked.list.withLock { $0.isEmpty })
   }
@@ -727,11 +736,114 @@ struct TaskStartHookOfferTests {
     let offer = HookOffer(answer: nil, hook: hook)
     let lab = JobRunnerTests.Lab()
     let rig = HostRig(
-      answer: .cancelled, jobs: lab.desk, runner: lab.runner(), hookOffer: offer,
+      answer: .cancelled, jobs: lab.desk, runner: lab.runner(), hookOffers: [offer],
       bundleFor: { _ in "com.microsoft.VSCode" })
     let started = await rig.call("task", ["action": "start", "title": "Fix the test", "app": "Code"])
     #expect(started.firstText?.contains("runs on its own") == true)
     #expect(offer.current == .declined)
     #expect(!hook.isAdded)
+  }
+}
+
+/// Codex's hook (plan 50): the same type as Claude Code's, with its own file, events and approval.
+@Suite(.timeLimit(.minutes(1)))
+struct CodexHookTests {
+  @Test func itGoesInCodexsHooksFileBesideTheOwnersOwn() throws {
+    let scratch = try Scratch()
+    let hook = scratch.hook(.codex)
+    try FileManager.default.createDirectory(
+      at: hook.settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let own = #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}"#
+    try Data(own.utf8).write(to: hook.settings)
+    try hook.add()
+    let hooks = try #require(try readJSON(hook.settings)["hooks"] as? [String: Any])
+    #expect(Set(hooks.keys) == ["PermissionRequest", "Stop"])
+    // The owner's comes first still: Codex keeps a hook's approval under its place in the file.
+    let groups = try #require(hooks["Stop"] as? [[String: Any]])
+    #expect((groups.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String == "mine")
+    #expect(try String(contentsOf: hook.script, encoding: .utf8).contains("codex.sock"))
+    try hook.remove()
+    #expect(NSDictionary(dictionary: try readJSON(hook.settings)).isEqual(to: try json(own)))
+  }
+
+  /// Both in one folder: taking one out leaves the other.
+  @Test func theTwoHooksShareNoFile() throws {
+    let scratch = try Scratch()
+    let (claude, codex) = (scratch.hook(), scratch.hook(.codex))
+    try claude.add()
+    try codex.add()
+    try claude.remove()
+    #expect(codex.isAdded && FileManager.default.fileExists(atPath: codex.script.path))
+    #expect(claude.socket != codex.socket && claude.backup != codex.backup)
+  }
+
+  @Test func itsNoticesSayOnlyThatSomethingHappened() throws {
+    func notice(_ text: String) -> HookNotice? { HookNotice(json: Data(text.utf8), tool: .codex) }
+    let asked = try #require(
+      notice(
+        #"{"hook_event_name":"PermissionRequest","session_id":"t","cwd":"/p","tool_name":"Bash","tool_input":{"command":"ls"}}"#
+      ))
+    #expect(asked.meaning == .needsAnswer(""))
+    let done = try #require(
+      notice(#"{"hook_event_name":"Stop","session_id":"t","cwd":"/p","last_assistant_message":"Secret plans."}"#))
+    #expect(done.meaning == .finished(""))
+    #expect(JobWords.finished(.codex, "", in: "ChatGPT").contains("another conversation"))
+    #expect(!JobWords.finished(.claudeCode, "", in: "Code").contains("another conversation"))
+  }
+
+  @Test func everyTaskInCodexIsToldOnceForARunOfNotices() async throws {
+    let box = HookDeskTests.Box()
+    box.tasks.withLock {
+      $0 = [
+        HookDesk.Running(id: 1, bundleID: "com.openai.codex", appName: "ChatGPT", pid: 1),
+        HookDesk.Running(id: 2, bundleID: "com.openai.codex", appName: "ChatGPT", pid: 1),
+        HookDesk.Running(id: 3, bundleID: "com.microsoft.VSCode", appName: "Code", pid: 2),
+      ]
+    }
+    let desk = HookDesk(
+      tasks: { box.tasks.withLock { $0 } }, titles: { _ in ["Create hello.txt"] },
+      deliver: { id, notice in box.delivered.withLock { $0.append((id, notice)) } }, gather: .milliseconds(50))
+    for _ in 0..<5 {
+      desk.heard(HookNotice(tool: .codex, event: "PermissionRequest", session: "a", folder: "/u/Sosia"))
+    }
+    desk.heard(HookNotice(tool: .codex, event: "Stop", session: "b", folder: "/u/Other"))
+    // Sosia's own brain is never a task's.
+    desk.heard(HookNotice(tool: .codex, event: "PermissionRequest", session: "c", folder: "/T/sosia-brain-1"))
+    await JobRunnerTests.until("told") { box.delivered.withLock { $0.count } >= 2 }
+    try await Task.sleep(for: .milliseconds(120))
+    #expect(box.delivered.withLock { $0.map(\.0) } == [1, 2])
+    #expect(box.delivered.withLock { $0.allSatisfy { $0.1.asks } })
+    // The next ones are told too.
+    desk.heard(HookNotice(tool: .codex, event: "Stop", session: "b", folder: "/u/Other", words: "Private."))
+    await JobRunnerTests.until("told again") { box.delivered.withLock { $0.count } >= 4 }
+    #expect(box.delivered.withLock { $0.last?.1.meaning } == .finished(""))
+  }
+
+  @Test func itWaitsForApprovalUntilItsFirstNotice() throws {
+    let scratch = try Scratch()
+    let box = HookOfferTests.Box()
+    let hook = scratch.hook(.codex)
+    let offer = HookOffer(answer: nil, hook: hook, saved: { answer in box.saved.withLock { $0.append(answer) } })
+    #expect(offer.shouldAsk(for: "com.openai.codex") && !offer.shouldAsk(for: "com.microsoft.VSCode"))
+    #expect(offer.answered(.confirmed, ownersOwn: true).contains("press Trust"))
+    #expect(offer.status(hook.state).hasPrefix("Not heard from Codex yet"))
+    offer.noticeCame()
+    offer.noticeCame()
+    #expect(offer.status(hook.state).contains("tells background tasks"))
+    #expect(box.saved.withLock { $0 } == [.added, .approved])
+    // Added afresh, it waits again.
+    try offer.remove()
+    try offer.add()
+    #expect(offer.status(hook.state).hasPrefix("Not heard from Codex yet"))
+    // A program that asks for no approval never waits for one.
+    let claude = HookOffer(answer: .added, hook: scratch.hook())
+    #expect(!claude.status(.added).contains("approval"))
+  }
+
+  @Test func eachAnswerIsKeptOnItsOwn() throws {
+    var settings = SosiaSettings()
+    settings.hookAnswers = [.claudeCode: .declined, .codex: .approved]
+    let decoded = try JSONDecoder().decode(SosiaSettings.self, from: JSONEncoder().encode(settings))
+    #expect(decoded.claudeHook == .declined && decoded.codexHook == .approved)
   }
 }

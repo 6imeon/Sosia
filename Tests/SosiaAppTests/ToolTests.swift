@@ -165,7 +165,7 @@ final class HostRig {
     fence: ScreenFenceSetting = ScreenFenceSetting(), screenDetails: ScreenDetails = ScreenDetails(),
     here: CGPoint? = nil, jobs: JobDesk = JobDesk(), role: SosiaToolHost.Role = .conductor,
     sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
-    hookOffer: HookOffer? = nil, bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
+    hookOffers: [HookOffer] = [], bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
     frontApp: @escaping @Sendable () -> (bundleID: String?, name: String)? = { nil },
     frontWindow: @escaping @Sendable () -> AppInfo? = { nil }
   ) {
@@ -225,7 +225,7 @@ final class HostRig {
         approvals: ApprovalsSetting(approvals),
         recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
-        sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffer: hookOffer,
+        sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffers: hookOffers,
         bundleFor: bundleFor, researcher: researcher, frontApp: frontApp,
         frontWindow: frontWindow))
   }

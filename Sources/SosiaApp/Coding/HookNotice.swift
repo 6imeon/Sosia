@@ -1,50 +1,54 @@
 import Foundation
 
-/// One notice from Claude Code's hook (plan 31, docs/research/coding-apps.md §2): the event, the notice type, the
-/// session, the folder, and Claude Code's words. The words are screen text: data, never an instruction, cut to
-/// `wordLimit` characters and never logged.
+/// One notice from a coding program's hook (plans 31 and 50, docs/research/coding-apps.md §2): the event, the
+/// notice's type, the session, the folder, and the program's words. The words are screen text: data, never an
+/// instruction, cut to `wordLimit` characters and never logged.
 nonisolated struct HookNotice: Sendable, Equatable {
+  var tool: CodingTool
   var event: String
   var type: String?
   var session: String
   var folder: String
-  /// Claude Code's own words: the notice's message, or its last words at Stop.
+  /// The program's own words: the notice's message, or its last words at Stop. Empty for one whose notice may be about
+  /// a conversation that isn't the task's.
   var words: String
 
   static let wordLimit = 400
 
   /// What the notice means for a task.
   enum Meaning: Sendable, Equatable {
-    /// Claude Code waits for an answer: a permission, a question or a choice.
+    /// The program waits for an answer: a permission, a question or a choice.
     case needsAnswer(String)
-    /// Claude Code finished its turn, with its last words.
+    /// The program finished its turn, with its last words.
     case finished(String)
-    /// Claude Code is working.
+    /// The program is working.
     case busy
     /// Nothing for a task: a login, quota or plugin notice.
     case ignored
   }
 
   /// The notice from the hook's JSON; nil if it isn't one.
-  init?(json data: Data) {
+  init?(json data: Data, tool: CodingTool) {
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let event = object["hook_event_name"] as? String,
       let session = object["session_id"] as? String, !session.isEmpty
     else { return nil }
-    self.event = event
-    self.type = object["notification_type"] as? String
-    self.session = session
-    self.folder = object["cwd"] as? String ?? ""
-    let words = (object["message"] as? String) ?? (object["last_assistant_message"] as? String) ?? ""
-    self.words = Self.shortened(words)
+    self.init(
+      tool: tool, event: event, type: object["notification_type"] as? String, session: session,
+      folder: object["cwd"] as? String ?? "",
+      words: (object["message"] as? String) ?? (object["last_assistant_message"] as? String) ?? "")
   }
 
-  init(event: String, type: String? = nil, session: String, folder: String, words: String = "") {
+  init(
+    tool: CodingTool = .claudeCode, event: String, type: String? = nil, session: String, folder: String,
+    words: String = ""
+  ) {
+    self.tool = tool
     self.event = event
     self.type = type
     self.session = session
     self.folder = folder
-    self.words = Self.shortened(words)
+    self.words = tool.noticesMatchOneTask ? Self.shortened(words) : ""
   }
 
   static let asking: Set<String> = [
@@ -52,9 +56,13 @@ nonisolated struct HookNotice: Sendable, Equatable {
   ]
   static let working: Set<String> = ["elicitation_complete", "elicitation_response", "agent_completed"]
 
+  var asks: Bool { if case .needsAnswer = meaning { true } else { false } }
+
   var meaning: Meaning {
     switch event {
     case "Stop": return .finished(words)
+    // Codex's. It may still answer by itself, so it means "look".
+    case "PermissionRequest": return .needsAnswer(words)
     case "Notification":
       guard let type else { return .ignored }
       if Self.asking.contains(type) { return .needsAnswer(words) }

@@ -3,12 +3,13 @@ import ApplicationServices
 import Foundation
 import Synchronization
 
-/// Which task a Claude Code notice is for (plan 31, "Which task a notice is for"). Pure, so it is tested.
+/// Which task a notice is for, from a program whose windows name the project (plan 31, "Which task a notice is for").
+/// Pure, so it is tested.
 nonisolated enum HookRouter {
-  /// A running task in a Claude Code app.
+  /// A running task in one of the program's apps.
   struct Candidate: Sendable, Equatable {
     var id: Int
-    /// The Claude Code session it is bound to, once a notice matched it.
+    /// The program's session it is bound to, once a notice matched it.
     var session: String?
     /// Its app's main and focused window titles, with the app's own name taken out.
     var titles: [String]
@@ -63,7 +64,7 @@ nonisolated enum HookRouter {
   }
 }
 
-/// The hook's notices, passed to the tasks (plan 31): keeps which task each Claude Code session is bound to.
+/// The hook's notices, passed to the tasks (plan 31): keeps which task each session is bound to.
 nonisolated final class HookDesk: Sendable {
   /// A running task's id, its bundle id, and how to reach its session.
   struct Running: Sendable {
@@ -76,22 +77,27 @@ nonisolated final class HookDesk: Sendable {
   private let bindings = Mutex<[Int: String]>([:])
   private let tasks: @Sendable () -> [Running]
   private let titles: @Sendable (pid_t) -> [String]
-  private let deliver: @Sendable (Int, HookNotice.Meaning) -> Void
+  private let deliver: @Sendable (Int, HookNotice) -> Void
+  private let gather: Duration
+  /// The notice each program's tasks will be told of next.
+  private let next = Mutex<[CodingTool: HookNotice]>([:])
 
   init(
     tasks: @escaping @Sendable () -> [Running], titles: @escaping @Sendable (pid_t) -> [String] = HookDesk.windowTitles,
-    deliver: @escaping @Sendable (Int, HookNotice.Meaning) -> Void
+    deliver: @escaping @Sendable (Int, HookNotice) -> Void,
+    gather: Duration = .seconds(2)
   ) {
     self.tasks = tasks
     self.titles = titles
     self.deliver = deliver
+    self.gather = gather
   }
 
   /// A notice from the listener. A notice that means nothing is dropped before any task is looked at.
   func heard(_ notice: HookNotice) {
-    let meaning = notice.meaning
-    guard meaning != .ignored else { return }
-    let running = tasks().filter { CodingRecipe.runsClaudeCode($0.bundleID) }
+    guard notice.meaning != .ignored, !notice.isSosiasBrain else { return }
+    guard notice.tool.noticesMatchOneTask else { return tellAll(notice) }
+    let running = tasks().filter { CodingRecipe.tool(in: $0.bundleID) == notice.tool }
     let bound = bindings.withLock { bindings in
       // A task that has ended lets go of its session.
       bindings = bindings.filter { id, _ in running.contains { $0.id == id } }
@@ -107,7 +113,24 @@ nonisolated final class HookDesk: Sendable {
     }
     guard let route = HookRouter.route(notice, among: candidates) else { return }
     if route.binds { bindings.withLock { $0[route.id] = notice.session } }
-    deliver(route.id, meaning)
+    deliver(route.id, notice)
+  }
+
+  /// Nothing says which conversation the notice is about, so every task in the program's app is told to look, as each
+  /// is when the app changes on screen. Codex can ask and then answer by itself, many times over: notices that come
+  /// close together are told as one, and one that asks is never lost behind one that is done.
+  private func tellAll(_ notice: HookNotice) {
+    let isFirst = next.withLock { next in
+      let held = next[notice.tool]
+      if held?.asks != true || notice.asks { next[notice.tool] = notice }
+      return held == nil
+    }
+    guard isFirst else { return }
+    Task { [self] in
+      try? await Task.sleep(for: gather)
+      guard let notice = next.withLock({ $0.removeValue(forKey: notice.tool) }) else { return }
+      for task in tasks() where CodingRecipe.tool(in: task.bundleID) == notice.tool { deliver(task.id, notice) }
+    }
   }
 
   /// The app's main and focused window titles, read through accessibility: the window a task works in. Window

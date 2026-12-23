@@ -329,22 +329,22 @@ struct SettingsTests {
     let model = SettingsModel(
       store: SettingsStore(defaults: freshDefaults()),
       keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
-      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, hookOffer: { offer })
-    #expect(model.hookState == .absent)
-    model.addHook()
-    #expect(model.hookState == .added)
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, hookOffers: { [offer] })
+    #expect(model.hookRows.first?.state == .absent)
+    model.addHook(.claudeCode)
+    #expect(model.hookRows.first?.state == .added)
     #expect(model.message?.contains("sessions started from now") == true)
-    model.removeHook()
-    #expect(model.hookState == .absent)
-    #expect(model.message == "Sosia's hook is out of Claude Code's settings.")
+    model.removeHook(.claudeCode)
+    #expect(model.hookRows.first?.state == .absent)
+    #expect(model.message == "Sosia's hook is out of Claude Code's settings file.")
     #expect(saved.withLock { $0 } == [.added, .declined])
     // A socket that doesn't open is said, not hidden.
     let closed = HookOffer(answer: nil, hook: hook, listen: { _ in false })
     let other = SettingsModel(
       store: SettingsStore(defaults: freshDefaults()),
       keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
-      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, hookOffer: { closed })
-    other.addHook()
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, hookOffers: { [closed] })
+    other.addHook(.claudeCode)
     #expect(other.message?.contains("couldn't open its socket") == true)
   }
 

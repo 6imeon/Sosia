@@ -111,8 +111,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var latestWords: @Sendable () -> String = { "" }
     /// The tasks' plan usage, for the turn note (plan 30).
     var taskUsage = TaskUsage()
-    /// Claude Code's hook, offered once before the first task in a Claude Code app (plan 31). Nil: never offered.
-    var hookOffer: HookOffer? = nil
+    /// The coding programs' hooks, each offered once before the first task in one of its apps (plan 31).
+    var hookOffers: [HookOffer] = []
     /// An app's bundle id by its name, for `task start`. Nil: found through Hands. Tests give their own.
     var bundleFor: (@Sendable (String) -> String?)? = nil
     /// Starts research sessions, and holds the app guides (plan 32). Nil: no research, and no guides are read.
@@ -1900,9 +1900,9 @@ nonisolated final class SosiaToolHost: ToolHost {
         }
         // The owner's words are read first: words said while the hook question waits aren't the task's.
         let words = parts.recentWords()
-        // The first task in a Claude Code app offers Claude Code's hook, on the confirm row (plan 31).
+        // The first task in a coding program's app offers its hook, on the confirm row (plans 31 and 50).
         var hookNote: String?
-        if let offer = parts.hookOffer, task == nil, offer.shouldAsk(for: bundleID) {
+        if task == nil, let offer = parts.hookOffers.first(where: { $0.shouldAsk(for: bundleID) }) {
           hookNote = await offerHook(offer)
           if let halt = parts.stop.halted { return .notDone(halt.words) }
         }
@@ -1986,16 +1986,17 @@ nonisolated final class SosiaToolHost: ToolHost {
     throw Failure("refused: \(name) is a research card; it reports on its own. Stop it with stop if the user asks")
   }
 
-  /// Asks once whether to add Claude Code's hook, holding the hands as every question does (plan 31). Nil when Stop
+  /// Asks once whether to add a coding program's hook, holding the hands as every question does (plan 31). Nil when Stop
   /// came first.
   private func offerHook(_ offer: HookOffer) async -> String? {
     var note: String?
+    let entry = "\(offer.tool.rawValue)_hook"
     _ = await withHands(bringing: nil) {
       let reply = await self.parts.broker.ask(
-        summary: HookOffer.question, button: HookOffer.button, reason: HookOffer.reason,
-        actionHash: ActionHash.of(["claude_hook", "add"]), frame: nil)
+        summary: offer.question, button: HookOffer.button, reason: offer.reason,
+        actionHash: ActionHash.of([entry, "add"]), frame: nil)
       await self.parts.log.write(
-        ActionLogEntry(tool: "claude_hook", risk: "confirm", confirm: reply.rawValue, result: reply.rawValue))
+        ActionLogEntry(tool: entry, risk: "confirm", confirm: reply.rawValue, result: reply.rawValue))
       // Esc is the owner's no; Stop or a cancelled turn is not.
       let ownersOwn = self.parts.stop.halted == nil && !Task.isCancelled
       let said = offer.answered(reply, ownersOwn: ownersOwn)

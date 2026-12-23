@@ -261,26 +261,20 @@ private struct ModelPane: View {
       }
       SettingsNote("Changes apply from the next wake.", look)
     }
-    if let state = model.hookState {
+    if !model.hookRows.isEmpty {
       SettingsGroup(
         look, title: "When Sosia works in a coding app",
-        note: "Sosia's hook only passes Claude Code's notices to Sosia, on this Mac. It never touches your login."
+        note: "Sosia's hook only passes the app's notices to Sosia, on this Mac. It never touches your login."
       ) {
-        SettingsRow("Claude Code notices", look, detail: Self.words(state)) {
-          HStack(spacing: 8) {
-            if state != .added { Button("Add") { model.addHook() } }
-            if state != .absent { Button("Remove", role: .destructive) { model.removeHook() } }
+        ForEach(model.hookRows) { row in
+          SettingsRow("\(row.tool.name) notices", look, detail: row.status) {
+            HStack(spacing: 8) {
+              if row.state != .added { Button("Add") { model.addHook(row.tool) } }
+              if row.state != .absent { Button("Remove", role: .destructive) { model.removeHook(row.tool) } }
+            }
           }
         }
       }
-    }
-  }
-
-  private static func words(_ state: ClaudeHook.State) -> String {
-    switch state {
-    case .added: "Sosia's hook tells background tasks when Claude Code waits or is done."
-    case .partial: "Sosia's hook is only partly in Claude Code's settings."
-    case .absent: "Without Sosia's hook, background tasks watch Claude Code on screen."
     }
   }
 }

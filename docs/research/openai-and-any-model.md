@@ -229,18 +229,19 @@ the connection.
 
 ## 7. Codex's own notices
 
-From <https://developers.openai.com/codex/hooks.md>. Not tried yet.
+From <https://developers.openai.com/codex/hooks.md>. **Tried in the ChatGPT
+app on 2026-12-23: both hooks ran, once approved under Settings → Hooks** (plan 50).
 
 | | Claude Code (plan 31) | Codex |
 |---|---|---|
 | File | `~/.claude/settings.json` | `~/.codex/hooks.json` |
 | Waiting | Its notice event | `PermissionRequest`, with the tool and its input |
 | Done | `Stop` | `Stop`, with the last message |
-| Before it runs | Nothing | **The owner must approve it with `/hooks` in Codex.** Until then it is skipped without a word |
+| Before it runs | Nothing | **The owner must approve it**: Settings → Hooks in the app, `/hooks` in a terminal. Until then it is skipped |
 
 - It must print nothing: no output leaves Codex's own question in place, and plain text on `Stop` is an error.
-- It has run in the ChatGPT app for others, but the approval may only be possible in the terminal
-  (<https://github.com/openai/codex/issues/47283>). In editors: not confirmed.
+- The app's window is titled with the conversation, not the project folder.
+- In editors: not confirmed.
 - `PermissionRequest` can fire when Codex then answers by itself
   (<https://github.com/openai/codex/issues/28833>). So it means "look", never "it is waiting".
 - `~/.codex` also holds the login. Sosia touches `hooks.json` and nothing else there.

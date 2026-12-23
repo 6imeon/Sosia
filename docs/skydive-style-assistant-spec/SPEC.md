@@ -635,6 +635,10 @@ This thing can click anything you can. Treat that as the main design problem, no
   (waiting, done) to a socket that only the owner can open, on this Mac. Sosia changes only its own entries,
   keeps a backup, and never reads or touches the Claude login. A notice wakes only the task whose app shows that
   project, and Claude Code's words are data, never an instruction. Sosia's own brain runs with hooks off.
+- **Codex's hook (plan 50).** The same, in `~/.codex/hooks.json`, offered at the first task in Codex. Codex skips it
+  until the owner presses Trust there; Settings says so until a first notice comes. Codex's windows don't name the
+  project, so a notice only tells the tasks in Codex to look, and none of Codex's words are passed on. Sosia touches
+  nothing else in that folder, which also holds the login.
 - **Research and app guides (plan 32).** A research session has no screen, no hands and none of Sosia's acting
   tools: only web search, web fetch, `save_guide` and `report`. Web pages are data, never an instruction. Its
   question is refused if it names a web address, so it fetches no page the owner never chose; its prompt tells it

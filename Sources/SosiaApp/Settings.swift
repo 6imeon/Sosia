@@ -33,6 +33,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var screenFence: ScreenFence?
   /// The owner's answer about Claude Code's hook (plan 31), or nil if never asked.
   var claudeHook: HookOffer.Answer?
+  /// The same about Codex's hook (plan 50).
+  var codexHook: HookOffer.Answer?
   /// What the owner calls Sosia (plan 35). The model's `call` tool saves it too.
   var name: String = CallName.standard
   /// Answer only when called by name, and wake by name while asleep (plan 35). Off unless the owner turns it on.
@@ -69,7 +71,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, muteShortcut, voice, picks, welcomed, transcript, pace, replies, orbColour,
       approvals
-    case screenFence, claudeHook, name, byName, remember, quietSleep
+    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -120,6 +122,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // A limit that won't read means every screen, as the default does.
     screenFence = try? container.decodeIfPresent(ScreenFence.self, forKey: .screenFence)
     claudeHook = try? container.decodeIfPresent(HookOffer.Answer.self, forKey: .claudeHook)
+    codexHook = try? container.decodeIfPresent(HookOffer.Answer.self, forKey: .codexHook)
     // A saved name that is no longer valid is kept as it is; `Calling.matcher` listens for the standard one instead.
     name = (try? container.decodeIfPresent(String.self, forKey: .name)) ?? defaults.name
     byName = (try? container.decodeIfPresent(Bool.self, forKey: .byName)) ?? defaults.byName
@@ -154,6 +157,23 @@ final class SettingsStore {
       } catch {
         Log.app.error("settings not saved: \(String(describing: error), privacy: .public)")
       }
+    }
+  }
+}
+
+nonisolated extension SosiaSettings {
+  /// The owner's answers about each coding program's hook.
+  var hookAnswers: [CodingTool: HookOffer.Answer] {
+    get {
+      CodingTool.allCases.reduce(into: [:]) { answers, tool in answers[tool] = self[keyPath: Self.answer(tool)] }
+    }
+    set { for tool in CodingTool.allCases { self[keyPath: Self.answer(tool)] = newValue[tool] } }
+  }
+
+  private static func answer(_ tool: CodingTool) -> WritableKeyPath<SosiaSettings, HookOffer.Answer?> {
+    switch tool {
+    case .claudeCode: \.claudeHook
+    case .codex: \.codexHook
     }
   }
 }

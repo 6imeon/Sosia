@@ -9,8 +9,8 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
   var name: String
   /// The lines the task reads.
   var lines: [String]
-  /// Claude Code runs here, so its own hook can say when it waits or is done.
-  var claudeCode: Bool
+  /// The program that works here, when its own hook can say that it waits or is done.
+  var tool: CodingTool?
   /// The app's own names as its window titles show them, taken out before a title is matched with a folder.
   var titleNames: [String] = []
 
@@ -20,8 +20,8 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
     return all.first { $0.bundleIDs.contains(bundleID) }
   }
 
-  /// Whether Claude Code runs in this app, so its hook applies.
-  static func runsClaudeCode(_ bundleID: String?) -> Bool { forApp(bundleID)?.claudeCode == true }
+  /// The program whose hook applies in this app.
+  static func tool(in bundleID: String?) -> CodingTool? { forApp(bundleID)?.tool }
 
   /// The lines for the task's first message.
   var text: String {
@@ -38,7 +38,7 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
       "The prompt box is at the foot of the panel. Type the user's request there, then press Return to send.",
       "Busy: the panel shows its progress and a stop button. Asking: it shows choices such as Yes and No in the "
         + "panel. Done: the prompt box is empty and ready.",
-    ], claudeCode: true, titleNames: ["Visual Studio Code - Insiders", "Visual Studio Code", "Code"])
+    ], tool: .claudeCode, titleNames: ["Visual Studio Code - Insiders", "Visual Studio Code", "Code"])
 
   static let claudeDesktop = CodingRecipe(
     bundleIDs: ["com.anthropic.claudefordesktop"], name: "the Claude app",
@@ -47,7 +47,7 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
       "Type the user's request in the prompt box, then press Return to send.",
       "Busy: the thread shows its progress and a stop button by the box. Asking: permission requests show buttons "
         + "in the thread. Done: the prompt box is ready again.",
-    ], claudeCode: true, titleNames: ["Claude"])
+    ], tool: .claudeCode, titleNames: ["Claude"])
 
   static let terminal = CodingRecipe(
     bundleIDs: ["com.apple.Terminal", "com.googlecode.iterm2"], name: "Claude Code in a terminal",
@@ -57,7 +57,7 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
       "Type the user's request at claude's prompt, then press Return to send.",
       "Busy: claude shows a moving status line and \"esc to interrupt\". Asking: it lists numbered choices; answer "
         + "with the digit. Done: claude shows its prompt again.",
-    ], claudeCode: true, titleNames: ["Terminal", "iTerm2", "iTerm"])
+    ], tool: .claudeCode, titleNames: ["Terminal", "iTerm2", "iTerm"])
 
   static let codex = CodingRecipe(
     bundleIDs: ["com.openai.codex"], name: "the Codex app",
@@ -65,7 +65,7 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
       "Pick the project, then type the user's request in the prompt box and press Return to send.",
       "Busy: the thread shows it working, with a stop button. Asking: approvals show as buttons on the thread. "
         + "Done: the thread shows its summary and the box is ready.",
-    ], claudeCode: false, titleNames: ["Codex"])
+    ], tool: .codex, titleNames: ["Codex"])
 
   static let chatGPT = CodingRecipe(
     bundleIDs: ["com.openai.chat"], name: "ChatGPT",
@@ -73,5 +73,5 @@ nonisolated struct CodingRecipe: Sendable, Equatable {
       "Type the user's request in the message box, then press Return to send.",
       "Busy: a stop button shows by the box while it writes. Asking: it rarely asks for permission; if it shows "
         + "buttons, they are a question. Done: the box is ready again.",
-    ], claudeCode: false, titleNames: ["ChatGPT"])
+    ], tool: nil, titleNames: ["ChatGPT"])
 }

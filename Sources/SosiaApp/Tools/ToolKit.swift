@@ -31,14 +31,15 @@ struct ToolKit {
   /// The conductor's turn and the tasks working in front: a background task waits for the conductor's turn, and
   /// switches apps only once the foreground is quiet (plans 30 and 34).
   let foreground: Foreground
-  /// Claude Code's hook: the owner's answer, and the socket its notices come to (plan 31).
-  let hookOffer: HookOffer
+  /// Each coding program's hook: the owner's answer, and the socket its notices come to (plan 31).
+  let hookOffers: [HookOffer]
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets, and `calling` the name and call by name the `call` tool sets (plan 35).
   /// `makeTaskBrain` makes a background task's brain for its own host, with the bundled prompt it names: `task`
   /// (plan 30), or `research` for a research session (plan 32).
-  /// `claudeHook` is the owner's saved answer about Claude Code's hook, and `saveHook` keeps a new one (plan 31).
+  /// `hookAnswers` are the owner's saved answers about each coding program's hook, and `saveHook` keeps a new one
+  /// (plan 31).
   /// `tasksLeft` is told when a background task's session leaves, and whether it ended by itself (plan 37).
   /// `taskNews` is told when a task's own session finishes, fails or needs the owner (plan 38).
   init(
@@ -48,7 +49,8 @@ struct ToolKit {
     makeTaskBrain: @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> any Brain = { _, _ in
       throw BrainFailure("Background tasks aren't set up.")
     },
-    claudeHook: HookOffer.Answer? = nil, saveHook: @escaping @Sendable (HookOffer.Answer) -> Void = { _ in },
+    hookAnswers: [CodingTool: HookOffer.Answer] = [:],
+    saveHook: @escaping @Sendable (CodingTool, HookOffer.Answer) -> Void = { _, _ in },
     tasksLeft: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in },
     taskNews: @escaping @Sendable ([JobNews]) -> Void = { _ in }
   ) {
@@ -195,29 +197,41 @@ struct ToolKit {
       }
       return session
     }
-    // Claude Code's notices come to the task they are for (plan 31). The socket is open while the hook is added.
+    // A coding program's notices come to the task they are for (plan 31). Its socket is open while its hook is added.
     // They reach the sessions through one queue, in the order they came.
-    let (notices, noticeFeed) = AsyncStream.makeStream(of: (id: Int, meaning: HookNotice.Meaning).self)
+    let (notices, noticeFeed) = AsyncStream.makeStream(of: (id: Int, notice: HookNotice).self)
     Task.detached {
-      for await notice in notices { await runner.heard(notice.id, notice.meaning) }
+      for await (id, notice) in notices { await runner.heard(id, notice) }
     }
     let desk = HookDesk(
-      tasks: { runner.hookTasks }, deliver: { id, meaning in noticeFeed.yield((id: id, meaning: meaning)) })
-    let listener = HookListener(socket: ClaudeHook.standard.socket) { notice in desk.heard(notice) }
-    let hookOffer = HookOffer(
-      answer: claudeHook, saved: saveHook,
-      listen: { on in
-        guard on else {
-          listener.stop()
-          return false
-        }
-        do { try listener.start() } catch {
-          Log.hooks.error("Claude Code's hook socket didn't open: \(String(describing: error), privacy: .public)")
-          return false
-        }
-        return true
-      })
-    hookOffer.listenIfAdded()
+      tasks: { runner.hookTasks }, deliver: { id, notice in noticeFeed.yield((id: id, notice: notice)) })
+    // A first notice says that the program runs the hook: the offer keeps that (plan 50).
+    let (cameFrom, cameFeed) = AsyncStream.makeStream(of: CodingTool.self)
+    let hookOffers = CodingTool.allCases.map { tool in
+      let hook = CodingHook.standard(tool)
+      let listener = HookListener(tool: tool, socket: hook.socket) { notice in
+        cameFeed.yield(tool)
+        desk.heard(notice)
+      }
+      return HookOffer(
+        answer: hookAnswers[tool], hook: hook, saved: { saveHook(tool, $0) },
+        listen: { on in
+          guard on else {
+            listener.stop()
+            return false
+          }
+          do { try listener.start() } catch {
+            let why = String(describing: error)
+            Log.hooks.error("no \(tool.rawValue, privacy: .public) hook socket: \(why, privacy: .public)")
+            return false
+          }
+          return true
+        })
+    }
+    Task.detached {
+      for await tool in cameFrom { hookOffers.first { $0.tool == tool }?.noticeCame() }
+    }
+    for offer in hookOffers { offer.listenIfAdded() }
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
@@ -229,9 +243,9 @@ struct ToolKit {
         calling: calling, approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn,
         fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
-        taskUsage: taskUsage, hookOffer: hookOffer, researcher: researcher))
+        taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher))
     researcher.attach(runner)
-    self.hookOffer = hookOffer
+    self.hookOffers = hookOffers
     self.runner = runner
     self.foreground = foreground
     self.ownerTurn = ownerTurn
