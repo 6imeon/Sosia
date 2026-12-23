@@ -43,7 +43,7 @@ public actor SpeakQueue {
   private let chunks: AsyncStream<Chunk>
   private let chunkSink: AsyncStream<Chunk>.Continuation
   private var voice: any TextToSpeech
-  /// A voice chosen since, once ready: it takes over at the next reply, so no reply changes voice half way.
+  /// A voice chosen since, once ready: it takes over at the next reply, so no reply changes voice half way by itself.
   private var nextVoice: (any TextToSpeech)?
   /// Counts the changes of voice, so the last one asked for wins whichever is ready first.
   private var changes = 0
@@ -75,11 +75,16 @@ public actor SpeakQueue {
   }
 
   /// Speaks with `new` from the next reply after it is ready; the voice in use carries on until then. One that can't
-  /// be readied still takes over, as at launch, and the failure is thrown for the caller to log.
-  public func change(to new: any TextToSpeech) async throws {
+  /// be readied still takes over, as at launch, and the failure is thrown for the caller to log. `atOnce` is for when
+  /// the owner asked aloud: the rest of the reply that answers them is in the new voice.
+  public func change(to new: any TextToSpeech, atOnce: Bool = false) async throws {
     changes += 1
     let mine = changes
-    defer { if mine == changes { nextVoice = new } }
+    defer {
+      if mine == changes {
+        if atOnce { (voice, nextVoice) = (new, nil) } else { nextVoice = new }
+      }
+    }
     try await new.prepare()
   }
 

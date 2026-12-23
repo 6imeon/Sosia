@@ -16,6 +16,8 @@ final class Talk {
   let conversation: Conversation
   private let microphone: Microphone
   private let speaker: SpeakQueue
+  /// The voice, which Settings and the `voice` tool change.
+  private let voice: VoiceSetting
   private let brain: LaunchingBrain
   private let tools: ToolKit
   private let inputs: AsyncStream<ListenerInput>.Continuation
@@ -68,9 +70,11 @@ final class Talk {
 
   /// `store` is read again each time a brain is made. `settingsChanged` makes one again, so a change of brain
   /// applies from the next wake. `transcript` shows or hides the transcript box when the model asks.
+  /// `voiceSaved` is told when the owner changed the voice by asking, so an open settings window shows it.
   init(
     store: SettingsStore, overlay: Overlay, catalog: ModelCatalog = ModelCatalog(defaults: nil),
-    transcript: @escaping @MainActor @Sendable (Bool) -> Void
+    transcript: @escaping @MainActor @Sendable (Bool) -> Void,
+    voiceSaved: @escaping @MainActor @Sendable () -> Void = {}
   ) {
     let settings = store.settings
     self.store = store
@@ -88,13 +92,31 @@ final class Talk {
       Task { @MainActor in store.settings.calling = new }
     }
     self.calling = calling
+    let speaker = SpeakQueue(voice: settings.voiceChoice.make(), playback: playback)
+    self.speaker = speaker
+    let voice = VoiceSetting(
+      settings.voiceChoice,
+      load: { choice, atOnce in
+        let voice = choice.make()
+        do { try await speaker.change(to: voice, atOnce: atOnce) } catch {
+          Self.log.error("The new voice didn't get ready: \(String(describing: error), privacy: .private)")
+        }
+        return (voice as? FallbackVoice)?.usingFallback != true
+      },
+      saved: { choice in
+        Task { @MainActor in
+          store.settings.voice = choice.rawValue
+          voiceSaved()
+        }
+      })
+    self.voice = voice
     let (called, callSink) = AsyncStream.makeStream(of: NameCall.self)
     let (tasksLeft, leftSink) = AsyncStream.makeStream(of: (id: Int, byItself: Bool).self)
     let (taskNews, newsSink) = AsyncStream.makeStream(of: [JobNews].self)
     // Each background task gets a brain of its own, with the task prompt and its own folder (plan 30); a research
     // session's has the research prompt and web tools (plan 32).
     let tools = ToolKit(
-      overlay: overlay, transcript: transcript, replies: replies, calling: calling,
+      overlay: overlay, transcript: transcript, replies: replies, calling: calling, voice: voice,
       approvals: ApprovalsSetting(settings.approvals),
       makeTaskBrain: { host, purpose in
         guard purpose == .research else {
@@ -111,8 +133,6 @@ final class Talk {
     brain = LaunchingBrain { [host = tools.host] in
       try await Self.makeBrain(store, catalog, host: host)
     }
-    let speaker = SpeakQueue(voice: settings.voiceChoice.make(), playback: playback)
-    self.speaker = speaker
     let stop = tools.stop
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
@@ -396,14 +416,9 @@ final class Talk {
     tools.approvals.set(approvals)
   }
 
-  /// The owner chose another voice: it loads beside the one in use, and speaks from the next reply.
+  /// The owner chose another voice in Settings: it loads beside the one in use, and speaks from the next reply.
   func setVoice(_ choice: VoiceChoice) {
-    let speaker = speaker
-    Task {
-      do { try await speaker.change(to: choice.make()) } catch {
-        Self.log.error("The new voice didn't get ready: \(String(describing: error), privacy: .private)")
-      }
-    }
+    Task { [voice] in await voice.choose(choice) }
   }
 
   /// A setting was saved. Asleep, the brain is made again now, warm for the next wake. Awake, the conversation

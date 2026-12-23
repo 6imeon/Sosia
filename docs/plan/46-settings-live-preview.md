@@ -120,3 +120,16 @@ The owner asked for it. `SpeakQueue` held one voice from launch; now it can be g
 - [x] Tests; the words in Settings.
 
 Hand test: with Sosia awake, choose another voice and ask something. The answer is in the new voice.
+
+## After: asking Sosia to change its voice — 2026-12-23
+
+The owner asked whether Sosia can be told to. It is harmless and easily undone, so it needs no Return, as with
+`replies`.
+
+- [x] A `voice` tool: "change your voice", "use the woman's voice". Only when asked; saved; not after Stop.
+- [x] What Sosia says next is in the new voice, so the owner hears it at once.
+- [x] It says so when Apple's voice stands in, or when replies are on screen.
+- [x] An open settings window shows the change.
+- [x] The prompt, the note in Settings, SPEC §10; tests.
+
+Hand test: "change your voice", "which voices do you have?", "go back to the deep one".

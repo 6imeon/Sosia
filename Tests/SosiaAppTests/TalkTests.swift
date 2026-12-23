@@ -356,7 +356,8 @@ struct ConversationTests {
     await rig.close()
   }
 
-  /// `lateAnswer`, but the late one comes once `release` is finished, however slow the Mac is.
+  /// A brain that answers "Scafell Pike." to the mountain question once `release` is finished, however slow the Mac
+  /// is, and at once to others.
   static func heldAnswer(until release: AsyncStream<Void>) -> FakeBrain.Script {
     { input, continuation in
       let late = input.text == "What's the tallest mountain in England?"
@@ -366,17 +367,6 @@ struct ConversationTests {
         continuation.yield(.done(.completed))
         continuation.finish()
       }
-    }
-  }
-
-  /// A brain that answers "Scafell Pike." to the mountain question 100 ms after it's asked, and at once to others.
-  static let lateAnswer: FakeBrain.Script = { input, continuation in
-    let late = input.text == "What's the tallest mountain in England?"
-    Task {
-      if late { try? await Task.sleep(for: .milliseconds(100)) }
-      continuation.yield(.words(late ? "Scafell Pike. " : "It's hard work. "))
-      continuation.yield(.done(.completed))
-      continuation.finish()
     }
   }
 
@@ -423,7 +413,8 @@ struct ConversationTests {
   static func slowGate() -> TurnGate { TurnGate(timing: TurnGate.Timing(settle: .seconds(3), poll: .milliseconds(5))) }
 
   @Test func aNewTurnSupersedesTheToolsOfTheOneBefore() async {
-    let rig = Rig(gate: Self.slowGate(), script: Self.lateAnswer)
+    let (release, answer) = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(gate: Self.slowGate(), script: Self.heldAnswer(until: release))
     await rig.conversation.wake()
     rig.say("What's the tallest mountain in England?")
     await rig.until("working") { rig.phases.last == .working }
@@ -434,12 +425,14 @@ struct ConversationTests {
     rig.listen.yield(.speechStarted(atMs: 0))
     rig.listen.yield(.turnEnded(atMs: 0, text: "And is it hard to climb?", reason: .smartTurn))
     #expect(await waiting.value == false)
+    answer.finish()
     await rig.close()
   }
 
   @Test func speechThatComesToNothingConfirmsTheTurn() async {
     let gate = TurnGate(timing: TurnGate.Timing(settle: .milliseconds(300), poll: .milliseconds(5)))
-    let rig = Rig(gate: gate, script: Self.lateAnswer)
+    let (release, answer) = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(gate: gate, script: Self.heldAnswer(until: release))
     await rig.conversation.wake()
     rig.say("What's the tallest mountain in England?")
     await rig.until("working") { rig.phases.last == .working }
@@ -447,6 +440,7 @@ struct ConversationTests {
     rig.listen.yield(.speechStarted(atMs: 0))
     rig.listen.yield(.speechIgnored(atMs: 0))
     #expect(await waiting.value)
+    answer.finish()
     await rig.close()
   }
 

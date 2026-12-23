@@ -21,10 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The mute shortcut didn't register at the last wake, most likely because another app has it.
   private var muteShortcutFailed = false
   private lazy var stopKeys = StopKeys { [weak self] in self?.stop() }
-  private lazy var talk = Talk(
+  private lazy var talk: Talk = Talk(
     store: settingsStore, overlay: overlay, catalog: modelCatalog,
-    transcript: { [weak self] shown in self?.setTranscript(shown) })
-  private lazy var settingsWindow = SettingsWindow(
+    transcript: { [weak self] shown in self?.setTranscript(shown) },
+    voiceSaved: { [weak self] in self?.settingsWindow.refresh() })
+  private lazy var settingsWindow: SettingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
     muteFailed: { [weak self] in self?.muteShortcutFailed ?? false },
     changed: { [weak self] in self?.talk.settingsChanged() },

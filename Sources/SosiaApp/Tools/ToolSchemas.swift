@@ -1,6 +1,7 @@
 import Brain
 import Hands
 import Overlay
+import Speaker
 
 // Sosia's twenty-six tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
@@ -434,6 +435,13 @@ nonisolated enum ToolSchemas {
             "type": "boolean", "description": "true: answer only when called by name; false: answer everything",
           ],
         ], required: [])),
+    ToolSpec(
+      name: "voice",
+      description:
+        "Changes the voice you speak with. Only when the owner asks, such as \"change your voice\", \"use the woman's voice\" or \"go back to the deep one\". "
+        + VoiceChoice.allCases.map { "\($0.rawValue): \($0.title). \($0.detail)." }.joined(separator: " ")
+        + " If they only ask for another, pick one. It is saved and lasts until changed. These are the only voices, and their speed and pitch are fixed.",
+      inputSchema: object(["voice": oneOf(VoiceChoice.self)], required: ["voice"])),
     ToolSpec(
       name: "diagram",
       description:

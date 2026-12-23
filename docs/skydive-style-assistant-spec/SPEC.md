@@ -576,7 +576,8 @@ Shared rules, whichever look:
   right: Voice, Look, Approvals, Working, Model, Guides and This Mac. The preview shows the
   choices that can be pictured. A voice can be heard before it is chosen; while it plays the listener is muted, and
   waking, Stop, Esc in the window or Sosia speaking ends it at once. The preview's keys are pictures and answer
-  nothing.
+  nothing. A voice chosen there speaks from the next reply, with no restart. The owner can also ask for one aloud
+  ("change your voice"), and the answer is in it.
 - **Orb colour (plan 22)**: eight choices in Settings → Look (Blue by default). The orb, the edge light, the
   pointer, the Return key and the menu bar icon follow it; the app's icon stays blue.
 - **Wake**: ⌃Space by default (same as Skydive; make it configurable, it clashes with input-source switching

@@ -403,6 +403,15 @@ final class SwitchableVoice: TextToSpeech {
     #expect(new.said.withLock { $0 } == ["First words.", "Last words."])
   }
 
+  /// The owner asked for it aloud, so the answer is in it.
+  @Test func aVoiceAskedForTakesOverInTheSameReply() async throws {
+    let (old, new) = (ScriptedVoice(), ScriptedVoice())
+    let queue = SpeakQueue(voice: old, playback: Playback())
+    try await say(queue) { try await queue.change(to: new, atOnce: true) }
+    #expect(old.said.withLock { $0 } == ["First words."])
+    #expect(new.said.withLock { $0 } == ["Last words."])
+  }
+
   @Test func theOldVoiceSpeaksWhileTheNewOneLoadsAndThenGoes() async throws {
     let new = LoadingVoice()
     var old: ScriptedVoice? = ScriptedVoice()

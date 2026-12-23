@@ -31,7 +31,7 @@ private struct VoicePane: View {
   let look: WindowLook
 
   var body: some View {
-    SettingsGroup(look, note: "A new voice speaks from Sosia’s next reply.") {
+    SettingsGroup(look, note: "A new voice speaks from Sosia’s next reply. You can also say “change your voice”.") {
       ForEach(VoiceChoice.allCases, id: \.self) { VoiceRow(model: model, voice: $0, look: look) }
     }
     SettingsGroup(

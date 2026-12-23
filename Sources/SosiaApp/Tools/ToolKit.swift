@@ -36,6 +36,7 @@ struct ToolKit {
 
   /// `transcript` shows or hides the transcript box when the model asks, and saves the choice. `replies` is the
   /// reply mode the `replies` tool sets, and `calling` the name and call by name the `call` tool sets (plan 35).
+  /// `voice` is the voice the `voice` tool sets.
   /// `makeTaskBrain` makes a background task's brain for its own host, with the bundled prompt it names: `task`
   /// (plan 30), or `research` for a research session (plan 32). `lentBy` names the connection used in place of one
   /// that can't search the web (plan 51).
@@ -46,6 +47,7 @@ struct ToolKit {
   init(
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
+    voice: VoiceSetting = VoiceSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(),
     makeTaskBrain:
       @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> (brain: any Brain, lentBy: String?) =
@@ -256,7 +258,8 @@ struct ToolKit {
         excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        calling: calling, approvals: approvals, recentWords: { heard.recent }, notes: notes, ownerTurn: ownerTurn,
+        calling: calling, voice: voice, approvals: approvals, recentWords: { heard.recent }, notes: notes,
+        ownerTurn: ownerTurn,
         fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
         taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher))

@@ -12,13 +12,14 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentySevenToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreTwentyEightToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
         "ui_snapshot", "ui_act", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
         "clear_marks",
-        "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "diagram",
+        "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
+        "diagram",
         "ask_confirm",
         "screenshot",
         "click", "type",
@@ -159,6 +160,7 @@ final class HostRig {
     answer: ConfirmAnswer, moving: @escaping @MainActor @Sendable (StopController) -> Void = { _ in },
     confirmed: @escaping @Sendable () async -> Bool = { true }, pace: PaceSetting = PaceSetting(),
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
+    voice: VoiceSetting = VoiceSetting(),
     approvals: Approvals = .strict, recentWords: String = "",
     notes: NotesShown = NotesShown(), canWatch: Bool = true,
     displays: [DisplayInfo] = [DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))],
@@ -221,7 +223,7 @@ final class HostRig {
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
-        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling,
+        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals),
         recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,

@@ -8,6 +8,7 @@ import Foundation
 import Hands
 import Overlay
 import Safety
+import Speaker
 import Synchronization
 import os
 
@@ -79,6 +80,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var replies = ReplyModeSetting()
     /// The owner's name for Sosia and call by name (plan 35): the `call` tool sets them when the owner asks.
     var calling = CallSetting()
+    /// Sosia's own voice: the `voice` tool changes it when the owner asks.
+    var voice = VoiceSetting()
     /// Which kinds of step the owner lets through (plan 23). Every kind asks unless the caller says otherwise.
     var approvals = ApprovalsSetting()
     /// What the user said in this turn and the one before, for "Ask when risky".
@@ -177,7 +180,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
-    "clear_marks", "transcript", "plan", "pace", "replies", "call", "task", "research", waitTool,
+    "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "task", "research", waitTool,
   ]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
@@ -393,6 +396,14 @@ nonisolated final class SosiaToolHost: ToolHost {
         parts.replies.set(mode)
         return .text(mode.toolResult)
       case "call": return try setCalling(args)
+      case "voice":
+        let choice = try args.required("voice", of: VoiceChoice.self)
+        // After Stop, the setting isn't changed.
+        if let halt = parts.stop.halted { return .notDone(halt.words) }
+        let result = await parts.voice.ask(choice)
+        return .text(
+          parts.replies.current == .spoken
+            ? result : result + ". Replies are shown on screen now, so it isn't heard yet")
       case "pace":
         let pace = try args.required("pace", of: Pace.self)
         parts.pace.change(.to(pace), tell: false)
@@ -469,6 +480,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case false?: return "Answering everything"
       case nil: return "Taking a new name"
       }
+    case "voice": return "Changing voice"
     default: return call.name
     }
   }

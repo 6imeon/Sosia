@@ -139,8 +139,11 @@ final class SettingsModel {
   var voice: VoiceChoice {
     didSet {
       guard voice != oldValue else { return }
-      store.settings.voice = voice.rawValue
-      useVoice(voice)
+      // Changed by voice, it is saved and in use already: `refresh` only shows it.
+      if store.settings.voiceChoice != voice {
+        store.settings.voice = voice.rawValue
+        useVoice(voice)
+      }
       sample.forget()
     }
   }
@@ -418,7 +421,7 @@ final class SettingsModel {
   var startAtLogin: Bool { loginState != .off }
 
   /// Reads again what can change outside the window: the permissions, the login item, the transcript, the reply
-  /// mode and the screens.
+  /// mode, the voice and the screens.
   func refresh() {
     permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
     let details = ScreenDetails()
@@ -430,6 +433,7 @@ final class SettingsModel {
     loginState = loginItem.state
     transcript = store.settings.transcript
     replies = store.settings.replies
+    voice = store.settings.voiceChoice
     // A name half typed stays as it is; a saved one changed by voice shows.
     if nameProblem == nil { nameField = store.settings.name }
     byName = store.settings.byName
