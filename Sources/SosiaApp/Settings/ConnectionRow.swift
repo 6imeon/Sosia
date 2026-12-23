@@ -8,6 +8,8 @@ struct ConnectionRow: Identifiable, Equatable {
     case key
     /// A sign-in or an update, typed in Terminal: the program does it, so Sosia never sees the login (SPEC §11).
     case command(String)
+    /// A sign-in that opens in the browser: the plan's program asks for it and keeps it (SPEC §11).
+    case signIn
     /// The plan's program.
     case program(name: String, page: URL)
   }
@@ -18,10 +20,14 @@ struct ConnectionRow: Identifiable, Equatable {
   /// It can be chosen.
   let isReady: Bool
   let need: Need?
+  let note: ConnectionNote?
+  /// The note is for before the owner chooses, so it shows as soon as choosing or signing in is possible.
+  var showsNote: Bool { note != nil && (isReady || need == .signIn) }
 
   init(_ connection: any Connection, hasKey: Bool, state: PlanState?) {
     id = connection.id
     name = connection.name
+    note = connection.note
     let program = connection.program ?? connection.name
     switch connection.payment {
     case .key:
@@ -39,13 +45,21 @@ struct ConnectionRow: Identifiable, Equatable {
         (detail, isReady) = ("Needs \(program), which isn't on this Mac", false)
         need = connection.programPage.map { .program(name: program, page: $0) }
       case .tooOld(let version):
-        let command = connection.updateCommand
-        detail = "\(program) \(version) is too old." + (command.map { " Type “\($0)” in Terminal" } ?? "")
-        (isReady, need) = (false, command.map { .command($0) })
+        // An old enough program can't say its version.
+        let old = version.isEmpty ? "\(program) is too old." : "\(program) \(version) is too old."
+        isReady = false
+        switch connection.update {
+        case .command(let command): (detail, need) = ("\(old) Type “\(command)” in Terminal", .command(command))
+        case .advice(let advice): (detail, need) = ("\(old) \(advice)", nil)
+        case nil: (detail, need) = (old, nil)
+        }
       case .signedOut:
-        let command = connection.signInCommand
-        detail = command.map { "To sign in, type “\($0)” in Terminal" } ?? "\(program) isn't signed in"
-        (isReady, need) = (false, command.map { .command($0) })
+        isReady = false
+        switch connection.signInWay {
+        case .command(let command): (detail, need) = ("To sign in, type “\(command)” in Terminal", .command(command))
+        case .browser: (detail, need) = ("Sign in with your \(connection.maker) account", .signIn)
+        case nil: (detail, need) = ("\(program) isn't signed in", nil)
+        }
       }
     }
   }

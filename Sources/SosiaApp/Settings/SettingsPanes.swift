@@ -299,6 +299,11 @@ private struct ConnectionCard: View {
       head(chosen: chosen)
       if model.addingKey == row.id { keyField }
       if chosen, row.isReady { details }
+      if row.showsNote, let note = row.note {
+        line {
+          SettingsRow(note.title, look, detail: note.text) { PageButton(note.button, page: note.page) }
+        }
+      }
     }
     .background(shape.fill(look.card))
     .clipShape(shape)
@@ -321,8 +326,10 @@ private struct ConnectionCard: View {
       switch row.need {
       case .key where model.addingKey == row.id: Button("Cancel") { model.typeKey(for: nil) }
       case .key: Button("Add key") { model.typeKey(for: row.id) }.accessibilityLabel("Add key, \(row.name)")
+      case .signIn where model.signingIn == row.id: Button("Cancel") { model.cancelSignIn() }
+      case .signIn: Button("Sign in") { model.signIn(to: row.id) }.accessibilityLabel("Sign in, \(row.name)")
       case .command(let command): Button("Copy command") { model.copy(command) }
-      case .program(let name, let page): Link("Get \(name)", destination: page)
+      case .program(let name, let page): PageButton("Get \(name)", page: page)
       case nil: EmptyView()
       }
     }

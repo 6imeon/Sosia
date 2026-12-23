@@ -5,7 +5,7 @@ import Synchronization
 
 /// A scripted stand-in for `claude -p`: it records every frame Sosia writes and answers through `script`, which
 /// runs on each written frame and may emit lines back.
-final class FakeClaude: ClaudeTransport {
+final class FakeClaude: LineTransport {
   typealias Script = @Sendable (_ frame: JSONValue, _ fake: FakeClaude) -> Void
 
   let lines: AsyncStream<String>

@@ -210,8 +210,8 @@ struct PlanStateTests {
   @Test func limitWordsNameTheWindowAndTheReset() {
     let london = TimeZone(identifier: "Europe/London") ?? .gmt
     let now = Date(timeIntervalSince1970: 1_900_000_000)
-    #expect(PlanWords.resetWords(now.addingTimeInterval(3600), now: now, timeZone: london).hasPrefix("at "))
-    #expect(PlanWords.resetWords(now.addingTimeInterval(3 * 86400), now: now, timeZone: london).hasPrefix("on "))
+    #expect(LimitWords.spoken(now.addingTimeInterval(3600), now: now, timeZone: london).hasPrefix("at "))
+    #expect(LimitWords.spoken(now.addingTimeInterval(3 * 86400), now: now, timeZone: london).hasPrefix("on "))
     let usage = PlanUsage(status: .rejected, window: "five_hour", words: "session")
     #expect(PlanWords.limit(usage) == "Your Claude plan's session limit is used up.")
     #expect(PlanWords.failure(code: "authentication_failed", usage: nil) == PlanWords.signedOut)

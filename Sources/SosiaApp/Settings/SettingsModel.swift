@@ -267,8 +267,10 @@ final class SettingsModel {
     hookOffer: @escaping () -> HookOffer? = { nil }, guides: AppGuides? = nil,
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadKeyModels: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
-    sample: VoiceSample = VoiceSample()
+    sample: VoiceSample = VoiceSample(),
+    openPage: @escaping @MainActor @Sendable (URL) -> Void = { NSWorkspace.shared.open($0) }
   ) {
+    self.openPage = openPage
     self.store = store
     self.sample = sample
     self.catalog = catalog
@@ -512,6 +514,42 @@ final class SettingsModel {
     catalog.forget(id)
     if let ready = rows.first(where: \.isReady) { connection = ready.id }
     message = "The key is removed."
+  }
+
+  /// The connection being signed in to in the browser.
+  private(set) var signingIn: ConnectionID?
+  private let openPage: @MainActor @Sendable (URL) -> Void
+  private var signInTask: Task<Void, Never>?
+
+  /// Has a plan's program sign in: it makes the web page's address, and this click opens it. Once it is signed in,
+  /// the connection is taken up, as a saved key's is.
+  func signIn(to id: ConnectionID) {
+    cancelSignIn()
+    let plan = Connections.with(id, in: connections)
+    let (before, openPage) = (connection, openPage)
+    signingIn = id
+    message = "Finish signing in to \(plan.maker) in your browser."
+    signInTask = Task {
+      let signedIn = await plan.signIn { page in Task { @MainActor in openPage(page) } }
+      guard !Task.isCancelled else { return }
+      signingIn = nil
+      signInTask = nil
+      guard signedIn else {
+        message = "\(plan.maker) didn't sign in. Try again."
+        return
+      }
+      catalog.set(.ready(plan: nil), on: id)
+      // The browser may have taken minutes: a choice made meanwhile stands.
+      if connection == before { connection = id }
+      message = "You're signed in to \(plan.maker)."
+      checkPlans()
+    }
+  }
+
+  func cancelSignIn() {
+    signInTask?.cancel()
+    signInTask = nil
+    signingIn = nil
   }
 
   /// Puts a sign-in command on the clipboard, to paste in Terminal.

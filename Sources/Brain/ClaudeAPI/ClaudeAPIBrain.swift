@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import os
 
 /// Path B: the Claude Messages API, with Claude's computer toolset beside Sosia's own tools (SPEC §7.1, §7.4;
@@ -72,15 +71,7 @@ public actor ClaudeAPIBrain: Brain {
   /// The model has answered this brain once: a refusal from now on is not about the request's parts.
   private var answered = false
 
-  // Sends, numbered in `send` itself, as on Path A: only the newest runs.
-  private struct Sends {
-    var issued = 0
-    var abandoned: Set<Int> = []
-  }
-
-  private let sends = Mutex(Sends())
-  private var stoppedThrough = 0
-  private var closed = false
+  private let sends = SendOrder()
 
   private var history = History()
   /// Tool results the last turn still owes, sent first in the next user message (research §5).
@@ -163,19 +154,16 @@ public actor ClaudeAPIBrain: Brain {
 
   /// Nothing to start: each turn is one HTTPS request.
   public func prepare() async throws {
-    guard !closed else { throw BrainFailure(APIWords.closed) }
+    guard !sends.isClosed else { throw BrainFailure(APIWords.closed) }
   }
 
   public nonisolated func send(_ input: TurnInput) -> AsyncStream<BrainEvent> {
     let (stream, continuation) = AsyncStream<BrainEvent>.makeStream()
-    let sequence = sends.withLock { sends in
-      sends.issued += 1
-      return sends.issued
-    }
+    let sequence = sends.next()
     // Holds the brain until `.done`, as on Path A; the stream drops this closure when it ends.
     continuation.onTermination = { reason in
       guard case .cancelled = reason else { return }
-      self.sends.withLock { _ = $0.abandoned.insert(sequence) }
+      self.sends.abandon(sequence)
       Task { await self.stopIfRunning(sequence) }
     }
     Task { await self.begin(input, sequence: sequence, continuation: continuation) }
@@ -185,37 +173,26 @@ public actor ClaudeAPIBrain: Brain {
   /// Queued for the next request: after the tool results if the model is acting, or as the next user message if it
   /// has just finished (research §2.3).
   public func steer(_ input: TurnInput) async -> Bool {
-    guard !closed, turn != nil else { return false }
+    guard !sends.isClosed, turn != nil else { return false }
     steers.append(input)
     Self.log.info("steer")
     return true
   }
 
   public func interrupt() async {
-    stoppedThrough = sends.withLock { $0.issued }
+    sends.stopAll()
     stopCurrentTurn()
   }
 
   public func shutdown() async {
-    closed = true
-    stoppedThrough = sends.withLock { $0.issued }
+    sends.close()
     stopCurrentTurn()
   }
 
   // MARK: - Turns
 
-  private func wanted(_ sequence: Int) -> Bool {
-    guard !closed, sequence > stoppedThrough else { return false }
-    return sends.withLock { $0.issued == sequence && !$0.abandoned.contains(sequence) }
-  }
-
   private func begin(_ input: TurnInput, sequence: Int, continuation: AsyncStream<BrainEvent>.Continuation) {
-    guard wanted(sequence) else {
-      continuation.yield(.done(.interrupted))
-      continuation.finish()
-      sends.withLock { _ = $0.abandoned.remove(sequence) }
-      return
-    }
+    guard sends.isWanted(sequence) else { return sends.end(sequence, continuation, .interrupted) }
     stopCurrentTurn()
     turn = Turn(sequence: sequence, continuation: continuation)
     turn?.task = Task { await self.run(input, sequence: sequence) }
@@ -258,9 +235,7 @@ public actor ClaudeAPIBrain: Brain {
     // Steers still queued here go with the turn: it ended on Stop, a refusal, a failure or the step limit, and the
     // user hears which.
     steers = []
-    current.continuation.yield(.done(end))
-    current.continuation.finish()
-    sends.withLock { _ = $0.abandoned.remove(current.sequence) }
+    sends.end(current.sequence, current.continuation, end)
   }
 
   // MARK: - One turn

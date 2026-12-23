@@ -2,12 +2,13 @@
 // - the lock and `@unchecked Sendable` became a `Mutex`, and the force unwrap in `writeLine` became a guard;
 // - writes go through a serial queue, outside the lock, so a program that stops reading can't block the caller
 //   (or the standard-error reader, which takes the same lock); a write that fails stops the program;
-// - pipes made before a failed `pipe()` are closed.
+// - pipes made before a failed `pipe()` are closed;
+// - `output(of:)`, a short read of what a program prints, is Lathe's `ClaudeCli.read`, for any program.
 import Foundation
 import Synchronization
 
-/// What the brain needs from the `claude` process. `ChildProcess` is the real one; tests use a fake.
-public protocol ClaudeTransport: Sendable {
+/// What a brain needs from a program it talks to by lines. `ChildProcess` is the real one; tests use a fake.
+public protocol LineTransport: Sendable {
   /// Whole lines of the program's standard output. Ends when the output closes.
   var lines: AsyncStream<String> { get }
   /// Queues one line, in order. False if the program's input is already closed.
@@ -21,7 +22,7 @@ public protocol ClaudeTransport: Sendable {
 /// A program started in a process group of its own, with a chosen environment and working directory. One
 /// `kill()` stops it and everything it started. Foundation's `Process` can't start a child in its own group,
 /// hence `posix_spawn`.
-public final class ChildProcess: ClaudeTransport {
+public final class ChildProcess: LineTransport {
   public let pid: pid_t
   public let lines: AsyncStream<String>
 
@@ -34,7 +35,7 @@ public final class ChildProcess: ClaudeTransport {
 
   private let state: Mutex<State>
   /// Every write and the closing of the input run here, in order, so the input end is never closed under a write.
-  private let writer = DispatchQueue(label: "app.sosia.claude.input")
+  private let writer = DispatchQueue(label: "app.sosia.program.input")
 
   public enum Failure: Error, CustomStringConvertible {
     case cannotStart(String, String)
@@ -136,6 +137,24 @@ public final class ChildProcess: ClaudeTransport {
     state.withLock { state in
       if state.inputEnd >= 0 { close(state.inputEnd) }
     }
+  }
+
+  /// Runs a program for a short read and returns what it printed, and how it ended. It is stopped after `timeout`,
+  /// or when the caller gives up.
+  static func output(
+    of program: String, _ arguments: [String], environment: [String: String], directory: String, timeout: Duration
+  ) async throws -> (text: String, status: Int32) {
+    let child = try ChildProcess(
+      executable: program, arguments: arguments, environment: environment, directory: directory)
+    let timer = Task {
+      try await Task.sleep(for: timeout)
+      child.kill()
+    }
+    defer { timer.cancel() }
+    var output: [String] = []
+    for await line in child.lines { output.append(line) }
+    if Task.isCancelled { child.kill() }
+    return (output.joined(separator: "\n"), await child.exitStatus())
   }
 
   private func keepError(_ data: Data) {

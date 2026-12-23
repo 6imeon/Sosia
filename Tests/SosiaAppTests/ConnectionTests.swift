@@ -24,11 +24,19 @@ private nonisolated struct PretendConnection: Connection {
   let payment = Payment.plan
   var program: String? { "Pretend Program" }
   var programPage: URL? { URL(string: "https://example.com") }
-  var signInCommand: String? { "pretend login" }
-  var updateCommand: String? { "pretend update" }
+  var signInWay: PlanSignInWay? = .command("pretend login")
+  var update: PlanUpdate? = .command("pretend update")
+  var note: ConnectionNote?
+  /// What its browser sign-in ends with, once it has opened its page.
+  var signsIn: @Sendable () async -> Bool = { true }
   let standard = ModelPick(model: "pretend-1", effort: "medium")
 
   func planState() async -> PlanState? { state }
+
+  func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool {
+    if let page = programPage { open(page) }
+    return await signsIn()
+  }
 
   func makeBrain(_ request: BrainRequest, host: any ToolHost) async throws -> any Brain {
     request.onModels([ModelInfo(value: request.pick.model, label: "Pretend 1", efforts: [.low, .medium])])
@@ -49,7 +57,7 @@ struct ConnectionTests {
     let model = SettingsModel(
       store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
       connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, catalog: catalog)
-    #expect(model.rows.map(\.id) == [.claudeCode, .claudeAPI, .pretend])
+    #expect(model.rows.map(\.id) == [.claudeCode, .codex, .claudeAPI, .pretend])
     model.connection = .pretend
     #expect(model.model == "pretend-1")
     #expect(model.effort == "medium")
@@ -77,9 +85,67 @@ struct ConnectionTests {
     #expect(row(.notInstalled).need == .program(name: "Pretend Program", page: page))
     #expect(!row(.tooOld(version: "1.0")).isReady)
     #expect(row(.tooOld(version: "1.0")).need == .command("pretend update"))
+    #expect(row(.tooOld(version: "")).detail == "Pretend Program is too old. Type “pretend update” in Terminal")
     let key = ClaudeAPIConnection()
     #expect(ConnectionRow(key, hasKey: false, state: nil).need == .key)
     #expect(ConnectionRow(key, hasKey: true, state: nil).isReady)
+  }
+
+  @Test func aRowThatSignsInInTheBrowserSaysSoAndShowsItsNoteFirst() throws {
+    var plan = PretendConnection()
+    plan.signInWay = .browser
+    plan.update = .advice("Update the app.")
+    plan.note = ConnectionNote(title: "Know this", text: "First.", button: "Open", page: try #require(plan.programPage))
+    func row(_ state: PlanState?) -> ConnectionRow { ConnectionRow(plan, hasKey: false, state: state) }
+    #expect(row(.signedOut).need == .signIn)
+    #expect(row(.signedOut).showsNote && row(.ready(plan: nil)).showsNote)
+    #expect(!row(.notInstalled).showsNote)
+    #expect(row(.tooOld(version: "1.0")).detail == "Pretend Program 1.0 is too old. Update the app.")
+    #expect(row(.tooOld(version: "1.0")).need == nil)
+  }
+
+  /// Signing in takes the connection up, unless the owner chose another meanwhile or it failed.
+  @Test(arguments: [(true, false), (true, true), (false, false)])
+  func aSignInTakesTheConnectionUp(works: Bool, changesMind: Bool) async {
+    let gate = AsyncStream<Void>.makeStream()
+    var plan = PretendConnection(state: .signedOut)
+    plan.signInWay = .browser
+    plan.signsIn = {
+      for await _ in gate.stream { break }
+      return works
+    }
+    let connections = Connections.all + [plan]
+    var opened: [URL] = []
+    let model = SettingsModel(
+      store: store(), keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      catalog: ModelCatalog(defaults: nil, connections: connections), openPage: { opened.append($0) })
+    model.connection = .claudeCode
+    model.signIn(to: .pretend)
+    #expect(model.signingIn == .pretend)
+    while opened.isEmpty { await Task.yield() }
+    if changesMind { model.connection = .codex }
+    gate.continuation.yield()
+    while model.signingIn != nil { await Task.yield() }
+    #expect(model.connection == (changesMind ? .codex : works ? .pretend : .claudeCode))
+    #expect(model.message == (works ? "You're signed in to Pretend." : "Pretend didn't sign in. Try again."))
+  }
+
+  @Test func aSignInCanBeGivenUp() async {
+    var plan = PretendConnection(state: .signedOut)
+    plan.signsIn = {
+      try? await Task.sleep(for: .seconds(30))
+      return true
+    }
+    let connections = Connections.all + [plan]
+    let model = SettingsModel(
+      store: store(), keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      catalog: ModelCatalog(defaults: nil, connections: connections), openPage: { _ in })
+    model.signIn(to: .pretend)
+    model.cancelSignIn()
+    #expect(model.signingIn == nil)
+    #expect(model.connection != .pretend)
   }
 
   @Test func thePlansStateIsAskedForAndShows() async {
@@ -134,7 +200,7 @@ struct ConnectionTests {
   @Test nonisolated func noProviderIsNamedOutsideItsOwnFolder() throws {
     let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources")
-    let own = ["/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/SosiaApp/Coding/", "/sosia-chat/"]
+    let own = ["/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/SosiaApp/Coding/", "/sosia-chat/"]
     let exceptions = ["Connection.swift", "Settings.swift", "ModelCatalog.swift"]
     let codingApps = [
       "Claude Code", "ClaudeCode(", "ClaudeHook", "claudeHook", "claude_hook", "claudeAsking", "claudeFinished",

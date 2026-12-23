@@ -55,6 +55,19 @@ public struct UsageWindow: Sendable, Equatable, Codable {
     self.used = used
     self.resetsAt = resetsAt
   }
+
+  /// Its length in a word, for "your weekly limit": "5-hour", "daily", "weekly", "monthly".
+  public var name: String {
+    let hour = 60
+    let day = 24 * hour
+    switch minutes {
+    case ..<day: return "\(max(1, minutes / hour))-hour"
+    case day: return "daily"
+    case 7 * day: return "weekly"
+    case (28 * day)...(31 * day): return "monthly"
+    default: return "\(minutes / day)-day"
+    }
+  }
 }
 
 /// A plan's usage after a request.

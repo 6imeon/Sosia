@@ -102,6 +102,19 @@ struct SettingsRow<Control: View>: View {
   }
 }
 
+/// A button that opens a web page, looking like every other button here.
+struct PageButton: View {
+  private let title: String
+  private let page: URL
+  @Environment(\.openURL) private var open
+
+  init(_ title: String, page: URL) { (self.title, self.page) = (title, page) }
+
+  var body: some View {
+    Button(title) { open(page) }.accessibilityAddTraits(.isLink)
+  }
+}
+
 /// The round mark of one choice in a list.
 struct ChoiceMark: View {
   let chosen: Bool

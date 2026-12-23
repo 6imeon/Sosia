@@ -3,7 +3,7 @@
 // - usage is read from the CLI's `rate_limit_event` instead of relay headers (docs/research/claude-code-brain.md
 //   §5), so `PlanModel.applyLimits` (which needs the relay's per-model limits) is not ported;
 // - a sign-in failure is recognised by the `authentication_failed` code only, not by searching the CLI's text;
-// - the reset time is spoken as "at 21:30" or "on Sat 26 Sep at 08:00".
+// - the reset time is in LimitWords.swift.
 import Foundation
 
 extension PlanUsage {
@@ -113,25 +113,9 @@ public enum PlanWords {
     "Claude Code \(version) needs an update before I can use it. Run claude update in Terminal."
   }
 
-  /// A used-up plan window. Never retried: the window resets in hours.
+  /// A used-up plan window.
   public static func limit(_ usage: PlanUsage?, timeZone: TimeZone = .current) -> String {
-    let window = usage?.windowWords ?? "usage"
-    guard let reset = usage?.resetsAt else { return "Your Claude plan's \(window) limit is used up." }
-    return "Your Claude plan's \(window) limit is used up. It resets \(resetWords(reset, timeZone: timeZone))."
-  }
-
-  /// "at 21:30" today, otherwise "on Sat 26 Sep at 08:00".
-  static func resetWords(_ date: Date, now: Date = Date(), timeZone: TimeZone) -> String {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = timeZone
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_GB")
-    formatter.timeZone = timeZone
-    formatter.dateFormat = "HH:mm"
-    let time = formatter.string(from: date)
-    if calendar.isDate(date, inSameDayAs: now) { return "at \(time)" }
-    formatter.dateFormat = "EEE d MMM"
-    return "on \(formatter.string(from: date)) at \(time)"
+    LimitWords.usedUp(ClaudeCli.maker, usage, timeZone: timeZone)
   }
 
   /// Why a turn failed, from the assistant's `error` code and text. Never echoes the CLI's text at length.

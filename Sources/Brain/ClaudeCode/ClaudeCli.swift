@@ -1,9 +1,8 @@
 // Adapted from Lathe: shell/Sources/LatheCore/ClaudeCli.swift (find, version comparison, the environment
-// allowlist, the empty working directory, the version and sign-in reads). Sosia's flags differ: one long-lived
+// allowlist, the version and sign-in reads; the empty working directory is in BrainFolder.swift). Sosia's flags differ: one long-lived
 // conversation with Sosia's tools over the in-process `sdk` channel, and no relay (docs/research/
 // claude-code-brain.md, "Fixed flags for Path A").
 import Foundation
-import Synchronization
 
 /// Finding the unmodified `claude` CLI, and the fence it runs inside.
 ///
@@ -144,30 +143,14 @@ public enum ClaudeCli {
     return environment
   }
 
-  /// Runs the CLI for a short read (version, sign-in) under the allowlist, in `directory`. Gives up after
-  /// `timeout`.
-  static func read(
-    _ cli: String, _ arguments: [String], environment: [String: String], directory: String, timeout: Duration
-  ) async throws -> String {
-    let child = try ChildProcess(
-      executable: cli, arguments: arguments, environment: environment, directory: directory)
-    let timer = Task {
-      try await Task.sleep(for: timeout)
-      child.kill()
-    }
-    defer { timer.cancel() }
-    var output: [String] = []
-    for await line in child.lines { output.append(line) }
-    return output.joined(separator: "\n")
-  }
-
   /// The CLI's version. Read under the same allowlist as the brain, so a CLI that needs `node` next to it finds it.
   public static func version(
     of cli: String, directory: String, parent: [String: String] = ProcessInfo.processInfo.environment
   ) async throws -> String {
-    let output = try await read(
-      cli, ["--version"], environment: environment(parent: parent, cli: cli), directory: directory,
-      timeout: .seconds(15))
+    let output = try await ChildProcess.output(
+      of: cli, ["--version"], environment: environment(parent: parent, cli: cli), directory: directory,
+      timeout: .seconds(15)
+    ).text
     guard let version = parseVersion(output) else { throw BrainFailure(PlanWords.missing) }
     return version
   }
@@ -177,10 +160,10 @@ public enum ClaudeCli {
   public static func signIn(
     _ cli: String, directory: String, parent: [String: String] = ProcessInfo.processInfo.environment
   ) async -> PlanSignIn {
-    let output = try? await read(
-      cli, ["auth", "status", "--json"], environment: environment(parent: parent, cli: cli), directory: directory,
+    let output = try? await ChildProcess.output(
+      of: cli, ["auth", "status", "--json"], environment: environment(parent: parent, cli: cli), directory: directory,
       timeout: .seconds(15))
-    return PlanSignIn(statusOutput: output ?? "")
+    return PlanSignIn(statusOutput: output?.text ?? "")
   }
 
   /// Everything that must hold before the brain starts: installed, new enough, signed in. Returns the CLI's path,
@@ -245,53 +228,5 @@ public enum ClaudeCli {
     Launch(
       executable: cli, environment: environment(parent: parent, cli: cli, terminalTools: terminalTools),
       directory: try folder.workingDirectory().path)
-  }
-}
-
-/// The brain's folders for one app run: an empty working directory for the CLI, and a separate folder for the
-/// system prompt file. The working directory stays the same all run, because the CLI writes it into every
-/// request and a new one would change the cached prefix; it is replaced if anything lands in it.
-public final class BrainFolder: Sendable {
-  private let root: URL
-  private let current = Mutex<URL?>(nil)
-
-  public init(root: URL = FileManager.default.temporaryDirectory.appending(path: "sosia-brain-\(UUID().uuidString)")) {
-    self.root = root
-  }
-
-  public func workingDirectory() throws -> URL {
-    try current.withLock { current in
-      let manager = FileManager.default
-      if let directory = current, (try? manager.contentsOfDirectory(atPath: directory.path))?.isEmpty == true {
-        return directory
-      }
-      let made = root.appending(path: "cwd-\(UUID().uuidString)", directoryHint: .isDirectory)
-      try manager.createDirectory(at: made, withIntermediateDirectories: true)
-      current = made
-      return made
-    }
-  }
-
-  /// Writes the system prompt to a file outside the working directory, and returns its path.
-  public func writeSystemPrompt(_ text: String) throws -> String {
-    let folder = root.appending(path: "prompt", directoryHint: .isDirectory)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let file = folder.appending(path: "system.md")
-    try Data(text.utf8).write(to: file, options: .atomic)
-    return file.path
-  }
-
-  /// The system prompt bundled with the brain.
-  public static func bundledSystemPrompt() throws -> String {
-    try bundledPrompt(named: "system")
-  }
-
-  /// A prompt bundled with the brain: `system` for the conductor, `task` for a background task (plan 30),
-  /// `research` for a research session (plan 32).
-  public static func bundledPrompt(named name: String) throws -> String {
-    guard let url = Bundle.module.url(forResource: name, withExtension: "md") else {
-      throw BrainFailure("The brain's system prompt is missing from the app.")
-    }
-    return try String(contentsOf: url, encoding: .utf8)
   }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import os
 
 /// Path A: one long-lived, unmodified `claude -p` process on the owner's Max plan (SPEC §7.2,
@@ -43,7 +42,7 @@ public actor ClaudeCodeBrain: Brain {
   }
 
   /// Starts the CLI with these arguments.
-  public typealias Launch = @Sendable (_ arguments: [String]) throws -> any ClaudeTransport
+  public typealias Launch = @Sendable (_ arguments: [String]) throws -> any LineTransport
 
   static let log = Logger(subsystem: "app.sosia", category: "brain")
 
@@ -55,20 +54,10 @@ public actor ClaudeCodeBrain: Brain {
   private let systemPromptFile: String
   private let launch: Launch
 
-  // Sends. Numbered in `send` itself, before its task runs, because tasks may reach the actor in any order. Only
-  // the newest send runs; one the caller stopped listening to never starts.
-  private struct Sends {
-    var issued = 0
-    var abandoned: Set<Int> = []
-  }
-
-  private let sends = Mutex(Sends())
-  /// Sends numbered up to here were stopped by `interrupt()` or `shutdown()` before they could begin.
-  private var stoppedThrough = 0
-  private var closed = false
+  private let sends = SendOrder()
 
   // The process.
-  private var transport: (any ClaudeTransport)?
+  private var transport: (any LineTransport)?
   /// Bumped whenever the process is replaced, so lines from an old reader are ignored.
   private var generation = 0
   private var ready = false
@@ -152,7 +141,7 @@ public actor ClaudeCodeBrain: Brain {
   // MARK: - Brain
 
   public func prepare() async throws {
-    guard !closed else { throw BrainFailure(PlanWords.notStarting) }
+    guard !sends.isClosed else { throw BrainFailure(PlanWords.notStarting) }
     if ready, transport != nil { return }
     if let starting { return try await starting.value }
     let task = Task { try await self.start() }
@@ -163,15 +152,12 @@ public actor ClaudeCodeBrain: Brain {
 
   public nonisolated func send(_ input: TurnInput) -> AsyncStream<BrainEvent> {
     let (stream, continuation) = AsyncStream<BrainEvent>.makeStream()
-    let sequence = sends.withLock { sends in
-      sends.issued += 1
-      return sends.issued
-    }
+    let sequence = sends.next()
     // Holds the brain strongly on purpose: whoever holds the stream keeps the brain alive until `.done`. The stream
     // drops this closure when it ends, so the reference doesn't outlive the turn.
     continuation.onTermination = { reason in
       guard case .cancelled = reason else { return }
-      self.sends.withLock { _ = $0.abandoned.insert(sequence) }
+      self.sends.abandon(sequence)
       Task { await self.stopIfRunning(sequence) }
     }
     Task { await self.begin(input, sequence: sequence, continuation: continuation) }
@@ -179,7 +165,7 @@ public actor ClaudeCodeBrain: Brain {
   }
 
   public func steer(_ input: TurnInput) async -> Bool {
-    guard !closed, ready, let current = turn, !current.interrupting else { return false }
+    guard !sends.isClosed, ready, let current = turn, !current.interrupting else { return false }
     guard write(ControlChannel.userFrame(input, steer: true)) else { return false }
     turn?.steers.insert(ControlChannel.wireID(input.id))
     Self.log.info("steer")
@@ -187,13 +173,12 @@ public actor ClaudeCodeBrain: Brain {
   }
 
   public func interrupt() async {
-    stoppedThrough = sends.withLock { $0.issued }
+    sends.stopAll()
     await stopCurrentTurn()
   }
 
   public func shutdown() async {
-    closed = true
-    stoppedThrough = sends.withLock { $0.issued }
+    sends.close()
     endTurn(.interrupted)
     transport?.closeInput()
     transport?.kill()
@@ -210,7 +195,7 @@ public actor ClaudeCodeBrain: Brain {
     let arguments = ClaudeCli.arguments(
       model: configuration.model, effort: configuration.effort, systemPromptFile: systemPromptFile,
       maxTurns: configuration.maxTurns, webTools: configuration.webTools)
-    let child: any ClaudeTransport
+    let child: any LineTransport
     do {
       child = try launch(arguments)
     } catch {
@@ -276,17 +261,11 @@ public actor ClaudeCodeBrain: Brain {
 
   // MARK: - Turns
 
-  /// Whether send `sequence` should still run: not stopped, not abandoned, and the newest.
-  private func wanted(_ sequence: Int) -> Bool {
-    guard !closed, sequence > stoppedThrough else { return false }
-    return sends.withLock { $0.issued == sequence && !$0.abandoned.contains(sequence) }
-  }
-
   private func begin(_ input: TurnInput, sequence: Int, continuation: AsyncStream<BrainEvent>.Continuation) async {
     // Every await below can let a Stop, a newer send or a crash in, so the checks run again after each one.
     var starts = 0
     while true {
-      guard wanted(sequence) else { return close(continuation, .interrupted, sequence: sequence) }
+      guard sends.isWanted(sequence) else { return sends.end(sequence, continuation, .interrupted) }
       if turn != nil {
         await stopCurrentTurn()
         continue
@@ -298,23 +277,14 @@ public actor ClaudeCodeBrain: Brain {
         try await prepare()
       } catch {
         let words = (error as? BrainFailure)?.words ?? PlanWords.notStarting
-        return close(continuation, wanted(sequence) ? .failed(words) : .interrupted, sequence: sequence)
+        return sends.end(sequence, continuation, sends.isWanted(sequence) ? .failed(words) : .interrupted)
       }
     }
     turn = Turn(sequence: sequence, continuation: continuation)
     var input = input
-    if processTurns == 0, lostConversation, let recap = input.recap {
-      input.note = [Self.recapNote(recap), input.note].compactMap { $0 }.joined(separator: "\n")
-    }
+    if processTurns == 0, lostConversation { input.addRecap() }
     processTurns += 1
     if !write(ControlChannel.userFrame(input)) { endTurn(.failed(PlanWords.crashed)) }
-  }
-
-  /// Ends a send that never became the turn.
-  private func close(_ continuation: AsyncStream<BrainEvent>.Continuation, _ end: TurnEnd, sequence: Int) {
-    continuation.yield(.done(end))
-    continuation.finish()
-    sends.withLock { _ = $0.abandoned.remove(sequence) }
   }
 
   private func stopIfRunning(_ sequence: Int) async {
@@ -370,9 +340,7 @@ public actor ClaudeCodeBrain: Brain {
     guard let current = turn else { return }
     stopTools()
     turn = nil
-    current.continuation.yield(.done(end))
-    current.continuation.finish()
-    sends.withLock { _ = $0.abandoned.remove(current.sequence) }
+    sends.end(current.sequence, current.continuation, end)
     let waiters = turnEndWaiters
     turnEndWaiters = []
     for waiter in waiters { waiter.resume() }
@@ -538,11 +506,6 @@ public actor ClaudeCodeBrain: Brain {
     Self.log.error("claude exited")
     dropProcess(reason: "exited")
     if let current = turn { endTurn(current.interrupting ? .interrupted : .failed(PlanWords.crashed)) }
-  }
-
-  /// The note that gives a fresh process the conversation it missed.
-  static func recapNote(_ recap: String) -> String {
-    "Claude was restarted, so you don't have the conversation so far. It went like this:\n\(recap)"
   }
 
   /// Forgets the process: its lines are ignored from now on, its requests fail, and its tool calls are cancelled.

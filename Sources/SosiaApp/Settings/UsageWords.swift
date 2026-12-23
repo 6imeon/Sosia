@@ -9,20 +9,9 @@ struct UsageWords: Equatable {
   init(title: String, detail: String?) { (self.title, self.detail) = (title, detail) }
 
   init(_ window: UsageWindow, now: Date = Date(), timeZone: TimeZone = .current) {
-    title = "\(Self.name(minutes: window.minutes)) limit: \(Int((window.used * 100).rounded()))% used"
+    title =
+      "\(window.name.prefix(1).uppercased() + window.name.dropFirst()) limit: \(Int((window.used * 100).rounded()))% used"
     detail = window.resetsAt.map { "Resets \(Self.day($0, now: now, timeZone: timeZone))" }
-  }
-
-  static func name(minutes: Int) -> String {
-    let hour = 60
-    let day = 24 * hour
-    switch minutes {
-    case ..<day: return "\(max(1, minutes / hour))-hour"
-    case day: return "Daily"
-    case 7 * day: return "Weekly"
-    case (28 * day)...(31 * day): return "Monthly"
-    default: return "\(minutes / day)-day"
-    }
   }
 
   /// "at 21:30" today, "Sunday at 08:00" this week, otherwise "22 January".

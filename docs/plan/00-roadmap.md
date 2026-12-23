@@ -59,7 +59,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 45 | `45-own-voices.md` | Two voices made for Sosia, built into the app, Deep calm man the standard; "read" said as "reed" or "red" from the sentence | 04 | Done |
 | 46 | `46-settings-live-preview.md` | The settings window redone: a live preview beside seven tabs, and voices heard before they are chosen | 10, 45 | Done; owner checks pending |
 | 47 | `47-any-model.md` | Sosia stops assuming Claude: each way to reach a model is one connection, and Settings lists them | 42, 46 | Built |
-| 48 | `48-chatgpt-plan.md` | ChatGPT on the owner's plan, through OpenAI's own Codex program | 47 | Planned |
+| 48 | `48-chatgpt-plan.md` | ChatGPT on the owner's plan, through OpenAI's own Codex program | 47 | Built |
 | 49 | `49-openai-api.md` | OpenAI with an API key: computer use, web search, a faster tier | 47 | Planned |
 | 50 | `50-codex-notices.md` | Codex says when it waits or is done, as Claude Code does | 31, 47 | Planned |
 | 51 | `51-add-a-model.md` | Add any other model by provider or address, one on this Mac included | 49 | Planned |

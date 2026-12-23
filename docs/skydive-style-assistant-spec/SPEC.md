@@ -276,13 +276,22 @@ name, how it is paid for, whether it is ready, its models, and how to make a `Br
 providers is behind it. To add one, write it and put it in `Connections.all`. Each connection keeps its own model,
 effort and fast mode, and its key has a Keychain entry of its own.
 
-The first two connections are both Claude (decided 17 December 2026).
+The first two connections were both Claude (decided 17 December 2026).
 
-Claude has no audio or realtime API, so speech is handled locally on both sides: local recogniser → Claude →
+**ChatGPT on the owner's plan (plan 48)** is the third. Sosia runs OpenAI's own unmodified `codex app-server` and talks
+to it over stdin and stdout.
+
+- Its conversation is isolated: only Sosia's tools, no shell, no files, none of the owner's own Codex setup. Sosia
+  checks that Codex confirms this, and doesn't start on one that doesn't.
+- A research session has web search and nothing else of Codex's. The owner's own global Codex instructions still reach it.
+- Any command, file change or MCP call that appears all the same ends the turn and the program.
+- Nothing said or seen is written to disk. The environment is an allowlist, with no `OPENAI_*` variable.
+
+Claude has no audio or realtime API, so speech is handled locally, on every connection: local recogniser → model →
 local voice. That is exactly the stack we already have tuned. **Speech stays on the Mac.**
 
-Both are Claude. They differ only in how Sosia reaches it. Both sit behind the `Brain` protocol and use
-the same tools (7.4), so `Listener`, `Speaker`, `Eyes`, `Hands`, `Safety` and `Overlay` don't care which one
+The two Claude connections differ only in how Sosia reaches Claude. Every connection sits behind the `Brain` protocol
+and uses the same tools (7.4), so `Listener`, `Speaker`, `Eyes`, `Hands`, `Safety` and `Overlay` don't care which one
 is running.
 
 | | Path A: Claude Code on the Max plan | Path B: Claude API |
@@ -401,7 +410,7 @@ Claude Console.
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
 | `diagram(add?, link?, change?, remove?, clear?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20). `clear` takes away only what Sosia drew (plan 39) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
-| `screenshot`, `click`, `type`, `key`, `scroll` | Path A only, in place of the API's `computer_toolset` |
+| `screenshot`, `click`, `type`, `key`, `scroll` | Every connection but path B, in place of the API's `computer_toolset` |
 
 ### 7.5 Not doing: speech-to-speech
 
@@ -614,8 +623,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   every task, locally. Tasks run on while Sosia sleeps after a quiet spell or the shortcut (plan 37): Sosia dozes,
   the input tap and Esc twice stay on, so the owner's input still pauses a task and Stop is always on screen.
 - **A plan's login stays with its maker (plan 47).** It lives inside the maker's own unmodified program: for Claude,
-  the `claude` CLI. Sosia never reads, stores or forwards it. An API key lives in the Keychain, one entry per
-  connection.
+  the `claude` CLI; for ChatGPT, `codex`. Sosia never reads, stores or forwards it. An API key lives in the
+  Keychain, one entry per connection.
 - **Claude Code's hook (plan 31).** The first task in a Claude Code app (VS Code, the Claude app, Terminal or
   iTerm) asks once, on the confirm row, whether to add Sosia's hook to `~/.claude/settings.json`; only Return or
   a click adds it, and Settings → Model adds or removes it. The hook only passes Claude Code's notices
@@ -641,8 +650,8 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the
   first time `media` is used). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
-- **What leaves the machine.** Either path: your words as text, accessibility text and screen frames go to
-  Anthropic; audio never leaves the Mac. Nothing is stored locally beyond the
+- **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
+  use: Anthropic for Claude, OpenAI for ChatGPT. Settings says so where that maker may learn from them. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing

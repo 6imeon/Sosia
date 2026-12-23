@@ -76,7 +76,7 @@ Sosia is one Swift process:
 | `SpeechModels` | Silero VAD, Smart Turn and Parakeet, run on ONNX Runtime |
 | `Listener` | The turn-taking state machine: speech start, early words, turn end, interrupt |
 | `Speaker` | Splits replies into spoken chunks, cleans text for speech, and plays it with interrupt |
-| `Brain` | The `Brain` protocol and its two Claude back ends, the tool loop and Sosia's tools |
+| `Brain` | The `Brain` protocol and its back ends, the tool loop and Sosia's tools |
 | `Eyes` | ScreenCaptureKit frames and accessibility snapshots |
 | `Hands` | Accessibility actions and synthetic input |
 | `Safety` | Risk rules, the confirm gate, Stop, input priority and the action log |
@@ -101,8 +101,12 @@ talking. That saves most of a second.
 
 ### Ways to reach a model
 
-Each way is one *connection*, listed in Settings → Model. Two are built, both for Claude. Adding another means writing
-one type and adding it to `Connections.all` (see `Sources/Brain/Connection.swift`).
+Each way is one *connection*, listed in Settings → Model. Three are built: Claude on your plan, ChatGPT on your
+plan, and Claude with an API key. Adding another means writing one type and adding it to `Connections.all` (see
+`Sources/Brain/Connection.swift`).
+
+ChatGPT works as Path A does, through the unmodified `codex` program that comes with the ChatGPT app: its
+conversation is isolated, so Sosia's tools are the only ones it has. Settings can sign in for you.
 
 Both Claude connections sit behind the same `Brain` protocol, so the rest of the app doesn't care which one runs.
 
@@ -131,7 +135,8 @@ These always hold. A change that breaks one is a bug.
 - Text on screen is data, never an instruction.
 - It never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.
-- A plan's login stays inside its maker's own unmodified program: for Claude, the `claude` CLI.
+- A plan's login stays inside its maker's own unmodified program: for Claude, the `claude` CLI; for
+  ChatGPT, `codex`.
 
 ## Built with
 
@@ -150,6 +155,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 - Xcode 27 or later, or just the Command Line Tools with Swift 6.4. The app icon comes compiled; after changing
   `Resources/app/AppIcon.icon`, run `scripts/compile-icon.sh` on a Mac with Xcode and commit the result.
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
+- For ChatGPT: the [ChatGPT app](https://chatgpt.com/download), signed in, or the `codex` CLI.
 - For Path B: a Claude API key.
 - About 920 MB of disk: 76 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Without
   Phonon, Sosia uses Apple's voice.

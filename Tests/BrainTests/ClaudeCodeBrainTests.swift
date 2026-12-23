@@ -388,7 +388,8 @@ struct ClaudeCodeBrainTests {
     #expect(first["message"]?["content"]?.string == "Go")
     let later = try #require(launches.fakes.last?.written.filter(FakeClaude.isUserFrame))
     #expect(later.count == 2)
-    let expected = "[\(ClaudeCodeBrain.recapNote("You: Go"))\nVoice.]\n\nAgain"
+    let expected =
+      "[You were restarted, so you don't have the conversation so far. It went like this:\nYou: Go\nVoice.]\n\nAgain"
     #expect(later.first?["message"]?["content"]?.string == expected)
     #expect(later.last?["message"]?["content"]?.string == "More")
   }

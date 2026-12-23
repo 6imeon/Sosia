@@ -15,7 +15,7 @@ Sosia should also take any model later: "it should be model agnostic, we can plu
   files, none of the owner's own Codex setup.
 - **Research sessions need a second, hand-made fence,** because the isolated one has no web search (§3.2).
 - **The `Brain` protocol is already neutral. The app around it is not** (§5). That is the first thing to fix.
-- Not known yet: how well GPT-6 Luna finds things on a real screen, and how long a Go plan lasts (§4.4).
+- GPT-6 Luna found ten of ten targets on a full-size picture (§4.5). How long a Go plan lasts is still not known.
 
 ## 1. The program
 
@@ -96,7 +96,7 @@ What it takes:
 
 What was then left: web search, Sosia's tools, and `apply_patch`, which failed with "No execution environment is
 selected for this turn". No file appeared. The model was asked to read a file through `exec` and said it couldn't. That
-is its own word, so the live gate must check it again.
+was its own word, so the live gate checked it on disk (§4.5): nothing was written, read or run.
 
 **So Sosia also watches.** A command, file change or MCP call showing up in any turn ends that turn and fails it.
 
@@ -129,10 +129,30 @@ For comparison, Opus 5.5 at low effort through Claude Code gave first words in 0
 ### 4.4 What the Go plan has
 
 - Models: GPT-6 Luna (the default) and GPT-5.6 Luna, each with efforts low to max. Bigger plans list more.
-- Usage: one window of 30 days. It still read 0% after about 15 short turns, so nothing can be said yet about a real
-  day's use.
-- **Not measured:** a full-size screenshot, clicking the right place on a real screen, a long conversation, and
-  several conversations at once.
+- Usage: one window of 30 days. It still read 0% after about 15 short turns; §4.5 has a later figure.
+- **Not measured:** a long conversation, and several conversations at once.
+
+### 4.5 The live gate (plan 48)
+
+On a made-up screen of 1456 × 910, as Sosia sends them. GPT-6 Luna, effort low.
+
+| | |
+|---|---|
+| First words about a full-size picture | 1.8 s, then 1.3 s |
+| Small text read | 4 of 4, the smallest 9 px high |
+| Targets hit | 10 of 10, twice. Opus 5.5 at low: 10 of 10 |
+| Sosia's own prompt and all its tools | Looked first, used the named control, asked before deleting, spoke only when something was wrong |
+| Files, commands | Asked outright to write, read and run: none happened, checked on disk |
+| Kept by Codex | None of the test's words were in its log or state files |
+| Usage | From 0% to 1% of the 30 days over about 16 turns |
+
+What else was learnt:
+
+- Each of the model's replies ends with `thread/tokenUsage/updated`, after its tool calls. Sosia uses it to know when a
+  batch is over. Luna sent one call per reply even when asked for three at once.
+- `thread/start` answers with `isolatedDynamicTools: true`. Sosia checks that and doesn't assume it.
+- `--disable` with a name this version doesn't have stops Codex from starting. `codex features list` gives the names.
+- `config/read` takes 4 ms and gives the names of the MCP servers.
 
 ## 5. What in Sosia knows it is Claude
 

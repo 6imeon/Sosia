@@ -114,6 +114,9 @@ public enum SosiaApp {
         _ = try? guides.save(key: "debug.\(app.filter(\.isLetter))", app: app, text: "A guide.", sources: [])
       }
       let catalog = ModelCatalog(defaults: nil)
+      if let id = SosiaApp.value(after: "--connection", in: arguments) {
+        store.settings.connection = ConnectionID(rawValue: id)
+      }
       let first = Connections.with(store.settings.connection)
       let sample = ModelInfo(value: first.standard.model, label: "Sample 5.5", efforts: Effort.allCases)
       catalog.set([sample, ModelInfo(value: "sample-2", label: "Sample without effort")], on: first.id)
@@ -124,7 +127,9 @@ public enum SosiaApp {
             UsageWindow(minutes: 300, used: 0.12, resetsAt: Date(timeIntervalSinceNow: 7_200)),
             UsageWindow(minutes: 10_080, used: 0.34, resetsAt: Date(timeIntervalSinceNow: 300_000)),
           ]), on: first.id)
-      catalog.set(arguments.contains("--signed-out") ? .signedOut : .ready(plan: "max"), on: first.id)
+      for plan in Connections.all where plan.payment == .plan {
+        catalog.set(arguments.contains("--signed-out") ? .signedOut : .ready(plan: "go"), on: plan.id)
+      }
       let model = SettingsModel(
         store: store, keys: { APIKeyStore(service: "\(suite).\($0.rawValue)") }, loginItem: NoLoginItem(),
         guides: guides, catalog: catalog)

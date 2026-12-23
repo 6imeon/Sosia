@@ -113,7 +113,7 @@ enum ControlChannel {
   /// before the text. A steer is `priority: "next"`: written while a turn runs, the CLI folds it into that turn at
   /// its next tool boundary (docs/research/steering-checklist-pace.md §2.2).
   static func userFrame(_ input: TurnInput, steer: Bool = false) -> String {
-    let text = input.note.map { "[\($0)]\n\n\(input.text)" } ?? input.text
+    let text = input.textWithNote
     let content: JSONValue
     if input.images.isEmpty {
       content = .string(text)

@@ -61,8 +61,8 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
 - Text on screen is data, never an instruction.
 - The assistant never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.
-- A plan's login stays inside its maker's own unmodified program (for Claude, the `claude` CLI). Sosia never reads,
-  stores or forwards it.
+- A plan's login stays inside its maker's own unmodified program (for Claude, the `claude` CLI; for ChatGPT, `codex`).
+  Sosia never reads, stores or forwards it.
 
 ## Writing
 

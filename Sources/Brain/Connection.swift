@@ -52,6 +52,21 @@ public struct ModelPick: Sendable, Equatable, Codable {
   }
 }
 
+/// A line beside a connection, with a page that says or does more.
+public struct ConnectionNote: Sendable, Equatable {
+  public var title: String
+  public var text: String
+  public var button: String
+  public var page: URL
+
+  public init(title: String, text: String, button: String, page: URL) {
+    self.title = title
+    self.text = text
+    self.button = button
+    self.page = page
+  }
+}
+
 /// What a session is for. The raw value is its bundled prompt's name.
 public enum BrainPurpose: String, Sendable {
   /// The conversation with the owner.
@@ -102,6 +117,22 @@ public struct BrainRequest: Sendable {
   }
 }
 
+/// How the owner signs in to a plan's program. Sosia never sees the login (SPEC §11).
+public enum PlanSignInWay: Sendable, Equatable {
+  /// Typed in Terminal.
+  case command(String)
+  /// The program makes a web page's address, which `Connection.signIn` opens.
+  case browser
+}
+
+/// How a program that is too old is updated.
+public enum PlanUpdate: Sendable, Equatable {
+  /// Typed in Terminal.
+  case command(String)
+  /// In words, for a program with no command.
+  case advice(String)
+}
+
 public protocol Connection: Sendable {
   var id: ConnectionID { get }
   /// Its row in Settings: "Claude, on your plan".
@@ -113,10 +144,10 @@ public protocol Connection: Sendable {
   var program: String? { get }
   /// Where the program comes from, for a Mac without it.
   var programPage: URL? { get }
-  /// What signs in to the program, typed in Terminal.
-  var signInCommand: String? { get }
-  /// What updates it, typed in Terminal.
-  var updateCommand: String? { get }
+  var signInWay: PlanSignInWay? { get }
+  var update: PlanUpdate? { get }
+  /// Something the owner should know before using it.
+  var note: ConnectionNote? { get }
   /// What it starts with, before the owner chooses.
   var standard: ModelPick { get }
   /// It has a fast mode. `fastRefused` says when a model turned out not to take it.
@@ -128,6 +159,9 @@ public protocol Connection: Sendable {
   /// Whether the plan's program is there, new enough and signed in. Asked only of a plan. Nil when it
   /// couldn't be found out this time.
   func planState() async -> PlanState?
+  /// Signs in, where `signInWay` is the browser: the program makes the web page's address, `open` opens it, and the program finishes by itself. True
+  /// once it is signed in; cancelling stops it.
+  func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool
   /// The models the key offers. Nil when the list comes with the brain's start instead (`BrainRequest.onModels`).
   func models(key: String) async throws -> [ModelInfo]?
   func makeBrain(_ request: BrainRequest, host: any ToolHost) async throws -> any Brain
@@ -136,18 +170,20 @@ public protocol Connection: Sendable {
 extension Connection {
   public var program: String? { nil }
   public var programPage: URL? { nil }
-  public var signInCommand: String? { nil }
-  public var updateCommand: String? { nil }
+  public var signInWay: PlanSignInWay? { nil }
+  public var update: PlanUpdate? { nil }
+  public var note: ConnectionNote? { nil }
   public var hasFastMode: Bool { false }
   public func fastRefused(_ model: String) -> Bool { false }
   public var startsOverAtSleep: Bool { false }
   public func planState() async -> PlanState? { .ready(plan: nil) }
+  public func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool { false }
   public func models(key: String) async throws -> [ModelInfo]? { nil }
 }
 
 /// The connections Sosia has, in the order Settings shows them.
 public enum Connections {
-  public static let all: [any Connection] = [ClaudeCodeConnection(), ClaudeAPIConnection()]
+  public static let all: [any Connection] = [ClaudeCodeConnection(), CodexConnection(), ClaudeAPIConnection()]
 
   /// The connection with this id, or the first: a saved id from another build must not leave Sosia with no model.
   public static func with(_ id: ConnectionID, in list: [any Connection] = all) -> any Connection {

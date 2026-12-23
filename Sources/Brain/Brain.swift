@@ -116,6 +116,16 @@ public struct TurnInput: Sendable, Equatable {
     self.images = images
     self.recap = recap
   }
+
+  /// The words as the model gets them. A note goes first, in brackets, so it can tell Sosia's words from the user's.
+  var textWithNote: String { note.map { "[\($0)]\n\n\(text)" } ?? text }
+
+  /// Puts the conversation so far in the note, for a brain whose program was started again.
+  mutating func addRecap() {
+    guard let recap else { return }
+    let lost = "You were restarted, so you don't have the conversation so far. It went like this:\n\(recap)"
+    note = [lost, note].compactMap { $0 }.joined(separator: "\n")
+  }
 }
 
 /// How a turn ended.

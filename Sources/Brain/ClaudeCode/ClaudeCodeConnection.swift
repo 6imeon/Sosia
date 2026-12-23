@@ -14,8 +14,8 @@ public struct ClaudeCodeConnection: Connection {
   public let payment = Payment.plan
   public var program: String? { "Claude Code" }
   public var programPage: URL? { URL(string: "https://claude.com/claude-code") }
-  public var signInCommand: String? { "claude auth login" }
-  public var updateCommand: String? { "claude update" }
+  public var signInWay: PlanSignInWay? { .command("claude auth login") }
+  public var update: PlanUpdate? { .command("claude update") }
   public var standard: ModelPick { ModelPick(model: ClaudeCli.standardModel) }
 
   public func planState() async -> PlanState? { await ClaudeCli.state() }
