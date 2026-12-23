@@ -115,7 +115,7 @@ nonisolated enum ToolSchemas {
   }
 
   static let taskResearch =
-    "Learns the app you are working in when you don't know it well enough to do the task, such as exact shortcuts or where a control is. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app. Then report waiting_on_app and end your turn: the guide comes to you in a message when it ends. One runs at a time. sources (app): the pages the app's guide came from."
+    "Learns the app you are working in when you don't know it well enough to do the task, such as exact shortcuts or where a control is. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app. Then report waiting_on_app and end your turn: the guide comes to you in a message when it ends. If others are running it may wait its turn first; it starts by itself. sources (app): the pages the app's guide came from."
 
   /// A research session's tools (plan 32): `save_guide` and `report`. Its web search and fetch are the brain's
   /// own, not Sosia's; it has no screen, hands, files or shell.
@@ -391,7 +391,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "research",
       description:
-        "Learns an app or website you don't know well enough to do what the user asked, such as how it works, exact shortcuts or where a control is: research rather than guess. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app or website; a task in that app reads the guide, and you get it in the turn note when that app or website is in front. One runs at a time. sources (app): the pages the app's guide came from, when the user asks to see what Sosia read; then open them, on a screen the user isn't using if there is one.",
+        "Learns an app or website you don't know well enough to do what the user asked, such as how it works, exact shortcuts or where a control is: research rather than guess. start (app, question): a research session reads the web quietly on its own, shown as a card beside the island, and saves a guide for that app or website; a task in that app reads the guide, and you get it in the turn note when that app or website is in front. Several run at once, and any more wait their turn and start by themselves: when the user names several apps, start one for each, and never tell them to ask again later. sources (app): the pages the app's guide came from, when the user asks to see what Sosia read; then open them, on a screen the user isn't using if there is one.",
       inputSchema: object(
         [
           "action": oneOf(ResearchAction.self),

@@ -244,7 +244,8 @@ final class Talk {
       let wasWorking = job.state == .working
       _ = try? jobs.change { board throws(JobBoard.Failure) in try board.stop(job.name) }
       let runner = tools.runner
-      if runner.session(id) != nil {
+      // One still being made, or waiting its turn, too (plan 55).
+      if runner.ids.contains(id) {
         runner.halt(id)
       } else if wasWorking {
         tools.host.halt()
@@ -276,7 +277,7 @@ final class Talk {
 
   /// Dozing ends once no session runs and no card that ended asleep is left.
   private func checkDoze() {
-    guard dozing, !wanted, tools.runner.count == 0, !tools.jobs.current.holdsDoze(endedAsleep: endedAsleep) else {
+    guard dozing, !wanted, tools.runner.ids.isEmpty, !tools.jobs.current.holdsDoze(endedAsleep: endedAsleep) else {
       return
     }
     endDoze()

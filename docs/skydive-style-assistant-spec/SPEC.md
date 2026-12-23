@@ -420,8 +420,8 @@ Claude Console.
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
-| `task(action: start, tell, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board. Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30) |
-| `research(action: start or sources, app, question?)` | Starts a quiet research session about an app, shown as a task card, one at a time. It searches and reads the web only, then saves a guide; `sources` lists the guide's pages so Sosia can open them on another screen when asked (plan 32) |
+| `task(action: start, tell, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board, and any research that waits its turn (plan 55). Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30) |
+| `research(action: start or sources, app, question?)` | Starts a quiet research session about an app, shown as a task card. Three run at once beside the tasks; more wait their turn on a card and start by themselves, and one app has one at a time (plan 55). It searches and reads the web only, then saves a guide; `sources` lists the guide's pages so Sosia can open them on another screen when asked (plan 32) |
 | `save_guide(text, sources)` | A research session's own tool: saves the app's guide, up to 12,000 characters, with up to 10 web addresses (plan 32) |
 | `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` takes `owner_words`, the owner's words that back the text (plan 30); without them Sosia asks the owner first, showing the text's first line (plan 40) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
@@ -668,8 +668,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   question is refused if it names a web address, so it fetches no page the owner never chose; its prompt tells it
   to keep personal details out of searches. A research card takes only Stop from the conductor. A saved guide is fenced as data wherever it goes (a task's first message,
   the conductor's turn note, the next research session): it can't change a rule, approve a step or ask for one.
-  Opening a source page still asks first, like any link. Only one research session runs at a time, and it counts
-  in the three tasks. Guides live in Sosia's folder, readable only by the owner, and Settings lists and deletes
+  Opening a source page still asks first, like any link. Up to three research sessions run at once, apart from
+  the three tasks; Stop also drops any that wait their turn (plan 55). Guides live in Sosia's folder, readable only by the owner, and Settings lists and deletes
   them.
 - **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
   screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;

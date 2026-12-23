@@ -2,11 +2,12 @@ import AppKit
 
 /// How a task looks beside the island (plan 29, docs/design/task-icons.html design 1).
 nonisolated public enum JobLook: String, Sendable, Equatable, CaseIterable {
-  case working, waiting, needsYou, done, stopped, failed
+  case queued, working, waiting, needsYou, done, stopped, failed
 
   /// The card's chip.
   public var words: String {
     switch self {
+    case .queued: "Waiting its turn"
     case .working: "Working"
     case .waiting: "Waiting on app"
     case .needsYou: "Needs you"
@@ -78,8 +79,13 @@ struct JobLayout: Equatable {
   /// How far inside the screen's edges the card stays.
   static let screenMargin: CGFloat = 8
 
+  /// The most icons shown, six a side: as many as fit beside the widest island on a 1,024 pt screen. Only research
+  /// that waits its turn can go past it (plan 55); it gets its icon as others leave.
+  static let most = 12
+
   /// `island` is the island's (or the pill's) width and `row` the height of its row's middle. Tasks that need the
-  /// owner go nearest the island, then the rest in the order they started, alternating left and right. The card
+  /// owner go nearest the island, then the rest in the order they started, alternating left and right, and what waits
+  /// its turn last. The card
   /// hangs under its icon, below anything of the island's it would cover (`clear`: the island and its card), and
   /// is moved in to stay `screenMargin` inside the screen (`screenHalf`: half the screen's width).
   static func make(
@@ -89,9 +95,9 @@ struct JobLayout: Equatable {
     let size = small ? Tokens.Job.smallIcon : Tokens.Job.icon
     let outer = Tokens.Job.outer(size)
     let order = jobs.enumerated().sorted { a, b in
-      let (needsA, needsB) = (a.element.state == .needsYou, b.element.state == .needsYou)
-      return needsA != needsB ? needsA : a.offset < b.offset
-    }
+      let (rankA, rankB) = (rank(a.element.state), rank(b.element.state))
+      return rankA != rankB ? rankA < rankB : a.offset < b.offset
+    }.prefix(most)
     var spots: [Spot] = []
     for (index, job) in order.map(\.element).enumerated() {
       let side: CGFloat = index.isMultiple(of: 2) ? -1 : 1
@@ -114,6 +120,14 @@ struct JobLayout: Equatable {
       card = CGRect(x: x, y: top, width: cardSize.width, height: cardSize.height)
     }
     return JobLayout(size: size, spots: spots, card: card)
+  }
+
+  private static func rank(_ look: JobLook) -> Int {
+    switch look {
+    case .needsYou: 0
+    case .queued: 2
+    default: 1
+    }
   }
 
   /// With speech off, the task whose card opens by itself: one that has just come to need the owner, or asks a new
@@ -158,7 +172,7 @@ enum JobCardMetrics {
   /// The buttons the card shows for its state, in order.
   static func buttons(_ job: JobCard) -> [(title: String, action: JobAction)] {
     switch job.state {
-    case .working, .waiting: [("Show", .show), ("Stop this task", .stop)]
+    case .queued, .working, .waiting: [("Show", .show), ("Stop this task", .stop)]
     case .needsYou: job.answers.map { ($0, JobAction.answer($0)) } + [("Show me", .show), ("Stop this task", .stop)]
     case .done, .stopped, .failed: [("Show", .show), ("Clear", .clear)]
     }

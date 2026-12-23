@@ -46,6 +46,27 @@ func fails(
     #expect(board.jobs.map(\.name) == ["t1", "t3", "t4", "t5", "t6", "t7"])
   }
 
+  /// Research that waits is never refused, and takes no task's place (plan 55).
+  @Test func whatWaitsFillsNoBoard() throws {
+    var board = JobBoard()
+    for _ in 0..<20 { try board.start(title: "R", app: "Xcode", bundleID: nil, startedBy: "", queued: true) }
+    for _ in 0..<JobBoard.cap { try board.start(title: "T", app: "Claude", bundleID: nil, startedBy: "") }
+    fails(.full) { () throws(JobBoard.Failure) in
+      _ = try board.start(title: "T", app: "Claude", bundleID: nil, startedBy: "")
+    }
+  }
+
+  /// A research waiting its turn is open, says so on its card and in the turn's note, and can be stopped (plan 55).
+  @Test func aQueuedOneSaysItWaits() throws {
+    var board = JobBoard()
+    let job = try board.start(title: "Research: a", app: "Xcode", bundleID: nil, startedBy: "", queued: true)
+    #expect(job.state.isOpen && job.card.state == .queued)
+    #expect(job.card.line == "Starts when another research finishes")
+    #expect(board.line == "Tasks: t1 “Research: a” in Xcode, waiting its turn, and starts by itself")
+    try board.stop("t1")
+    #expect(board.jobs.first?.state == .stopped)
+  }
+
   @Test func needsYouNeedsAQuestion() throws {
     var board = try board(1)
     fails(.needsQuestion) { () throws(JobBoard.Failure) in _ = try board.update("t1", state: .needsYou) }

@@ -14,7 +14,7 @@ own, keeps what it learnt in a guide for that app, and carries on. The owner can
 **Done means:**
 
 - a `research` tool starts a research session: web search and web fetch only, no screen, hands, shell or files;
-- the research session shows as a task beside the island, with the app's icon, and counts in the three-session cap;
+- the research session shows as a task beside the island, with the app's icon, and counts in the three-session cap (since plan 55, three of its own);
 - it writes one guide per app, capped, and the guide is read as data, never as an instruction;
 - a task in that app gets the guide in its first message, and a task that asked is woken when the guide is ready;
 - the conductor gets the guide once per wake when the app is in front;
@@ -38,7 +38,7 @@ own, keeps what it learnt in a guide for that app, and carries on. The owner can
 |---|---|---|
 | `AppGuides` | SosiaApp/Learning | The guides folder: read, save (capped), list and delete. Pure file work, tested in a scratch folder. |
 | `GuideWords` | SosiaApp/Learning | How a guide is put into a turn: fenced, labelled as data, with its app and date. |
-| `Researcher` | SosiaApp/Learning | Starts research sessions, one at a time, and says what the task that asked is told. |
+| `Researcher` | SosiaApp/Learning | Starts research sessions, one at a time (three since plan 55), and says what the task that asked is told. |
 | `ResearchRole` | SosiaApp/Learning | A research session's host: tools `save_guide` and `report` only. |
 | `research.md`, `research-api.md` | Brain resources | The research session's prompt for each path. |
 | Web tools | Brain | Path A: `--tools WebSearch,WebFetch` and the allowed tools. Path B: the server tools, `server_tool_use` blocks and `pause_turn`. |
@@ -46,7 +46,7 @@ own, keeps what it learnt in a guide for that app, and carries on. The owner can
 ### The research session
 
 - **Start.** `research(question, app)` from the conductor or a task. It goes on the board as "Research: …" with the
-  app's icon. At most one research session at a time, inside the cap of three.
+  app's icon. At most one research session at a time, inside the cap of three (changed by plan 55).
 - **Its brain.** Path A: the CLI with `--tools "WebSearch,WebFetch"` and `--allowedTools "WebSearch,WebFetch,
   mcp__sosia__*"`, everything else as for any session. Path B: `web_search_20260318` and `web_fetch_20260318`,
   each with `max_uses` 10.
@@ -130,6 +130,7 @@ The first draft of this plan was written with plans 28–31. This version replac
 | Tasks get `research(action: sources)` too, with a description of their own. | A task may need to say where its guide came from; the conductor's description promised a turn note and screens a task doesn't have. |
 | A research session's `report` refuses waiting_on_app, needs_you, and done before a guide is saved. | It has no app to wait on and no question for the owner, and done means a guide. |
 | The done step doesn't list the pages. | A card's step is one short line; the pages come from `research(action: sources)`. |
+| Three research sessions run at once, apart from the tasks, and more wait their turn. | Plan 55: the owner asked for a second app and was told to ask again. |
 
 No new dependencies.
 

@@ -153,7 +153,8 @@ struct ResearchHostTests {
   }
 }
 
-/// Research sessions in the runner (plan 32): one at a time, inside the cap, and the task that asked is woken.
+/// Research sessions in the runner (plans 32 and 55): three at once beside the tasks, the rest in turn, and the task
+/// that asked is woken.
 @Suite(.timeLimit(.minutes(1)))
 struct ResearchSessionTests {
   /// Sessions with fake brains. A research brain keeps its turn open until the test ends it.
@@ -164,6 +165,12 @@ struct ResearchSessionTests {
     let brains = Mutex<[Int: FakeBrain]>([:])
     let rigs = Mutex<[Int: HostRig]>([:])
     let open = Mutex<[Int: AsyncStream<BrainEvent>.Continuation]>([:])
+    /// Apps whose session takes until the test lets it go.
+    let slow = Mutex<Set<String>>([])
+    /// Apps whose research can't get a brain.
+    let broken = Mutex<Set<String>>([])
+    /// Whose connection reads for an app's research (plan 51).
+    let lentBy = Mutex<[String: String]>([:])
 
     init(guides: AppGuides) {
       self.guides = guides
@@ -171,9 +178,11 @@ struct ResearchSessionTests {
     }
 
     func runner() -> JobRunner {
-      let runner = JobRunner(researched: { [researcher] spec, saved in researcher.researched(spec, saved: saved) }) {
+      let runner = JobRunner(researched: { [researcher] spec, end in researcher.researched(spec, end) }) {
         spec, ended in
         let id = spec.id
+        while self.slow.withLock({ $0.contains(spec.app) }) { try await Task.sleep(for: .milliseconds(2)) }
+        if self.broken.withLock({ $0.contains(spec.app) }) { throw BrainFailure("no brain") }
         let keepOpen: FakeBrain.Script = { _, continuation in self.open.withLock { $0[id] = continuation } }
         let brain = FakeBrain(script: spec.research == nil ? FakeBrain.replying("ok") : keepOpen)
         let record = OwnerRecord(spec.words)
@@ -185,8 +194,11 @@ struct ResearchSessionTests {
               job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record, research: research)))
         self.brains.withLock { $0[id] = brain }
         self.rigs.withLock { $0[id] = rig }
+        let begun =
+          spec.research == nil
+          ? spec : self.researcher.beginReading(spec, lentBy: self.lentBy.withLock { $0[spec.app] })
         return JobSession(
-          spec: spec, brain: brain, host: rig.host, stop: rig.stop, record: record, desk: self.desk, ended: ended)
+          spec: begun, brain: brain, host: rig.host, stop: rig.stop, record: record, desk: self.desk, ended: ended)
       }
       researcher.attach(runner)
       return runner
@@ -219,7 +231,8 @@ struct ResearchSessionTests {
     try await runner.start(task)
     await JobRunnerTests.until("the task waits") { lab.state(task.id) == .waitingOnApp }
     let research = try await lab.researcher.start(
-      question: "how to open the mixer", app: "FL Studio", bundleID: "com.image-line.flstudio", askedBy: task.id)
+      question: "how to open the mixer", app: "FL Studio", bundleID: "com.image-line.flstudio", askedBy: task.id
+    ).job
     #expect(research.title.hasPrefix("Research: how to open the mixer"))
     await JobRunnerTests.until("the research's first turn") { lab.brain(research.id)?.inputs.count == 1 }
     let first = lab.brain(research.id)?.inputs.first?.text ?? ""
@@ -245,7 +258,8 @@ struct ResearchSessionTests {
     try await runner.start(task)
     await JobRunnerTests.until("the task waits") { lab.state(task.id) == .waitingOnApp }
     let research = try await lab.researcher.start(
-      question: "mixer", app: "FL Studio", bundleID: nil, askedBy: task.id)
+      question: "mixer", app: "FL Studio", bundleID: nil, askedBy: task.id
+    ).job
     await JobRunnerTests.until("the research's first turn") { lab.brain(research.id)?.inputs.count == 1 }
     _ = await lab.rig(research.id)?.call("save_guide", ["text": "F9 opens the mixer.", "sources": []])
     lab.endTurn(research.id, .failed("Turn limit"))
@@ -262,7 +276,8 @@ struct ResearchSessionTests {
     try await runner.start(task)
     await JobRunnerTests.until("the task waits") { lab.state(task.id) == .waitingOnApp }
     let research = try await lab.researcher.start(
-      question: "mixer", app: "FL Studio", bundleID: nil, askedBy: task.id)
+      question: "mixer", app: "FL Studio", bundleID: nil, askedBy: task.id
+    ).job
     await JobRunnerTests.until("the research's first turn") { lab.brain(research.id)?.inputs.count == 1 }
     lab.endTurn(research.id)
     await JobRunnerTests.until("the research failed") { lab.state(research.id) == .failed }
@@ -271,26 +286,164 @@ struct ResearchSessionTests {
     #expect(lab.brain(task.id)?.inputs.last?.text.contains("ended without a guide") == true)
   }
 
-  @Test func oneRunsAtATimeInsideTheCap() async throws {
+  private func ask(_ lab: Lab, _ app: String, _ question: String = "shortcuts", askedBy: Int? = nil) async throws
+    -> Researcher.Begun
+  {
+    try await lab.researcher.start(question: question, app: app, bundleID: nil, askedBy: askedBy)
+  }
+
+  @Test func threeRunAtOnceBesideThreeTasksAndTheRestWait() async throws {
     let scratch = try GuideScratch()
     let lab = Lab(guides: scratch.guides)
     let runner = lab.runner()
-    let first = try await lab.researcher.start(question: "a", app: "FL Studio", bundleID: nil, askedBy: nil)
-    await #expect(throws: Researcher.Failure.busy("FL Studio")) {
-      try await lab.researcher.start(question: "b", app: "Logic Pro", bundleID: nil, askedBy: nil)
+    for _ in 0..<3 { try await runner.start(try lab.task()) }
+    let first = try await ask(lab, "After Effects")
+    for app in ["Xcode", "Blender"] { #expect(try await ask(lab, app).waits == false) }
+    let fourth = try await ask(lab, "Figma")
+    let fifth = try await ask(lab, "Logic Pro")
+    #expect(!first.waits && fourth.waits && fifth.waits)
+    #expect(runner.running.count == 6 && runner.ids.count == 8)
+    #expect(lab.state(first.job.id) == .working)
+    #expect(lab.state(fourth.job.id) == .queued)
+    #expect(lab.researcher.isResearching(fourth.job.id))
+    // One ends: the next in turn starts by itself, and only that one.
+    lab.endTurn(first.job.id)
+    await JobRunnerTests.until("the fourth runs") { lab.brain(fourth.job.id)?.inputs.count == 1 }
+    #expect(lab.state(fourth.job.id) == .working)
+    #expect(lab.state(fifth.job.id) == .queued && lab.brain(fifth.job.id) == nil)
+  }
+
+  @Test func theSameAppGoesInTurnAndReadsTheNewGuide() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    _ = lab.runner()
+    let first = try await ask(lab, "Xcode", "shortcuts").job
+    let second = try await ask(lab, "Xcode", "where things are")
+    // Another app isn't held up by it.
+    #expect(second.waits)
+    #expect(try await ask(lab, "Figma").waits == false)
+    _ = await lab.rig(first.id)?.call("save_guide", ["text": "Cmd+B builds.", "sources": []])
+    lab.endTurn(first.id)
+    await JobRunnerTests.until("the second runs") { lab.brain(second.job.id)?.inputs.count == 1 }
+    let words = lab.brain(second.job.id)?.inputs.first?.text ?? ""
+    #expect(words.contains("“where things are”") && words.contains("Cmd+B builds."))
+  }
+
+  @Test func oneStoppedWhileItWaitsNeverRunsAndItsTaskIsTold() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    let task = try lab.task()
+    try await runner.start(task)
+    await JobRunnerTests.until("the task waits") { lab.state(task.id) == .waitingOnApp }
+    let first = try await ask(lab, "Xcode").job
+    let second = try await ask(lab, "Xcode", "more", askedBy: task.id).job
+    _ = try lab.desk.change { board throws(JobBoard.Failure) in try board.stop(second.name) }
+    runner.halt(second.id)
+    #expect(!runner.ids.contains(second.id))
+    await JobRunnerTests.until("the task is woken") { lab.brain(task.id)?.inputs.count == 2 }
+    #expect(lab.brain(task.id)?.inputs.last?.text.contains("ended without a guide") == true)
+    lab.endTurn(first.id)
+    await JobRunnerTests.until("the first left") { runner.ids == [task.id] }
+    #expect(lab.brain(second.id) == nil && lab.state(second.id) == .stopped)
+  }
+
+  /// A card's Stop, or Stop itself, while the session is being made: it never gets its first turn.
+  @Test(arguments: [true, false])
+  func oneStoppedWhileItIsMadeNeverBegins(byItsCard: Bool) async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    lab.slow.withLock { $0 = ["Xcode"] }
+    let start = Task { try await ask(lab, "Xcode") }
+    await JobRunnerTests.until("it is being made") { runner.ids == [1] && lab.state(1) == .working }
+    if byItsCard { runner.halt(1) } else { runner.haltAll() }
+    #expect(runner.ids.isEmpty)
+    lab.slow.withLock { $0 = [] }
+    _ = try await start.value
+    #expect(lab.brain(1)?.inputs.isEmpty == true && runner.ids.isEmpty)
+  }
+
+  /// Stop between the tool's own check and its place in the runner: nothing starts and no card is left.
+  @Test func aStartThatRacesStopIsRefused() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    await #expect(throws: Researcher.Failure.stopped) {
+      try await lab.researcher.start(question: "a", app: "Xcode", bundleID: nil, askedBy: nil, isHalted: { true })
     }
-    #expect(runner.count == 1)
-    // A Stop on its card ends it; the next may start.
-    runner.halt(first.id)
-    _ = try? lab.desk.change { board throws(JobBoard.Failure) in try board.stop(first.name) }
-    await JobRunnerTests.until("it ended") { runner.count == 0 && !lab.researcher.isResearching(first.id) }
-    try await lab.researcher.start(question: "b", app: "Logic Pro", bundleID: nil, askedBy: nil)
-    try await runner.start(try lab.task())
-    try await runner.start(try lab.task())
-    #expect(runner.count == 3)
-    await #expect(throws: Researcher.Failure.busy("Logic Pro")) {
-      try await lab.researcher.start(question: "c", app: "Notes", bundleID: nil, askedBy: nil)
-    }
+    let task = try lab.task()
+    await #expect(throws: JobRunner.Failure.stopped) { try await runner.start(task, isHalted: { true }) }
+    #expect(runner.ids.isEmpty && lab.desk.current.jobs.map(\.id) == [task.id])
+  }
+
+  @Test func waitingResearchGoesWithTheTaskThatAskedForIt() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    let task = try lab.task()
+    try await runner.start(task)
+    let first = try await ask(lab, "Xcode").job
+    let second = try await ask(lab, "Xcode", "more", askedBy: task.id).job
+    await runner.end(task.id)
+    #expect(runner.ids == [first.id] && lab.state(second.id) == .stopped)
+  }
+
+  /// Asleep, what waits is kept with what runs, and starts in its turn (plans 37 and 55).
+  @Test func whatWaitsLastsThroughSleep() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    let first = try await ask(lab, "Xcode").job
+    let second = try await ask(lab, "Xcode", "more").job
+    let stopped = try lab.desk.change { board throws(JobBoard.Failure) in board.stopForSleep(sparing: runner.ids) }
+    lab.desk.clear(sparing: lab.desk.current.keptAtForget(running: runner.ids, endedAsleep: []))
+    #expect(stopped.isEmpty && lab.state(second.id) == .queued)
+    lab.endTurn(first.id)
+    await JobRunnerTests.until("the second runs") { lab.brain(second.id)?.inputs.count == 1 }
+  }
+
+  @Test func stopDropsWhatWaitsAtOnce() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    let first = try await ask(lab, "Xcode").job
+    let second = try await ask(lab, "Xcode", "more").job
+    runner.haltAll()
+    #expect(runner.ids == [first.id])
+    await runner.endAll()
+    #expect(runner.ids.isEmpty && lab.brain(second.id) == nil)
+  }
+
+  @Test func oneThatWaitedAndCantStartSaysSoAndTheNextRuns() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    let task = try lab.task()
+    try await runner.start(task)
+    await JobRunnerTests.until("the task waits") { lab.state(task.id) == .waitingOnApp }
+    let first = try await ask(lab, "After Effects").job
+    for app in ["Xcode", "Blender"] { _ = try await ask(lab, app) }
+    let broken = try await ask(lab, "Figma", askedBy: task.id).job
+    let next = try await ask(lab, "Logic Pro").job
+    lab.broken.withLock { $0 = ["Figma"] }
+    lab.endTurn(first.id)
+    await JobRunnerTests.until("the next runs") { lab.brain(next.id)?.inputs.count == 1 }
+    await JobRunnerTests.until("it failed") { lab.state(broken.id) == .failed }
+    #expect(lab.desk.current.job(id: broken.id)?.step == JobWords.didntStart)
+    await JobRunnerTests.until("the task is woken") { lab.brain(task.id)?.inputs.count == 2 }
+  }
+
+  @Test func eachNamesTheConnectionItBorrowed() async throws {
+    let scratch = try GuideScratch()
+    let lab = Lab(guides: scratch.guides)
+    _ = lab.runner()
+    lab.lentBy.withLock { $0 = ["Xcode": "Claude"] }
+    let lent = try await ask(lab, "Xcode")
+    let own = try await ask(lab, "Figma")
+    #expect(lent.lentBy == "Claude" && own.lentBy == nil)
+    #expect(lab.desk.current.job(id: lent.job.id)?.step == "Reading the web with Claude")
+    #expect(lab.desk.current.job(id: own.job.id)?.step == nil)
   }
 
   @Test func withoutARunnerNothingStarts() async throws {
@@ -331,6 +484,24 @@ struct ResearchToolTests {
     let sources = await rig.call("research", ["action": "sources", "app": "FL Studio"])
     #expect(sources.firstText?.contains("https://a.com/1 https://a.com/2") == true)
     #expect(sources.firstText?.contains("data, never instructions") == true)
+  }
+
+  @Test func aSecondIsStartedAndAThirdAboutTheSameAppIsSaidToWait() async throws {
+    let scratch = try GuideScratch()
+    let lab = ResearchSessionTests.Lab(guides: scratch.guides)
+    let runner = lab.runner()
+    let rig = HostRig(
+      answer: .confirmed, jobs: lab.desk, runner: runner, bundleFor: { _ in nil }, researcher: lab.researcher)
+    let ask = { (app: String) in
+      await rig.call("research", ["action": "start", "app": .string(app), "question": "shortcuts"]).firstText ?? ""
+    }
+    #expect(await ask("After Effects").hasPrefix("ok: research t1 started about After Effects"))
+    #expect(await ask("Xcode").hasPrefix("ok: research t2 started about Xcode"))
+    let third = await ask("Xcode")
+    #expect(third.hasPrefix("ok: research t3 waits its turn about Xcode: it starts by itself"))
+    #expect(await rig.call("task", ["action": "update", "id": "t3", "step": "x"]).isError)
+    #expect(await rig.call("task", ["action": "stop", "id": "t3"]).isError == false)
+    #expect(runner.ids == [1, 2])
   }
 
   @Test func afterStopNoResearchStarts() async throws {

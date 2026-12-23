@@ -76,7 +76,7 @@ nonisolated struct Theme: Sendable, Equatable {
   func job(_ look: JobLook) -> RGBA {
     switch look {
     case .working: isNight ? RGBA(0x8FB8FF) : RGBA(0x2F62B5)
-    case .waiting, .stopped: isNight ? RGBA(0x8A93A6) : RGBA(0x6A7284)
+    case .queued, .waiting, .stopped: isNight ? RGBA(0x8A93A6) : RGBA(0x6A7284)
     case .needsYou: isNight ? RGBA(0xFFB86B) : RGBA(0xD96F00)
     case .done: isNight ? RGBA(0x6FD894) : RGBA(0x1E8A45)
     case .failed: isNight ? RGBA(0xFF7B72) : RGBA(0xC4302B)

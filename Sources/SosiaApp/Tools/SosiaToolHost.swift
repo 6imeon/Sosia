@@ -2049,6 +2049,12 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   // MARK: - Tasks (plan 29)
 
+  /// Whether Stop has come, for a start to check as it takes its place (plan 55).
+  private var isHalted: @Sendable () -> Bool {
+    let stop = parts.stop
+    return { stop.halted != nil }
+  }
+
   /// Starts, tells, updates, finishes or stops a task: a long piece of work in another app, shown as an icon beside
   /// the island. With a runner (plan 30), a started task runs in a session of its own, and tell passes it the user's
   /// own words. A task needs the user only with a question.
@@ -2062,7 +2068,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         if let halt = parts.stop.halted { return .notDone(halt.words) }
         let title = try args.requiredString("title")
         let app = try args.requiredString("app")
-        if let runner = parts.runner, runner.count >= JobRunner.cap { throw Failure(JobRunner.Failure.full.words) }
+        if let runner = parts.runner, !runner.hasRoomForTask { throw Failure(JobRunner.Failure.full.words) }
         let found = parts.hands?.launcher.find(app)
         let bundleID = parts.bundleFor.map { $0(app) } ?? found.flatMap { Bundle(url: $0)?.bundleIdentifier }
         if let bundleID, parts.excluded().contains(bundleID) {
@@ -2089,8 +2095,12 @@ nonisolated final class SosiaToolHost: ToolHost {
           try await runner.start(
             JobSpec(
               id: job.id, title: job.title, app: job.app, bundleID: job.bundleID, words: words,
-              guide: guide.map(GuideWords.fenced)))
+              guide: guide.map(GuideWords.fenced)), isHalted: isHalted)
         } catch {
+          if error == .stopped, let halt = parts.stop.halted {
+            jobs.remove(job.id)
+            return .notDone(halt.words)
+          }
           _ = try? jobs.change { board throws(JobBoard.Failure) in
             try board.update(job.name, step: JobWords.didntStart, state: .failed)
           }
@@ -2294,7 +2304,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .text("ok: end your turn; Sosia wakes you when \(task.app) changes")
       case .done, .failed, .stopped:
         return .text("ok: your task is \(job.state.words); end your turn")
-      case .working:
+      case .queued, .working:
         return .text("ok")
       }
     } catch let failure as JobBoard.Failure {
@@ -2329,17 +2339,22 @@ nonisolated final class SosiaToolHost: ToolHost {
       let question = try args.requiredString("question")
       try Self.checkResearchQuestion(question)
       do {
-        let job = try await researcher.start(question: question, app: name, bundleID: bundleID, askedBy: task?.job)
+        let begun = try await researcher.start(
+          question: question, app: name, bundleID: bundleID, askedBy: task?.job, isHalted: isHalted)
         let after =
           task == nil
           ? "Its card ticks when the guide is saved; a task in \(name) then reads it, and so do you when \(name) is in "
             + "front."
           : "You get the guide in a message when it ends; until then report waiting_on_app and end your turn."
-        return .text(
-          "ok: research \(job.name) started about \(name): it reads the web on its own, in a session of its own. "
-            + (researcher.lentBy.map { "It uses \($0), as the owner's model can't search the web: tell them. " } ?? "")
-            + after)
+        let how =
+          begun.waits
+          ? "waits its turn about \(name): it starts by itself when another research finishes, so don't start it again "
+            + "or ask the user to. "
+          : "started about \(name): it reads the web on its own, in a session of its own. "
+        let lender = begun.lentBy.map { "It uses \($0), as the owner's model can't search the web: tell them. " } ?? ""
+        return .text("ok: research \(begun.job.name) " + how + lender + after)
       } catch {
+        if error == .stopped, let halt = parts.stop.halted { return .notDone(halt.words) }
         throw Failure(error.words)
       }
     }
@@ -2359,6 +2374,8 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// A research session's guide, saved whole (plan 32).
   private func saveGuide(_ call: ToolCall, _ research: ResearchRole) -> ToolResult {
+    // Nothing is written after Stop.
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
     do {
       guard let names = ToolSchemas.argumentNames["save_guide"] else { return .error("unknown_tool: save_guide") }
       let args = try ToolArgs(call.arguments, known: names)

@@ -68,11 +68,11 @@ struct QuietSleepSettingsTests {
     var board = try board()
     board.clear(sparing: [2])
     #expect(board.jobs.map(\.name) == ["t2"])
-    // Ids go on counting while a task is left, so an old name never means a new task.
+    // Ids go on counting, so an old name never means a new task.
     #expect(try board.start(title: "Next", app: "Claude", bundleID: nil, startedBy: "").name == "t4")
     board.clear(sparing: [])
     #expect(board.jobs.isEmpty)
-    #expect(try board.start(title: "New", app: "Claude", bundleID: nil, startedBy: "").name == "t1")
+    #expect(try board.start(title: "New", app: "Claude", bundleID: nil, startedBy: "").name == "t5")
   }
 
   @Test func aForgetKeepsRunningOpenCardsAndThoseThatEndedAsleep() throws {

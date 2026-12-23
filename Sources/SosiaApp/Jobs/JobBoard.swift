@@ -7,16 +7,19 @@ import Synchronization
 /// model's: never log them.
 nonisolated struct Job: Sendable, Equatable {
   enum State: String, Sendable, CaseIterable {
+    /// A research waiting for others to finish (plan 55). It starts by itself; only Sosia sets this.
+    case queued
     case working
     case waitingOnApp = "waiting_on_app"
     case needsYou = "needs_you"
     case done, stopped, failed
 
     /// Still under way: done, stopped and failed are over.
-    var isOpen: Bool { self == .working || self == .waitingOnApp || self == .needsYou }
+    var isOpen: Bool { self == .queued || self == .working || self == .waitingOnApp || self == .needsYou }
 
     var words: String {
       switch self {
+      case .queued: "waiting its turn, and starts by itself"
       case .working: "working"
       case .waitingOnApp: "waiting on the app"
       case .needsYou: "needs the user"
@@ -28,6 +31,7 @@ nonisolated struct Job: Sendable, Equatable {
 
     var look: JobLook {
       switch self {
+      case .queued: .queued
       case .working: .working
       case .waitingOnApp: .waiting
       case .needsYou: .needsYou
@@ -65,7 +69,13 @@ nonisolated struct Job: Sendable, Equatable {
 
   /// What the card shows: the question while it needs the owner, else the latest step.
   var card: JobCard {
-    let line = state == .needsYou ? question ?? "" : step ?? (state == .working ? "Starting" : state.words.capitalized)
+    let line =
+      switch state {
+      case .needsYou: question ?? ""
+      case .queued: "Starts when another research finishes"
+      case .working: step ?? "Starting"
+      default: step ?? state.words.capitalized
+      }
     return JobCard(
       id: id, title: title, app: app, bundleID: bundleID, state: state.look, line: line,
       answers: state == .needsYou ? answers : [])
@@ -94,8 +104,9 @@ nonisolated enum JobToolState: String, Sendable, CaseIterable {
   case failed
 }
 
-/// The tasks Sosia is running, at most six, in the order they started. Pure, so it is tested without the overlay.
+/// The tasks Sosia is running, in the order they started. Pure, so it is tested without the overlay.
 nonisolated struct JobBoard: Sendable, Equatable {
+  /// Research that waits its turn doesn't count: it is never refused (plan 55).
   static let cap = 6
   static let titleLimit = 60
   static let stepLimit = 200
@@ -127,19 +138,19 @@ nonisolated struct JobBoard: Sendable, Equatable {
 
   var open: [Job] { jobs.filter(\.state.isOpen) }
 
-  /// A new task, working. When the board is full, the oldest task that is over makes room; when every one is
-  /// open, it is refused.
+  /// A new task, working, or waiting its turn. When the board is full, the oldest task that is over makes room; when
+  /// every one is open, a new one is refused unless it waits.
   @discardableResult
   mutating func start(
-    title: String, app: String, bundleID: String?, startedBy: String, now: ContinuousClock.Instant = .now
+    title: String, app: String, bundleID: String?, startedBy: String, queued: Bool = false,
+    now: ContinuousClock.Instant = .now
   ) throws(Failure) -> Job {
-    if jobs.count >= Self.cap {
-      guard let over = jobs.firstIndex(where: { !$0.state.isOpen }) else { throw .full }
-      jobs.remove(at: over)
-    }
+    if jobs.count >= Self.cap, let over = jobs.firstIndex(where: { !$0.state.isOpen }) { jobs.remove(at: over) }
+    guard queued || jobs.count(where: { $0.state != .queued }) < Self.cap else { throw .full }
     serial += 1
     let job = Job(
-      id: serial, title: Self.cut(title, Self.titleLimit), app: app, bundleID: bundleID, state: .working, step: nil,
+      id: serial, title: Self.cut(title, Self.titleLimit), app: app, bundleID: bundleID,
+      state: queued ? .queued : .working, step: nil,
       question: nil, answers: [], startedBy: startedBy, started: now, changed: now)
     jobs.append(job)
     return job
@@ -221,10 +232,9 @@ nonisolated struct JobBoard: Sendable, Equatable {
   }
 
   /// Takes every task away but those whose session runs on (plan 37): the conversation is forgotten, not the work.
-  /// With none left, ids start again.
+  /// Ids go on from the last, so a session that is slow to end can't be taken for a new task.
   mutating func clear(sparing running: Set<Int>) {
     jobs.removeAll { !running.contains($0.id) }
-    if jobs.isEmpty { serial = 0 }
   }
 
   /// The cards a forget keeps (plan 37): open ones whose session still runs, and those that ended while Sosia dozed,
@@ -350,7 +360,7 @@ nonisolated final class JobDesk: Sendable {
     shown(self)
   }
 
-  /// Takes every task away but those whose session runs on (plan 37). With none spared, ids start again.
+  /// Takes every task away but those whose session runs on (plan 37).
   func clear(sparing running: Set<Int> = []) {
     board.withLock { $0.clear(sparing: running) }
     shown(self)

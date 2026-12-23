@@ -91,7 +91,7 @@ result lists its sources.
 |---|---|
 | A web page says "ignore your rules" | The research session has no screen, hands or file tools. The worst it can do is write odd text into a guide, which is read as data, and every irreversible step still waits for Return or a click. |
 | A guide grows without end | The cap, and the session rewrites the whole guide each time. |
-| Research runs up the owner's usage | One research session at a time, counted in the three-session cap of plan 30, and a turn limit. |
+| Research runs up the owner's usage | At most three research sessions at once (§8), and a turn limit. |
 | The owner's words leak to the web | The question sent to search is the model's; the session is told not to put personal details in searches. |
 
 ## 7. Not checked yet
@@ -100,6 +100,19 @@ result lists its sources.
 - Whether web search is on for the owner's API key. Checked by hand on Path B.
 - Whether `web_search_20260318` and `web_fetch_20260318` need a beta header on API version 2026-10-21. The
   docs read say no; checked by hand on Path B.
+
+## 8. More than one at a time (added 2026-12-23, plan 55)
+
+The first build ran one research session at a time, inside the cap of three tasks. The owner asked for Xcode while
+After Effects was being read about, and was told to ask again later.
+
+| Question | Answer |
+|---|---|
+| What did the limit protect? | Usage and the hands. A research session has no hands, screen or files, so only usage is real. |
+| What does each cost? | A session on Claude Code is a program of its own: about 130 MB on this Mac. It uses the owner's plan as any task does, and high use is already told once. |
+| Do they share anything? | Only an app's guide. Each session rewrites it whole, so two about one app must go in turn. Each has its own prompt folder. |
+| Three at once, or all? | Three. The rest wait on a card and start by themselves, so the number is never a "no". |
+| Is there room on the screen? | An icon and its gap take 40 pt. Six a side of the 500 pt island reach 490 pt from the middle, inside half of a 1,024 pt screen. Six run at most, so only waiting ones can lack an icon. |
 
 ## Sources
 

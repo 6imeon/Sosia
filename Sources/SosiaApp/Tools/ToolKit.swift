@@ -178,7 +178,7 @@ struct ToolKit {
       Task { @MainActor in presenter.notice(TalkWords.tasksUsage(maker)) }
     }
     let runner = JobRunner(
-      researched: { spec, saved in researcher.researched(spec, saved: saved) }, leaving: tasksLeft
+      researched: { spec, end in researcher.researched(spec, end) }, leaving: tasksLeft
     ) { spec, ended in
       let record = OwnerRecord(spec.words)
       let taskStop = StopController()
@@ -189,9 +189,9 @@ struct ToolKit {
           job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record, research: research)
         let host = makeTaskHost(role, taskStop)
         let (brain, lentBy) = try await makeTaskBrain(host, .research)
-        researcher.setLender(lentBy)
         return JobSession(
-          spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
+          spec: researcher.beginReading(spec, lentBy: lentBy), brain: brain, host: host, stop: taskStop, record: record,
+          desk: jobs, usage: noteUsage,
           ended: ended)
       }
       let role = SosiaToolHost.TaskRole(job: spec.id, app: spec.app, bundleID: spec.bundleID, record: record)

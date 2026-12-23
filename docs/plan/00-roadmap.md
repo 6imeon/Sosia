@@ -66,6 +66,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 52 | `52-codex-conversations.md` | Codex wakes a task only for its own conversation | 50 | Built |
 | 53 | `53-saying-words-right.md` | Keys, initials, file names and about 500 words said as a person would | 45 | Built |
 | 54 | `54-notes-write-themselves.md` | Notes show from their first word, on a card with a light round it | 24, 27 | Built |
+| 55 | `55-research-side-by-side.md` | Several apps researched at once; more wait their turn and start by themselves | 30, 32 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

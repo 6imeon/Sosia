@@ -80,7 +80,7 @@ struct JobIconView: View {
       Circle()
         .stroke(colour.color, style: StrokeStyle(lineWidth: width, dash: [3, 2.5]))
         .frame(width: circle, height: circle)
-    case .waiting, .done, .failed:
+    case .queued, .waiting, .done, .failed:
       Circle().stroke(colour.color, lineWidth: width).frame(width: circle, height: circle)
     }
   }
@@ -101,7 +101,7 @@ struct JobIconView: View {
       case .needsYou: self = .question
       case .failed: self = .failed
       case .done: self = .tick
-      case .working, .waiting, .stopped: return nil
+      case .queued, .working, .waiting, .stopped: return nil
       }
     }
   }

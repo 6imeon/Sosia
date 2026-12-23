@@ -27,6 +27,19 @@ import Testing
     #expect(abs(x[2] ?? 0) == abs(x[4] ?? 0))
   }
 
+  /// Beside the widest island twelve stay on a 1,024 pt screen; what waits its turn is what goes without (plan 55).
+  @Test func twelveFitBesideTheWidestIsland() {
+    let layout = JobLayout.make(
+      jobs: (1...14).map { Self.job($0, .queued) } + [Self.job(15)], open: nil, small: false,
+      island: Tokens.Island.wideWidth, row: 24,
+      clear: .zero)
+    #expect(layout.spots.count == 12 && layout.spots.first?.id == 15 && layout.reach.width <= 512)
+  }
+
+  @Test func aQueuedOneCanBeStopped() {
+    #expect(JobCardMetrics.buttons(Self.job(1, .queued)).map(\.action) == [.show, .stop])
+  }
+
   @Test func speechOffUsesSmallerIcons() {
     let small = JobLayout.make(jobs: [Self.job(1)], open: nil, small: true, island: 100, row: 60, clear: .zero)
     let large = JobLayout.make(jobs: [Self.job(1)], open: nil, small: false, island: 100, row: 24, clear: .zero)
