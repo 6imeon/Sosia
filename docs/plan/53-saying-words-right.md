@@ -88,9 +88,16 @@ Found while fixing: single letters that end a phrase, above. ".zshrc" lost the s
 The owner heard "paste" said wrongly. It was "past" at the start of a sentence, where the sweep had not listened.
 
 - [x] About 8,000 words heard again as the first word of a sentence, and about 1,000 suspects in two longer ones.
-- [x] `SmallLetters`: about 170 words Phonon says rightly only without their capital ("Paused", "Disabled", "Rename",
+- [x] `SmallLetters`: about 170 words Phonon says rightly only without their capital ("Paused", "Disabled", "Secret",
   "Social"), at the start or as a button's name. Tested, and heard in all three voices.
 - [x] `Pronunciations`: "paste", "pasted", "pasting", "website" and "kilobyte".
 
 A capital is kept for every other word. Names need theirs, and some respellings go wrong without one ("Simeon",
 "Albuquerque"), so there is a list and not a rule. "Rating" and "Android" have no respelling that is right everywhere.
+
+Then "rename" was still wrong in "Click Rename", with nothing after it.
+
+- [x] About 160 button and menu words heard after "Click", with and without their capital, in all three voices.
+- [x] `SmallLetters`: about 40 more ("Restart", "Retry", "Reconnect", "Customise", "Enable").
+- [x] `Pronunciations`: "rename", "renamed", "renaming". `Heteronyms`: "duplicate" as a button's name, and "resume" by
+  itself.

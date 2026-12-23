@@ -11,6 +11,7 @@ enum Heteronyms {
   /// "Resume the video" is said as the French for a CV, and the rest as their commoner readings.
   private static func others(_ text: String) -> String {
     var text = resume.replace(text) { m in m.value.hasPrefix("R") ? "Rizzoom" : "rizzoom" }
+    text = duplicate.replace(text) { m in m.value.hasPrefix("D") ? "Duplikate" : "duplikate" }
     text = refuse.replace(text, "$1eff-use")
     text = lead.replace(text, "$1ed")
     return seaBass.replace(text, "$1baass")
@@ -19,8 +20,12 @@ enum Heteronyms {
   /// Only where it is plainly the verb: "to resume", "you can resume", "Resume the video", "the Resume button". A CV can
   /// follow almost anything else ("your latest resume", "a cover letter and resume").
   private static let resume = Pattern(
-    #"(?<=\b(?:to|will|can|could|would|should|must|may|might|you|we|I|they|let's|please|then|not|automatically|press|click|hit|tap|pause (?:and|or))\s|['’]ll\s|n['’]t\s|pause/)resume\b(?!\.\w)"#
-      + #"|\bresume(?=\s(?:button|key|control|command|option|the|it|this|that|these|those|your|my|from|where|playback|playing|play)\b)"#,
+    #"(?<=\b(?:to|will|can|could|would|should|must|may|might|you|we|I|they|let's|please|then|not|automatically|press|click|hit|tap|say|choose|pause (?:and|or))\s|['’]ll\s|n['’]t\s|pause/)resume\b(?!\.\w)"#
+      + #"|\bresume(?=\s(?:button|key|control|command|option|the|it|this|that|these|those|your|my|from|where|playback|playing|play)\b)|^resume(?=[.!]?$)"#,
+    ignoreCase: true)
+  /// A button's name, or the word by itself. "Duplicate it" is said right, and "a duplicate" is the noun.
+  private static let duplicate = Pattern(
+    #"(?<=\b(?:press|click|hit|tap|say|choose)\s)duplicate(?=\s*(?:$|[.,;:!?”"'’]|(?:to|and|or|button)\b))|^duplicate(?=[.!]?$)"#,
     ignoreCase: true)
   /// Not "you can refuse collection".
   private static let refuse = Pattern(

@@ -151,7 +151,8 @@ What it showed:
 - **A capital can spoil an ordinary word**: "Paused" is "powzed" and "Secret" is "saycret", but "paused" and "secret"
   are right. Phonon puts a capital on the first word itself, unless a mark comes first. A comma there stops it, and
   the speech starts about 6 ms later. Of 48 words that went wrong at the start, 36 were right with the comma and a
-  small letter. Words must be tried first in a sentence as well as inside one.
+  small letter. Words must be tried first in a sentence, last in one
+  and by themselves, as well as inside one: "Click Rename to go on" was right and "Click Rename" wasn't.
 
 Left as they are:
 

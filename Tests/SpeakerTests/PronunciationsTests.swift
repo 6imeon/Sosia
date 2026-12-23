@@ -15,6 +15,7 @@ import Testing
     ("MacOS is new.", "Mac O S is new."), ("Ask the CEO.", "Ask the C E O."),
     ("A cheque for the chef.", "A check for the chef."),
     ("12 unread emails", "12 un-red emails"), ("Paste is Command V.", "Paist is Command V."), ("Pasted.", "Paisted."),
+    ("Click Rename.", "Click Ree-naim."),
   ])
   func aWordPhononSaysWronglyIsRespelt(text: String, said: String) {
     #expect(Pronunciations.respell(text) == said)
