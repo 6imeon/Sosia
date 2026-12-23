@@ -58,7 +58,7 @@ struct PreviewPanel: View {
   }
 
   private func screen(_ pointer: ScreenPicture.Pointer) -> some View {
-    ScreenPicture(art, colour: model.orbColour, quiet: model.replies == .onScreen, pointer: pointer)
+    ScreenPicture(art, colour: model.orbColour, pointer: pointer)
   }
 
   /// How long the pointer stays at each place. Only the look of the preview: the real wait is for the screen to

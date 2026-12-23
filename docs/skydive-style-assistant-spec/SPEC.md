@@ -507,7 +507,7 @@ Where Skydive gets speed from the model, we get it from not waiting:
    confirm gate, the user's input pausing Sosia, Stop, the risk rules or the settle minimum. It returns to the
    setting when Sosia sleeps.
 11. **Replies on screen (plans 19, 22 and 56).** An option, in Settings or by voice, for Sosia not to speak. The
-   island shrinks to the orb over a small pill. A reply opens as a note in the quietest space near it: a spark
+   island is the same. A reply opens as a note in the quietest space near it: a spark
    leaves the orb and opens into it, and flies home when it goes. It writes itself as the model does (up to 1,200
    characters). Each message shows once: when it ends, because a step starts or the reply is over, it has its
    reading time (4 s and 60 ms a character, at most 30 s), even while Sosia works on, or until the user speaks. A
@@ -556,9 +556,10 @@ tag are worth borrowing into Edge.
 Shared rules, whichever look:
 
 - **States**: idle (nothing visible), listening, hearing you, working, speaking, waiting for you. Each has one
-  word and one motion. With replies on screen, the island is the orb alone with a small dark pill under it: a sound
-  wave, a few words for what Sosia is doing, Mute and Stop (plans 24 and 56). The wave follows the microphone while
-  Sosia listens and lies flat otherwise. A light runs round the pill while Sosia works, and round the reply's note
+  word and one motion. The island is the orb alone with a small dark pill under it: a sound wave, a few words for what
+  Sosia is doing, Mute and Stop (plans 24 and 56). It is the same whether replies are spoken or on screen, and opens
+  into a wider one only while a question waits for Return. The wave follows the microphone while Sosia listens and
+  Sosia's voice while it speaks, and lies flat otherwise. A light runs round the pill while Sosia works, and round the reply's note
   while it is written.
 - **Dozing (plan 37)**: asleep while background tasks run on, the island stays in that small form, saying
   "Asleep", with the task icons and Stop, and no Mute or transcript. The edge light stays off, except dimly while a

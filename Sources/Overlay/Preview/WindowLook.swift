@@ -29,9 +29,6 @@ nonisolated public struct WindowLook: Equatable, Sendable {
     lineTone = dark ? RGBA(0xFFFFFF, alpha: 0.1) : RGBA(0x141E3C, alpha: 0.12)
   }
 
-  /// The island in a picture: solid, as there is nothing behind it to blur.
-  static func island(_ theme: Theme) -> RGBA { theme.isNight ? RGBA(0x2D313C) : theme.window }
-
   var warningTone: RGBA { theme.isNight ? RGBA(0xFFB86B) : RGBA(0xB05600) }
 
   /// `colour` made darker by day, or lighter by night, until it reads as text on `ground`.

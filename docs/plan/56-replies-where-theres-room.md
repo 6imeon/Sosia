@@ -25,7 +25,6 @@ there and opens into it. The bar under the orb stays small. Each message shows o
 | What | Why |
 |---|---|
 | The five takes on 18 | The owner chose the original. They stay in `docs/design/reply-notes.html`. |
-| The wide island with replies spoken | The owner asked about the bar and the reply box. It only loses the pace's name. |
 | Showing words held between steps sooner | After a tool, words wait until the next tool drops them or the reply ends (plan 33). That held 35 of 251 timed turns with tools, by 0.6 s at the median. Shown at once, half of what the owner read would be narration that vanishes. |
 | The model's own wait | From question to first word it is 0.5 to 1.9 s by model (`docs/research/writing-notes.md` §3a). Sosia can't shorten it. |
 | Dragging a reply | Notes don't drag either. |
@@ -44,7 +43,8 @@ there and opens into it. The bar under the orb stays small. Each message shows o
 | The spark | It leaves on the reply's first letters, before there is a whole word. 0.3 s, drawn by the compositor: a glowing head, and a tail that is one line, so it stays smooth on a long flight. The note opens on its first whole word, even if the spark is still on its way. When the reply goes, the note shrinks and the spark flies home. |
 | The light | It runs round the pill while Sosia thinks or works, then round the note while the reply is written. A question's note keeps a steady blue edge. |
 | The pill | 32 pt high, solid near-black, a hairline edge, 13 pt words, 24 pt buttons. Status words: Listening, Thinking or the step, Replying, Your turn, Muted. The microphone is amber while muted. |
-| The wave | Five blue bars. They follow the microphone while Sosia listens, ripple gently when the room is quiet, and lie flat and grey while it thinks, replies or is muted. |
+| One bar | The pill is the island whether replies are spoken or on screen. At first the plan kept the old wide bar for spoken replies; the owner speaks with Sosia that way, and so saw none of the new design. The wide bar, its timer and its caption row are gone. The island widens only for a question waiting for Return, and then says "Waiting for you". Notices go in the card under it in both. |
+| The wave | Five blue bars. They follow the microphone while Sosia listens, ripple gently when the room is quiet, and follow Sosia's own voice while it speaks. They lie flat and grey while it thinks, writes a reply or is muted. |
 | Long replies | Up to 1,200 letters in the note; before, 8 lines. Reading time is capped at 30 s, not 15. |
 | Reduce Motion | No spark, light or ripple; the note fades. |
 
@@ -96,6 +96,7 @@ What the owner feels is still mostly the model: 0.5 to 1.9 s from question to fi
 - [x] SPEC, prompt words, format, lint, tests twice, build
 - [x] Looked at on the screen, light and dark
 - [x] Code review
+- [x] The same bar with replies spoken
 
 ## Check by hand
 
@@ -105,6 +106,7 @@ What the owner feels is still mostly the model: 0.5 to 1.9 s from question to fi
    pointer" shows once.
 3. Say nothing, then talk: the wave ripples, then follows your voice. Mute: it goes flat, the
    bar says "Muted" and the microphone turns amber.
+   With replies spoken the bar is the same, and the wave follows Sosia's voice.
 4. Say "go faster". The pointer speeds up and the bar shows no sign of it.
 5. Get Sosia to ask something. The note keeps a blue edge, the bar says "Your turn", and it stays until you answer.
 6. Close a reply with ×. It doesn't come back.

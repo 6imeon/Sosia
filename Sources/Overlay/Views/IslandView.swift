@@ -23,14 +23,14 @@ struct IslandView: View {
         island
           .frame(width: model.width)
           .animation(Curves.drawer(Tokens.Time.drawer), value: model.width)
-        if let card = model.card, let size = model.cardSize {
+        if let card = model.caption, let size = model.cardSize {
           // Drops in from under the island as it fades in; with Reduce Motion it only fades.
           cardView(card, size: size)
             .transition(
               .opacity.combined(with: .offset(y: motion ? -6 : 0)).animation(Curves.easeOut(Tokens.Time.captionFade)))
         }
       }
-      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.card)
+      .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.caption)
       if !model.jobs.isEmpty { jobsLayer(motion: motion) }
     }
     .opacity(model.shown ? 1 : 0)
@@ -38,14 +38,11 @@ struct IslandView: View {
     .scaleEffect(model.shown || !motion ? 1 : Tokens.Island.hiddenScale)
     .offset(y: model.shown || !motion ? 0 : -Tokens.Island.hiddenLift)
     .animation(Curves.drawer(Tokens.Time.drawer), value: model.shown)
-    .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.caption != nil)
     .animation(Curves.drawer(Tokens.Time.captionOpen), value: model.ask != nil)
     .padding(.top, Self.margin.top)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .environment(\.colorScheme, model.theme.isNight ? .dark : .light)
   }
-
-  private var wide: Bool { model.wide }
 
   /// The task icons either side of the island, and the open task's card under its icon (plan 29). Placed from the
   /// group's top middle, so the island stays where it is.
@@ -119,19 +116,16 @@ struct IslandView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.onOrb() }
         .accessibilityHidden(true)
-      // Quiet (plan 22), the row is only the orb and the buttons: the orb's motion says what Sosia is doing, and
-      // VoiceOver still hears each change. No spacer: the stack's gap would count twice around it.
-      if !model.compact {
-        VStack(alignment: .leading, spacing: 1) {
-          stateLine
-          if let caption = model.caption {
-            // The row opens over 420 ms; the words fade in over 260 ms.
-            captionText(caption).transition(.opacity.animation(Curves.easeOut(Tokens.Time.captionFade)))
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+      if model.showsPill {
+        pillView
+      } else {
+        Text(model.label)
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(theme.ink.color)
+          .lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        buttons
       }
-      if model.showsPill { pillView } else { buttons }
     }
     .frame(minHeight: model.showsPill ? nil : Tokens.Island.rowHeight)
   }
@@ -182,47 +176,6 @@ struct IslandView: View {
           contrast ? Tokens.Pill.ink.opacity(0.5).color : Tokens.Pill.line.color, lineWidth: contrast ? 1 : 0.5)
       }
       .shadow(color: RGBA(0x000000, alpha: 0.3).color, radius: 7, x: 0, y: 6)
-  }
-
-  private var stateLine: some View {
-    let small = model.caption != nil
-    return HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Text(IslandMetrics.fit(model.label, in: Tokens.Island.wideWidth))
-        .font(.system(size: small ? 11.5 : 13, weight: .semibold))
-        .foregroundStyle(small ? theme.ink2.color : theme.ink.color)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      Text(IslandMetrics.timer(model.elapsed))
-        .font(.system(size: 12, weight: .medium).monospacedDigit())
-        .foregroundStyle(theme.ink3.color)
-        .accessibilityHidden(true)
-    }
-  }
-
-  private func captionText(_ caption: Caption) -> some View {
-    let runs = IslandMetrics.runs(caption)
-    var text = AttributedString()
-    if let prefix = runs.prefix {
-      var you = AttributedString(prefix + "  ")
-      you.font = .system(size: 13.5, weight: .semibold)
-      you.foregroundColor = theme.ink.opacity(0.62).color
-      text += you
-    }
-    var settled = AttributedString(runs.settled)
-    settled.foregroundColor = theme.ink.color
-    text += settled
-    if !runs.provisional.isEmpty {
-      var tail = AttributedString((runs.settled.isEmpty ? "" : " ") + runs.provisional)
-      tail.foregroundColor = theme.ink.opacity(0.5).color
-      text += tail
-    }
-    // The newest words matter most: a long caption keeps its last two lines.
-    return Text(text)
-      .font(.system(size: 13.5))
-      .lineSpacing(13.5 * 0.35)
-      .lineLimit(2)
-      .truncationMode(.head)
-      .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var buttons: some View {
@@ -277,7 +230,7 @@ struct IslandView: View {
     .frame(height: Tokens.Island.askHeight)
   }
 
-  /// The card under the quiet island: a notice, with a badge when it asks something (plan 22).
+  /// The card under the island: a notice, with a badge when it asks something (plan 22).
   private func cardView(_ card: Caption, size: CGSize) -> some View {
     HStack(alignment: .top, spacing: Tokens.Card.badgeGap) {
       if card.isQuestion {
@@ -305,7 +258,7 @@ struct IslandView: View {
     .accessibilityLabel(card.isQuestion ? "Sosia asks: \(card.text)" : card.text)
   }
 
-  private var glass: some View { glass(radius: IslandMetrics.corner(wide: wide)) }
+  private var glass: some View { glass(radius: Tokens.Island.askRadius) }
 
   private func glass(radius: CGFloat) -> some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)

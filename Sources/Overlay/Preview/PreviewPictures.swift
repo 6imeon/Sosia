@@ -15,15 +15,14 @@ public struct ScreenPicture: View {
 
   let art: OrbArt
   let colour: OrbColour
-  let quiet: Bool
   let pointer: Pointer
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   static let size = CGSize(width: 320, height: 210)
 
-  public init(_ art: OrbArt, colour: OrbColour, quiet: Bool, pointer: Pointer) {
-    (self.art, self.colour, self.quiet, self.pointer) = (art, colour, quiet, pointer)
+  public init(_ art: OrbArt, colour: OrbColour, pointer: Pointer) {
+    (self.art, self.colour, self.pointer) = (art, colour, pointer)
   }
 
   public var body: some View {
@@ -43,51 +42,28 @@ public struct ScreenPicture: View {
     .accessibilityHidden(true)
   }
 
-  /// The island while it listens, smaller than life; with replies on screen, the orb over its pill.
-  @ViewBuilder private func island(_ theme: Theme) -> some View {
-    let glass = Capsule().fill(WindowLook.island(theme).color).shadow(color: theme.shadow.color, radius: 8, y: 4)
-    if quiet {
-      VStack(spacing: 4) {
-        StillOrb(art, colour: colour, size: 28)
-        HStack(spacing: 5) {
-          Text(OverlayPhase.listening.word).font(.system(size: 9.5, weight: .semibold))
-          buttons(theme, size: 14)
+  /// The island while it listens, smaller than life: the orb over its pill.
+  private func island(_ theme: Theme) -> some View {
+    let pill = Tokens.Pill.self
+    return VStack(spacing: 4) {
+      StillOrb(art, colour: colour, size: 28)
+      HStack(spacing: 6) {
+        HStack(spacing: 1.5) {
+          ForEach(Array([5.0, 8, 10, 7, 4].enumerated()), id: \.offset) { _, height in
+            Capsule().fill(Tokens.Wave.live.color).frame(width: 2, height: height)
+          }
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 3)
-        .frame(height: 20)
-        .background(glass)
+        Text(OverlayPhase.listening.word).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(pill.ink.color)
+        Image(systemName: "mic").font(.system(size: 8, weight: .medium)).foregroundStyle(pill.icon.color)
+        Image(systemName: "stop.fill").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(pill.icon.color)
       }
-      .foregroundStyle(theme.ink.color)
-      .padding(.top, 8)
-    } else {
-      HStack(spacing: 7) {
-        StillOrb(art, colour: colour, size: 24)
-        Text(OverlayPhase.listening.word).font(.system(size: 11.5, weight: .semibold))
-        Spacer(minLength: 0)
-        buttons(theme, size: 22)
-      }
-      .foregroundStyle(theme.ink.color)
-      .padding(.horizontal, 6)
-      .frame(width: 178, height: 34)
-      .background(glass)
-      .padding(.top, 11)
+      .padding(.horizontal, 9)
+      .frame(height: 22)
+      .background(
+        Capsule().fill(pill.fill.color).overlay(Capsule().strokeBorder(pill.line.color, lineWidth: 0.5))
+          .shadow(color: theme.shadow.color, radius: 8, y: 4))
     }
-  }
-
-  /// Mute and Stop.
-  private func buttons(_ theme: Theme, size: CGFloat) -> some View {
-    HStack(spacing: 3) {
-      Image(systemName: "mic")
-        .font(.system(size: size * 0.45, weight: .medium))
-        .frame(width: size, height: size)
-        .background(Circle().fill(theme.ink.opacity(0.09).color))
-      Image(systemName: "stop.fill")
-        .font(.system(size: size * 0.36, weight: .semibold))
-        .foregroundStyle(theme.window.color)
-        .frame(width: size, height: size)
-        .background(Circle().fill(theme.ink.color))
-    }
+    .padding(.top, 8)
   }
 
   /// A page of lines behind the island.

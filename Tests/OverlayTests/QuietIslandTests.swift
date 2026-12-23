@@ -3,12 +3,14 @@ import Testing
 
 @testable import Overlay
 
-/// The quiet island, its card and the orb's colour (plan 22).
+/// The island, its card and the orb's colour (plans 22 and 56).
 @Suite struct QuietIslandTests {
-  /// Plan 24 (F2): the orb alone, and under it a pill with the status, Mute and Stop.
-  @Test func theQuietIslandIsTheOrbOverAPill() {
+  /// Plans 24 and 56: the orb alone, and under it a pill with the wave, the status, Mute and Stop, whether replies are
+  /// spoken or shown.
+  @Test(arguments: [true, false])
+  func theIslandIsTheOrbOverAPill(quiet: Bool) {
     let model = IslandModel()
-    model.quiet = true
+    model.quiet = quiet
     model.phase = .listening
     #expect(model.showsPill)
     #expect(model.status == "Listening")
@@ -21,7 +23,22 @@ import Testing
     // A question brings back the island with its ask row.
     model.ask = ConfirmCard(summary: "Send it?", button: "Send", frame: nil)
     #expect(!model.showsPill)
-    #expect(model.height == IslandMetrics.height(caption: false, asking: true))
+    // The padding 8, the row 40 and the question 44.
+    #expect(model.width == 500 && model.height == 92)
+  }
+
+  /// Spoken, the wave follows Sosia's voice too, and Stop stands out while there is a voice to stop.
+  @Test func theWaveFollowsSosiasVoice() {
+    let model = IslandModel()
+    model.phase = .speaking
+    #expect(model.status == "Speaking" && model.wave == .live && model.isBusy && !model.pillIsLit)
+    // Muted is about the owner's microphone.
+    model.muted = true
+    #expect(model.status == "Speaking" && model.wave == .live)
+    model.phase = .listening
+    #expect(model.status == "Muted" && model.wave == .flat && !model.isBusy)
+    model.phase = .working
+    #expect(model.status == "Thinking" && model.wave == .flat && model.pillIsLit)
   }
 
   @Test func thePillSaysThinkingUntilATool() {
@@ -33,10 +50,6 @@ import Testing
     #expect(model.status == "Looking at the board")
     model.step = "Reading every review on the page"
     #expect(model.status.count == 24 && model.status.hasSuffix("…"))
-    // Spoken, the island keeps its usual word.
-    model.quiet = false
-    model.step = nil
-    #expect(model.label == "Working")
   }
 
   /// Plan 56: the pill says what the reply's note is doing, and its light and wave follow.
@@ -73,21 +86,18 @@ import Testing
     #expect(model.status == "Waiting for you")
   }
 
-  @Test func quietNoticesGoInACardUnderTheIsland() throws {
+  @Test func noticesGoInACardUnderTheIsland() throws {
     let model = IslandModel()
     model.quiet = true
     model.caption = Caption(.sosia, "It's 9:14 pm in Tokyo.")
-    #expect(model.card != nil)
-    #expect(!model.wide)
     let width = model.width
     let card = try #require(model.cardSize)
     let size = model.groupSize
     #expect(size.height == model.height + Tokens.Island.cardGap + card.height)
     #expect(size.width == max(width, card.width))
-    // Spoken, the same words are the island's caption row: no card.
-    model.quiet = false
-    #expect(model.card == nil)
-    #expect(model.wide)
+    // It stays under a question, too.
+    model.ask = ConfirmCard(summary: "Send it?", button: "Send", frame: nil)
+    #expect(model.groupSize == CGSize(width: 500, height: 92 + Tokens.Island.cardGap + card.height))
   }
 
   @Test func theCardFitsShortWordsAndWrapsLongOnes() {

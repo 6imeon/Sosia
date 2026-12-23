@@ -83,7 +83,6 @@ public final class Overlay {
   public private(set) var transcriptShown = false
   /// The target of the confirm on screen (AppKit), ringed while it waits.
   private var confirmTarget: CGRect?
-  private var wokeAt: Double?
   private var lastTick: Double = 0
   /// Which stage the ghost pointer is on.
   private var pointerStage: Int?
@@ -93,11 +92,8 @@ public final class Overlay {
   #if DEBUG
     /// Debug story only: a fixed level instead of the microphone's and playback's.
     var levelOverride: Float?
-    /// Debug story only: the timer's seconds, instead of the time since wake.
-    var elapsedOverride: Int?
   #else
     private var levelOverride: Float? { nil }
-    private var elapsedOverride: Int? { nil }
   #endif
 
   /// How long a mark or drawing stays unless it is sticky (eyes-hands-safety.md §9).
@@ -187,9 +183,7 @@ public final class Overlay {
       panel.orderFrontRegardless()
     }
     if let spareNote { spareNote.standBy() } else { readySpareNote() }
-    wokeAt = nil
     lastTick = 0
-    model.elapsed = elapsedOverride ?? 0
     setPhase(.listening)
     model.shown = true
     edge.fade(to: 1, now: CACurrentMediaTime())
@@ -276,8 +270,7 @@ public final class Overlay {
   /// The light runs round the pill while Sosia works.
   func lightPill() { pillLight.show(model.pillIsLit, theme: noteTheme) }
 
-  /// Replies are shown, not spoken: the island becomes the orb over a small pill (plan 22), and the reply goes in a
-  /// note where there's room (plan 56).
+  /// Replies are shown, not spoken (plan 22): each goes in a note where there's room (plan 56).
   public func setQuiet(_ quiet: Bool) {
     guard quiet != model.quiet else { return }
     model.quiet = quiet
@@ -356,7 +349,7 @@ public final class Overlay {
     model.jobs = jobs
     if let open = model.openJob, !jobs.contains(where: { $0.id == open }) { model.openJob = nil }
     // Quiet, a task's question opens its card; dozing, its end does too, as nothing else would tell the owner.
-    if model.compact,
+    if model.quiet || model.dozing,
       let asks = JobLayout.opensByItself(before: before, after: jobs, open: model.openJob, ended: model.dozing)
     {
       openJob(asks)
@@ -1160,8 +1153,6 @@ public final class Overlay {
 
   private func frame(dt: Double, now: Double) {
     stepNotes(dt: dt)
-    let wake = wokeAt ?? now
-    wokeAt = wake
     let raw = levelSource?() ?? (mic: 0, playback: 0)
     let mic = model.muted ? 0 : levelFromRMS(raw.mic)
     let level = levelOverride ?? drivingLevel(model.phase, mic: mic, playback: levelFromRMS(raw.playback))
@@ -1169,7 +1160,7 @@ public final class Overlay {
     let dark = model.theme.isNight
     orb.step(dt: dt, now: now * 1000, phase: model.phase, level: level, dark: dark, reduceMotion: reduceMotion)
     edge.step(dt: dt, now: now, phase: model.phase, level: level, reduceMotion: reduceMotion)
-    if model.showsPill { wave.step(dt: dt, now: now, level: levelOverride ?? mic, mode: model.wave) }
+    if model.showsPill { wave.step(dt: dt, now: now, level: level, mode: model.wave) }
     if let renderer {
       var items: [OverlayRenderer.Item] = []
       if isAwake || model.shown { items.append(orbFrame()) }
@@ -1177,10 +1168,9 @@ public final class Overlay {
       renderer.draw(items)
     }
     if confirmTarget != nil { stages.forEach { $0.view.ring.turn(to: edge.angleDeg) } }
-    // Once a second: the timer, and the system's appearance.
+    // Once a second: the system's appearance.
     if now - lastTick >= 1 {
       lastTick = now
-      model.elapsed = elapsedOverride ?? Int(now - wake)
       applyTheme()
     }
   }

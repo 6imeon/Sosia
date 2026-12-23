@@ -94,9 +94,9 @@
       return nil
     }
 
-    /// The words so far: spoken, on the island; with `--quiet`, Sosia's in the reply's note (plan 56).
+    /// With `--quiet`, Sosia's words so far, in the reply's note (plan 56). Spoken, they aren't shown.
     private func show(_ caption: Caption?) {
-      guard quiet else { return overlay.showCaption(caption) }
+      guard quiet else { return }
       let line = Self.say.firstIndex { t >= $0.0 && t < $0.0 + $0.1 + 1100 }
       overlay.showReply(
         line.flatMap { index in
@@ -204,7 +204,6 @@
         overlay.setPhase(phase, step: step)
       }
       overlay.levelOverride = Self.level(phase, t)
-      overlay.elapsedOverride = max(0, Int((t - Self.on.lowerBound) / 1000))
       show(Self.caption(t))
       let scale = CGSize(width: screen.frame.width / 1440, height: screen.frame.height / 900)
       func ax(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * scale.width, y: p.y * scale.height) }

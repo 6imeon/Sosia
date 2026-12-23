@@ -2,16 +2,16 @@ import AppKit
 import QuartzCore
 
 /// The sound wave in the pill (plan 56; docs/design/reply-notes.html): five bars that follow the owner's voice while
-/// Sosia listens. The overlay owns it and moves it each frame, as it does the orb.
+/// Sosia listens, and Sosia's while it speaks. The overlay owns it and moves it each frame, as it does the orb.
 final class SoundWave: NSView {
   private typealias Look = Tokens.Wave
 
   nonisolated enum Mode: Equatable {
-    /// Follows the microphone, and ripples a little in a quiet room.
+    /// Follows the voice, and ripples a little in a quiet room.
     case live
-    /// Follows the microphone, without the ripple or the sway: Reduce Motion.
+    /// Follows the voice, without the ripple or the sway: Reduce Motion.
     case still
-    /// Nothing is listened to: low grey bars.
+    /// Nothing is heard or said: low grey bars.
     case flat
   }
 
@@ -44,7 +44,7 @@ final class SoundWave: NSView {
     without { place() }
   }
 
-  /// Moves the bars on by a frame: `level` is the microphone's, 0 to 1.
+  /// Moves the bars on by a frame: `level` is the voice's, 0 to 1.
   func step(dt: Double, now: Double, level new: Float, mode: Mode) {
     level += (Double(new) - level) * min(1, dt * 22)
     let next = Self.heights(level: level, now: now, mode: mode)

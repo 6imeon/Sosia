@@ -31,7 +31,7 @@ import Testing
   @Test func twelveFitBesideTheWidestIsland() {
     let layout = JobLayout.make(
       jobs: (1...14).map { Self.job($0, .queued) } + [Self.job(15)], open: nil, small: false,
-      island: Tokens.Island.wideWidth, row: 24,
+      island: Tokens.Island.askWidth, row: 24,
       clear: .zero)
     #expect(layout.spots.count == 12 && layout.spots.first?.id == 15 && layout.reach.width <= 512)
   }
@@ -104,7 +104,7 @@ import Testing
     }
   }
 
-  @Test func withSpeechOffTheIconsSitBesideThePill() {
+  @Test func theIconsSitBesideThePill() {
     let model = IslandModel()
     model.quiet = true
     model.jobs = [Self.job(1)]

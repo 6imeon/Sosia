@@ -96,10 +96,9 @@ nonisolated struct Theme: Sendable, Equatable {
 /// Sizes and timings from the mockup (edge-look.md §1.3–1.8), in points and seconds.
 nonisolated enum Tokens {
   enum Island {
-    static let narrowWidth: CGFloat = 268
-    static let wideWidth: CGFloat = 500
-    static let narrowRadius: CGFloat = 24
-    static let wideRadius: CGFloat = 26
+    /// With a question waiting for Return.
+    static let askWidth: CGFloat = 500
+    static let askRadius: CGFloat = 26
     static let rowHeight: CGFloat = 40
     /// Padding: top 4, right 6, bottom 4, left 5.
     static let padding = NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 6)
@@ -113,16 +112,15 @@ nonisolated enum Tokens {
     static let gap: CGFloat = 6
     static let buttonSize: CGFloat = 32
     static let buttonGap: CGFloat = 4
-    static let captionLineHeight: CGFloat = 13.5 * 1.35
     static let askHeight: CGFloat = 44
-    /// Between the quiet island and the card under it (plan 22).
+    /// Between the island and the card under it (plan 22).
     static let cardGap: CGFloat = 8
     /// Hidden: up 14 and scaled to 0.7.
     static let hiddenLift: CGFloat = 14
     static let hiddenScale: CGFloat = 0.7
   }
 
-  /// The card under the quiet island (docs/research/quiet-island.md §3).
+  /// The card under the island (docs/research/quiet-island.md §3).
   enum Card {
     static let maxWidth: CGFloat = 380
     static let maxLines = 8
@@ -136,7 +134,7 @@ nonisolated enum Tokens {
     static let badgeGap: CGFloat = 10
   }
 
-  /// The pill under the quiet island's orb (plan 24, mockup F2; its look is "Lit edge", docs/design/reply-box.html).
+  /// The pill under the island's orb (plan 24, mockup F2; its look is "Lit edge", docs/design/reply-box.html).
   /// The same near-black in both appearances, as the light round it needs a dark edge to show.
   enum Pill {
     static let height: CGFloat = 32

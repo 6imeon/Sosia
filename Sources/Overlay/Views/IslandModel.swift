@@ -47,17 +47,14 @@ final class IslandModel {
   /// The question waiting for Return, shown in the ask row.
   var ask: ConfirmCard?
   var muted = false
-  /// Whole seconds since wake.
-  var elapsed = 0
   /// Shown (awake) or tucked up under the notch.
   var shown = false
   var theme = Theme.day
   var display = DisplayOptions()
-  /// Replies are shown, not spoken: the island is the orb over a small pill (plan 22), notices go in a card
-  /// under it, and the reply in a note of its own (plan 56).
+  /// Replies are shown, not spoken (plan 22): each goes in a note of its own (plan 56).
   var quiet = false
-  /// Asleep while background tasks run on (plan 37): the island is small, says "Asleep" and has no Mute, and a click
-  /// on the orb wakes Sosia.
+  /// Asleep while background tasks run on (plan 37): the pill says "Asleep" and has no Mute, and a click on the orb
+  /// wakes Sosia.
   var dozing = false
   /// The width of the screen the island is on, so a task card stays on it.
   var screenWidth: CGFloat = .infinity
@@ -78,18 +75,16 @@ final class IslandModel {
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
 
-  /// What the state line says: the plan's current item or the step while working, else the state's word, after the
-  /// screen limit when it is set. While waiting, the question is in the ask row, so the line says
-  /// "Waiting for you".
+  /// What the island says: the plan's current item or the step while working, else the state's word, after the screen
+  /// limit when it is set. While waiting, the question is in the ask row, so it says "Waiting for you".
   var label: String {
     if dozing { return Self.asleepLabel }
-    let doing = quiet ? quietLabel : phase == .working ? plan?.label ?? step ?? phase.word : phase.word
     guard !doing.isEmpty, let fenceTag else { return doing }
     return "\(fenceTag) · \(doing)"
   }
 
-  /// The pill's words: what the reply's note is doing, and whether Sosia can hear, come before the state's word.
-  private var quietLabel: String {
+  /// What the reply's note is doing, and whether Sosia can hear, come before the state's word.
+  private var doing: String {
     switch phase {
     // "Thinking" until the first tool names what Sosia is doing (plan 24).
     case .working: replying ? "Replying" : plan?.label ?? step ?? "Thinking"
@@ -102,47 +97,43 @@ final class IslandModel {
   }
 
   /// There is something for Stop to stop, so its button stands out.
-  var isBusy: Bool { dozing || phase == .working || phase == .waiting || replying }
+  var isBusy: Bool { dozing || phase == .working || phase == .speaking || phase == .waiting || replying }
 
   /// The light runs round the pill: Sosia is at work, and isn't writing its reply, which then has the light.
   var pillIsLit: Bool { showsPill && phase == .working && !replying && !display.reduceMotion }
   /// What the pill's sound wave does.
   var wave: SoundWave.Mode {
-    guard phase == .listening || phase == .hearing, !muted else { return .flat }
-    return display.reduceMotion ? .still : .live
+    let sounds =
+      switch phase {
+      case .listening, .hearing: !muted
+      // Sosia's own voice, muted or not.
+      case .speaking: true
+      case .idle, .working, .waiting: false
+      }
+    return !sounds ? .flat : display.reduceMotion ? .still : .live
   }
 
   static let asleepLabel = "Asleep"
   static let mutedLabel = "Muted"
 
-  /// Quiet or dozing, the island takes its small form.
-  var compact: Bool { quiet || dozing }
-
-  /// The quiet island while nothing waits for Return: the orb alone, and under it a pill with the status, Mute and
-  /// Stop (plan 24, mockup F2). Dozing, it has the same form without Mute (plan 37).
-  var showsPill: Bool { compact && ask == nil }
+  /// While nothing waits for Return, the island is the orb alone, and under it a pill with the wave, the status, Mute
+  /// and Stop (plans 24 and 56). Dozing, it has no wave and no Mute (plan 37).
+  var showsPill: Bool { ask == nil }
   /// The pill's words: the label, cut to 24 characters.
   var status: String { IslandMetrics.cut(label, to: Tokens.Pill.statusLimit) }
-
-  /// The words in the card under the island: only in the small form.
-  var card: Caption? { compact ? caption : nil }
-  /// The island is wide for its words or a question waiting for Return.
-  var wide: Bool { captionRow || ask != nil }
-  /// The caption shows in the island's row; quiet, it moves to the card.
-  private var captionRow: Bool { caption != nil && !compact }
 
   /// The island's own width and height, without the card.
   var width: CGFloat {
     showsPill
       ? max(IslandMetrics.pillWidth(status, awake: !dozing), Tokens.Island.orbColumn)
-      : IslandMetrics.width(label: label, wide: wide)
+      : Tokens.Island.askWidth
   }
   var height: CGFloat {
-    showsPill ? IslandMetrics.pillIslandHeight : IslandMetrics.height(caption: captionRow, asking: ask != nil)
+    showsPill ? IslandMetrics.pillIslandHeight : IslandMetrics.askIslandHeight
   }
 
-  /// The card's size, when it shows.
-  var cardSize: CGSize? { card.map { IslandMetrics.card($0.text, question: $0.isQuestion) } }
+  /// The size of the card under the island, which holds a notice.
+  var cardSize: CGSize? { caption.map { IslandMetrics.card($0.text, question: $0.isQuestion) } }
 
   /// The island and its card together: the card hangs under the island, both centred.
   private var baseSize: CGSize {
@@ -158,7 +149,7 @@ final class IslandModel {
       : Tokens.Island.padding.top + Tokens.Island.rowHeight / 2
   }
 
-  /// Where the task icons and the open card go (plan 29): beside the island, or beside the pill when speech is off.
+  /// Where the task icons and the open card go (plan 29): beside the pill, or the wider island.
   var jobLayout: JobLayout {
     JobLayout.make(
       jobs: jobs, open: openJob, small: showsPill, island: width, row: rowMiddle, clear: baseSize,
@@ -226,41 +217,18 @@ struct DisplayOptions: Equatable {
 
 /// The island's sizes, from its contents (edge-look.md §1.3). Pure but for font metrics.
 enum IslandMetrics {
-  static let stateFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
-  static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
 
   static func textWidth(_ text: String, _ font: NSFont) -> CGFloat {
     (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
   }
 
-  /// Stop: a round icon button, the size of Mute.
-  static var stopWidth: CGFloat { Tokens.Island.buttonSize }
-
-  /// Everything on the row but the state label: padding, the orb's column, gaps, the timer and the buttons.
-  private static var rowPadding: CGFloat { Tokens.Island.padding.left + Tokens.Island.padding.right }
-  /// Mute and Stop with the gap between them.
-  private static var buttonsWidth: CGFloat { Tokens.Island.buttonSize + Tokens.Island.buttonGap + stopWidth }
   /// Room the card gives its "?" badge.
   static func badgeRoom(question: Bool) -> CGFloat { question ? Tokens.Card.badge + Tokens.Card.badgeGap : 0 }
 
-  static var rowChrome: CGFloat {
-    rowPadding + Tokens.Island.orbColumn + 2 * Tokens.Island.gap + 8 + textWidth("0:00", timerFont) + buttonsWidth
-  }
-
-  /// 268 narrow, growing to fit a long step label, up to 500; 500 with words or a question (the mockup clips long
-  /// labels at 268; plan 07 lets them grow).
-  static func width(label: String, wide: Bool) -> CGFloat {
-    if wide { return Tokens.Island.wideWidth }
-    let needed = rowChrome + textWidth(label, stateFont)
-    return min(max(Tokens.Island.narrowWidth, needed.rounded(.up)), Tokens.Island.wideWidth)
-  }
-
-  static func height(caption: Bool, asking: Bool) -> CGFloat {
+  /// The island with a question waiting for Return: its row, and the question under it.
+  static var askIslandHeight: CGFloat {
     let padding = Tokens.Island.padding.top + Tokens.Island.padding.bottom
-    // With words, the state line shrinks to 11.5 pt above at most two lines of 13.5 pt.
-    let row =
-      caption ? max(Tokens.Island.rowHeight, 15 + 1 + 2 * Tokens.Island.captionLineHeight) : Tokens.Island.rowHeight
-    return (padding + row + (asking ? Tokens.Island.askHeight : 0)).rounded(.up)
+    return (padding + Tokens.Island.rowHeight + Tokens.Island.askHeight).rounded(.up)
   }
 
   static let pillFont = NSFont.systemFont(ofSize: Tokens.Pill.fontSize, weight: .semibold)
@@ -308,27 +276,6 @@ enum IslandMetrics {
     return CGSize(
       width: width + 2 * Tokens.Card.padding.width + badgeRoom(question: question),
       height: textHeight + 2 * Tokens.Card.padding.height)
-  }
-
-  static func corner(wide: Bool) -> CGFloat { wide ? Tokens.Island.wideRadius : Tokens.Island.narrowRadius }
-
-  /// A label too long for the widest island loses whole words from its end, then gains an ellipsis.
-  static func fit(_ label: String, in width: CGFloat) -> String {
-    let room = width - rowChrome
-    guard textWidth(label, stateFont) > room else { return label }
-    var words = label.split(separator: " ").map(String.init)
-    while words.count > 1 {
-      words.removeLast()
-      let shorter = words.joined(separator: " ") + "…"
-      if textWidth(shorter, stateFont) <= room { return shorter }
-    }
-    return label
-  }
-
-  /// "m:ss".
-  static func timer(_ seconds: Int) -> String {
-    let seconds = max(0, seconds)
-    return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
   }
 
   /// The caption's runs: "You" (for the user), the settled words, and the provisional tail.
