@@ -137,7 +137,11 @@ struct ToolKit {
       transcript: transcript,
       changeMarks: { [weak overlay] changes, busy in overlay?.changeMarks(changes, busy: busy) ?? MarkReport() },
       showPlan: { [weak overlay] list in overlay?.setPlan(list) },
-      note: { [weak overlay] request in overlay?.note(request) })
+      note: { [weak overlay] request in overlay?.note(request) },
+      startNote: { [weak overlay] request in overlay?.startNote(request) ?? false },
+      writeNote: { [weak overlay] id, words in overlay?.writeNote(id, words) },
+      endNote: { [weak overlay] id, words in overlay?.endNote(id, words) ?? false },
+      cutNote: { [weak overlay] id in overlay?.cutNote(id) })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }

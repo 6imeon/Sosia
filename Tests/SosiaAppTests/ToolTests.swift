@@ -129,6 +129,15 @@ nonisolated final class Shown: Sendable {
   let report = Mutex(MarkReport())
   let plans = Mutex<[TaskList?]>([])
   let notes = Mutex<[NoteRequest]>([])
+  /// A note in the reply, step by step (plan 54), and whether the overlay is there to show it.
+  enum Written: Equatable {
+    case start(CGRect?, MarkTag, Writing.Size)
+    case words(Int, String)
+    case end(Int, String)
+    case cut(Int)
+  }
+  let written = Mutex<[Written]>([])
+  let awake = Mutex(true)
   /// Whether a note with an anchor finds room near it.
   let roomNear = Mutex(true)
   /// The size a note was made smaller to, and its words' contrast on its card (plan 27).
@@ -169,7 +178,7 @@ final class HostRig {
     sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
     hookOffers: [HookOffer] = [], bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
     frontApp: @escaping @Sendable () -> (bundleID: String?, name: String)? = { nil },
-    frontWindow: @escaping @Sendable () -> AppInfo? = { nil }
+    frontWindow: @escaping @Sendable () -> AppInfo? = { nil }, map: BusyMap? = nil
   ) {
     self.answer = answer
     let holder = Mutex<ConfirmBroker?>(nil)
@@ -219,13 +228,27 @@ final class HostRig {
               frame: CGRect(x: 0, y: 0, width: 100, height: 40),
               besideAnchor: request.anchor != nil && shown.roomNear.withLock { $0 }, shrunkTo: fit.shrunkTo,
               contrast: fit.contrast)
-          }),
+          },
+          startNote: { request in
+            shown.written.withLock { $0.append(.start(request.anchor, request.tag, request.size)) }
+            return shown.awake.withLock { $0 }
+          },
+          writeNote: { id, words in shown.written.withLock { $0.append(.words(id, words)) } },
+          endNote: { id, words in
+            shown.written.withLock { $0.append(.end(id, words)) }
+            return !words.isEmpty
+          },
+          cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals),
-        recentWords: { recentWords }, notes: notes, busyMap: { _ in nil }, ownerTurn: ownerTurn,
+        recentWords: { recentWords }, notes: notes,
+        busyMap: { _ in
+          seen.add("map")
+          return map
+        }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
         sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffers: hookOffers,
         bundleFor: bundleFor, researcher: researcher, frontApp: frontApp,

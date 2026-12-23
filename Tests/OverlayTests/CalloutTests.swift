@@ -26,9 +26,9 @@ import Testing
     #expect(NoteMetrics.fontSize(.small) == 14)
     #expect(NoteMetrics.fontSize(.medium) == 17)
     #expect(NoteMetrics.fontSize(.large) == 22)
-    #expect(NoteMetrics.widest(.small) == 274)
-    #expect(NoteMetrics.widest(.medium) == 332)
-    #expect(NoteMetrics.widest(.large) == 430)
+    #expect(NoteMetrics.widest(.small) == 271)
+    #expect(NoteMetrics.widest(.medium) == 328)
+    #expect(NoteMetrics.widest(.large) == 425)
     let text = "Click Record, then say a short phrase."
     let small = NoteMetrics.size(of: text, .small)
     let large = NoteMetrics.size(of: text, .large)

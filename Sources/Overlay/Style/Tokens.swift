@@ -160,23 +160,35 @@ nonisolated enum Tokens {
     /// The other sizes a note comes in (plan 25).
     static let smallFontSize: CGFloat = 14
     static let largeFontSize: CGFloat = 22
+    /// Added to the font's own line height: 23 pt at 17 pt (docs/design/notes-card.html, 2C).
     static let lineSpacing: CGFloat = 3
-    /// 14 across, 12 down.
-    static let padding = CGSize(width: 14, height: 12)
+    /// Between one line of the note as written and the next, and where the note leaves an empty line.
+    static let lineGap: CGFloat = 3
+    static let paragraphGap: CGFloat = 9
+    /// How far an item's words stand in from its dot, as a share of the font's size.
+    static let itemIndent: CGFloat = 0.9
+    static let padding = NSEdgeInsets(top: 12, left: 16, bottom: 13, right: 16)
     /// The text's widest: with the padding, a note is at most 360 pt wide.
-    static let maxTextWidth: CGFloat = 332
+    static let maxTextWidth: CGFloat = 328
     /// A note sized by the owner stays this far inside the screen's visible room on each side (plan 27).
     static let screenMargin: CGFloat = 24
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 16
+    /// The light that runs round a note while it is written: its width, one turn, and its fade when the note is done.
+    static let ringWidth: CGFloat = 2
+    static let ringTurn = 1.5
+    static let ringFade = 0.7
+    /// An item's dot, on a dark card and on a light one.
+    static let darkDot = RGBA(0x8FB8FF)
+    static let lightDot = RGBA(0x2F62B5)
     /// The close button, a circle whose centre sits this far inside the box's top-right corner.
     static let closeSize: CGFloat = 22
     static let closeInset: CGFloat = 2
-    /// Room round the box in its panel, for the close button and the shadow.
-    static let margin: CGFloat = 24
+    /// Room round the box in its panel, for the close button, the light and the shadow.
+    static let margin: CGFloat = 40
     static let lightFill = RGBA(0xF4F6FA)
     static let lightInk = RGBA(0x14171F)
-    static let darkFill = RGBA(0x22252E)
-    static let darkInk = RGBA(0xF1F3F8)
+    static let darkFill = RGBA(0x15171D)
+    static let darkInk = RGBA(0xF4F6FA)
     /// The close button's circle and its mark, the same in both tones.
     static let closeFill = RGBA(0x2A2E38)
     static let closeInk = RGBA(0xF1F3F8)

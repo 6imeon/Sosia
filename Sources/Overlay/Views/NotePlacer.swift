@@ -87,6 +87,15 @@ nonisolated enum NotePlacer {
     return Spot(frame: frame, besideAnchor: best?.beside ?? false, tone: tone)
   }
 
+  /// Where a card of `size` goes in the `room` found for it: at its top left, unless the anchor is to the right of the
+  /// room or below it; then against that side, so a short callout isn't left far from its control (plan 54).
+  static func settled(_ size: CGSize, in room: CGRect, by anchor: CGRect) -> CGRect {
+    CGRect(
+      x: anchor.minX >= room.maxX ? max(room.minX, room.maxX - size.width) : room.minX,
+      y: anchor.minY >= room.maxY ? max(room.minY, room.maxY - size.height) : room.minY,
+      width: size.width, height: size.height)
+  }
+
   /// Right of the anchor, left, below, then above, each `gap` away and lined up with its top or left edge.
   static func sides(of anchor: CGRect, size: CGSize, gap: CGFloat = gap) -> [CGRect] {
     [

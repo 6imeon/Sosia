@@ -26,8 +26,9 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 - **Shows you.** It can point, draw arrows, circles, ticks and crosses, and write on the screen.
 - **Transcript on request.** Say "show the transcription" for captions of the last two lines said, under the
   island. They fade when it goes quiet. It is off by default.
-- **Leaves notes.** Notes sit beside what they're about, each with an ×, and clear when they go stale. Callouts
-  draw a line to their control. Ask for any colour, installed font, size, bold or italic.
+- **Leaves notes.** Notes write themselves word by word, with a light running round them until they're done. They sit
+  beside what they're about, each with an ×, and clear when they go stale. Callouts draw a line to their control.
+  Ask for any colour, installed font, size, bold or italic.
 - **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.
 - **Draws diagrams as you explain.** In Excalidraw, draw.io or on the screen, changing one box at a time.
 - **Takes a steer.** Talk while it works and it changes course instead of starting again. A checklist on the

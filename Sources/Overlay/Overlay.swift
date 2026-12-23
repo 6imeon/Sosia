@@ -53,6 +53,10 @@ public final class Overlay {
   private var confirmPanel: ConfirmPanel?
   /// Each note's panel, by its mark's serial (plan 24).
   private var notePanels: [Int: NotePanel] = [:]
+  /// A panel made ahead of time for the next note (plan 54).
+  private var spareNote: NotePanel?
+  /// The note the model is writing in its reply, until it is finished (plan 54).
+  private var writing: WrittenNote?
   /// What `onNotesChanged` last said.
   private var shownNotes: [ShownNote] = []
   /// The transcript box under the island, made when first shown.
@@ -164,6 +168,7 @@ public final class Overlay {
       panel.alphaValue = 1
       panel.orderFrontRegardless()
     }
+    readySpareNote()
     wokeAt = nil
     lastTick = 0
     model.elapsed = elapsedOverride ?? 0
@@ -235,7 +240,7 @@ public final class Overlay {
     model.step = step
     // While anyone talks, Sosia works or a question waits, the captions stay up.
     transcriptModel.busy = phase != .listening && phase != .idle
-    clock.slow = phase == .waiting || model.dozing
+    pace()
     // The turn is over: the ghost pointer goes.
     if phase == .listening || phase == .hearing || phase == .idle { hidePointer() }
     if isAwake { pointerMoved() }
@@ -558,11 +563,8 @@ public final class Overlay {
   public func note(_ request: NoteRequest) -> NotePlaced? {
     let text = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard isAwake, !text.isEmpty else { return nil }
-    let notes = screenNotes.sorted { $0.serial < $1.serial }
-    for old in notes.prefix(max(0, notes.count - Self.noteCap + 1)) { dropMark(old.serial) }
-    let asked = ScreenNote(
-      text: text, tone: nil, anchor: request.anchor, size: request.size, line: request.line, fill: request.fill,
-      ink: request.ink, style: request.style)
+    makeRoomForNote()
+    let asked = Self.note(request, text: text)
     // The owner's size, unless it won't fit on the screen (plan 27).
     let room = noteRoom(anchor: request.anchor, display: request.display)
     var note = NoteMetrics.fitted(asked, in: room.visible.size)
@@ -578,6 +580,130 @@ public final class Overlay {
       frame: spot.frame, besideAnchor: spot.besideAnchor,
       shrunkTo: note.shrunk,
       contrast: note.look(auto: tone(of: note)).contrast)
+  }
+
+  /// At most four notes show: the oldest goes for a new one.
+  private func makeRoomForNote() {
+    let notes = screenNotes.sorted { $0.serial < $1.serial }
+    for old in notes.prefix(max(0, notes.count - Self.noteCap + 1)) { dropMark(old.serial) }
+  }
+
+  private static func note(_ request: NoteRequest, text: String) -> ScreenNote {
+    ScreenNote(
+      text: text, tone: nil, anchor: request.anchor, size: request.size, line: request.line, fill: request.fill,
+      ink: request.ink, style: request.style)
+  }
+
+  // MARK: - A note being written
+
+  /// A note whose words are still coming (plan 54).
+  private struct WrittenNote {
+    let request: NoteRequest
+    /// The room found for it, Quartz points: the card grows down from its top left.
+    var spot: NotePlacer.Spot
+    /// Its mark, once its first word is in.
+    var serial: Int?
+  }
+
+  /// Finds a place for a note before its words are known: room for a likely one. Nothing shows until its first word.
+  /// Returns false when asleep.
+  @discardableResult
+  public func startNote(_ request: NoteRequest) -> Bool {
+    guard isAwake else { return false }
+    if let open = writing { endNote(open.request.tag.id) }
+    let room = noteRoom(anchor: request.anchor, display: request.display)
+    let size = NoteMetrics.likely(
+      Self.note(request, text: ""), within: NoteMetrics.textRoom(room.visible.size))
+    let spot = placeNote(
+      size: size, anchor: request.anchor, line: request.line, display: request.display, busy: request.busy)
+    writing = WrittenNote(request: request, spot: spot)
+    return true
+  }
+
+  /// The words of the note with this id so far. Whole words show; the last may still be half one.
+  public func writeNote(_ id: Int, _ text: String) {
+    guard isAwake, writing?.request.tag.id == id else { return }
+    setWriting(NoteText.whole(String(text.prefix(ScreenNote.limit))))
+  }
+
+  /// The note's words are all in. Returns false when there is no such note, as when it was cleared or never had words.
+  @discardableResult
+  public func endNote(_ id: Int, _ text: String? = nil) -> Bool {
+    guard writing?.request.tag.id == id else { return false }
+    if let text { setWriting(String(text.prefix(ScreenNote.limit))) }
+    let serial = writing?.serial
+    if let spot = writing?.spot { settle(serial, in: spot) }
+    writing = nil
+    guard let mark = marks.first(where: { $0.serial == serial }) else { return false }
+    drawMarks()
+    if !mark.sticky { fade(mark.serial, after: Self.life(of: mark)) }
+    if case .screenNote(let note) = mark.kind { announce("Note: \(NoteText.spoken(note.text))") }
+    return true
+  }
+
+  /// The reply was cut: a note still being written goes at once.
+  public func cutNote(_ id: Int) {
+    guard let open = writing, open.request.tag.id == id else { return }
+    writing = nil
+    guard let serial = open.serial else { return }
+    dropMark(serial)
+    drawMarks()
+  }
+
+  /// A finished callout smaller than the room found for it goes to the side of that room by its control.
+  private func settle(_ serial: Int?, in spot: NotePlacer.Spot) {
+    guard spot.besideAnchor, let index = marks.firstIndex(where: { $0.serial == serial }),
+      case .screenNote(let note) = marks[index].kind, let anchor = note.anchor
+    else { return }
+    let rect = NotePlacer.settled(marks[index].rect.size, in: spot.frame, by: anchor)
+    marks[index].rect = MarkGeometry.cocoa(rect, primaryHeight: primaryHeight)
+  }
+
+  /// Puts the words on the card, and moves it if it outgrew its room and would cover something.
+  private func setWriting(_ text: String) {
+    guard var open = writing, !NoteText.paragraphs(text).isEmpty else { return }
+    let room = noteRoom(anchor: open.request.anchor, display: open.request.display)
+    let width = NoteMetrics.textRoom(room.visible.size)
+    var note = NoteMetrics.fitted(Self.note(open.request, text: text), in: room.visible.size)
+    let size = NoteMetrics.size(of: note, within: width)
+    let outgrown = size.height > open.spot.frame.height || size.width > open.spot.frame.width
+    // Its display may have gone before its first word.
+    if outgrown || !room.visible.intersects(open.spot.frame) {
+      // Room for a few more lines at once, so a long note is placed again at most once or twice.
+      let more = CGSize(
+        width: max(size.width, open.spot.frame.width),
+        height: size.height + 3 * NoteMetrics.lineHeight(NoteMetrics.font(of: note)))
+      let now = MarkGeometry.cocoa(open.spot.frame, primaryHeight: primaryHeight)
+      let again = placeNote(
+        size: more, anchor: open.request.anchor, line: note.line, display: open.request.display,
+        busy: open.request.busy, stay: (open.serial ?? -1, now))
+      open.spot = NotePlacer.Spot(
+        frame: again.frame, besideAnchor: again.besideAnchor,
+        // It keeps its colour while it is written, wherever it goes.
+        tone: open.serial == nil ? again.tone : open.spot.tone)
+    }
+    note.tone = open.spot.tone
+    let rect = MarkGeometry.cocoa(CGRect(origin: open.spot.frame.origin, size: size), primaryHeight: primaryHeight)
+    if let serial = open.serial {
+      // Cleared or replaced while it was being written: it stays gone.
+      guard let index = marks.firstIndex(where: { $0.serial == serial }) else {
+        writing = nil
+        return
+      }
+      marks[index].kind = .screenNote(note)
+      marks[index].rect = rect
+      writing = open
+      drawMarks()
+    } else {
+      makeRoomForNote()
+      open.serial = markSerial + 1
+      writing = open
+      // It fades, if it does, once it is finished.
+      add(.screenNote(note), rect, label: nil, sticky: true, tag: open.request.tag, made: "note")
+      if !open.request.sticky, let index = marks.firstIndex(where: { $0.serial == open.serial }) {
+        marks[index].sticky = false
+      }
+    }
   }
 
   /// The screen a note will go on (AppKit) and its room there (Quartz points): the visible frame, less a small
@@ -604,7 +730,11 @@ public final class Overlay {
   ) -> NotePlacer.Spot {
     let h = primaryHeight
     let (screenFrame, visible) = noteRoom(anchor: anchor, display: display)
-    var keepOut: [CGRect] = screenNotes.filter { $0.serial != stay?.serial && $0.serial != serial }.map(\.rect)
+    var keepOut: [CGRect] = screenNotes.filter { $0.serial != stay?.serial && $0.serial != serial }.map { mark in
+      // A note being written holds the room found for it.
+      guard let open = writing, open.serial == mark.serial else { return mark.rect }
+      return MarkGeometry.cocoa(open.spot.frame, primaryHeight: primaryHeight)
+    }
     var home = CGPoint(x: visible.midX, y: visible.minY)
     if let active = activeScreen {
       // The whole island and its card, orb included, though only the pill and the card take clicks.
@@ -653,6 +783,7 @@ public final class Overlay {
 
   public func clearMarks() {
     marks = []
+    writing = nil
     fades.values.forEach { $0.cancel() }
     fades = [:]
     frameTimers.values.forEach { $0.task.cancel() }
@@ -789,12 +920,15 @@ public final class Overlay {
   }
 
   private func drawMarks() {
+    syncNotes()
     let staged = marks.filter { !$0.isScreenNote }
     // Callouts' lines, note to target, and the frames round marks just changed: AppKit points.
     let callouts: [(serial: Int, note: CGRect, target: CGRect, look: NoteLook)] = screenNotes.compactMap { mark in
       guard case .screenNote(let note) = mark.kind, note.line, let anchor = note.anchor else { return nil }
       return (
-        mark.serial, mark.rect, MarkGeometry.cocoa(anchor, primaryHeight: primaryHeight),
+        // From the card as it is now, which may still be growing.
+        mark.serial, notePanels[mark.serial]?.box ?? mark.rect,
+        MarkGeometry.cocoa(anchor, primaryHeight: primaryHeight),
         note.look(auto: tone(of: note))
       )
     }
@@ -817,13 +951,12 @@ public final class Overlay {
       }
       view.showFrames(frames)
     }
-    syncNotes()
   }
 
   /// A note's tone: from the screen behind it, or the theme's when Sosia couldn't see the screen.
   private func tone(of note: ScreenNote) -> NoteTone { note.tone ?? (model.theme.isNight ? .dark : .light) }
 
-  /// Keeps one panel per note mark: new notes fade in, changed ones follow, gone ones fade out.
+  /// Keeps one panel per note mark: new notes write themselves, changed ones follow, gone ones fade out.
   private func syncNotes() {
     let notes = screenNotes
     let keep = Set(notes.map(\.serial))
@@ -834,17 +967,30 @@ public final class Overlay {
     var shown: [ShownNote] = []
     for mark in notes {
       guard case .screenNote(let note) = mark.kind else { continue }
-      let tone = tone(of: note)
-      if let panel = notePanels[mark.serial] {
-        panel.update(note, box: mark.rect, tone: tone, display: model.display)
+      let serial = mark.serial
+      let panel: NotePanel
+      if let old = notePanels[serial] {
+        panel = old
       } else {
-        let serial = mark.serial
-        let panel = NotePanel(note, box: mark.rect, tone: tone, display: model.display) { [weak self] in
-          self?.closeNote(serial)
-        }
+        panel = spareNote ?? NotePanel()
+        spareNote = nil
+        panel.card.close.onClose = { [weak self] in self?.closeNote(serial) }
         notePanels[serial] = panel
-        panel.show()
+        readySpareNote()
       }
+      let isOpen = writing?.serial == serial
+      let centre = CGPoint(x: mark.rect.midX, y: mark.rect.midY)
+      let room = noteRoom(
+        anchor: nil,
+        display: ScreenSpace.ax(
+          fromAppKit: CGRect(origin: centre, size: .zero), primaryHeight: primaryHeight))
+      panel.show(
+        NoteCard.Content(
+          note: note, look: note.look(auto: tone(of: note)), room: NoteMetrics.textRoom(room.visible.size),
+          isOpen: isOpen, theme: Theme.day.tinted(orbColour), display: model.display),
+        at: CGPoint(x: mark.rect.minX, y: mark.rect.maxY), size: mark.rect.size, on: room.screen)
+      // The model hears of a note once it is finished.
+      if isOpen { continue }
       if let tag = mark.tag {
         let frame = ScreenSpace.ax(fromAppKit: mark.rect, primaryHeight: primaryHeight)
         shown.append(ShownNote(id: tag.id, name: tag.name, text: note.text, frame: frame, style: mark.styleSummary))
@@ -854,7 +1000,37 @@ public final class Overlay {
       shownNotes = shown
       onNotesChanged?(shown)
     }
+    pace()
     if isAwake { pointerMoved() }
+  }
+
+  /// Makes the next note's panel once this one is up.
+  private func readySpareNote() {
+    Task { [weak self] in
+      guard let self, self.isAwake, self.spareNote == nil else { return }
+      self.spareNote = NotePanel()
+    }
+  }
+
+  /// Moves the notes still writing themselves on by a frame. A callout's line follows its card.
+  private func stepNotes(dt: Double) {
+    var grew = false
+    var finished = false
+    for (serial, panel) in notePanels where !panel.card.isDone {
+      if panel.card.step(dt: dt), marks.contains(where: { $0.serial == serial && $0.isCallout }) { grew = true }
+      finished = finished || panel.card.isDone
+    }
+    if grew { drawMarks() }
+    if finished {
+      pace()
+      // The pointer may already be over it: from now it takes clicks.
+      if isAwake { pointerMoved() }
+    }
+  }
+
+  /// The frame clock's speed: full while anything moves quickly.
+  private func pace() {
+    clock.slow = (model.phase == .waiting || model.dozing) && notePanels.values.allSatisfy(\.card.isDone)
   }
 
   // MARK: - Confirm
@@ -933,6 +1109,7 @@ public final class Overlay {
   // MARK: - Each frame
 
   private func frame(dt: Double, now: Double) {
+    stepNotes(dt: dt)
     let wake = wokeAt ?? now
     wokeAt = wake
     let raw = levelSource?() ?? (mic: 0, playback: 0)
@@ -1184,7 +1361,9 @@ public final class Overlay {
     }
     let notesOpen = isAwake && ours != true && (model.phase == .listening || model.phase == .idle)
     for panel in notePanels.values {
-      panel.setOpen(notesOpen && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
+      // A note still being written has no close button yet.
+      panel.setOpen(
+        notesOpen && panel.card.isDone && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
     }
   }
 

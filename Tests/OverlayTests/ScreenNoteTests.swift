@@ -10,17 +10,11 @@ import UniformTypeIdentifiers
 @Suite struct ScreenNoteTests {
   // MARK: Metrics
 
-  @Test func dashesAndStarsBecomeBullets() {
-    #expect(
-      NoteMetrics.shown("Plan:\n- drop the long bar\n  * keep it flat\n-not this")
-        == "Plan:\n• drop the long bar\n• keep it flat\n-not this")
-  }
-
   @Test func aNoteIsAtMost360Wide() {
     let short = NoteMetrics.size(of: "Yes")
     #expect(short.width < 100)
     let long = NoteMetrics.size(of: String(repeating: "a long line of words ", count: 20))
-    #expect(long.width == 360)
+    #expect(long.width <= 360 && long.width > 320)
     #expect(long.height > short.height * 3)
   }
 

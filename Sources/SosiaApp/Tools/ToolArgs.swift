@@ -26,6 +26,42 @@ nonisolated struct ToolArgs {
     }
   }
 
+  /// The attributes of a note the model wrote in its reply (plan 54), as the note tool's arguments: `at` is its `id`.
+  /// Attributes it doesn't know are left out.
+  init(replyNote attributes: [String: String]) {
+    var values: [String: JSONValue] = [:]
+    for (key, text) in attributes {
+      switch key {
+      case "at", "id": values["id"] = .string(text)
+      case "name", "size": values[key] = .string(text)
+      case "display": values[key] = Double(text).map(JSONValue.number) ?? .string(text)
+      case "sticky":
+        values[key] = ["true": true, "false": false][text.lowercased()].map(JSONValue.bool) ?? .string(text)
+      default: break
+      }
+    }
+    self.values = values
+    known = Set(values.keys)
+  }
+
+  /// What the model should hear about a tag's attributes that weren't followed.
+  static func trouble(inReplyNote attributes: [String: String]) -> [String] {
+    let known: Set<String> = ["at", "id", "name", "size", "display", "sticky"]
+    var trouble: [String] = []
+    let unknown = attributes.keys.filter { !known.contains($0) }.sorted()
+    if !unknown.isEmpty {
+      trouble.append(
+        "the tag doesn't take \(unknown.joined(separator: ", ")): use change_marks on it, or the note tool")
+    }
+    if let size = attributes["size"], Writing.Size(rawValue: size.lowercased()) == nil {
+      trouble.append("the tag's size is small, medium or large: for another, use change_marks on it")
+    }
+    if let sticky = attributes["sticky"], !["true", "false"].contains(sticky.lowercased()) {
+      trouble.append("sticky must be true or false")
+    }
+    return trouble
+  }
+
   func has(_ key: String) -> Bool { values[key].map { $0 != .null } ?? false }
 
   func string(_ key: String) throws(Bad) -> String? {

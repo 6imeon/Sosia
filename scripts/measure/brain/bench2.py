@@ -1,8 +1,8 @@
 # Latency benchmark for Sosia's brain on Path A: the time from speech to the first action and between rounds.
-# Runs one long-lived `claude -p` with Sosia's exact flags, its real system prompt and its real 26 tools
-# (tools.json, from extract_tools.py), served the way Sosia serves them: in process, as `mcp_message` control
-# requests on the CLI's own stdin/stdout ("type":"sdk"), one call at a time in a lane, with canned answers from
-# bench2_world.py and simulated tool times.
+# Runs one long-lived `claude -p` with Sosia's exact flags, its real system prompt and its real tools
+# (tools.json, from ToolListExport in Tests/SosiaAppTests), served the way Sosia serves them: in process, as
+# `mcp_message` control requests on the CLI's own stdin/stdout ("type":"sdk"), one call at a time in a lane, with
+# canned answers from bench2_world.py and simulated tool times.
 # Each turn is a spoken-style task with a known right answer, so every run is also graded for quality.
 #
 # For every model round it records message_start, thinking start and stop, first text, each tool_use block's start

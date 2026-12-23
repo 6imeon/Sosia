@@ -65,6 +65,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 51 | `51-add-a-model.md` | Add any other model by provider or address, one on this Mac included | 49 | Built; not tried with a real provider |
 | 52 | `52-codex-conversations.md` | Codex wakes a task only for its own conversation | 50 | Built |
 | 53 | `53-saying-words-right.md` | Keys, initials, file names and about 500 words said as a person would | 45 | Built |
+| 54 | `54-notes-write-themselves.md` | Notes show from their first word, on a card with a light round it | 24, 27 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

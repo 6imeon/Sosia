@@ -211,4 +211,4 @@ Needs the owner: fast mode, because on the Max plan it is paid from usage credit
   per arm): the first-step gain and the prompt counts are clear; turn-done differences are within noise.
 
 The benchmark is `scripts/measure/brain/bench2.py` (with `bench2_world.py`, `bench2_screen.swift`, `tools.json`
-and `extract_tools.py`). It used 410 turns of the owner's plan.
+and `extract_tools.py`, since replaced by the ToolListExport test). It used 410 turns of the owner's plan.

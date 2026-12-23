@@ -58,6 +58,11 @@ nonisolated struct Mark: Equatable {
     if case .screenNote = kind { true } else { false }
   }
 
+  /// A note with a line to what it is about.
+  var isCallout: Bool {
+    if case .screenNote(let note) = kind { note.line && note.anchor != nil } else { false }
+  }
+
   /// Whether its words can change size: notes and writing can; a highlight's or pointer's tag cannot.
   var takesSize: Bool {
     switch kind {

@@ -206,7 +206,7 @@ import Testing
   @Test func bigWordsWrapWithinTheScreen() {
     let note = ScreenNote(text: "A fairly long line of words that would run off", style: MarkTextStyle(points: 120))
     let room = NoteMetrics.textRoom(CGSize(width: 1000, height: 800))
-    #expect(NoteMetrics.textWidth(note, within: room) <= room)
+    #expect(NoteMetrics.size(of: note, within: room).width <= 1000 - 48)
   }
 
   // MARK: - Changing a note's look

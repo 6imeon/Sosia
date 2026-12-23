@@ -192,24 +192,25 @@ nonisolated enum NoteMetrics {
     }
   }
 
-  /// The note's font: system medium by default, or the owner's choice (plan 27).
-  static func font(of note: ScreenNote) -> NSFont { FontChoice.font(note.style, size: note.points, weight: .medium) }
-
-  /// The words as shown: trimmed, with "- " and "* " at the start of a line turned into bullets.
-  static func shown(_ text: String) -> String {
-    text.trimmingCharacters(in: .whitespacesAndNewlines)
-      .split(separator: "\n", omittingEmptySubsequences: false)
-      .map { line in
-        let trimmed = line.drop { $0 == " " }
-        for marker in ["- ", "* "] where trimmed.hasPrefix(marker) {
-          return "• " + trimmed.dropFirst(marker.count)
-        }
-        return String(line)
-      }
-      .joined(separator: "\n")
+  /// The note's font: system semibold by default, or the owner's choice (plan 27). "Not bold" is a step lighter.
+  static func font(of note: ScreenNote) -> NSFont {
+    FontChoice.font(note.style, size: note.points, weight: note.style.bold == false ? .medium : .semibold)
   }
 
-  /// The widest a note's text goes at a size: 332 pt at 17 pt, in proportion for the others.
+  /// A title's font: the note's own, heavier.
+  static func titleFont(of note: ScreenNote) -> NSFont {
+    var style = note.style
+    // A chosen font has a bold at most; the system's goes heavier than the words round it.
+    style.bold = style.font == nil ? nil : true
+    return FontChoice.font(style, size: note.points, weight: .heavy)
+  }
+
+  /// A line's height in `font`: 23 pt at 17 pt.
+  static func lineHeight(_ font: NSFont) -> CGFloat {
+    (font.ascender - font.descender + font.leading + Look.lineSpacing).rounded()
+  }
+
+  /// The widest a note's text goes at a size: 328 pt at 17 pt, in proportion for the others.
   static func widest(_ size: Writing.Size) -> CGFloat { widest(points: fontSize(size)) }
 
   /// The widest at any size, but never past `limit` (plan 27): the screen's room for text.
@@ -217,19 +218,9 @@ nonisolated enum NoteMetrics {
     min((Look.maxTextWidth * points / Look.fontSize).rounded(.up), max(limit, points))
   }
 
-  /// The text's width: its longest line, up to the widest a note's text goes.
-  static func textWidth(_ note: ScreenNote, within limit: CGFloat = .infinity) -> CGFloat {
-    let font = font(of: note)
-    let longest =
-      shown(note.text).split(separator: "\n").map {
-        (String($0) as NSString).size(withAttributes: [.font: font]).width
-      }.max() ?? 0
-    return min((longest + 1).rounded(.up), widest(points: note.points, within: limit))
-  }
-
   /// Room for a note's text on a screen with `visible` room: a margin clear each side, less the padding.
   static func textRoom(_ visible: CGSize) -> CGFloat {
-    visible.width - 2 * Look.screenMargin - 2 * Look.padding.width
+    visible.width - 2 * Look.screenMargin - Look.padding.left - Look.padding.right
   }
 
   /// The note at the largest size up to the owner's that fits `visible`, stepping down by a tenth, to 6 pt at
@@ -251,20 +242,18 @@ nonisolated enum NoteMetrics {
     return note
   }
 
-  static var paragraph: NSParagraphStyle {
-    let style = NSMutableParagraphStyle()
-    style.lineSpacing = Look.lineSpacing
-    return style
-  }
-
   /// A note's box, its text wrapped within `room`.
   static func size(of note: ScreenNote, within room: CGFloat = .infinity) -> CGSize {
-    let width = textWidth(note, within: room)
-    let bounds = (shown(note.text) as NSString).boundingRect(
-      with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
-      attributes: [.font: font(of: note), .paragraphStyle: paragraph])
+    NoteText(note, within: room).size
+  }
+
+  /// The room to look for when only a note's first words are known (plan 54): two full lines beside something, seven
+  /// in empty space.
+  static func likely(_ note: ScreenNote, within room: CGFloat = .infinity) -> CGSize {
+    let lines: CGFloat = note.anchor == nil ? 7 : 2
     return CGSize(
-      width: width + 2 * Look.padding.width, height: bounds.height.rounded(.up) + 2 * Look.padding.height)
+      width: widest(points: note.points, within: room) + Look.padding.left + Look.padding.right,
+      height: lines * lineHeight(font(of: note)) + Look.padding.top + Look.padding.bottom)
   }
 
   /// The box's size: the wrapped text and its padding.

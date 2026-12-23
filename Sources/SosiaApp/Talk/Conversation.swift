@@ -66,6 +66,8 @@ actor Conversation {
   private let onHearing: @Sendable (String) -> Void
   /// The user spoke to Sosia, as a new turn or to steer this one: a wait for their step ends (plan 26).
   private let onUserSpoke: @Sendable () -> Void
+  /// A piece of a note the brain writes in its reply (plan 54). Returns whether the note shows.
+  private let onNote: @Sendable (NoteInReply) async -> Bool
   /// Early start: the turn is sent at once, but its acting tools wait until it is confirmed (SPEC §9).
   private let gate: TurnGate
   /// Where each turn's stage times go; nil writes none.
@@ -124,6 +126,12 @@ actor Conversation {
   private var replyWords = ""
   /// The brain's words between tool calls, held until the next tool drops them or the reply's end lets them go.
   private var narration = Narration()
+  /// Takes notes out of the brain's words before anything is said or shown as a reply (plan 54).
+  private var notes = NoteTagReader()
+  /// A note was begun on screen and not finished. The reader can be past its end before its last words are shown.
+  private var noteOut = false
+  /// The note being read has words.
+  private var noteHasWords = false
   private var saidAnything = false
   private var progressSaid = 0
   /// The tools running now, by call id, with when each started. The user can see them work, so no progress line is
@@ -148,6 +156,7 @@ actor Conversation {
     case cue(Cue)
     case endOfMessage
     case endOfReply
+    case note(NoteInReply)
   }
 
   /// Where the user cut in on the last reply, for the next turn.
@@ -223,10 +232,12 @@ actor Conversation {
     calling: CallSetting = CallSetting(), onCalled: @escaping @Sendable (NameCall) -> Void = { _ in },
     onTurn: @escaping @Sendable () async -> String? = { nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
-    onUserSpoke: @escaping @Sendable () -> Void = {}
+    onUserSpoke: @escaping @Sendable () -> Void = {},
+    onNote: @escaping @Sendable (NoteInReply) async -> Bool = { _ in false }
   ) {
     self.onHearing = onHearing
     self.onUserSpoke = onUserSpoke
+    self.onNote = onNote
     self.brain = brain
     self.gate = gate
     self.timingLog = timingLog
@@ -806,6 +817,7 @@ actor Conversation {
     chunks = HeardReply()
     replyWords = ""
     narration = Narration()
+    notes = NoteTagReader()
     saidAnything = false
     progressSaid = 0
     runningTools = [:]
@@ -905,6 +917,8 @@ actor Conversation {
     talking = false
     knocked = false
     held = nil
+    // A held note half shown lost the rest of its words with the speech.
+    if noteOut, !notes.isOpen { await show(.cut) }
     // The brain finished while the speaker turned over: its end went to the old reply, so the new one ends here.
     if brainDone {
       await voice(.endOfReply, reply: reply)
@@ -963,9 +977,10 @@ actor Conversation {
     switch event {
     case .words(let text):
       mark(.firstText)
-      guard let now = narration.words(text, after: replyWords) else { return }
-      await sayWords(now, reply: reply)
+      guard await take(notes.read(text), turn: turn) else { return }
     case .toolStarted(let call, let summary):
+      // A note ends with its message.
+      guard await take(notes.end(), turn: turn) else { return }
       turnTiming?.tools += 1
       acting = true
       mark(.firstTool)
@@ -1009,6 +1024,14 @@ actor Conversation {
       turnTiming?.end = TurnTiming.End(end)
       brainDone = true
       progressTask?.cancel()
+      // A note ends with its reply; one a failure or refusal cut short goes.
+      if end == .completed {
+        guard await take(notes.end(), turn: turn) else { return }
+      } else if notes.isOpen {
+        notes = NoteTagReader()
+        await voice(.note(.cut), reply: reply)
+        guard reply == self.reply, replyActive else { return }
+      }
       // Held words go out only when the reply finished: a failure or refusal may have cut them short.
       let last = narration.end()
       if end == .completed, !last.isEmpty {
@@ -1028,6 +1051,47 @@ actor Conversation {
       }
       await voice(.endOfReply, reply: reply)
     }
+  }
+
+  /// Says or shows what came: a note's pieces go to the screen, the rest is the reply. A note waits for nothing but a
+  /// held reply: it isn't talk between steps, as it stays to be read. Returns false when the reply was cut meanwhile.
+  private func take(_ pieces: [NoteTagReader.Piece], turn: Int) async -> Bool {
+    for piece in pieces {
+      switch piece {
+      case .say(let text):
+        // The empty lines round a note are no words.
+        if text.allSatisfy(\.isWhitespace), replyWords.isEmpty, narration.held.isEmpty { continue }
+        if let now = narration.words(text, after: replyWords) { await sayWords(now, reply: reply) }
+      case .note(let note):
+        quietSince = .now
+        switch note {
+        case .open: noteHasWords = false
+        case .words(let words): noteHasWords = noteHasWords || !words.allSatisfy(\.isWhitespace)
+        case .close:
+          narration.sosiaSpoke()
+          // A note counts as a step done, so a turn that only wrote one ends with the knock, held or not.
+          if noteHasWords { lastStepDone = true }
+        case .cut: break
+        }
+        await voice(.note(note), reply: reply)
+      }
+      guard turn == turns, replyActive else { return false }
+    }
+    return true
+  }
+
+  /// A note the brain writes as it speaks (plan 54). On screen it is as good as heard: talking now no longer holds
+  /// the reply.
+  private func show(_ note: NoteInReply) async {
+    let mine = turns
+    switch note {
+    case .open: noteOut = true
+    case .close, .cut: noteOut = false
+    case .words: break
+    }
+    guard await onNote(note), mine == turns, case .words = note else { return }
+    begun = true
+    saidAnything = true
   }
 
   /// Whether a finished turn ends with the done sound: it finished, its last step was done, and the brain said
@@ -1170,6 +1234,7 @@ actor Conversation {
     case .cue(let cue): await speaker.cue(cue, reply: reply)
     case .endOfMessage: await speaker.endOfMessage(reply: reply)
     case .endOfReply: await speaker.endOfReply(reply: reply)
+    case .note(let note): await show(note)
     }
   }
 
@@ -1183,7 +1248,11 @@ actor Conversation {
         return
       }
       held = []
-      for item in items { await deliver(item, reply: reply) }
+      for item in items {
+        // The speaker drops an old reply's words by its number; a note has none.
+        guard replyActive, reply == self.reply else { return }
+        await deliver(item, reply: reply)
+      }
     }
   }
 
@@ -1209,6 +1278,7 @@ actor Conversation {
     let brainWasDone = brainDone
     endReply()
     turns += 1
+    notes = NoteTagReader()
     await speaker.interrupt()
     if !brainWasDone {
       let previous = brainStop
@@ -1217,6 +1287,8 @@ actor Conversation {
         await brain.interrupt()
       }
     }
+    // A note half written goes with its reply.
+    if noteOut { await show(.cut) }
   }
 
   private func endReply() {

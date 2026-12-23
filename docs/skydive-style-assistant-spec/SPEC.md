@@ -413,6 +413,7 @@ Claude Console.
 | `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something |
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, font?, bold?, italic?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`). A colour is a name or any hex code; written words take any installed font and any size that fits on the screen (plan 27) |
 | `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
+| `<note at? name? size? display? sticky?>words</note>` in the reply | Not a tool: how the model writes any note that needs no colour, font, exact size or `rect` (plan 54). Sosia takes it out of what is said and shows it as it is written. A line starting `# ` is a title, one starting `- ` an item. Its id comes with the next tool result, or the next turn's note |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
 | `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
@@ -569,6 +570,10 @@ Shared rules, whichever look:
   comes later is never hidden. Notes take clicks, and show their ×, only while Sosia listens or rests, so none of
   Sosia's own clicks can land on one. Reaching for a note while Sosia acts moves the pointer, which pauses Sosia as
   any real input does.
+- **Notes write themselves (plan 54)**: the words appear one at a time on a small card that grows to hold them,
+  while a light in the orb's colours runs round its edge; the light goes when the note is done. A note in the
+  model's reply shows from its first whole word. Its words are never spoken. A reply that is stopped or cut takes
+  its unfinished note with it. With Reduce Motion the words only fade in, and there is no light.
 - **Callouts and changes (plan 25)**: a note about a control is a callout, a little away from it with a curved line
   in the note's own colours that ends just short of it. When Sosia moves a mark it glides there; when it moves,
   resizes or rewrites one, a dashed frame with eight handles then shows round it for a moment. With Reduce Motion, marks jump.

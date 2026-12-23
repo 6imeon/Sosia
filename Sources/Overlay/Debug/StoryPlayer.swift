@@ -7,7 +7,7 @@
 
   /// Plays the mockup's 22.5 s story on the real overlay:
   /// `Sosia --debug-story [--at ms] [--pause] [--quiet] [--dark | --light]`. `--quiet` shows replies on screen, with
-  /// the pill and a note beside the reply (plan 24). Debug builds only.
+  /// the pill, a note beside the reply and one being written (plans 24 and 54). Debug builds only.
   public final class StoryPlayer {
     private let overlay: Overlay
     private let pause: Bool
@@ -19,6 +19,7 @@
     private var shownPhase: (OverlayPhase, String?)?
     /// The quiet story's move of its callout, cancelled when the overlay sleeps.
     private var quietMove: Task<Void, Never>?
+    private var noteWriting: Task<Void, Never>?
 
     public init(overlay: Overlay, at: Double?, pause: Bool, quiet: Bool = false) {
       self.overlay = overlay
@@ -92,6 +93,26 @@
       return nil
     }
 
+    /// A note written as a model writes one: in bursts, cut anywhere (plan 54).
+    private func write() {
+      noteWriting?.cancel()
+      noteWriting = Task { [weak overlay] in
+        guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+        overlay?.startNote(NoteRequest("", tag: MarkTag(id: 2)))
+        var words = ""
+        let whole =
+          "# Fly it further\n- Fold every crease sharp and even, so both wings match.\n- Add weight to the nose "
+          + "with extra folds or a paperclip.\n- Bend the back edges of the wings up slightly for lift."
+        for (index, character) in whole.enumerated() {
+          words.append(character)
+          guard index % 23 == 22 else { continue }
+          overlay?.writeNote(2, words)
+          guard (try? await Task.sleep(for: .milliseconds(index % 3 == 0 ? 260 : 60))) != nil else { return }
+        }
+        overlay?.endNote(2, whole)
+      }
+    }
+
     private static func words(_ source: Caption.Source, _ text: String, _ progress: Double) -> Caption {
       let all = text.split(separator: " ")
       let count = max(1, Int((Double(all.count) * min(max(progress, 0), 1)).rounded(.up)))
@@ -141,10 +162,12 @@
               MarkChange(.id(1), text: "Play it back and check the sound.", to: control(900, 520))
             ])
           }
+          write()
         }
       } else if !on && overlay.isAwake {
         confirming = false
         quietMove?.cancel()
+        noteWriting?.cancel()
         overlay.sleep()
       }
       guard overlay.isAwake else { return }

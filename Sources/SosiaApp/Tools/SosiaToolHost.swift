@@ -45,6 +45,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     var showPlan: @MainActor @Sendable (TaskList?) -> Void = { _ in }
     /// A note the overlay places itself (plan 24); nil when it isn't shown.
     var note: @MainActor @Sendable (NoteRequest) -> NotePlaced? = { _ in nil }
+    /// A note the model writes in its reply (plan 54): a place for it, its words so far by its mark id, its last
+    /// words, or that its reply was cut. The first and third say whether it is there.
+    var startNote: @MainActor @Sendable (NoteRequest) -> Bool = { _ in false }
+    var writeNote: @MainActor @Sendable (Int, String) -> Void = { _, _ in }
+    var endNote: @MainActor @Sendable (Int, String) -> Bool = { _, _ in false }
+    var cutNote: @MainActor @Sendable (Int) -> Void = { _ in }
   }
 
   enum Need: Sendable, Hashable {
@@ -217,7 +223,26 @@ nonisolated final class SosiaToolHost: ToolHost {
     var holdingHands = false
     /// The guides given in this wake's turn notes, by key, with the date of the version given (plan 32).
     var guidesGiven: [String: Date] = [:]
+    /// The note being written in the model's reply (plan 54).
+    var replyNote: ReplyNote?
+    /// Counts them, so one whose place came too late, after its reply was cut, isn't kept.
+    var replyNoteCount = 0
+    /// What the next tool result says of finished ones.
+    var replyNoteResults: [String] = []
+    /// The screen's busy map made while the model thinks, until a step changes the screen (plan 54).
+    var earlyMap: (display: CGDirectDisplayID, made: ContinuousClock.Instant, map: Task<BusyMap?, Never>)?
   }
+
+  /// A note in the model's reply. Holds its words: never log it.
+  private struct ReplyNote {
+    let tag: MarkTag
+    var text = ""
+    /// What was wrong with its attributes, for the model.
+    let trouble: [String]
+  }
+
+  /// A busy map older than this is made again: the screen may have changed.
+  static let earlyMapLife: Duration = .seconds(8)
 
   /// How much screen text the provenance rule keeps.
   static let screenTextLimit = 100_000
@@ -306,8 +331,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard let task else {
       // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
       // session's question never replaces another's.
-      if call.name == "ask_confirm" { return await withHands(bringing: nil) { await self.dispatch(call) } }
-      return await dispatch(call)
+      if call.name == "ask_confirm" {
+        return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
+      }
+      return withReplyNotes(await dispatch(call))
     }
     // A research session reads the web in its brain; here it only saves the guide and reports (plan 32).
     if let research = task.research {
@@ -372,6 +399,9 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .notDone(halt.words)
       }
       if TurnTiming.isSeen(call.name) { parts.turnSeen() }
+      // A step may change the screen, so the map made before it no longer holds.
+      // So may the owner's, when it is their turn.
+      if !Self.readOnly.contains(call.name) || call.name == Self.waitTool { state.withLock { $0.earlyMap = nil } }
       switch call.name {
       case "ui_snapshot": return try await snapshot(args)
       case "screenshot": return try await screenshot(args)
@@ -819,20 +849,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   private func note(_ args: ToolArgs) async throws -> ToolResult {
     let text = try args.requiredString("text").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { throw Failure("bad_args: text is empty") }
-    let id = try args.id()
-    let rect = try args.rect("rect")
-    if id != nil, rect != nil { throw Failure("bad_args: give id or rect, not both") }
-    var anchor: CGRect?
-    let display: DisplayInfo
-    if let id {
-      let frame = try await liveFrame(id)
-      anchor = frame
-      let centre = CGPoint(x: frame.midX, y: frame.midY)
-      display = try Displays.current().first { $0.frame.contains(centre) } ?? self.display(0)
-    } else {
-      display = try self.display(try args.display())
-      anchor = try rect.map { try quartz($0, args) }
-    }
+    let (anchor, display) = try await notePlace(args)
     let sticky = try args.bool("sticky") ?? true
     let size = try args.textSize()
     let look = AskedLook(
@@ -841,6 +858,113 @@ nonisolated final class SosiaToolHost: ToolHost {
     return try await placeNote(
       text, anchor: anchor, display: display, sticky: sticky, size: size.word ?? .medium,
       line: try args.bool("line") ?? true, tag: try newTag(args), look: look)
+  }
+
+  /// What a note is about, Quartz points, if anything, and the display it goes on.
+  private func notePlace(_ args: ToolArgs) async throws -> (anchor: CGRect?, display: DisplayInfo) {
+    let id = try args.id()
+    let rect = try args.rect("rect")
+    if id != nil, rect != nil { throw Failure("bad_args: give id or rect, not both") }
+    guard let id else { return (try rect.map { try quartz($0, args) }, try display(try args.display())) }
+    let frame = try await liveFrame(id)
+    let centre = CGPoint(x: frame.midX, y: frame.midY)
+    return (frame, try Displays.current().first { $0.frame.contains(centre) } ?? display(0))
+  }
+
+  // MARK: - A note in the reply (plan 54)
+
+  /// The model is writing a note in its reply: finds its place, shows its words as they come, and finishes it. The
+  /// calls come one after another, except `cut`, which may come while a place is being found. Returns whether the
+  /// note is on its way or on screen.
+  ///
+  /// Only Stop keeps one away. The owner taking the mouse pauses what Sosia does, not what it says, and a note is an
+  /// answer: dropped, the owner would get none.
+  func replyNote(_ piece: NoteInReply) async -> Bool {
+    switch piece {
+    case .open(let attributes):
+      return await openReplyNote(attributes)
+    case .words(let words):
+      guard parts.stop.halted != .stopped else { return false }
+      let note = state.withLock { state -> ReplyNote? in
+        let text = (state.replyNote?.text ?? "") + words
+        state.replyNote?.text = String(text.prefix(NoteRequest.limit))
+        return state.replyNote
+      }
+      guard let note else { return false }
+      if !note.text.isEmpty { parts.turnSeen() }
+      await parts.screen.writeNote(note.tag.id, note.text)
+      return true
+    case .close:
+      guard let note = takeReplyNote() else { return false }
+      guard parts.stop.halted != .stopped, await parts.screen.endNote(note.tag.id, note.text) else {
+        await parts.screen.cutNote(note.tag.id)
+        return false
+      }
+      let said = Self.made(note.tag, "the note in your reply") + note.trouble.map { "; " + $0 }.joined()
+      state.withLock { $0.replyNoteResults.append(said) }
+      return true
+    case .cut:
+      state.withLock { $0.replyNoteCount += 1 }
+      if let note = takeReplyNote() { await parts.screen.cutNote(note.tag.id) }
+      return false
+    }
+  }
+
+  private func takeReplyNote() -> ReplyNote? {
+    state.withLock { state in
+      defer { state.replyNote = nil }
+      return state.replyNote
+    }
+  }
+
+  private func openReplyNote(_ attributes: [String: String]) async -> Bool {
+    guard parts.stop.halted != .stopped else { return false }
+    let mine = state.withLock { state in
+      state.replyNoteCount += 1
+      return state.replyNoteCount
+    }
+    // What the tag says is read as the tool's arguments are. A mistake in it never costs the note: it goes in empty
+    // space, and the model hears what was wrong.
+    var trouble = ToolArgs.trouble(inReplyNote: attributes)
+    var args = ToolArgs(replyNote: attributes)
+    var place: (anchor: CGRect?, display: DisplayInfo)?
+    do {
+      place = try await notePlace(args)
+    } catch {
+      trouble.append("it went in empty space: " + Self.words(error))
+      args = ToolArgs(replyNote: attributes.filter { $0.key == "name" || $0.key == "size" || $0.key == "sticky" })
+      place = try? await notePlace(args)
+    }
+    guard let place else { return false }
+    let tag = (try? newTag(args)) ?? nextTag(nil)
+    let busy = await busyMap(place.display)
+    let request = NoteRequest(
+      "", anchor: place.anchor, display: place.display.frame, busy: busy,
+      sticky: (try? args.bool("sticky")).flatMap { $0 } ?? true, tag: tag,
+      size: (try? args.textSize())?.word ?? .medium, line: true)
+    // Its reply may have been cut, or Sosia stopped, while its place was found.
+    let live = state.withLock { state in
+      guard state.replyNoteCount == mine else { return false }
+      state.replyNote = ReplyNote(tag: tag, trouble: trouble)
+      return true
+    }
+    guard live, parts.stop.halted != .stopped else { return false }
+    let started = await parts.screen.startNote(request)
+    if !started { state.withLock { $0.replyNote = nil } }
+    return started
+  }
+
+  /// The model hears of a note it wrote in its reply, and its id, with the next result. After the turn, the turn's
+  /// own line lists it.
+  private func withReplyNotes(_ result: ToolResult) -> ToolResult {
+    let words = state.withLock { state in
+      defer { state.replyNoteResults = [] }
+      return state.replyNoteResults
+    }
+    guard !words.isEmpty else { return result }
+    var result = result
+    result.content += words.map { .text($0) }
+    return result
   }
 
   /// A note's colours and font, when the owner asked for them (plan 27).
@@ -855,7 +979,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     _ text: String, anchor: CGRect?, display: DisplayInfo, sticky: Bool, size: Writing.Size, line: Bool,
     tag: MarkTag, look: AskedLook = AskedLook()
   ) async throws -> ToolResult {
-    let busy = await (parts.busyMap ?? screenBusyMap)(display)
+    let busy = await busyMap(display)
     let request = NoteRequest(
       text, anchor: anchor, display: display.frame, busy: busy, sticky: sticky, tag: tag, size: size, line: line,
       fill: look.fill, ink: look.ink, style: look.style)
@@ -876,6 +1000,27 @@ nonisolated final class SosiaToolHost: ToolHost {
     if let missing = ToolArgs.missingTraits(look.style) { also.append(missing) }
     let extra = also.map { "; " + $0 }.joined()
     return .text(Self.made(tag, "\(place)\(at), " + (sticky ? "until removed" : "for a while") + extra))
+  }
+
+  /// Where `display` is busy: from the map made as the turn began if the screen hasn't been touched since, else from
+  /// a new one.
+  private func busyMap(_ display: DisplayInfo) async -> BusyMap? {
+    let early = state.withLock { state -> Task<BusyMap?, Never>? in
+      guard let early = state.earlyMap, early.display == display.id, early.made + Self.earlyMapLife > .now else {
+        return nil
+      }
+      return early.map
+    }
+    if let map = await early?.value { return map }
+    return await (parts.busyMap ?? screenBusyMap)(display)
+  }
+
+  /// Makes the busy map while the model thinks, so a note's first word doesn't wait for it (plan 54).
+  private func readyBusyMap() {
+    guard task == nil, let display = try? display(0) else { return }
+    let make = parts.busyMap ?? screenBusyMap
+    let map = Task { await make(display) }
+    state.withLock { $0.earlyMap = (display.id, .now, map) }
   }
 
   /// The busy map from the latest screenshot of `display`, when Sosia may see the screen.
@@ -2487,8 +2632,10 @@ nonisolated final class SosiaToolHost: ToolHost {
   func newTurn() async -> String? {
     // The screen first: the notes below mark things as given (a guide), so nothing waits after them.
     let screen = await screenNote()
+    readyBusyMap()
     // What the last step typed or pressed belongs to the turn before.
     state.withLock { state in
+      state.replyNoteResults = []
       state.typedLast = false
       state.keyedLast = false
     }
