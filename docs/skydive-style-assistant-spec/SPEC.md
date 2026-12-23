@@ -222,7 +222,7 @@ Port these exactly. They were found by measurement, and small changes move the s
   are dropped, and words after the last one wait for the end of the reply (or until they pass 160 characters).
 - **Clean-up** (`Speakable.cs`, `NumberWords.cs`): turn markdown, numbers, units, dates and symbols into
   speakable British English. Phonon is also given "read" as it sounds, "reed" or "red", where the sentence
-  settles it (plan 45).
+  settles it, and a few words it says wrongly are respelt (plan 45).
 - **Voice**: Phonon `phonon-31m-en`. The standard voice is "Deep calm man", made for Sosia; "Low calm woman" and
   Spark's Maeve (en-GB) are the other choices (plan 45). Spark ran Phonon through the `ptts-openai-server` helper and
   read PCM at 24 kHz in 0.1 s pieces; Sosia runs it in process and takes each 80 ms chunk as it is made

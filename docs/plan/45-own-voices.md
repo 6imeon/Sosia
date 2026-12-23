@@ -44,6 +44,8 @@ No new dependency.
 - [x] `VoiceChoice`: four voices with their titles; Deep calm man the standard; Settings lists them.
 - [x] Settings saved with `phonon` move to the standard voice.
 - [x] `Heteronyms`: "read" as it sounds.
+- [x] `Pronunciations` (added 2026-12-23, after the owner heard "deleted", "saucepan" and "democracies" go wrong):
+  words Phonon says wrongly, respelt. Eight words so far, each checked in all three voices.
 - [x] `sosia-say --phonon-voice NAME`, to try a voice file by name.
 - [x] Tests: the voices install and speak, a missing one fails, saved settings, "read" in about 60 sentences.
 - [x] README and SPEC §6.2.

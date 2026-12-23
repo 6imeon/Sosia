@@ -44,8 +44,9 @@ public final class PhononVoice: TextToSpeech {
     let task = Task { [loader] in
       do {
         let phonon = try await loader.phonon()
+        let said = Pronunciations.respell(Heteronyms.respell(text))
         // Cancelling this task stops generation at the next 80 ms chunk.
-        _ = try await phonon.speak(Heteronyms.respell(text)) { samples in continuation.yield(PCM16.bytes(samples)) }
+        _ = try await phonon.speak(said) { samples in continuation.yield(PCM16.bytes(samples)) }
         try Task.checkCancellation()
         continuation.finish()
       } catch {

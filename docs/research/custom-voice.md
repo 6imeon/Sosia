@@ -103,6 +103,31 @@ converted: "Deep calm man" and "Low calm woman". A voice file is made for one mo
 conversion run again, from the file Gradium returned. Those
 files and the ElevenLabs clips are in `docs/design/voices/` on the owner's Mac only; git ignores them.
 
+## Words Phonon says wrongly
+
+From the owner: it can't say "deleted", "saucepan" and "democracies". Checked on 23 December 2026 by speaking words
+with each voice and writing down the sounds with a phonetic recogniser (`facebook/wav2vec2-lv-60-espeak-cv-ft`).
+Ordinary recognisers don't show it: they guess the likely word. The fault is Phonon's, the same in Maeve as in
+Sosia's own voices. Phonon takes no phonetic spelling, so the fix is to respell the word.
+
+| Word | Phonon says | Respelt |
+|---|---|---|
+| deleted (on its own) | dell-it-id | deleeted |
+| democracies | dem-a-cra-sees | di-mockracies |
+| saucepan | saw-sa-pan | sauce pan |
+| epitome | a-pet-um | epittomee |
+| Greenwich | green-itch | Grenidge |
+| hyperbole | hyper-bowl | hyperbolly |
+| margarine | with a hard g | marjarine |
+| plough | pluff | plao |
+
+The last five came from a sweep of 331 common words in Deep calm man, beside Apple's British voice. Left as they are:
+
+- "cacophony" and "telephony" are wrong, but no respelling tried was right in every voice.
+- "analyses" is wrong as a noun, but the verb ("it analyses") is spelt the same.
+- Some words are said the American way: schedule, leisure, zebra, missile, vitamin, tomato, lieutenant,
+  advertisement, borough, thorough.
+
 ## Sources
 
 - `xn-ptts` 0.8.4: `README.md`, `scripts/clone-voice.py`, `ptts/examples/create_voice.rs`, `ios/PhononTTS/README.md`
