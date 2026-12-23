@@ -1,6 +1,7 @@
 import AppKit
 import Safety
 import SwiftUI
+import Widgets
 import os
 
 /// The overlay other modules drive, in the Edge look (docs/research/edge-look.md §8.3). It shows what it is told and
@@ -22,6 +23,13 @@ public final class Overlay {
   public var quietSpace: (@Sendable (CGRect) async -> BusyMap?)?
   /// Whether the screen is as it was when `quietSpace` last looked: no step since.
   public var screenHolds: () -> Bool = { true }
+  /// The owner clicked a button on a widget (plan 57).
+  public var onWidgetAction: ((Int, WidgetCard.Button.Action) -> Void)?
+  /// A widget went: closed, replaced, or its time was up.
+  public var onWidgetClosed: ((Int) -> Void)?
+  /// The last one went.
+  public var onWidgetsGone: (() -> Void)?
+  public var hasWidgets: Bool { !widgets.isEmpty }
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 
@@ -70,6 +78,9 @@ public final class Overlay {
   var replyRoom: ReplyRoom?
   /// Counts the looks for it, so an older look that ends later is dropped.
   var replyRoomLooks = 0
+  /// The widgets on screen or on their way, oldest first (plan 57; `WidgetPanel.swift`).
+  var widgets: [WidgetPanel] = []
+  var widgetSerial = 0
   /// The last pointer move was Sosia's own, so a note stays closed to the click that may follow it.
   private var pointerIsOurs = false
   /// The note the model is writing in its reply, until it is finished (plan 54).
@@ -200,7 +211,8 @@ public final class Overlay {
     model.dozing = false
     generation += 1
     let current = generation
-    stopWatchingPointer()
+    // Widgets outlive the session, and still need to know when the pointer is on them.
+    if widgets.isEmpty { stopWatchingPointer() } else { island?.ignoresMouseEvents = true }
     hideConfirm()
     clearMarks()
     endReply(flyingHome: false)
@@ -387,7 +399,7 @@ public final class Overlay {
   }
 
   /// Whether the event being handled is the owner's own fresh click on an overlay panel.
-  private static func ownersClick() -> Bool {
+  static func ownersClick() -> Bool {
     guard let event = NSApp.currentEvent, event.window is OverlayPanel else { return false }
     return ConfirmPanel.isClick(event.type, age: ProcessInfo.processInfo.systemUptime - event.timestamp)
       && RealInput.isReal(event)
@@ -741,7 +753,8 @@ public final class Overlay {
   /// the reply's own note, which also keeps off what the notes and highlights are about.
   func placeNote(
     size: CGSize, anchor: CGRect?, line: Bool = false, display: CGRect?, busy: BusyMap?,
-    stay: (serial: Int?, rect: CGRect)? = nil, leaving serial: Int? = nil, forReply: Bool = false
+    stay: (serial: Int?, rect: CGRect)? = nil, leaving serial: Int? = nil, forReply: Bool = false,
+    leavingWidget: Int? = nil
   ) -> NotePlacer.Spot {
     let h = primaryHeight
     let (screenFrame, visible) = noteRoom(anchor: anchor, display: display)
@@ -760,6 +773,7 @@ public final class Overlay {
     } else if let reply = replyNote?.frame(primaryHeight: h) {
       keepOut.append(MarkGeometry.cocoa(reply, primaryHeight: h))
     }
+    keepOut += widgets.filter { $0.id != leavingWidget }.compactMap(\.box)
     var home = CGPoint(x: visible.midX, y: visible.minY)
     if let active = activeScreen {
       // The whole island and its card, orb included, though only the pill and the card take clicks.
@@ -1216,6 +1230,7 @@ public final class Overlay {
     lightPill()
     syncNotes()
     redrawReply()
+    redrawWidgets()
   }
 
   /// VoiceOver hears state changes and questions; not captions, which Sosia is already saying.
@@ -1395,7 +1410,7 @@ public final class Overlay {
     }
   }
 
-  private func stopWatchingPointer() {
+  func stopWatchingPointer() {
     pointerMonitors.forEach(NSEvent.removeMonitor)
     pointerMonitors = []
     island?.ignoresMouseEvents = true
@@ -1408,7 +1423,7 @@ public final class Overlay {
   func pointerMoved(_ event: NSEvent? = nil) {
     let mouse = NSEvent.mouseLocation
     if let event { pointerIsOurs = event.cgEvent.map(SyntheticMarker.isOurs) ?? false }
-    if let island, let screen = activeScreen {
+    if isAwake || model.dozing, let island, let screen = activeScreen {
       // Sosia's own pointer passes over the task icons and card, so a step's click lands in the app beneath them.
       let rects = model.hitRects(in: islandFrame(on: screen), withJobs: !pointerIsOurs)
       let over = rects.contains { $0.contains(mouse) }
@@ -1420,6 +1435,7 @@ public final class Overlay {
       panel.setOpen(
         notesOpen && panel.card.isDone && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
     }
+    openWidgets(mouse: mouse, ours: pointerIsOurs)
   }
 
   private func placeIsland(on screen: NSScreen) {
@@ -1435,6 +1451,7 @@ public final class Overlay {
   }
 
   private func screensChanged() {
+    dropLostWidgets()
     guard isAwake else {
       stages.forEach { $0.panel.orderOut(nil) }
       stages = []

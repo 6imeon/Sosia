@@ -237,6 +237,33 @@ nonisolated enum Tokens {
     static let closeIcon: CGFloat = 9
   }
 
+  /// A widget (plan 57, docs/design/widgets-all.html). Dark by day and by night, as the pill is.
+  enum Widget {
+    static let width: CGFloat = 360
+    static let radius: CGFloat = 18
+    static let padding = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
+    static let gap: CGFloat = 13
+    /// Room round the card in its panel, for its shadow.
+    static let margin: CGFloat = 40
+    static let fill = RGBA(0x13151C)
+    static let ink = RGBA(0xF2F4F8)
+    static let soft = RGBA(0xB1B8C6)
+    static let faint = RGBA(0x8D95A6)
+    static let hairline = RGBA(0xFFFFFF, alpha: 0.12)
+    static let blue = RGBA(0x8FB8FF)
+    static let onBlue = RGBA(0x10131A)
+    static let button = RGBA(0xFFFFFF, alpha: 0.13)
+    /// How long one stays: long enough to read and to come back to.
+    static let life: Duration = .seconds(90)
+    /// With the pointer on it at the end of its life, it stays this much longer.
+    static let lifeMore: Duration = .seconds(10)
+    /// The most at once: a new one replaces the oldest.
+    static let cap = 3
+    /// A part that arrives while the model writes fades in over this, in seconds.
+    static let partFade = 0.18
+    static let closeSize: CGFloat = 22
+  }
+
   /// Task icons beside the island and their cards (plan 29, docs/design/task-icons.html design 1).
   enum Job {
     /// The icon beside the island, and beside the small pill when speech is off.

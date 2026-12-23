@@ -12,12 +12,12 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ReplyNoteTests {
   nonisolated final class Pieces: Sendable {
-    let list = Mutex<[NoteInReply]>([])
-    var all: [NoteInReply] { list.withLock { $0 } }
+    let list = Mutex<[TagPiece]>([])
+    var all: [TagPiece] { list.withLock { $0 } }
     var words: String {
       all.compactMap { if case .words(let words) = $0 { words } else { nil } }.joined()
     }
-    func take(_ piece: NoteInReply) -> Bool {
+    func take(_ piece: TagPiece) -> Bool {
       list.withLock { $0.append(piece) }
       return piece != .cut
     }
@@ -188,7 +188,7 @@ import Testing
 
   // MARK: The host
 
-  private func write(_ rig: HostRig, _ pieces: NoteInReply...) async -> [Bool] {
+  private func write(_ rig: HostRig, _ pieces: TagPiece...) async -> [Bool] {
     var shown: [Bool] = []
     for piece in pieces { shown.append(await rig.host.replyNote(piece)) }
     return shown

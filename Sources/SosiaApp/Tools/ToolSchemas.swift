@@ -315,7 +315,7 @@ nonisolated enum ToolSchemas {
         ])),
     ToolSpec(
       name: "clear_marks",
-      description: "Remove every pointer, highlight, drawing, writing and note from the overlay.",
+      description: "Remove every pointer, highlight, drawing, writing, note and widget from the overlay.",
       inputSchema: object([:])
     ),
     ToolSpec(

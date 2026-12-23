@@ -2,15 +2,16 @@ import Testing
 
 @testable import SosiaApp
 
-@Suite struct NoteTagReaderTests {
+@Suite struct ReplyTagReaderTests {
   /// Reads `parts` one after another and joins neighbouring pieces, so how the text was cut doesn't show.
-  private func read(_ parts: [String]) -> [NoteTagReader.Piece] {
-    var reader = NoteTagReader()
-    var all: [NoteTagReader.Piece] = []
+  private func read(_ parts: [String]) -> [ReplyTagReader.Piece] {
+    var reader = ReplyTagReader()
+    var all: [ReplyTagReader.Piece] = []
     for piece in parts.flatMap({ reader.read($0) }) + reader.end() {
       switch (all.last, piece) {
       case (.say(let a), .say(let b)): all[all.count - 1] = .say(a + b)
       case (.note(.words(let a)), .note(.words(let b))): all[all.count - 1] = .note(.words(a + b))
+      case (.card(.words(let a)), .card(.words(let b))): all[all.count - 1] = .card(.words(a + b))
       default: all.append(piece)
       }
     }
@@ -18,12 +19,31 @@ import Testing
   }
 
   static let reply = "Sure. <note at=\"e14\" name='a b'># Tips\n- 1 < 2\n- </no> way</note> Anything else?"
-  static let pieces: [NoteTagReader.Piece] = [
+  static let pieces: [ReplyTagReader.Piece] = [
     .say("Sure. "), .note(.open(["at": "e14", "name": "a b"])), .note(.words("# Tips\n- 1 < 2\n- </no> way")),
     .note(.close), .say(" Anything else?"),
   ]
 
   @Test func aNoteIsTakenOutOfTheReply() { #expect(read([Self.reply]) == Self.pieces) }
+
+  @Test func aWidgetIsTakenOutOfTheReplyHoweverItIsCut() {
+    let reply = "Here.<card># A\n| 1 < 2 | b\n</card><card weather=\"London\" day='tomorrow' /> <note>x</note>Bye"
+    let pieces: [ReplyTagReader.Piece] = [
+      .say("Here."), .card(.open([:])), .card(.words("# A\n| 1 < 2 | b\n")), .card(.close),
+      .card(.open(["weather": "London", "day": "tomorrow"])), .card(.close), .say(" "), .note(.open([:])),
+      .note(.words("x")), .note(.close), .say("Bye"),
+    ]
+    for at in 0...reply.count { #expect(read([String(reply.prefix(at)), String(reply.dropFirst(at))]) == pieces) }
+  }
+
+  /// The model forgets the "/", closes a tag that needs no closing, or stops one character short.
+  @Test func aLiveWidgetIsForgiving() {
+    let pieces: [ReplyTagReader.Piece] = [.card(.open(["money": "250 GBP EUR"])), .card(.close)]
+    #expect(read(["<card money=\"250 GBP EUR\">"]) == pieces)
+    #expect(read(["<card money=\"250 GBP EUR\"></card>"]) == pieces)
+    #expect(read(["<card money=\"250 GBP EUR\"/"]) == pieces)
+    #expect(read(["a <cardigan> </card b"]) == [.say("a <cardigan> </card b")])
+  }
 
   @Test func howTheReplyIsCutMakesNoDifference() {
     for at in 0...Self.reply.count {
@@ -33,7 +53,7 @@ import Testing
   }
 
   @Test func wordsComeAsSoonAsTheyCannotBeATag() {
-    var reader = NoteTagReader()
+    var reader = ReplyTagReader()
     #expect(reader.read("One <") == [.say("One ")])
     #expect(reader.read("no") == [])
     #expect(reader.read("w") == [.say("<now")])
@@ -65,7 +85,7 @@ import Testing
 
   @Test func attributesAreReadLoosely() {
     #expect(
-      NoteTagReader.attributes(" at = e3 Size='small' sticky=\"false\" bare / x=") == [
+      ReplyTagReader.attributes(" at = e3 Size='small' sticky=\"false\" bare / x=") == [
         "at": "e3", "size": "small", "sticky": "false", "x": "",
       ])
   }

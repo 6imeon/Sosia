@@ -54,6 +54,28 @@ private func previewModel(
         == "Stays awake until you stop it, and starts fresh at each wake.")
   }
 
+  /// Plan 57: a kind that sends anything turns on only from its warning.
+  @Test func aWidgetThatSendsSaysWhatFirst() {
+    let model = previewModel()
+    model.place = .widgets
+    #expect(PreviewWords(model) == PreviewWords("Weather: off", "Nothing is sent until you turn it on."))
+    model.switchWidget(.weather, on: true)
+    #expect(!model.widgets.isOn(.weather) && model.askingWidget == .weather)
+    model.allowWidget(.weather)
+    #expect(model.widgets.isOn(.weather) && model.askingWidget == nil)
+    #expect(PreviewWords(model).detail == "Sent: the place you ask about, such as London.")
+    model.switchWidget(.weather, on: false)
+    #expect(model.widgets.off == [.weather])
+    model.switchWidget(.money, on: true)
+    model.keepWidgetOff(.money)
+    #expect(model.widgets.off == [.weather, .money] && model.askingWidget == nil)
+    model.switchWidget(.time, on: false)
+    #expect(PreviewWords(model) == PreviewWords("World time: off", "Sosia answers in words instead."))
+    model.switchWidget(.money, on: true)
+    model.place = .look
+    #expect(model.askingWidget == nil)
+  }
+
   @Test func theGuidesAreCounted() {
     #expect(PreviewWords.guides(0).title == "No guides yet.")
     #expect(PreviewWords.guides(1).title == "Sosia has learnt one app.")

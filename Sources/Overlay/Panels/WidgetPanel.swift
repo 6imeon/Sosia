@@ -1,0 +1,248 @@
+import AppKit
+import SwiftUI
+import Widgets
+
+/// A widget's own small panel (plan 57), kept out of screen capture like every overlay panel. It takes clicks only while
+/// the pointer is over it and Sosia lets it.
+final class WidgetPanel {
+  let id: Int
+  let model = WidgetModel()
+  let panel: OverlayPanel
+  private let host: FirstMouseHostingView<AnyView>
+  /// The card's top-left corner, AppKit points; nil until it is on screen.
+  private(set) var corner: CGPoint?
+  private(set) var size = CGSize.zero
+  /// When it came, so a click already on its way to the app beneath isn't taken for an answer.
+  private(set) var shownAt = ContinuousClock.now
+  /// Takes it away once its time is up.
+  var ending: Task<Void, Never>?
+  /// Where the screen is quiet, once looked at.
+  var map: BusyMap?
+  var isLooked = false
+  /// It came while the screen was still being looked at: shown once that is done.
+  var isWaiting = false
+
+  init(id: Int) {
+    self.id = id
+    let frame = CGRect(origin: .zero, size: CGSize(width: Tokens.Widget.width + 2 * Tokens.Widget.margin, height: 400))
+    panel = OverlayPanel(frame: frame, interactive: false)
+    panel.level = Overlay.transcriptLevel
+    host = FirstMouseHostingView(rootView: AnyView(EmptyView()))
+    // The card says its size; the panel is given it here, so the view doesn't resize its window.
+    host.sizingOptions = [.intrinsicContentSize]
+    let frameView = NSView(frame: CGRect(origin: .zero, size: frame.size))
+    host.frame = frameView.bounds
+    host.autoresizingMask = [.width, .height]
+    frameView.addSubview(host)
+    panel.contentView = frameView
+  }
+
+  /// `act` and `close` come from the owner's clicks.
+  func connect(act: @escaping (WidgetCard.Button.Action) -> Void, close: @escaping () -> Void) {
+    let margin = Tokens.Widget.margin
+    host.rootView = AnyView(
+      WidgetView(model: model, act: act, close: close)
+        .frame(width: Tokens.Widget.width)
+        .shadow(color: .black.opacity(0.28), radius: 17, y: 12)
+        .padding(margin))
+  }
+
+  /// The card, AppKit points.
+  var box: CGRect? {
+    corner.map { CGRect(x: $0.x, y: $0.y - size.height, width: size.width, height: size.height) }
+  }
+
+  /// The card's size with what it holds now.
+  func measured() -> CGSize {
+    host.layoutSubtreeIfNeeded()
+    let whole = host.fittingSize
+    return CGSize(
+      width: whole.width - 2 * Tokens.Widget.margin, height: (whole.height - 2 * Tokens.Widget.margin).rounded(.up))
+  }
+
+  /// Puts the card with its top-left at `corner`, on screen now.
+  func show(at corner: CGPoint, size: CGSize) {
+    let isNew = self.corner == nil
+    let margin = Tokens.Widget.margin
+    self.corner = corner
+    self.size = size
+    panel.setFrame(
+      CGRect(
+        x: corner.x - margin, y: corner.y - size.height - margin, width: size.width + 2 * margin,
+        height: size.height + 2 * margin), display: false)
+    host.layoutSubtreeIfNeeded()
+    panel.displayIfNeeded()
+    guard isNew else { return }
+    shownAt = .now
+    panel.alphaValue = 1
+    panel.orderFrontRegardless()
+  }
+
+  func setOpen(_ open: Bool) {
+    if panel.ignoresMouseEvents == open { panel.ignoresMouseEvents = !open }
+  }
+
+  func close() {
+    ending?.cancel()
+    setOpen(false)
+    let panel = panel
+    NSAnimationContext.runAnimationGroup(
+      { context in
+        context.duration = Tokens.Time.markFade
+        panel.animator().alphaValue = 0
+      },
+      completionHandler: {
+        // Safe: AppKit runs an animation group's completion on the main thread.
+        MainActor.assumeIsolated { panel.orderOut(nil) }
+      })
+  }
+}
+
+extension Overlay {
+  /// A widget is on its way: finds where the screen is quiet meanwhile, so the widget waits for nothing (plan 57).
+  /// Returns its number.
+  public func startWidget() -> Int {
+    widgetSerial += 1
+    let widget = WidgetPanel(id: widgetSerial)
+    let id = widget.id
+    widget.connect(
+      act: { [weak self] action in
+        // Only the owner's own fresh click counts, on a card they have had time to see: it can change a setting or
+        // open a page.
+        guard Self.ownersClick(), self?.isSeen(id) == true else { return }
+        self?.onWidgetAction?(id, action)
+      },
+      close: { [weak self] in
+        guard Self.ownersClick(), self?.isSeen(id) == true else { return }
+        self?.closeWidget(id)
+      })
+    widgets.append(widget)
+    Task { [weak self] in
+      let map = await self?.quietMap()
+      self?.looked(id, map)
+    }
+    return id
+  }
+
+  private func isSeen(_ id: Int) -> Bool {
+    guard let widget = widgets.first(where: { $0.id == id }) else { return false }
+    return ConfirmPanel.takes(isRepeat: false, shownFor: .now - widget.shownAt)
+  }
+
+  private func quietMap() async -> BusyMap? {
+    guard let quietSpace, let screen = widgetScreen else { return nil }
+    return await quietSpace(screen)
+  }
+
+  private var widgetScreen: CGRect? {
+    activeScreenFrame.map { ScreenSpace.ax(fromAppKit: $0, primaryHeight: primaryHeight) }
+  }
+
+  private func looked(_ id: Int, _ map: BusyMap?) {
+    guard let widget = widgets.first(where: { $0.id == id }), !widget.isLooked else { return }
+    widget.map = map
+    widget.isLooked = true
+    if widget.isWaiting { place(widget) }
+  }
+
+  /// Shows what the widget holds now, or changes it. `isOpen`: more is coming. Returns false when it has been closed, or Sosia fell asleep before it was first shown.
+  @discardableResult
+  public func showWidget(_ id: Int, _ card: WidgetCard, isOpen: Bool = false) -> Bool {
+    guard let widget = widgets.first(where: { $0.id == id }) else { return false }
+    guard isAwake || widget.corner != nil else {
+      closeWidget(id)
+      return false
+    }
+    widget.model.widget = card
+    widget.model.isOpen = isOpen
+    applyDisplay(to: widget)
+    if widget.isLooked || widget.corner != nil {
+      place(widget)
+    } else if !widget.isWaiting {
+      widget.isWaiting = true
+      Task { [weak self] in
+        try? await Task.sleep(for: Tokens.Reply.mapWait)
+        self?.looked(id, nil)
+      }
+    }
+    if !isOpen { announce([card.title, card.spoken].compactMap { $0 }.joined(separator: ". ")) }
+    return true
+  }
+
+  private func applyDisplay(to widget: WidgetPanel) {
+    widget.model.increaseContrast = model.display.increaseContrast
+    widget.model.reduceMotion = model.display.reduceMotion
+  }
+
+  private func place(_ widget: WidgetPanel) {
+    widget.isWaiting = false
+    if widget.corner == nil {
+      let shown = widgets.filter { $0.corner != nil }
+      for old in shown.prefix(max(0, shown.count - Tokens.Widget.cap + 1)) { closeWidget(old.id) }
+    }
+    let size = fitted(widget)
+    // One still being written gets room for a likely one, so it seldom has to move.
+    let room = CGSize(width: size.width, height: widget.model.isOpen ? max(size.height, 300) : size.height)
+    let stay = widget.box.map { (serial: Int?.none, rect: $0) }
+    let spot = placeNote(
+      size: widget.corner == nil ? room : size, anchor: nil, display: widgetScreen, busy: widget.map, stay: stay,
+      leavingWidget: widget.id)
+    widget.show(at: ScreenSpace.appKit(fromAX: spot.frame.origin, primaryHeight: primaryHeight), size: size)
+    CATransaction.flush()
+    pointerMoved()
+    startLife(of: widget)
+  }
+
+  /// Its size, after leaving off the last parts of one taller than the screen.
+  private func fitted(_ widget: WidgetPanel) -> CGSize {
+    let most = (NSScreen.screens.first { $0.frame == activeScreenFrame }?.visibleFrame.height ?? 800) - 80
+    var size = widget.measured()
+    while size.height > most, widget.model.widget.blocks.count > 1 {
+      widget.model.widget.blocks.removeLast()
+      size = widget.measured()
+    }
+    return size
+  }
+
+  private func startLife(of widget: WidgetPanel) {
+    widget.ending?.cancel()
+    guard !widget.model.isOpen else { return }
+    let id = widget.id
+    widget.ending = Task { [weak self] in
+      var wait = Tokens.Widget.life
+      while true {
+        guard (try? await Task.sleep(for: wait)) != nil, let self else { return }
+        guard let box = widget.box, box.contains(NSEvent.mouseLocation) else { return self.closeWidget(id) }
+        wait = Tokens.Widget.lifeMore
+      }
+    }
+  }
+
+  public func closeWidget(_ id: Int) {
+    guard let index = widgets.firstIndex(where: { $0.id == id }) else { return }
+    widgets.remove(at: index).close()
+    onWidgetClosed?(id)
+    if widgets.isEmpty { onWidgetsGone?() }
+    if !isAwake, !model.dozing, widgets.isEmpty { stopWatchingPointer() }
+  }
+
+  public func clearWidgets() {
+    for widget in widgets { closeWidget(widget.id) }
+  }
+
+  /// A widget on a screen that has gone can't be seen or closed.
+  func dropLostWidgets() {
+    let screens = NSScreen.screens.map(\.frame)
+    for widget in widgets {
+      if let box = widget.box, !screens.contains(where: { $0.intersects(box) }) { closeWidget(widget.id) }
+    }
+  }
+
+  func redrawWidgets() { widgets.forEach(applyDisplay) }
+
+  /// The widgets take clicks only from the owner's pointer, over them, while no step of Sosia's can be running.
+  func openWidgets(mouse: CGPoint, ours: Bool) {
+    let may = !ours && (model.phase == .listening || model.phase == .idle)
+    for widget in widgets { widget.setOpen(may && !widget.model.isOpen && widget.box?.contains(mouse) == true) }
+  }
+}

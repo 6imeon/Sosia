@@ -45,6 +45,7 @@ struct PreviewPanel: View {
     switch model.place {
     case .voice: voice
     case .look: screen(.still)
+    case .widgets: WidgetPreview(kind: model.shownWidget)
     case .approvals:
       let example = ApprovalExample(model.shownKind)
       ConfirmPicture(

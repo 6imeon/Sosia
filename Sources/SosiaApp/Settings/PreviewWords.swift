@@ -1,6 +1,7 @@
 import Foundation
 import Safety
 import Speaker
+import Widgets
 
 /// What the preview says about the settings (plan 46): one line, and a quieter one under it. VoiceOver reads these in
 /// place of the picture.
@@ -15,6 +16,7 @@ struct PreviewWords: Equatable {
     case .voice: self = Self.voice(model)
     case .look:
       self.init("This is how Sosia looks on your screen.", "The light round the edge shows it is awake.")
+    case .widgets: self = Self.widget(model.shownWidget, isOn: model.widgets.isOn(model.shownWidget))
     case .approvals: self = Self.approval(model.shownKind, model.approvals[model.shownKind])
     case .working: self = Self.working(model.pace, quiet: model.quietSleep, remember: model.remember)
     case .model: self = Self.brain(model)
@@ -39,6 +41,15 @@ struct PreviewWords: Equatable {
       said,
       model.replies == .spoken
         ? "\(model.voice.title). Press play to hear it." : "Shown on the island, not spoken.")
+  }
+
+  static func widget(_ kind: WidgetKind, isOn: Bool) -> PreviewWords {
+    let title = "\(kind.title): \(isOn ? "on" : "off")"
+    guard let sent = kind.disclosure?.sent else {
+      return PreviewWords(title, isOn ? "Nothing extra leaves this Mac." : "Sosia answers in words instead.")
+    }
+    guard isOn else { return PreviewWords(title, "Nothing is sent until you turn it on.") }
+    return PreviewWords(title, "Sent: \(sent.prefix(1).lowercased() + sent.dropFirst()).")
   }
 
   static func approval(_ kind: ApprovalKind, _ level: ApprovalLevel) -> PreviewWords {

@@ -1,0 +1,113 @@
+import AppKit
+import Safety
+import Testing
+import Widgets
+
+@testable import Overlay
+
+/// A widget on the real screen (plan 57): its place, its life, and what takes it away. Panels show for a moment.
+@MainActor
+@Suite(.serialized, .enabled(if: !NSScreen.screens.isEmpty)) struct WidgetPanelTests {
+  private let card = WidgetCard("One", blocks: [.items(["a", "b"])])
+
+  @Test func theyStandApartAndTheOldestGoes() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer { overlay.clearWidgets() }
+    var gone: [Int] = []
+    overlay.onWidgetClosed = { gone.append($0) }
+    var ids: [Int] = []
+    for _ in 0...Tokens.Widget.cap {
+      let id = overlay.startWidget()
+      overlay.widgets.last?.isLooked = true
+      #expect(overlay.showWidget(id, card))
+      ids.append(id)
+    }
+    #expect(gone == [ids[0]] && overlay.widgets.count == Tokens.Widget.cap)
+    let boxes = overlay.widgets.compactMap(\.box)
+    #expect(boxes.count == Tokens.Widget.cap)
+    for (index, box) in boxes.enumerated() {
+      #expect(box.width == Tokens.Widget.width && box.height > 40)
+      for other in boxes.dropFirst(index + 1) { #expect(!box.intersects(other)) }
+    }
+    overlay.sleep()
+    #expect(overlay.widgets.count == Tokens.Widget.cap)
+    // A first showing asleep is too late.
+    let late = overlay.startWidget()
+    #expect(!overlay.showWidget(late, card))
+    overlay.clearWidgets()
+    #expect(overlay.widgets.isEmpty)
+  }
+
+  @Test func oneThatGrowsKeepsItsTopWhileThereIsRoom() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer {
+      overlay.clearWidgets()
+      overlay.sleep()
+    }
+    let id = overlay.startWidget()
+    let widget = try #require(overlay.widgets.last)
+    widget.isLooked = true
+    overlay.showWidget(id, WidgetCard("One"), isOpen: true)
+    let first = try #require(widget.box)
+    overlay.showWidget(id, card)
+    let then = try #require(widget.box)
+    #expect(then.maxY == first.maxY && then.minX == first.minX && then.height > first.height)
+    #expect(widget.panel.sharingType == .none && widget.panel.ignoresMouseEvents)
+  }
+
+  @Test func oneWaitsForTheScreenNoLongerThanItMust() async throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer {
+      overlay.clearWidgets()
+      overlay.sleep()
+    }
+    overlay.quietSpace = { _ in
+      try? await Task.sleep(for: .seconds(20))
+      return nil
+    }
+    let id = overlay.startWidget()
+    #expect(overlay.showWidget(id, card) && overlay.widgets[0].corner == nil)
+    try await Task.sleep(for: Tokens.Reply.mapWait + .milliseconds(200))
+    #expect(overlay.widgets.first?.corner != nil)
+  }
+}
+
+/// Sosia's own part of showing a widget: from having its facts to the screen having it. Debug figures:
+///   SOSIA_BENCH=1 swift test --filter WidgetSpeed
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_BENCH"] == "1"), .serialized)
+@MainActor
+struct WidgetSpeedTests {
+  @Test func toTheScreen() async throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer { overlay.sleep() }
+    let screen = try #require(overlay.activeScreenFrame)
+    let map = try NoteSpeedTests.busyMap(of: ScreenSpace.ax(fromAppKit: screen, primaryHeight: overlay.primaryHeight))
+    overlay.quietSpace = { _ in map }
+    var spent: [String: [Double]] = [:]
+    for card in WidgetDrawingTests.examples {
+      for _ in 0..<12 {
+        let id = overlay.startWidget()
+        // The facts take a moment, and the screen is looked at meanwhile.
+        try await Task.sleep(for: .milliseconds(40))
+        let start = ContinuousClock.now
+        #expect(overlay.showWidget(id, card))
+        spent["\(card.title): shown", default: []].append((ContinuousClock.now - start) / .milliseconds(1))
+        let again = ContinuousClock.now
+        overlay.showWidget(id, card)
+        spent["\(card.title): changed", default: []].append((ContinuousClock.now - again) / .milliseconds(1))
+        overlay.closeWidget(id)
+      }
+    }
+    for (name, times) in spent.sorted(by: { $0.key < $1.key }) {
+      let times = times.sorted()
+      print(
+        String(
+          format: "BENCH widget %@ median %.1f ms, p90 %.1f ms", name, times[times.count / 2],
+          times[times.count * 9 / 10]))
+    }
+  }
+}

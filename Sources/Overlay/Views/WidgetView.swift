@@ -1,0 +1,387 @@
+import SwiftUI
+import Widgets
+
+/// A widget on screen: its content, and what the owner has done to it since.
+@Observable
+final class WidgetModel {
+  var widget: WidgetCard
+  /// More of it is coming: parts fade in as they land.
+  var isOpen = false
+  var increaseContrast = false
+  var reduceMotion = false
+  /// The amount the slider is on, once moved.
+  var amount: Double?
+
+  init(_ widget: WidgetCard = WidgetCard("")) { self.widget = widget }
+}
+
+/// A widget with example facts, for the Settings preview. Its buttons do nothing.
+public struct WidgetPicture: View {
+  private let model: WidgetModel
+
+  public init(_ widget: WidgetCard) { model = WidgetModel(widget) }
+
+  public var body: some View {
+    WidgetView(model: model).frame(width: Tokens.Widget.width).allowsHitTesting(false)
+  }
+
+  public static var width: CGFloat { Tokens.Widget.width }
+}
+
+/// Draws a widget (plan 57, docs/design/widgets-all.html).
+struct WidgetView: View {
+  let model: WidgetModel
+  var act: (WidgetCard.Button.Action) -> Void = { _ in }
+  var close: (() -> Void)?
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
+    let widget = model.widget
+    let shape = RoundedRectangle(cornerRadius: Look.radius, style: .continuous)
+    VStack(alignment: .leading, spacing: Look.gap) {
+      if !widget.title.isEmpty {
+        Text(widget.title)
+          .font(.system(size: 15, weight: .semibold))
+          .padding(.trailing, close == nil ? 0 : Look.closeSize)
+          .accessibilityAddTraits(.isHeader)
+      }
+      ForEach(Array(widget.blocks.enumerated()), id: \.offset) { _, block in
+        BlockView(block: block, model: model).transition(.opacity)
+      }
+      if !widget.buttons.isEmpty { buttons(widget.buttons) }
+      if let source = widget.source {
+        Text(source).font(.system(size: 11.5)).foregroundStyle(Look.faint.color)
+      }
+    }
+    .font(.system(size: 14))
+    .foregroundStyle(Look.ink.color)
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(
+      EdgeInsets(
+        top: Look.padding.top, leading: Look.padding.left, bottom: Look.padding.bottom, trailing: Look.padding.right)
+    )
+    .animation(model.isOpen && !model.reduceMotion ? .easeOut(duration: Look.partFade) : nil, value: widget.blocks)
+    .background(shape.fill(Look.fill.color))
+    .overlay {
+      shape.strokeBorder(
+        model.increaseContrast ? Look.soft.color : Look.hairline.color, lineWidth: model.increaseContrast ? 1 : 0.5)
+    }
+    .overlay(alignment: .topTrailing) { closeButton }
+    .environment(\.colorScheme, .dark)
+  }
+
+  @ViewBuilder private var closeButton: some View {
+    if let close {
+      Button(action: close) {
+        Image(systemName: "xmark")
+          .font(.system(size: 9, weight: .bold))
+          .foregroundStyle(Look.soft.color)
+          .frame(width: Look.closeSize, height: Look.closeSize)
+          .background(Circle().fill(Look.button.color))
+          .contentShape(Circle())
+      }
+      .buttonStyle(.plain)
+      .padding(12)
+      .accessibilityLabel("Close")
+    }
+  }
+
+  private func buttons(_ buttons: [WidgetCard.Button]) -> some View {
+    HStack(spacing: 8) {
+      ForEach(buttons) { button in
+        Button {
+          act(button.action)
+        } label: {
+          Text(button.title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(button.isMain ? Look.onBlue.color : Look.ink.color)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(button.isMain ? Look.blue.color : Look.button.color))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+  }
+}
+
+/// One part of a widget.
+private struct BlockView: View {
+  let block: WidgetCard.Block
+  let model: WidgetModel
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
+    switch block {
+    case .figure(let value, let words, let symbol):
+      HStack(spacing: 14) {
+        Text(value)
+          .font(.system(size: 38, weight: .semibold)).tracking(-1.1).monospacedDigit()
+          .lineLimit(1).minimumScaleFactor(0.5).layoutPriority(1)
+        Text(words).foregroundStyle(Look.soft.color).frame(maxWidth: .infinity, alignment: .leading)
+        if let symbol { symbol.picture(size: 31) }
+      }
+      .accessibilityElement(children: .combine)
+    case .facts(let facts):
+      HStack(alignment: .top, spacing: 14) {
+        ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+          VStack(alignment: .leading, spacing: 1) {
+            small(fact.name)
+            Text(fact.value).fontWeight(.semibold).monospacedDigit()
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
+        }
+      }
+    case .line(let points, let unit): CurveView(points: points, unit: unit)
+    case .bars(let points): bars(points)
+    case .chances(let points): ChancesView(points: points)
+    case .days(let days): self.days(days)
+    case .table(let header, let rows): table(header, rows)
+    case .items(let items):
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+          HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Circle().fill(Look.blue.color).frame(width: 5, height: 5).offset(y: -3).accessibilityHidden(true)
+            Text(item)
+          }
+        }
+      }
+    case .times(let times): self.times(times)
+    case .cities(let cities): CitiesView(cities: cities)
+    case .exchange(let exchange): ExchangeView(exchange: exchange, model: model)
+    case .words(let words): Text(words).foregroundStyle(Look.soft.color)
+    }
+  }
+
+  private func small(_ words: String) -> some View {
+    Text(words).font(.system(size: 12)).foregroundStyle(Look.faint.color)
+  }
+
+  private func bars(_ points: [WidgetCard.Point]) -> some View {
+    let most = max(points.map(\.value).max() ?? 1, .leastNonzeroMagnitude)
+    return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 9) {
+      ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+        GridRow {
+          Text(point.label).lineLimit(1).frame(maxWidth: 124, alignment: .leading)
+          GeometryReader { room in
+            Capsule().fill(Look.blue.color).frame(width: max(4, room.size.width * point.value / most), height: 8)
+              .frame(maxHeight: .infinity)
+          }
+          .frame(height: 15)
+          Text(point.words ?? figure(point.value)).monospacedDigit().gridColumnAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+    .font(.system(size: 12.5))
+  }
+
+  private func days(_ days: [WidgetCard.Day]) -> some View {
+    VStack(spacing: 12) {
+      hairline
+      HStack(spacing: 6) {
+        ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+          VStack(spacing: 5) {
+            small(day.name)
+            day.symbol.picture(size: 17).frame(height: 22)
+            HStack(spacing: 4) {
+              Text("\(day.high)°").fontWeight(.semibold)
+              small("\(day.low)°")
+            }
+            .monospacedDigit()
+          }
+          .frame(maxWidth: .infinity)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("\(day.name), \(day.symbol.rawValue), high \(day.high), low \(day.low)")
+        }
+      }
+    }
+  }
+
+  private var hairline: some View { Rectangle().fill(Look.hairline.color).frame(height: 1) }
+
+  private func table(_ header: [String], _ rows: [[String]]) -> some View {
+    Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
+      if header.contains(where: { !$0.isEmpty }) {
+        GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, name in small(name) } }
+      }
+      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+        hairline.gridCellUnsizedAxes(.horizontal)
+        GridRow {
+          ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+            Text(cell).fontWeight(column == 0 ? .medium : .regular).monospacedDigit()
+              .fixedSize(horizontal: false, vertical: true)
+              // The last column takes what is left, so the lines between rows run the card's width.
+              .frame(maxWidth: column == row.count - 1 ? .infinity : nil, alignment: .leading)
+          }
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+    .font(.system(size: 13))
+  }
+
+  private func times(_ times: [WidgetCard.Fact]) -> some View {
+    Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 7) {
+      ForEach(Array(times.enumerated()), id: \.offset) { _, time in
+        GridRow {
+          Text(time.name).foregroundStyle(Look.soft.color).monospacedDigit().gridColumnAlignment(.trailing)
+            .fixedSize()
+          Text(time.value).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+}
+
+/// A number as short as it can be: "828", "6.1".
+private func figure(_ value: Double) -> String {
+  value.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_GB")))
+}
+
+/// A curve with each point's value above it.
+private struct CurveView: View {
+  let points: [WidgetCard.Point]
+  let unit: String
+
+  private static let height: CGFloat = 76
+  private static let (top, bottom): (CGFloat, CGFloat) = (24, 56)
+
+  var body: some View {
+    GeometryReader { room in
+      let spots = Self.spots(points.map(\.value), width: room.size.width)
+      Self.curve(spots).stroke(
+        Tokens.Widget.blue.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+      // Labels too close to read are left out, but never the first and last.
+      let every = max(1, Int((CGFloat(points.count) * 40 / room.size.width).rounded(.up)))
+      ForEach(Array(zip(points, spots).enumerated()), id: \.offset) { index, pair in
+        if index % every == 0 || index == points.count - 1 {
+          Text(pair.0.words ?? figure(pair.0.value) + unit)
+            .font(.system(size: 12, weight: .semibold)).fixedSize().position(x: pair.1.x, y: pair.1.y - 13)
+          Text(pair.0.label)
+            .font(.system(size: 11)).foregroundStyle(Tokens.Widget.faint.color).fixedSize()
+            .position(x: pair.1.x, y: Self.height - 7)
+        }
+      }
+      .monospacedDigit()
+    }
+    .frame(height: Self.height)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(points.map { "\($0.label) \($0.words ?? figure($0.value) + unit)" }.joined(separator: ", "))
+  }
+
+  static func spots(_ values: [Double], width: CGFloat) -> [CGPoint] {
+    let (low, high) = (values.min() ?? 0, values.max() ?? 0)
+    let inset: CGFloat = 16
+    return values.enumerated().map { index, value in
+      let along = values.count > 1 ? CGFloat(index) / CGFloat(values.count - 1) : 0.5
+      let up = high > low ? (value - low) / (high - low) : 0.5
+      return CGPoint(x: inset + along * (width - 2 * inset), y: bottom - up * (bottom - top))
+    }
+  }
+
+  private static func curve(_ spots: [CGPoint]) -> Path {
+    Path { path in
+      guard let first = spots.first else { return }
+      path.move(to: first)
+      for (from, to) in zip(spots, spots.dropFirst()) {
+        let middle = (from.x + to.x) / 2
+        path.addCurve(
+          to: to, control1: CGPoint(x: middle, y: from.y), control2: CGPoint(x: middle, y: to.y))
+      }
+    }
+  }
+}
+
+/// Chances of rain as upright bars; the likely ones are bright.
+private struct ChancesView: View {
+  let points: [WidgetCard.Point]
+
+  var body: some View {
+    HStack(alignment: .bottom, spacing: 12) {
+      ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+        VStack(spacing: 4) {
+          Text("\(Int(point.value))%").font(.system(size: 11.5, weight: .semibold)).fixedSize()
+          RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(Tokens.Widget.blue.color.opacity(point.value >= 50 ? 1 : 0.38))
+            .frame(height: max(3, point.value * 0.5))
+          Text(point.label).font(.system(size: 11)).foregroundStyle(Tokens.Widget.faint.color).fixedSize()
+        }
+        .frame(maxWidth: .infinity)
+      }
+    }
+    .monospacedDigit()
+    .frame(height: 88, alignment: .bottom)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(points.map { "\($0.label) \(Int($0.value)) per cent" }.joined(separator: ", "))
+  }
+}
+
+/// The time in each city, kept right while it shows.
+private struct CitiesView: View {
+  let cities: [WidgetCard.City]
+
+  var body: some View {
+    TimelineView(.everyMinute) { context in
+      VStack(spacing: 8) {
+        ForEach(Array(cities.enumerated()), id: \.offset) { index, city in
+          if index > 0 { Rectangle().fill(Tokens.Widget.hairline.color).frame(height: 1) }
+          row(city, at: context.date)
+        }
+      }
+    }
+  }
+
+  private func row(_ city: WidgetCard.City, at now: Date) -> some View {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = city.zone
+    let isDay = (7..<19).contains(calendar.component(.hour, from: now))
+    return HStack(spacing: 11) {
+      (isDay ? WidgetCard.Symbol.sun : .moon).picture(size: 16).frame(width: 24)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(city.name)
+        Text(WorldTime.weekday(now, in: city.zone))
+          .font(.system(size: 12)).foregroundStyle(Tokens.Widget.faint.color)
+      }
+      Spacer(minLength: 8)
+      Text(WorldTime.clock(now, in: city.zone))
+        .font(.system(size: 21, weight: .semibold)).monospacedDigit()
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// An amount in another currency, with a slider that works it out here.
+private struct ExchangeView: View {
+  let exchange: WidgetCard.Exchange
+  let model: WidgetModel
+
+  var body: some View {
+    let amount = model.amount ?? exchange.amount
+    let (gives, gets) = (
+      WidgetCard.Exchange.words(amount, exchange.from), WidgetCard.Exchange.words(amount * exchange.rate, exchange.to)
+    )
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Text(gets).font(.system(size: 38, weight: .semibold)).tracking(-1.1).lineLimit(1).minimumScaleFactor(0.5)
+        Text("for \(gives)").foregroundStyle(Tokens.Widget.soft.color).lineLimit(1)
+      }
+      .monospacedDigit()
+      .accessibilityElement(children: .combine)
+      Slider(
+        value: Binding(get: { amount }, set: { model.amount = ($0 / exchange.step).rounded() * exchange.step }),
+        in: exchange.step...exchange.most
+      )
+      .controlSize(.small)
+      .tint(Tokens.Widget.blue.color)
+      .accessibilityLabel("Amount")
+      .accessibilityValue("\(gives) is \(gets)")
+    }
+  }
+}

@@ -19,6 +19,8 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     case firstTool
     /// The first tool that shows or changes something started: not a look.
     case firstAction
+    /// The first widget, or its first part, showed (plan 57).
+    case firstWidget
     /// The brain finished the turn.
     case done
 
@@ -28,6 +30,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
       case .firstWord: "first word"
       case .firstAudio: "first audio"
       case .firstAction: "first action"
+      case .firstWidget: "first widget"
       case .turnEnd, .sent, .firstText, .firstTool, .done: nil
       }
     }
@@ -122,6 +125,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     var firstAudioMs: Int?
     var firstToolMs: Int?
     var firstActionMs: Int?
+    var firstWidgetMs: Int?
     var doneMs: Int?
     var tools: Int
     /// How long Sosia's tools ran, owner's waits left out (plan 33).
@@ -137,7 +141,8 @@ nonisolated struct TurnTiming: Sendable, Equatable {
       at: Int(date.timeIntervalSince1970), session: session, turnEndMs: ms(.turnEnd), sentMs: ms(.sent),
       firstTextMs: ms(.firstText), firstWordMs: ms(.firstWord),
       firstAudioMs: ms(.firstAudio), firstToolMs: ms(.firstTool), firstActionMs: ms(.firstAction),
-      doneMs: ms(.done), tools: tools, toolMs: toolTime.wholeMilliseconds, end: (end ?? .completed).rawValue,
+      firstWidgetMs: ms(.firstWidget), doneMs: ms(.done), tools: tools, toolMs: toolTime.wholeMilliseconds,
+      end: (end ?? .completed).rawValue,
       wasted: wasted, pace: pace?.rawValue)
   }
 }

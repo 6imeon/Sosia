@@ -186,6 +186,7 @@ Swift packages, one per box, so each can be built and tested alone:
 | `Hands` | Accessibility actions, synthetic events, the ghost pointer's position | New |
 | `Safety` | Risk rules, confirm gate, stop, input priority, action log | New |
 | `Overlay` | The panel, the looks, the orb, drawings | Spark's orb and concepts |
+| `Widgets` | What a widget shows, the model's lines for one, and fetching the live ones (plan 57) | New |
 | `App` | Menu bar item, shortcut, permissions, settings, keys in the Keychain | New |
 
 ## 6. The voice loop
@@ -410,10 +411,11 @@ Claude Console.
 | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
 | `open(app or url, display?)` | Launch or switch. With `display`, or while Sosia keeps to one screen, the window it opened moves onto that screen (plan 28) |
 | `screens(only? or all?, because)` | Lists the screens, sets "use this screen only", or lifts it. Only the owner's words change it: moving it needs them to have spoken of screens, lifting it needs them to have asked for more than one (plan 28) |
-| `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something |
+| `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something. `clear_marks` takes the widgets away too |
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, font?, bold?, italic?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`). A colour is a name or any hex code; written words take any installed font and any size that fits on the screen (plan 27) |
 | `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
 | `<note at? name? size? display? sticky?>words</note>` in the reply | Not a tool: how the model writes any note that needs no colour, font, exact size or `rect` (plan 54). Sosia takes it out of what is said and shows it as it is written. A line starting `# ` is a title, one starting `- ` an item. Its id comes with the next tool result, or the next turn's note |
+| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
 | `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
@@ -581,11 +583,19 @@ Shared rules, whichever look:
   while a light in the orb's colours runs round its edge; the light goes when the note is done. A note in the
   model's reply shows from its first whole word. Its words are never spoken. A reply that is stopped or cut takes
   its unfinished note with it. With Reduce Motion the words only fade in, and there is no light.
+- **Widgets (plan 57)**: small dark cards Sosia draws when a picture answers better than words: weather, rain,
+  currency, world time, and tables, charts and steps the model writes. Native, with no web view. They open where there
+  is room, three at most, stay for a minute and a half (longer under the pointer) and outlive Sosia's sleep. Stop takes
+  them away. They take clicks as notes do. With spoken replies Sosia says one line of the facts. The next turn's note
+  says what each one shows, as data.
+- **Settings → Widgets (plan 57)**: a switch for each kind. One that sends anything is off until the owner turns it on
+  by a click, in Settings or on the card that offers it, after seeing what is sent, to whom, and what else they see.
+  Nothing is fetched for a kind that is off.
 - **Callouts and changes (plan 25)**: a note about a control is a callout, a little away from it with a curved line
   in the note's own colours that ends just short of it. When Sosia moves a mark it glides there; when it moves,
   resizes or rewrites one, a dashed frame with eight handles then shows round it for a moment. With Reduce Motion, marks jump.
-- **Settings (plan 46)**: a window with a live preview on the left, in the orb's colour, and seven tabs on the
-  right: Voice, Look, Approvals, Working, Model, Guides and This Mac. The preview shows the
+- **Settings (plan 46)**: a window with a live preview on the left, in the orb's colour, and eight tabs on the
+  right: Voice, Look, Widgets, Approvals, Working, Model, Guides and This Mac. The preview shows the
   choices that can be pictured. A voice can be heard before it is chosen; while it plays the listener is muted, and
   waking, Stop, Esc in the window or Sosia speaking ends it at once. The preview's keys are pictures and answer
   nothing. A voice chosen there speaks from the next reply, with no restart. The owner can also ask for one aloud
@@ -691,7 +701,9 @@ This thing can click anything you can. Treat that as the main design problem, no
   signed with a stable identity or macOS forgets the permissions on every build.
 - **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
   use: Anthropic for Claude, OpenAI for ChatGPT and its API. For a model
-  the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. Audio never leaves the Mac. Nothing is stored locally beyond the
+  the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
+  owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
+  currency codes to Frankfurter (plan 57). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing

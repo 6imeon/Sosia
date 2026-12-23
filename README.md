@@ -29,6 +29,9 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 - **Leaves notes.** Notes write themselves word by word, with a light running round them until they're done. They sit
   beside what they're about, each with an ×, and clear when they go stale. Callouts draw a line to their control.
   Ask for any colour, installed font, size, bold or italic.
+- **Shows widgets.** Ask about the weather, a price in euros or the time in Tokyo and a small card opens with the answer.
+  It also draws tables, charts and step-by-step plans. Settings → Widgets turns each kind on or off, and one that sends
+  anything says what and to whom before it turns on.
 - **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.
 - **Draws diagrams as you explain.** In Excalidraw, draw.io or on the screen, changing one box at a time.
 - **Takes a steer.** Talk while it works and it changes course instead of starting again. A checklist on the
@@ -81,6 +84,7 @@ Sosia is one Swift process:
 | `Eyes` | ScreenCaptureKit frames and accessibility snapshots |
 | `Hands` | Accessibility actions and synthetic input |
 | `Safety` | Risk rules, the confirm gate, Stop, input priority and the action log |
+| `Widgets` | What a widget shows, the model's lines for one, and fetching the live ones |
 | `Overlay` | The island at the top of the screen, the edge light, the ghost pointer and the confirm row |
 | `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake and mute shortcuts, permissions, settings, and the API key in the Keychain |
 
@@ -220,6 +224,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 |---|---|
 | Voice | Deep calm man (the default), Low calm woman, Maeve or Apple: press play to hear one. Sosia's name, and whether it answers only to it. Replies spoken or on screen, and captions |
 | Look | The colour of the orb, the edge light and the pointer |
+| Widgets | Which kinds of widget Sosia may show. One that sends anything says what, to whom and what else they see |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
 | Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default) |
 | Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hooks, which tell background tasks when Claude Code or Codex waits or is done. Codex's also checks each message sent there for ones Sosia typed; yours go nowhere |

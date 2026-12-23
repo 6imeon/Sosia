@@ -8,6 +8,7 @@ import Overlay
 import Safety
 import Speaker
 import SpeechModels
+import Widgets
 import os
 
 /// The talk loop's parts, made and warmed at launch (SPEC §9 point 7), and what wake and sleep do with them. Wake
@@ -20,6 +21,8 @@ final class Talk {
   private let voice: VoiceSetting
   private let brain: LaunchingBrain
   private let tools: ToolKit
+  /// Makes the widgets in the model's reply (plan 57).
+  private let widgets: WidgetHost
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private let inputStream: AsyncStream<ListenerInput>
   private var listening: ListeningLoop?
@@ -70,11 +73,12 @@ final class Talk {
 
   /// `store` is read again each time a brain is made. `settingsChanged` makes one again, so a change of brain
   /// applies from the next wake. `transcript` shows or hides the transcript box when the model asks.
-  /// `voiceSaved` is told when the owner changed the voice by asking, so an open settings window shows it.
+  /// `settingsSaved` is told when a setting was changed outside the settings window (the voice by asking, a widget from its
+  /// card), so an open one shows it.
   init(
     store: SettingsStore, overlay: Overlay, catalog: ModelCatalog = ModelCatalog(defaults: nil),
     transcript: @escaping @MainActor @Sendable (Bool) -> Void,
-    voiceSaved: @escaping @MainActor @Sendable () -> Void = {}
+    settingsSaved: @escaping @MainActor @Sendable () -> Void = {}
   ) {
     let settings = store.settings
     self.store = store
@@ -106,7 +110,7 @@ final class Talk {
       saved: { choice in
         Task { @MainActor in
           store.settings.voice = choice.rawValue
-          voiceSaved()
+          settingsSaved()
         }
       })
     self.voice = voice
@@ -134,18 +138,33 @@ final class Talk {
       try await Self.makeBrain(store, catalog, host: host)
     }
     let stop = tools.stop
+    let widgets = WidgetHost(
+      screen: WidgetHost.Screen(
+        start: { overlay.startWidget() }, show: { id, card, isOpen in overlay.showWidget(id, card, isOpen: isOpen) },
+        close: { overlay.closeWidget($0) }, open: { NSWorkspace.shared.open($0) }),
+      choices: { store.settings.widgets },
+      save: { choices in
+        store.settings.widgets = choices
+        settingsSaved()
+      }, isStopped: { stop.halted == .stopped })
+    self.widgets = widgets
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
       timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
       replies: replies, calling: calling, onCalled: { call in callSink.yield(call) },
       onTurn: { [host = tools.host] in
         stop.resume()
-        return await host.newTurn()
+        let notes = [await host.newTurn(), await widgets.turnLine()].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: "\n")
       },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() },
-      onNote: { [host = tools.host] piece in await host.replyNote(piece) })
+      onNote: { [host = tools.host] piece in await host.replyNote(piece) },
+      onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
+    overlay.onWidgetAction = { [widgets] id, action in widgets.clicked(id, action) }
+    overlay.onWidgetClosed = { [widgets] id in widgets.closed(id) }
+    widgets.tell = { [conversation] words in await conversation.chose(words) }
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)
     self.microphone = microphone

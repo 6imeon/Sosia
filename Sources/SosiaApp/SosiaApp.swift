@@ -1,11 +1,13 @@
 import AppKit
 import Foundation
+import Widgets
 
 /// Entry point. `--diagnose` prints the app's state as JSON and exits; `--diagnose-out <path>` writes it to a file
 /// (use that when launching with `open --args`, which has no stdout). Debug builds also take `--wake`, which wakes at
-/// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]`, which
-/// plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md), and `--debug-settings [tab]
-/// [--colour name] [--dark | --light] [--welcome]`, which opens the settings window with throwaway settings (plan 46).
+/// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]
+/// [--widgets]`, which plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md), and
+/// `--debug-settings [tab] [--colour name] [--dark | --light] [--welcome] [--widget kind]`, which opens the settings window
+/// with throwaway settings (plan 46).
 public enum SosiaApp {
   public static func main() {
     let app = NSApplication.shared
@@ -79,6 +81,7 @@ public enum SosiaApp {
     func applicationDidFinishLaunching(_ notification: Notification) {
       overlay.onStop = { NSApp.terminate(nil) }
       player.start()
+      if CommandLine.arguments.contains("--widgets") { player.showWidgets() }
     }
   }
 
@@ -153,6 +156,11 @@ public enum SosiaApp {
       }
       if let colour = SosiaApp.value(after: "--colour", in: arguments).flatMap(OrbColour.init) {
         model.orbColour = colour
+      }
+      // `--widget weather` opens what that kind sends.
+      if let kind = SosiaApp.value(after: "--widget", in: arguments).flatMap(WidgetKind.init(rawValue:)) {
+        model.place = .widgets
+        model.switchWidget(kind, on: true)
       }
       if let tab = SosiaApp.value(after: "--debug-settings", in: arguments).flatMap(SettingsPlace.init) {
         model.place = tab

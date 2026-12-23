@@ -16,6 +16,7 @@ struct SettingsPane: View {
       switch model.place {
       case .voice: VoicePane(model: model, look: look)
       case .look: LookPane(model: model, art: art, look: look)
+      case .widgets: WidgetsPane(model: model, look: look)
       case .approvals: ApprovalsPane(model: model, look: look)
       case .working: WorkingPane(model: model, look: look)
       case .model: ModelPane(model: model, look: look)

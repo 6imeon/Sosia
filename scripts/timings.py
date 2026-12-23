@@ -28,6 +28,7 @@ STAGES = [
     ("firstAudioMs", "starts speaking", 800),
     ("firstToolMs", "first tool", None),
     ("firstActionMs", "first visible action", 1500),
+    ("firstWidgetMs", "first widget", None),
     ("doneMs", "Claude done", None),
 ]
 

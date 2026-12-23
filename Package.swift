@@ -42,11 +42,14 @@ let package = Package(
         .copy("Resources/task-api.md"), .copy("Resources/research.md"), .copy("Resources/research-api.md"),
       ],
       swiftSettings: strict),
-    .target(name: "Overlay", dependencies: ["Safety"], swiftSettings: ui),
+    // What a widget holds, and where its facts come from (plan 57). It draws nothing.
+    .target(name: "Widgets", swiftSettings: strict),
+    .target(name: "Overlay", dependencies: ["Safety", "Widgets"], swiftSettings: ui),
     .target(
       name: "SosiaApp",
       dependencies: [
         "AudioIO", "SpeechModels", "Listener", "Speaker", "Brain", "AXKit", "Eyes", "Hands", "Safety", "Overlay",
+        "Widgets",
       ],
       swiftSettings: ui),
     .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
@@ -82,10 +85,13 @@ let package = Package(
     .testTarget(
       name: "HandsTests", dependencies: ["AXKit", "Eyes", "Hands", "Safety", "SosiaFixture"], swiftSettings: strict),
     .testTarget(name: "BrainTests", dependencies: ["Brain"], swiftSettings: strict),
-    .testTarget(name: "OverlayTests", dependencies: ["Overlay", "Safety"], swiftSettings: ui),
+    .testTarget(name: "WidgetsTests", dependencies: ["Widgets"], swiftSettings: strict),
+    .testTarget(name: "OverlayTests", dependencies: ["Overlay", "Safety", "Widgets"], swiftSettings: ui),
     .testTarget(
       name: "SosiaAppTests",
-      dependencies: ["SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Safety"],
+      dependencies: [
+        "SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Safety", "Widgets",
+      ],
       swiftSettings: ui),
   ],
   swiftLanguageModes: [.v6]

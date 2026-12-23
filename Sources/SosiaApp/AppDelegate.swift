@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var talk: Talk = Talk(
     store: settingsStore, overlay: overlay, catalog: modelCatalog,
     transcript: { [weak self] shown in self?.setTranscript(shown) },
-    voiceSaved: { [weak self] in self?.settingsWindow.refresh() })
+    settingsSaved: { [weak self] in self?.settingsWindow.refresh() })
   private lazy var settingsWindow: SettingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
     muteFailed: { [weak self] in self?.muteShortcutFailed ?? false },
@@ -61,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Asleep with call by name on, the name wakes Sosia (plan 35).
     talk.wakeByName = { [weak self] in self?.session.wake() }
     setTranscript(settingsStore.settings.transcript)
+    overlay.onWidgetsGone = { [weak self] in
+      guard let self, self.session.state == .asleep, !self.talk.dozing else { return }
+      self.stopKeys.disarm()
+    }
     session.onChange = { [weak self] state in self?.sessionChanged(state) }
     registerWakeShortcut()
     updateWakeTitle()
@@ -183,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Esc twice or Stop: awake, everything stops and Sosia sleeps; dozing, the tasks that ran on stop (plan 37).
   private func stop() {
     settingsWindow.stopSample()
+    overlay.clearWidgets()
     if session.state == .awake { sleep(.stop) } else { talk.stopTasks() }
   }
 
@@ -251,9 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     Log.app.info("session \(String(describing: state), privacy: .public)")
   }
 
-  /// Fully asleep: the island goes and the stop keys are off.
+  /// Fully asleep: the island goes and the stop keys are off, unless a widget is still up for them to take away.
   private func hideIsland() {
-    stopKeys.disarm()
+    if !overlay.hasWidgets { stopKeys.disarm() }
     overlay.sleep()
   }
 }

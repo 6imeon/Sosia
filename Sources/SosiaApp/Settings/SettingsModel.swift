@@ -5,6 +5,7 @@ import Observation
 import Overlay
 import Safety
 import Speaker
+import Widgets
 
 /// What the settings window edits (plans 09, 10 and 46): how Sosia reaches its model, the model, effort, API
 /// keys, fast mode, voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
@@ -49,6 +50,7 @@ final class SettingsModel {
       message = nil
       sample.stop()
       sample.forget()
+      askingWidget = nil
     }
   }
 
@@ -225,6 +227,38 @@ final class SettingsModel {
     }
   }
 
+  /// Which kinds of widget are on (plan 57). A change is used from the next one asked for.
+  private(set) var widgets: WidgetChoices {
+    didSet { if widgets != oldValue { store.settings.widgets = widgets } }
+  }
+  /// The kind the preview shows: the one last changed or clicked.
+  var shownWidget = WidgetKind.weather
+  /// The kind whose warning is open.
+  private(set) var askingWidget: WidgetKind?
+
+  /// The owner used a kind's switch. One that sends data says what first, and stays off until they agree.
+  func switchWidget(_ kind: WidgetKind, on: Bool) {
+    shownWidget = kind
+    if on, kind.disclosure != nil {
+      askingWidget = askingWidget == kind ? nil : kind
+    } else {
+      askingWidget = nil
+      widgets.set(kind, on: on)
+    }
+  }
+
+  /// "Turn on", under what the kind sends.
+  func allowWidget(_ kind: WidgetKind) {
+    askingWidget = nil
+    widgets.set(kind, on: true)
+  }
+
+  /// "Keep off": a choice too, so Sosia stops offering it.
+  func keepWidgetOff(_ kind: WidgetKind) {
+    askingWidget = nil
+    widgets.set(kind, on: false)
+  }
+
   /// The screen Sosia keeps to at each wake (plan 28), or nil for every screen. Saved now, used from the next wake.
   var screenFence: ScreenFence? {
     didSet { if screenFence != oldValue { store.settings.screenFence = screenFence } }
@@ -331,6 +365,7 @@ final class SettingsModel {
     replies = settings.replies
     orbColour = settings.orbColour
     approvals = settings.approvals
+    widgets = settings.widgets
     screenFence = settings.screenFence
     nameField = settings.name
     byName = settings.byName
@@ -434,6 +469,8 @@ final class SettingsModel {
     transcript = store.settings.transcript
     replies = store.settings.replies
     voice = store.settings.voiceChoice
+    // The card that offers a widget saves the owner's choice too.
+    widgets = store.settings.widgets
     // A name half typed stays as it is; a saved one changed by voice shows.
     if nameProblem == nil { nameField = store.settings.name }
     byName = store.settings.byName

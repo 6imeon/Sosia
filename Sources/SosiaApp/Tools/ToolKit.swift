@@ -142,7 +142,8 @@ struct ToolKit {
       writeNote: { [weak overlay] id, words in overlay?.writeNote(id, words) },
       endNote: { [weak overlay] id, words in overlay?.endNote(id, words) ?? false },
       cutNote: { [weak overlay] id in overlay?.cutNote(id) },
-      readyReply: { [weak overlay] in overlay?.readyReply() })
+      readyReply: { [weak overlay] in overlay?.readyReply() },
+      clearWidgets: { [weak overlay] in overlay?.clearWidgets() })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }

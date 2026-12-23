@@ -136,7 +136,8 @@ final class Rig {
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
     calling: CallSetting = CallSetting(), onCalled: @escaping @Sendable (NameCall) -> Void = { _ in },
     onTurn: @escaping @Sendable () async -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
-    onNote: @escaping @Sendable (NoteInReply) async -> Bool = { _ in false },
+    onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
+    onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() },
     script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)
@@ -145,7 +146,7 @@ final class Rig {
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
       timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled, onTurn: onTurn,
-      onUserSpoke: onUserSpoke, onNote: onNote)
+      onUserSpoke: onUserSpoke, onNote: onNote, onCard: onCard)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation

@@ -53,6 +53,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var cutNote: @MainActor @Sendable (Int) -> Void = { _ in }
     /// The screen has settled after a step: a good time to find room for a reply shown on it (plan 56).
     var readyReply: @MainActor @Sendable () -> Void = {}
+    /// Takes the widgets away, when the owner asks for a clear screen (plan 57).
+    var clearWidgets: @MainActor @Sendable () -> Void = {}
   }
 
   enum Need: Sendable, Hashable {
@@ -423,6 +425,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .text(show ? "ok: the transcript is showing" : "ok: the transcript is hidden")
       case "clear_marks":
         await parts.screen.clearMarks()
+        await parts.screen.clearWidgets()
         return .text("ok")
       case "plan": return try await plan(args)
       case "replies":
@@ -885,7 +888,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   ///
   /// Only Stop keeps one away. The owner taking the mouse pauses what Sosia does, not what it says, and a note is an
   /// answer: dropped, the owner would get none.
-  func replyNote(_ piece: NoteInReply) async -> Bool {
+  func replyNote(_ piece: TagPiece) async -> Bool {
     switch piece {
     case .open(let attributes):
       return await openReplyNote(attributes)

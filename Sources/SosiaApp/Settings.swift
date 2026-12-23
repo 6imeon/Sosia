@@ -3,6 +3,7 @@ import Foundation
 import Overlay
 import Safety
 import Speaker
+import Widgets
 
 /// The owner's settings. Defaults live here and only here.
 struct SosiaSettings: Codable, Equatable, Sendable {
@@ -45,6 +46,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var remember: RememberAfterSleep = .hour
   /// How long a quiet spell lasts before Sosia sleeps by itself, or never (plan 37).
   var quietSleep: QuietSleep = .thirtySeconds
+  /// Which kinds of widget Sosia may show (plan 57). Those that send anything are off until the owner turns them on.
+  var widgets = WidgetChoices()
 
   init() {}
 
@@ -88,7 +91,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, muteShortcut, voice, picks, added, welcomed, transcript, pace, replies, orbColour,
       approvals
-    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep
+    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -149,6 +152,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // As with the pace, a length this build doesn't know falls back to the default.
     remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
+    // Choices that won't read are forgotten, so nothing is sent until the owner chooses again.
+    widgets = (try? container.decodeIfPresent(WidgetChoices.self, forKey: .widgets)) ?? defaults.widgets
   }
 }
 

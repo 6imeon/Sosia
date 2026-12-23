@@ -4,9 +4,10 @@
 
 #if DEBUG
   import AppKit
+  import Widgets
 
   /// Plays the mockup's 22.5 s story on the real overlay:
-  /// `Sosia --debug-story [--at ms] [--pause] [--quiet] [--dark | --light]`. `--quiet` shows replies on screen, with
+  /// `Sosia --debug-story [--at ms] [--pause] [--quiet] [--dark | --light] [--widgets]`. `--quiet` shows replies on screen, with
   /// the pill, the reply in its note, a note beside a control and one being written (plans 24, 54 and 56). Debug builds
   /// only.
   public final class StoryPlayer {
@@ -21,6 +22,21 @@
     /// The quiet story's move of its callout, cancelled when the overlay sleeps.
     private var quietMove: Task<Void, Never>?
     private var noteWriting: Task<Void, Never>?
+
+    /// Shows example widgets over the story (plan 57), the written one a line at a time.
+    public func showWidgets() {
+      for kind in [WidgetKind.weather, .money] { overlay.showWidget(overlay.startWidget(), .example(kind)) }
+      let id = overlay.startWidget()
+      var card = WidgetCard.example(.written)
+      let blocks = card.blocks
+      Task { [overlay] in
+        for count in 0...blocks.count {
+          card.blocks = Array(blocks.prefix(count))
+          overlay.showWidget(id, card, isOpen: count < blocks.count)
+          try? await Task.sleep(for: .milliseconds(300))
+        }
+      }
+    }
 
     public init(overlay: Overlay, at: Double?, pause: Bool, quiet: Bool = false) {
       self.overlay = overlay

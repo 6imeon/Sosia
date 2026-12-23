@@ -1,0 +1,61 @@
+import Foundation
+
+/// Fetches one small answer from a service a widget uses. Tests pass their own.
+public typealias Fetch = @Sendable (URL) async throws -> Data
+
+/// Why a widget couldn't be made. The words are for the owner.
+public struct WidgetTrouble: Error, Equatable {
+  public let words: String
+  public init(_ words: String) { self.words = words }
+}
+
+public enum WebFetch {
+  /// For one request. The weather takes two the first time, so at most twice this.
+  static let limit: TimeInterval = 4
+  /// The largest answer any of the services sends is well under this.
+  static let sizeLimit = 2_000_000
+
+  /// No cookies, nothing kept on disk, nothing that says who the owner is: only that Sosia asks, and
+  /// always in English, as macOS would otherwise add the owner's languages. One session, so the next question to the same
+  /// service finds the connection open.
+  private static let session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.urlCredentialStorage = nil
+    configuration.urlCache = nil
+    configuration.timeoutIntervalForRequest = limit
+    configuration.timeoutIntervalForResource = limit
+    configuration.httpAdditionalHeaders = [
+      "User-Agent": "Sosia", "Accept": "application/json", "Accept-Language": "en",
+    ]
+    return URLSession(configuration: configuration, delegate: StaysPut(), delegateQueue: nil)
+  }()
+
+  public static let live: Fetch = { url in
+    guard url.scheme == "https" else { throw URLError(.unsupportedURL) }
+    let (data, response) = try await session.data(from: url)
+    guard let response = response as? HTTPURLResponse, data.count < sizeLimit else {
+      throw URLError(.badServerResponse)
+    }
+    guard response.statusCode == 200 else {
+      throw URLError(response.statusCode == 404 ? .resourceUnavailable : .badServerResponse)
+    }
+    return data
+  }
+
+  /// What the owner agreed to send goes to the service named and nowhere else, so a redirect isn't followed.
+  private final class StaysPut: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+      _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) { completionHandler(nil) }
+  }
+
+  static func url(_ base: StaticString, _ items: [(String, String)]) throws -> URL {
+    var parts = URLComponents(string: "\(base)")
+    parts?.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
+    guard let url = parts?.url else { throw URLError(.badURL) }
+    return url
+  }
+}
