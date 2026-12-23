@@ -78,25 +78,35 @@ nonisolated final class HookDesk: Sendable {
   private let tasks: @Sendable () -> [Running]
   private let titles: @Sendable (pid_t) -> [String]
   private let deliver: @Sendable (Int, HookNotice) -> Void
-  private let gather: Duration
-  /// The notice each program's tasks will be told of next.
-  private let next = Mutex<[CodingTool: HookNotice]>([:])
+  private let gatherTime: Duration
+  private let conversations: TaskConversations?
+  /// The notices each program's tasks will be told of next, one a conversation.
+  private let next = Mutex<[CodingTool: [String: HookNotice]]>([:])
 
   init(
     tasks: @escaping @Sendable () -> [Running], titles: @escaping @Sendable (pid_t) -> [String] = HookDesk.windowTitles,
-    deliver: @escaping @Sendable (Int, HookNotice) -> Void,
-    gather: Duration = .seconds(2)
+    deliver: @escaping @Sendable (Int, HookNotice) -> Void, conversations: TaskConversations? = nil,
+    gatherTime: Duration = .seconds(2)
   ) {
+    self.conversations = conversations
     self.tasks = tasks
     self.titles = titles
     self.deliver = deliver
-    self.gather = gather
+    self.gatherTime = gatherTime
   }
 
-  /// A notice from the listener. A notice that means nothing is dropped before any task is looked at.
+  /// A notice from the listener, or a task's message seen sent, which only says whose conversation it is. A notice that
+  /// means nothing is dropped before any task is looked at.
   func heard(_ notice: HookNotice) {
+    if let mark = notice.mark {
+      conversations?.sent(mark, in: notice.session)
+      return
+    }
     guard notice.meaning != .ignored, !notice.isSosiasBrain else { return }
-    guard notice.tool.noticesMatchOneTask else { return tellAll(notice) }
+    guard notice.tool.noticesMatchOneTask else {
+      if notice.event == "Stop" { conversations?.heardEnd() }
+      return gather(notice)
+    }
     let running = tasks().filter { CodingRecipe.tool(in: $0.bundleID) == notice.tool }
     let bound = bindings.withLock { bindings in
       // A task that has ended lets go of its session.
@@ -116,20 +126,43 @@ nonisolated final class HookDesk: Sendable {
     deliver(route.id, notice)
   }
 
-  /// Nothing says which conversation the notice is about, so every task in the program's app is told to look, as each
-  /// is when the app changes on screen. Codex can ask and then answer by itself, many times over: notices that come
-  /// close together are told as one, and one that asks is never lost behind one that is done.
-  private func tellAll(_ notice: HookNotice) {
+  /// Codex can ask and then answer by itself, many times over: notices that come close together are told as one, a
+  /// conversation's latest.
+  private func gather(_ notice: HookNotice) {
     let isFirst = next.withLock { next in
-      let held = next[notice.tool]
-      if held?.asks != true || notice.asks { next[notice.tool] = notice }
-      return held == nil
+      let isFirst = next[notice.tool] == nil
+      next[notice.tool, default: [:]][notice.session] = notice
+      return isFirst
     }
     guard isFirst else { return }
     Task { [self] in
-      try? await Task.sleep(for: gather)
-      guard let notice = next.withLock({ $0.removeValue(forKey: notice.tool) }) else { return }
-      for task in tasks() where CodingRecipe.tool(in: task.bundleID) == notice.tool { deliver(task.id, notice) }
+      try? await Task.sleep(for: gatherTime)
+      tell(next.withLock { $0.removeValue(forKey: notice.tool) } ?? [:], in: notice.tool)
+    }
+  }
+
+  /// A conversation known to be a task's is told to that task alone (plan 52). Nothing says whose the others are, so
+  /// every task there whose own isn't known is told to look, once: that one asks, if any does.
+  private func tell(_ notices: [String: HookNotice], in tool: CodingTool) {
+    let running = tasks().filter { CodingRecipe.tool(in: $0.bundleID) == tool }
+    var unknown: HookNotice?
+    var told: Set<Int> = []
+    for (session, notice) in notices {
+      let own = conversations?.tasks(in: session) ?? []
+      guard !own.isEmpty else {
+        if unknown?.asks != true { unknown = notice }
+        continue
+      }
+      var notice = notice
+      notice.isTasksOwn = true
+      for task in running where own.contains(task.id) {
+        told.insert(task.id)
+        deliver(task.id, notice)
+      }
+    }
+    guard let unknown else { return }
+    for task in running where !told.contains(task.id) && conversations?.isMatched(task.id) != true {
+      deliver(task.id, unknown)
     }
   }
 

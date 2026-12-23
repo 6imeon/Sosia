@@ -23,6 +23,9 @@ nonisolated struct CodingHook: Sendable {
   var script: URL { folder.appending(path: "\(tool.rawValue)-notice.sh") }
   var socket: URL { folder.appending(path: "\(tool.rawValue).sock") }
 
+  /// The marks of messages a task is typing (`TaskConversations`).
+  var marks: URL { folder.appending(path: "\(tool.rawValue)-marks") }
+
   /// The command in the owner's file: the script's path, quoted for the shell ("Application Support" has a
   /// space).
   var command: String { Self.quoted(script.path) }
@@ -35,13 +38,61 @@ nonisolated struct CodingHook: Sendable {
   /// The script: it passes stdin to the socket and always exits 0, so the program carries on when Sosia isn't
   /// running. It prints nothing: words from a hook would reach the program.
   var scriptText: String {
-    """
-    #!/bin/sh
-    # Sosia's \(tool.name) hook: passes \(tool.name)'s notice to Sosia, on this Mac, and nothing else.
-    /usr/bin/nc -U -w 2 \(Self.quoted(socket.path)) >/dev/null 2>&1
-    exit 0
+    let pass = "/usr/bin/nc -U -w 2 \(Self.quoted(socket.path)) >/dev/null 2>&1"
+    switch tool {
+    case .claudeCode:
+      return """
+        #!/bin/sh
+        # Sosia's \(tool.name) hook: passes \(tool.name)'s notice to Sosia, on this Mac, and nothing else.
+        \(pass)
+        exit 0
 
-    """
+        """
+    // Codex hands over every message sent, the owner's own too. Those never leave the script: it only says that a
+    // message is one a task typed, and in which conversation. A notice `plutil` can't read (one with a NUL in it) still
+    // goes: only a notice has its event's name unescaped. A message it can't read is dropped.
+    case .codex:
+      return #"""
+        #!/bin/sh
+        # Sosia's Codex hook, on this Mac. Notices go to Sosia. A message sent never does: only its conversation's id,
+        # and only when Sosia typed it.
+        exec 2>/dev/null
+        export LC_ALL=C
+        notice=$(cat; echo .)
+        notice=${notice%.}
+        get() { printf %s "$notice" | /usr/bin/plutil -extract "$1" raw -o - -- -; }
+        named() { printf %s "$notice" | grep -Eq "\"hook_event_name\"[[:space:]]*:[[:space:]]*\"($1)\""; }
+        if event=$(get hook_event_name); then :
+        elif named UserPromptSubmit; then exit 0
+        elif named 'PermissionRequest|Stop'; then event=Stop
+        fi
+        case $event in
+        PermissionRequest | Stop) printf %s "$notice" | \#(pass) ;;
+        UserPromptSubmit)
+          marks=\#(Self.quoted(marks.path))
+          [ -s "$marks" ] || exit 0
+          prompt=$(get prompt) || exit 0
+          salt=$(head -n 1 "$marks")
+          # Bytes of a no-break space, and the first two of curly quotes, dashes and their like.
+          space=$(printf '\302\240')
+          dashes=$(printf '\342\200')
+          plain() { sed "s/$space//g; s/$dashes.//g" | tr -d '\000-\057\072-\100\133-\140\173-\177'; }
+          mark() { { printf %s "$salt"; plain; } | /sbin/sha256sum | cut -c 1-64; }
+          whole=$(printf %s "$prompt" | mark)
+          # Codex's own app can put files and other context first, under a heading of its own.
+          asked=$(printf %s "$prompt" | sed -n '/^## My request/,$p' | sed 1d | mark)
+          for one in "$whole" "$asked"; do
+            grep -qxF "$one" "$marks" || continue
+            session=$(get session_id | tr -cd 'A-Za-z0-9_-')
+            printf '{"hook_event_name":"UserPromptSubmit","session_id":"%s","mark":"%s"}' "$session" "$one" | \#(pass)
+            break
+          done
+          ;;
+        esac
+        exit 0
+
+        """#
+    }
   }
 
   enum Failure: Error, Equatable {
@@ -69,7 +120,8 @@ nonisolated struct CodingHook: Sendable {
   /// How much of Sosia's hook the owner's file holds.
   enum State: Sendable, Equatable {
     case absent
-    /// One event's entry is there and the other isn't: Add puts it right, Remove takes it out.
+    /// Some events' entries are there and others aren't, as when it was added before a new one came (plan 52): Add puts
+    /// it right, Remove takes it out.
     case partial
     case added
   }

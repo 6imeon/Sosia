@@ -356,6 +356,19 @@ struct ConversationTests {
     await rig.close()
   }
 
+  /// `lateAnswer`, but the late one comes once `release` is finished, however slow the Mac is.
+  static func heldAnswer(until release: AsyncStream<Void>) -> FakeBrain.Script {
+    { input, continuation in
+      let late = input.text == "What's the tallest mountain in England?"
+      Task {
+        if late { for await _ in release {} }
+        continuation.yield(.words(late ? "Scafell Pike. " : "It's hard work. "))
+        continuation.yield(.done(.completed))
+        continuation.finish()
+      }
+    }
+  }
+
   /// A brain that answers "Scafell Pike." to the mountain question 100 ms after it's asked, and at once to others.
   static let lateAnswer: FakeBrain.Script = { input, continuation in
     let late = input.text == "What's the tallest mountain in England?"
@@ -368,12 +381,15 @@ struct ConversationTests {
   }
 
   @Test func speakingAgainBeforeHearingAnythingHoldsTheReplyAndATurnDropsIt() async {
-    let rig = Rig(script: Self.lateAnswer)
+    let (release, answer) = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(script: Self.heldAnswer(until: release))
     await rig.conversation.wake()
     rig.say("What's the tallest mountain in England?")
     await rig.until("working") { rig.phases.last == .working }
     rig.listen.yield(.speechStarted(atMs: 0))
-    try? await Task.sleep(for: .milliseconds(300))
+    await rig.until("hearing") { rig.phases.last == .hearing }
+    answer.finish()
+    try? await Task.sleep(for: .milliseconds(200))
     #expect(rig.voice.all.isEmpty)
     #expect(rig.phases.last == .hearing)
 
@@ -385,12 +401,15 @@ struct ConversationTests {
   }
 
   @Test func aSoundWithNoWordsLetsAHeldReplyGoOn() async {
-    let rig = Rig(script: Self.lateAnswer)
+    let (release, answer) = AsyncStream.makeStream(of: Void.self)
+    let rig = Rig(script: Self.heldAnswer(until: release))
     await rig.conversation.wake()
     rig.say("What's the tallest mountain in England?")
     await rig.until("working") { rig.phases.last == .working }
     rig.listen.yield(.speechStarted(atMs: 0))
-    try? await Task.sleep(for: .milliseconds(300))
+    await rig.until("hearing") { rig.phases.last == .hearing }
+    answer.finish()
+    try? await Task.sleep(for: .milliseconds(200))
     #expect(rig.voice.all.isEmpty)
 
     rig.listen.yield(.speechIgnored(atMs: 0))
@@ -1125,7 +1144,7 @@ struct OnScreenReplyTests {
 
   @Test func theCaptionStaysForItsReadingTimeThenGoes() async {
     var timing = Conversation.Timing()
-    timing.readingTime = { _ in .milliseconds(100) }
+    timing.readingTime = { _ in .milliseconds(600) }
     let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Noon."))
     await rig.conversation.wake()
     rig.say("What time is it")
@@ -1166,7 +1185,7 @@ struct OnScreenReplyTests {
 
   @Test func aNoticeAfterTheReplyIsShownThenTheReplyComesBackForItsTime() async {
     var timing = Conversation.Timing()
-    timing.readingTime = { _ in .milliseconds(100) }
+    timing.readingTime = { _ in .milliseconds(600) }
     let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Noon."))
     await rig.conversation.wake()
     rig.say("What time is it")

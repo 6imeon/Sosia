@@ -63,7 +63,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 49 | `49-openai-api.md` | OpenAI with an API key: Sosia's tools, web search, fast mode | 47 | Built; not tried with a key |
 | 50 | `50-codex-notices.md` | Codex says when it waits or is done, as Claude Code does | 31, 47 | Built |
 | 51 | `51-add-a-model.md` | Add any other model by provider or address, one on this Mac included | 49 | Built; not tried with a real provider |
-| 52 | `52-codex-conversations.md` | Codex wakes a task only for its own conversation | 50 | Planned |
+| 52 | `52-codex-conversations.md` | Codex wakes a task only for its own conversation | 50 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

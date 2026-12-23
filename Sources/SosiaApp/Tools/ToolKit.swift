@@ -153,6 +153,7 @@ struct ToolKit {
       click: { [weak overlay] in overlay?.click() })
     // Research sessions (plan 32) and their guides; the tasks and the conductor share them.
     let researcher = Researcher(desk: jobs)
+    let conversations = TaskConversations()
     let makeTaskHost: @Sendable (SosiaToolHost.TaskRole, StopController) -> SosiaToolHost = { role, taskStop in
       let ax = AXService()
       return SosiaToolHost(
@@ -163,7 +164,8 @@ struct ToolKit {
           stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
           canWatch: { watcher.isRunning }, screen: taskScreen, pace: pace, replies: replies, approvals: approvals,
           recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence, screenDetails: screenDetails,
-          jobs: jobs, role: .task(role), sharing: sharing, researcher: role.research == nil ? researcher : nil))
+          jobs: jobs, role: .task(role), sharing: sharing, conversations: conversations,
+          researcher: role.research == nil ? researcher : nil))
     }
     let noteUsage: @Sendable (PlanUsage, String) -> Void = { usage, maker in
       guard taskUsage.note(usage, maker: maker) else { return }
@@ -193,11 +195,19 @@ struct ToolKit {
         spec: spec, brain: brain, host: host, stop: taskStop, record: record, desk: jobs, usage: noteUsage,
         foreground: foreground, ended: ended)
       pauses.add(spec.id, taskStop)
+      let conversation = conversations.begin(spec.id)
       // `task start` refuses an app Sosia never looks at, so the watcher may look at this one.
       let watching = await JobWatcher(
-        find: { SosiaToolHost.runningApp(role)?.pid }, settled: { Task { await session.wake() } })
+        find: { SosiaToolHost.runningApp(role)?.pid },
+        settled: {
+          Task {
+            // The owner's own conversations in Codex change its window too (plan 52).
+            if conversations.canRelyOnNotices(spec.id) { await session.wakeLater() } else { await session.wake() }
+          }
+        })
       await session.onEnd {
         pauses.remove(spec.id, taskStop)
+        conversations.end(spec.id, conversation)
         await watching.stop()
       }
       return session
@@ -209,13 +219,14 @@ struct ToolKit {
       for await (id, notice) in notices { await runner.heard(id, notice) }
     }
     let desk = HookDesk(
-      tasks: { runner.hookTasks }, deliver: { id, notice in noticeFeed.yield((id: id, notice: notice)) })
+      tasks: { runner.hookTasks }, deliver: { id, notice in noticeFeed.yield((id: id, notice: notice)) },
+      conversations: conversations)
     // A first notice says that the program runs the hook: the offer keeps that (plan 50).
     let (cameFrom, cameFeed) = AsyncStream.makeStream(of: CodingTool.self)
     let hookOffers = CodingTool.allCases.map { tool in
       let hook = CodingHook.standard(tool)
       let listener = HookListener(tool: tool, socket: hook.socket) { notice in
-        cameFeed.yield(tool)
+        if notice.showsHookWorks { cameFeed.yield(tool) }
         desk.heard(notice)
       }
       return HookOffer(

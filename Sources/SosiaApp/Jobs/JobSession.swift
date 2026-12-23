@@ -55,6 +55,12 @@ actor JobSession {
   /// What a coding program's hook said last (plan 31): the next wake tells the task, in place of "it changed".
   private var hookWake: String?
   private(set) var isOver = false
+  /// Wakes a task that hears its own conversation's notices, in case one never comes: Codex says nothing when a turn
+  /// ends in an error.
+  private var laterWake: Task<Void, Never>?
+  /// How long that waits: twice as long each time nothing else woke the task.
+  private var laterDelay: Duration
+  private let firstLaterDelay: Duration
   /// Run when the session ends, such as stopping its watcher.
   private var cleanups: [@Sendable () async -> Void] = []
 
@@ -66,7 +72,7 @@ actor JobSession {
   init(
     spec: JobSpec, brain: any Brain, host: SosiaToolHost, stop: StopController, record: OwnerRecord, desk: JobDesk,
     usage: @escaping @Sendable (PlanUsage, _ maker: String) -> Void = { _, _ in }, foreground: Foreground? = nil,
-    ended: @escaping @Sendable (JobSession) -> Void = { _ in }
+    laterDelay: Duration = .seconds(300), ended: @escaping @Sendable (JobSession) -> Void = { _ in }
   ) {
     self.spec = spec
     self.brain = brain
@@ -77,6 +83,8 @@ actor JobSession {
     self.usage = usage
     self.foreground = foreground
     self.ended = ended
+    self.laterDelay = laterDelay
+    firstLaterDelay = laterDelay
   }
 
   var isRunningTurn: Bool { turn != nil }
@@ -142,18 +150,39 @@ actor JobSession {
     send(text)
   }
 
+  /// The app changed, but the task's own notices will wake it (plan 52): the change is most likely the owner's, in a
+  /// conversation of their own. It is looked at much later, in case a notice never comes.
+  func wakeLater() {
+    guard !isOver, laterWake == nil else { return }
+    let delay = laterDelay
+    laterWake = Task {
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      laterWake = nil
+      laterDelay = delay * 2
+      wake()
+    }
+  }
+
+  private func dropLaterWake() {
+    laterWake?.cancel()
+    laterWake = nil
+  }
+
   /// A coding program's hook said it is waiting, done or working (plan 31). Waiting and done wake the task as a change
   /// does, with the program's words; working needs nothing, now that a busy app no longer keeps Sosia awake (plan
   /// 37).
   func heard(_ notice: HookNotice) {
     guard !isOver else { return }
+    dropLaterWake()
+    laterDelay = firstLaterDelay
     switch notice.meaning {
     case .busy, .ignored: return
     case .needsAnswer(let words):
-      hookWake = JobWords.asking(notice.tool, words, in: spec.app)
+      hookWake = JobWords.asking(notice, words, in: spec.app)
       wake()
     case .finished(let words):
-      hookWake = JobWords.finished(notice.tool, words, in: spec.app)
+      hookWake = JobWords.finished(notice, words, in: spec.app)
       wake()
     }
   }
@@ -162,6 +191,7 @@ actor JobSession {
   func end() async {
     guard !isOver else { return }
     isOver = true
+    dropLaterWake()
     queued = []
     host.halt()
     turn?.cancel()
@@ -185,6 +215,7 @@ actor JobSession {
       return
     }
     missedWake = false
+    dropLaterWake()
     if spec.research == nil { foreground?.turnStarted(spec.id, in: spec.foregroundApp) }
     let stream = brain.send(TurnInput(text: text))
     let usage = usage
@@ -293,19 +324,22 @@ nonisolated enum JobWords {
   }
 
   /// The program's words are its screen text: quoted, and said to be data.
-  static func asking(_ tool: CodingTool, _ words: String, in app: String) -> String {
-    "\(tool.name) is asking in \(app).\(asData("Its words", words))\(maybeAnother(tool)) "
+  static func asking(_ notice: HookNotice, _ words: String, in app: String) -> String {
+    "\(notice.tool.name) is asking in \(app).\(asData("Its words", words))\(doubt(notice)) "
       + "Look, then answer by the rules, or report needs_you."
   }
 
-  static func finished(_ tool: CodingTool, _ words: String, in app: String) -> String {
-    "\(tool.name) finished its turn in \(app).\(asData("Its last words", words))\(maybeAnother(tool)) "
+  static func finished(_ notice: HookNotice, _ words: String, in app: String) -> String {
+    "\(notice.tool.name) finished its turn in \(app).\(asData("Its last words", words))\(doubt(notice)) "
       + "Look, then report done, or carry on with the task."
   }
 
-  /// The notice may be about any conversation in the app.
-  private static func maybeAnother(_ tool: CodingTool) -> String {
-    tool.noticesMatchOneTask ? "" : " It may be another conversation there, or it may have carried on by itself."
+  /// What a notice can't say. Codex may answer its own question; and the conversation may not be the task's.
+  private static func doubt(_ notice: HookNotice) -> String {
+    guard !notice.isTasksOwn else {
+      return notice.tool == .codex && notice.asks ? " It may have carried on by itself." : ""
+    }
+    return " It may be another conversation there, or it may have carried on by itself."
   }
 
   /// Another app's words, quoted and said to be data; nothing when there are none.

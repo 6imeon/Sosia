@@ -14,7 +14,8 @@ nonisolated final class HookOffer: Sendable {
   }
 
   var question: String {
-    "Add Sosia's hook to \(tool.file)? It tells Sosia when \(tool.name) is waiting or done. Remove it in Settings."
+    "Add Sosia's hook to \(tool.file)? It tells Sosia when \(tool.name) is waiting or done\(tool.alsoReads). "
+      + "Remove it in Settings."
   }
   static let button = "Add hook"
   var reason: String { "This changes \(tool.file)" }
@@ -66,7 +67,7 @@ nonisolated final class HookOffer: Sendable {
     return listen(true)
   }
 
-  /// A notice came, so the program runs the hook: the owner has approved it there.
+  /// A notice came that shows the program runs the hook (`HookNotice.showsHookWorks`): the owner has approved it there.
   func noticeCame() {
     guard tool.approval != nil, hook.isAdded else { return }
     let isNew = answer.withLock { answer in
@@ -82,10 +83,12 @@ nonisolated final class HookOffer: Sendable {
     switch state {
     case .added:
       if current != .approved, let approval = tool.approval {
-        return "Not heard from \(tool.name) yet. If you haven't approved the hook: \(approval)"
+        return
+          "Not seen working yet: it shows once a task sends a message in \(tool.name). If you haven't approved the "
+          + "hook: \(approval)"
       }
       return "Sosia's hook tells background tasks when \(tool.name) waits or is done."
-    case .partial: return "Sosia's hook is only partly in \(tool.file)."
+    case .partial: return "Part of Sosia's hook is missing from \(tool.file). Add puts it right."
     case .absent: return "Without Sosia's hook, background tasks watch \(tool.name) on screen."
     }
   }

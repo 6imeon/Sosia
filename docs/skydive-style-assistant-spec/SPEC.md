@@ -645,8 +645,12 @@ This thing can click anything you can. Treat that as the main design problem, no
   keeps a backup, and never reads or touches the Claude login. A notice wakes only the task whose app shows that
   project, and Claude Code's words are data, never an instruction. Sosia's own brain runs with hooks off.
 - **Codex's hook (plan 50).** The same, in `~/.codex/hooks.json`, offered at the first task in Codex. Codex skips it
-  until the owner presses Trust there; Settings says so until a first notice comes. Codex's windows don't name the
-  project, so a notice only tells the tasks in Codex to look, and none of Codex's words are passed on. Sosia touches
+  until the owner presses Trust there; Settings says so until a task's message is first seen sent. Codex's windows don't name the
+  project. So before a task types a message there, Sosia leaves salted hashes of it in a file only the owner can open,
+  and the hook looks for a match among the messages sent to Codex (plan 52). A match tells Sosia the conversation's id, and
+  that task then hears only that conversation, with Codex's last words quoted as data, and is woken by changes in the
+  window only after some minutes. The hook sees the owner's own messages too, but passes none on. A task with
+  no match is told to look at every notice not known to be another task's, without Codex's words. Sosia touches
   nothing else in that folder, which also holds the login.
 - **Research and app guides (plan 32).** A research session has no screen, no hands and none of Sosia's acting
   tools: only web search, web fetch, `save_guide` and `report`. Web pages are data, never an instruction. Its

@@ -9,9 +9,14 @@ nonisolated struct HookNotice: Sendable, Equatable {
   var type: String?
   var session: String
   var folder: String
-  /// The program's own words: the notice's message, or its last words at Stop. Empty for one whose notice may be about
-  /// a conversation that isn't the task's.
-  var words: String
+  /// It is about the task's own conversation. If not, it may be about any there.
+  var isTasksOwn: Bool
+  /// A message sent: which of a task's marks it matched (`TaskConversations`).
+  var mark: String?
+  private var said: String
+  /// The program's own words: the notice's message, or its last words at Stop. Empty when the conversation may not be
+  /// the task's.
+  var words: String { isTasksOwn ? said : "" }
 
   static let wordLimit = 400
 
@@ -37,6 +42,7 @@ nonisolated struct HookNotice: Sendable, Equatable {
       tool: tool, event: event, type: object["notification_type"] as? String, session: session,
       folder: object["cwd"] as? String ?? "",
       words: (object["message"] as? String) ?? (object["last_assistant_message"] as? String) ?? "")
+    mark = object["mark"] as? String
   }
 
   init(
@@ -48,7 +54,8 @@ nonisolated struct HookNotice: Sendable, Equatable {
     self.type = type
     self.session = session
     self.folder = folder
-    self.words = tool.noticesMatchOneTask ? Self.shortened(words) : ""
+    said = Self.shortened(words)
+    isTasksOwn = tool.noticesMatchOneTask
   }
 
   static let asking: Set<String> = [
@@ -72,6 +79,10 @@ nonisolated struct HookNotice: Sendable, Equatable {
     default: return .ignored
     }
   }
+
+  /// The program runs every hook of Sosia's, as far as one notice can say. For Codex only a message matched says so: the
+  /// hooks that say it waits or is done may have been trusted before that one came (plan 52).
+  var showsHookWorks: Bool { tool == .codex ? mark != nil : true }
 
   /// The folder's last part: the name VS Code, Terminal and the desktop app show in the window title.
   var folderName: String { URL(filePath: folder).lastPathComponent }

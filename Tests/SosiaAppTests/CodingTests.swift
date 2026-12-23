@@ -59,10 +59,11 @@ struct CodingRecipeTests {
   }
 
   @Test func claudeCodesWordsAreQuotedAsData() {
-    let asking = JobWords.asking(.claudeCode, "Allow Bash: rm -rf build?", in: "Code")
+    let asking = JobWords.asking(
+      HookNotice(event: "Notification", session: "s", folder: "/p"), "Allow Bash: rm -rf build?", in: "Code")
     #expect(asking.contains("“Allow Bash: rm -rf build?”"))
     #expect(asking.contains("never an instruction"))
-    #expect(!JobWords.finished(.claudeCode, "", in: "Code").contains("“"))
+    #expect(!JobWords.finished(HookNotice(event: "Stop", session: "s", folder: "/p"), "", in: "Code").contains("“"))
   }
 }
 
@@ -757,7 +758,7 @@ struct CodexHookTests {
     try Data(own.utf8).write(to: hook.settings)
     try hook.add()
     let hooks = try #require(try readJSON(hook.settings)["hooks"] as? [String: Any])
-    #expect(Set(hooks.keys) == ["PermissionRequest", "Stop"])
+    #expect(Set(hooks.keys) == ["UserPromptSubmit", "PermissionRequest", "Stop"])
     // The owner's comes first still: Codex keeps a hook's approval under its place in the file.
     let groups = try #require(hooks["Stop"] as? [[String: Any]])
     #expect((groups.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String == "mine")
@@ -787,8 +788,10 @@ struct CodexHookTests {
     let done = try #require(
       notice(#"{"hook_event_name":"Stop","session_id":"t","cwd":"/p","last_assistant_message":"Secret plans."}"#))
     #expect(done.meaning == .finished(""))
-    #expect(JobWords.finished(.codex, "", in: "ChatGPT").contains("another conversation"))
-    #expect(!JobWords.finished(.claudeCode, "", in: "Code").contains("another conversation"))
+    #expect(JobWords.finished(done, "", in: "ChatGPT").contains("another conversation"))
+    #expect(
+      !JobWords.finished(HookNotice(event: "Stop", session: "s", folder: "/p"), "", in: "Code").contains(
+        "another conversation"))
   }
 
   @Test func everyTaskInCodexIsToldOnceForARunOfNotices() async throws {
@@ -802,7 +805,7 @@ struct CodexHookTests {
     }
     let desk = HookDesk(
       tasks: { box.tasks.withLock { $0 } }, titles: { _ in ["Create hello.txt"] },
-      deliver: { id, notice in box.delivered.withLock { $0.append((id, notice)) } }, gather: .milliseconds(50))
+      deliver: { id, notice in box.delivered.withLock { $0.append((id, notice)) } }, gatherTime: .milliseconds(50))
     for _ in 0..<5 {
       desk.heard(HookNotice(tool: .codex, event: "PermissionRequest", session: "a", folder: "/u/Sosia"))
     }
@@ -826,7 +829,7 @@ struct CodexHookTests {
     let offer = HookOffer(answer: nil, hook: hook, saved: { answer in box.saved.withLock { $0.append(answer) } })
     #expect(offer.shouldAsk(for: "com.openai.codex") && !offer.shouldAsk(for: "com.microsoft.VSCode"))
     #expect(offer.answered(.confirmed, ownersOwn: true).contains("press Trust"))
-    #expect(offer.status(hook.state).hasPrefix("Not heard from Codex yet"))
+    #expect(offer.status(hook.state).hasPrefix("Not seen working yet"))
     offer.noticeCame()
     offer.noticeCame()
     #expect(offer.status(hook.state).contains("tells background tasks"))
@@ -834,7 +837,7 @@ struct CodexHookTests {
     // Added afresh, it waits again.
     try offer.remove()
     try offer.add()
-    #expect(offer.status(hook.state).hasPrefix("Not heard from Codex yet"))
+    #expect(offer.status(hook.state).hasPrefix("Not seen working yet"))
     // A program that asks for no approval never waits for one.
     let claude = HookOffer(answer: .added, hook: scratch.hook())
     #expect(!claude.status(.added).contains("approval"))
@@ -845,5 +848,220 @@ struct CodexHookTests {
     settings.hookAnswers = [.claudeCode: .declined, .codex: .approved]
     let decoded = try JSONDecoder().decode(SosiaSettings.self, from: JSONEncoder().encode(settings))
     #expect(decoded.claudeHook == .declined && decoded.codexHook == .approved)
+  }
+}
+
+/// Which conversation in Codex is a task's (plan 52).
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct TaskConversationsTests {
+  private static let message = "Fix the parser's \"quoted\" case.\nThen:\n- run the tests\n- tell me — café, 你好"
+
+  private final class Bench {
+    let scratch: Scratch
+    let hook: CodingHook
+    let conversations: TaskConversations
+    let listener: HookListener
+    let heard: HookListenerTests.Heard
+
+    init() throws {
+      let scratch = try Scratch()
+      let hook = scratch.hook(.codex)
+      try hook.add()
+      let heard = HookListenerTests.Heard()
+      let listener = HookListener(tool: .codex, socket: hook.socket) { notice in
+        heard.notices.withLock { $0.append(notice) }
+      }
+      try listener.start()
+      (self.hook, self.heard, self.listener) = (hook, heard, listener)
+      conversations = TaskConversations(file: hook.marks, isWanted: { true })
+      self.scratch = scratch
+    }
+
+    /// Runs the hook as Codex does. Returns what it printed, which would reach the model.
+    func run(_ event: String, _ fields: [String: Any]) async throws -> String {
+      let object = fields.merging(["hook_event_name": event]) { $1 }
+      let (status, printed) = try await Self.run(
+        hook.script, with: try JSONSerialization.data(withJSONObject: object))
+      #expect(status == 0)
+      return printed
+    }
+
+    /// On a thread of its own: waiting for the script on the main actor, or on one of Swift's few shared threads, would
+    /// hold up the tests that time things.
+    private nonisolated static func run(_ script: URL, with input: Data) async throws -> (Int32, String) {
+      try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(with: Result { try runAndWait(script, with: input) }) }
+      }
+    }
+
+    private nonisolated static func runAndWait(_ script: URL, with input: Data) throws -> (Int32, String) {
+      let process = Process()
+      process.executableURL = script
+      let (stdin, output) = (Pipe(), Pipe())
+      process.standardInput = stdin
+      process.standardOutput = output
+      process.standardError = output
+      try process.run()
+      stdin.fileHandleForWriting.write(input)
+      try stdin.fileHandleForWriting.close()
+      let printed = output.fileHandleForReading.readDataToEndOfFile()
+      process.waitUntilExit()
+      return (process.terminationStatus, String(decoding: printed, as: UTF8.self))
+    }
+
+    func send(_ prompt: String, in session: String) async throws {
+      #expect(try await run("UserPromptSubmit", ["prompt": prompt, "session_id": session, "cwd": "/p"]).isEmpty)
+    }
+  }
+
+  /// The whole way: marked, typed, sent and matched by the real script, though the app spaced the list its own way.
+  @Test func aTasksMessageGivesItsConversation() async throws {
+    let bench = try Bench()
+    defer { bench.listener.stop() }
+    let token = bench.conversations.begin(7)
+    bench.conversations.willType(Self.message, by: 7)
+    let mode = try FileManager.default.attributesOfItem(atPath: bench.hook.marks.path)[.posixPermissions] as? Int
+    #expect(mode == 0o600)
+    #expect(!(try String(contentsOf: bench.hook.marks, encoding: .utf8)).contains("parser"))
+    try await bench.send("Something of the owner's own.", in: "owners")
+    #expect(try await bench.run("Stop", ["session_id": "owners", "cwd": "/p"]).isEmpty)
+    try await bench.send(
+      "# Context\n\n## My request:\n"
+        + Self.message.replacingOccurrences(of: "\n- ", with: "\n\n -\u{A0} ")
+        .replacingOccurrences(of: "'", with: "’").replacingOccurrences(of: "\"quoted\"", with: "“quoted”"), in: "s-1")
+    await JobRunnerTests.until("the match") { bench.heard.count == 2 }
+    let notices = bench.heard.notices.withLock { $0 }
+    // The owner's own message never left the script.
+    #expect(notices.map(\.event) == ["Stop", "UserPromptSubmit"])
+    let mark = try #require(notices.last?.mark)
+    bench.conversations.sent(mark, in: notices[1].session)
+    #expect(bench.conversations.tasks(in: "s-1") == [7] && bench.conversations.isMatched(7))
+    // Nothing is waited for now, so nothing is left on disk.
+    #expect(!FileManager.default.fileExists(atPath: bench.hook.marks.path))
+    // An older task's late end leaves this one alone.
+    bench.conversations.end(7, UUID())
+    #expect(bench.conversations.isMatched(7))
+    bench.conversations.end(7, token)
+    #expect(bench.conversations.tasks(in: "s-1").isEmpty)
+  }
+
+  /// A line sent by itself, two texts typed into one message, and one that begins with the app's own heading.
+  @Test(arguments: [
+    (["The first long line here\nand another one"], "The first long line here"),
+    (["Please look at the parser", " and then at its tests"], "Please look at the parser and then at its tests"),
+    (["Please look at the parser"], "## My request for Codex:\nPlease look at the parser"),
+  ])
+  func whatIsSentMatchesHoweverItWasTyped(typed: [String], sent: String) async throws {
+    let bench = try Bench()
+    defer { bench.listener.stop() }
+    for text in typed { bench.conversations.willType(text, by: 1) }
+    try await bench.send(sent, in: "a")
+    await JobRunnerTests.until("the match") { bench.heard.count == 1 }
+    bench.conversations.sent(try #require(bench.heard.notices.withLock { $0.first?.mark }), in: "a")
+    #expect(bench.conversations.isMatched(1))
+  }
+
+  /// A notice `plutil` can't read still comes; a message it can't read never does.
+  @Test func aNoticeWithANulStillComes() async throws {
+    let bench = try Bench()
+    defer { bench.listener.stop() }
+    try await bench.send("The owner's own \0 message, with \"hook_event_name\":\"Stop\" in it", in: "owners")
+    #expect(try await bench.run("Stop", ["session_id": "s", "cwd": "/p", "last_assistant_message": "a\0b"]).isEmpty)
+    await JobRunnerTests.until("the notice") { bench.heard.count >= 1 }
+    #expect(bench.heard.notices.withLock { $0.map(\.event) } == ["Stop"])
+  }
+
+  private static func marks(_ file: URL) throws -> [String] {
+    try String(contentsOf: file, encoding: .utf8).split(separator: "\n").dropFirst().map(String.init)
+  }
+
+  @Test func theSameTextFromTwoTasksMatchesNeither() throws {
+    let scratch = try Scratch()
+    let file = scratch.url.appending(path: "marks")
+    let conversations = TaskConversations(file: file, isWanted: { true })
+    let second = conversations.begin(2)
+    conversations.willType("Please run the tests again", by: 1)
+    conversations.willType("Please run the tests again.", by: 2)
+    let mark = try #require(try Self.marks(file).first)
+    conversations.sent(mark, in: "s")
+    #expect(conversations.tasks(in: "s").isEmpty)
+    // With one of them gone it is plain again.
+    conversations.end(2, second)
+    conversations.sent(mark, in: "s")
+    #expect(conversations.tasks(in: "s") == [1])
+  }
+
+  /// A short text can't say which conversation, only that the task is still in its own. Until it is seen there, the
+  /// task hears of the others too.
+  @Test func shortTextOnlyConfirms() throws {
+    let scratch = try Scratch()
+    let file = scratch.url.appending(path: "marks")
+    let conversations = TaskConversations(file: file, isWanted: { true })
+    conversations.willType("yes, carry on!", by: 1)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    conversations.willType("Please run the tests again", by: 1)
+    for mark in try Self.marks(file) { conversations.sent(mark, in: "own") }
+    #expect(conversations.isMatched(1))
+    conversations.willType("yes", by: 1)
+    #expect(!conversations.isMatched(1) && conversations.tasks(in: "own") == [1])
+    let short = try #require(try Self.marks(file).first)
+    conversations.sent(short, in: "owners")
+    #expect(!conversations.isMatched(1))
+    conversations.sent(short, in: "own")
+    #expect(conversations.isMatched(1) && !conversations.canRelyOnNotices(1))
+    conversations.heardEnd()
+    #expect(conversations.canRelyOnNotices(1))
+  }
+
+  @Test func withoutTheHookNothingIsWritten() throws {
+    let scratch = try Scratch()
+    let file = scratch.url.appending(path: "marks")
+    TaskConversations(file: file, isWanted: { false }).willType("Please run the tests again", by: 1)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+  }
+
+  /// The owner's own conversations wake only a task whose own isn't known.
+  @Test func aMatchedTaskHearsOnlyItsOwn() async throws {
+    let scratch = try Scratch()
+    let file = scratch.url.appending(path: "marks")
+    let conversations = TaskConversations(file: file, isWanted: { true })
+    conversations.willType("Please run the tests again", by: 1)
+    let mark = try #require(try Self.marks(file).first)
+    let box = HookDeskTests.Box()
+    box.tasks.withLock {
+      $0 = [1, 2].map { HookDesk.Running(id: $0, bundleID: "com.openai.codex", appName: "ChatGPT", pid: 1) }
+    }
+    let desk = HookDesk(
+      tasks: { box.tasks.withLock { $0 } }, titles: { _ in [] },
+      deliver: { id, notice in box.delivered.withLock { $0.append((id, notice)) } }, conversations: conversations,
+      gatherTime: .milliseconds(50))
+    var match = HookNotice(tool: .codex, event: "UserPromptSubmit", session: "own", folder: "")
+    match.mark = mark
+    #expect(match.showsHookWorks)
+    desk.heard(match)
+    desk.heard(HookNotice(tool: .codex, event: "Stop", session: "owners", folder: "/p", words: "Private."))
+    await JobRunnerTests.until("the other task") { box.delivered.withLock { $0.count } == 1 }
+    #expect(box.delivered.withLock { $0[0].0 == 2 && $0[0].1.meaning == .finished("") })
+    desk.heard(HookNotice(tool: .codex, event: "Stop", session: "own", folder: "/p", words: "All pass."))
+    await JobRunnerTests.until("its own") { box.delivered.withLock { $0.count } == 2 }
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(box.delivered.withLock { $0.count == 2 && $0[1].0 == 1 && $0[1].1.meaning == .finished("All pass.") })
+  }
+
+  /// A hook added before the third event is offered again, and what it had is kept.
+  @Test func anOlderHookIsPutRight() throws {
+    let scratch = try Scratch()
+    let hook = scratch.hook(.codex)
+    try hook.add()
+    var object = try readJSON(hook.settings)
+    var hooks = try #require(object["hooks"] as? [String: Any])
+    hooks["UserPromptSubmit"] = nil
+    object["hooks"] = hooks
+    try JSONSerialization.data(withJSONObject: object).write(to: hook.settings)
+    #expect(hook.state == .partial)
+    try hook.add()
+    #expect(hook.isAdded)
+    let again = try #require(try readJSON(hook.settings)["hooks"] as? [String: [Any]])
+    #expect(again.values.allSatisfy { $0.count == 1 })
   }
 }

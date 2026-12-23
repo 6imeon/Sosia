@@ -113,6 +113,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var taskUsage = TaskUsage()
     /// The coding programs' hooks, each offered once before the first task in one of its apps (plan 31).
     var hookOffers: [HookOffer] = []
+    /// Told what a task is about to type in Codex, so its conversation there can be known (plan 52).
+    var conversations: TaskConversations? = nil
     /// An app's bundle id by its name, for `task start`. Nil: found through Hands. Tests give their own.
     var bundleFor: (@Sendable (String) -> String?)? = nil
     /// Starts research sessions, and holds the app guides (plan 32). Nil: no research, and no guides are read.
@@ -1228,7 +1230,15 @@ nonisolated final class SosiaToolHost: ToolHost {
       facts: facts, app: app, id: id, frame: frame, because: because,
       hashParts: ["ui_act", id.description, verb, value ?? ""], typed: value, aim: Self.middle(of: frame),
       presses: Self.pressVerbs.contains(verb)
-    ) { () throws(HandsError) in try await hands.act(id, action) }
+    ) { () throws(HandsError) in
+      if verb == "set_value", let value { self.willType(value, in: app) }
+      return try await hands.act(id, action)
+    }
+  }
+
+  private func willType(_ text: String, in app: AppInfo) {
+    guard let task, CodingRecipe.tool(in: app.bundleID) == .codex else { return }
+    parts.conversations?.willType(text, by: task.job)
   }
 
   private func click(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
@@ -1310,7 +1320,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       tool: "type", kind: .type(text), facts: facts, app: app, id: into, frame: frame, because: because,
       hashParts: ["type", into?.description ?? "focused", app.bundleID ?? app.name, text], typed: text,
       aim: Self.middle(of: frame)
-    ) { () throws(HandsError) in try await hands.type(text, in: app, into: into) }
+    ) { () throws(HandsError) in
+      self.willType(text, in: app)
+      return try await hands.type(text, in: app, into: into)
+    }
   }
 
   private func key(_ args: ToolArgs, _ hands: Hands) async throws -> Step {

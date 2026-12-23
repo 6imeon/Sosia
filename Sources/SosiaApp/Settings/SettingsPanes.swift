@@ -269,7 +269,9 @@ private struct ModelPane: View {
     if !model.hookRows.isEmpty {
       SettingsGroup(
         look, title: "When Sosia works in a coding app",
-        note: "Sosia's hook only passes the app's notices to Sosia, on this Mac. It never touches your login."
+        note:
+          "Sosia's hook only passes the app's notices to Sosia, on this Mac. In Codex it also checks each message for "
+          + "ones Sosia typed; yours go nowhere. It never touches your login."
       ) {
         ForEach(model.hookRows) { row in
           SettingsRow("\(row.tool.name) notices", look, detail: row.status) {

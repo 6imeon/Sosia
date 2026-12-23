@@ -263,7 +263,7 @@ the `session_id` as the message is sent. `PermissionRequest` and `Stop` carry th
 | A new conversation, or an old one the task writes in | Matched at the task's first message |
 | A task that only watches | Not matched: as now, it is told to look |
 | Two tasks | A hash each. The same text from both matches neither |
-| The owner sends the same few words | Could match wrongly, so very short text isn't used |
+| The owner sends the same few words | Could match wrongly, so very short text only confirms a conversation already known |
 | The owner edits the text first, or the hook isn't trusted | Not matched: as now |
 | Codex's own sub-agents | They share the conversation's `session_id` |
 
@@ -271,8 +271,11 @@ the `session_id` as the message is sent. `PermissionRequest` and `Stop` carry th
 - The script prints nothing: its output would reach the model.
 - Only the new hook needs Trust. Conversations open while `hooks.json` changes may stop running hooks
   (<https://github.com/openai/codex/issues/21160>), so the app is best restarted.
-- `Stop` doesn't fire when a turn ends in an error, so a task still watches the screen.
-- **Not confirmed:** that the ChatGPT app runs this event, and what it adds around a plain message.
+- `Stop` doesn't fire when a turn ends in an error, so a task still watches the screen, but
+  looks much later once its conversation is known.
+- **Tried in the ChatGPT app the same day** (plan 52): it runs this event, for new, old and busy conversations. It adds
+  nothing around a plain message, but changes a list's spacing. With files attached it can put context first, then a
+  heading that starts `## My request`: seen in the app's own code, not tried.
 
 Looked at and left: the title (late, can change, not unique), the time it started (Codex's own hidden conversations fire
 hooks too, <https://github.com/openai/codex/issues/33229>), the folder (shared by a project's conversations), and "Copy

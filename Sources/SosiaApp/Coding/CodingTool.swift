@@ -33,11 +33,12 @@ nonisolated enum CodingTool: String, Sendable, CaseIterable, Identifiable {
     }
   }
 
-  /// The events Sosia's hook runs on: one for waiting, one for done.
+  /// The events Sosia's hook runs on: one for waiting, one for done, and for Codex one for a message sent, which says
+  /// which conversation is a task's (plan 52).
   var events: [String] {
     switch self {
     case .claudeCode: ["Notification", "Stop"]
-    case .codex: ["PermissionRequest", "Stop"]
+    case .codex: ["UserPromptSubmit", "PermissionRequest", "Stop"]
     }
   }
 
@@ -52,12 +53,22 @@ nonisolated enum CodingTool: String, Sendable, CaseIterable, Identifiable {
   var approval: String? {
     switch self {
     case .claudeCode: nil
-    case .codex: "In the ChatGPT app, open Settings → Hooks and press Trust on both."
+    case .codex:
+      "In the ChatGPT app, open Settings → Hooks and press Trust on each of Sosia's hooks. Then quit the app and open it again."
+    }
+  }
+
+  /// What else its hook reads, for the question that asks to add it.
+  var alsoReads: String {
+    switch self {
+    case .claudeCode: ""
+    case .codex: ", and checks each message sent there for ones Sosia typed; yours go nowhere"
     }
   }
 
   /// Its windows are titled with the project's folder, so a notice can be matched to one task and its words passed on.
-  /// Codex titles a window with the conversation, so its notice may be about any conversation there.
+  /// Codex titles a window with the conversation, so its notice may be about any conversation there, until
+  /// `TaskConversations` knows the task's own.
   var noticesMatchOneTask: Bool {
     switch self {
     case .claudeCode: true

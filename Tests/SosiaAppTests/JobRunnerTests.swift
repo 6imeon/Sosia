@@ -19,11 +19,15 @@ struct JobRunnerTests {
 
     init(
       script: @escaping FakeBrain.Script = FakeBrain.replying("ok"),
-      news: @escaping @Sendable ([JobNews]) -> Void = { _ in }
+      news: @escaping @Sendable ([JobNews]) -> Void = { _ in }, laterDelay: Duration = .seconds(300)
     ) {
+      self.laterDelay = laterDelay
       desk = JobDesk(news: news)
       self.script = script
     }
+
+    /// How long a task that hears its own notices waits after its app changed (plan 52).
+    let laterDelay: Duration
 
     func runner(leaving: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }) -> JobRunner {
       JobRunner(leaving: leaving) { spec, ended in
@@ -36,7 +40,8 @@ struct JobRunnerTests {
         self.rigs.withLock { $0.append(rig) }
         return JobSession(
           spec: spec, brain: brain, host: rig.host, stop: rig.stop, record: record, desk: self.desk,
-          usage: { used, _ in self.usage.withLock { $0.append(used) } }, ended: ended)
+          usage: { used, _ in self.usage.withLock { $0.append(used) } }, laterDelay: self.laterDelay,
+          ended: ended)
       }
     }
 
@@ -67,6 +72,33 @@ struct JobRunnerTests {
     for _ in 0..<3 { try await runner.start(try lab.spec()) }
     #expect(runner.running.count == 3)
     await #expect(throws: JobRunner.Failure.full) { try await runner.start(try lab.spec()) }
+  }
+
+  /// A task that hears its own conversation's notices isn't woken by its app's changes, but is by a notice (plan 52).
+  @Test func aNoticeComesBeforeTheLaterWake() async throws {
+    let lab = Lab()
+    let runner = lab.runner()
+    let spec = try lab.spec()
+    try await runner.start(spec)
+    await Self.until("waiting") { lab.state(spec.id) == .waitingOnApp }
+    let session = try #require(runner.session(spec.id))
+    for _ in 0..<5 { await session.wakeLater() }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(lab.brain(spec.id)?.inputs.count == 1)
+    await session.heard(HookNotice(event: "Stop", session: "s", folder: "/p"))
+    await Self.until("the notice") { lab.brain(spec.id)?.inputs.count == 2 }
+    #expect(await session.wakes == 1)
+  }
+
+  /// With no notice, the change is looked at in the end.
+  @Test func theLaterWakeComesWithoutANotice() async throws {
+    let lab = Lab(laterDelay: .milliseconds(20))
+    let runner = lab.runner()
+    let spec = try lab.spec()
+    try await runner.start(spec)
+    await Self.until("waiting") { lab.state(spec.id) == .waitingOnApp }
+    await runner.session(spec.id)?.wakeLater()
+    await Self.until("the later wake") { lab.brain(spec.id)?.inputs.count == 2 }
   }
 
   @Test func theFirstTurnCarriesTheGoalAndTheOwnersWords() async throws {
