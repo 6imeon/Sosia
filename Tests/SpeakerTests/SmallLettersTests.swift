@@ -4,7 +4,8 @@ import Testing
 
 @Suite struct SmallLettersTests {
   @Test(arguments: [
-    ("Paused.", ", paused."), ("Disabled it.", ", disabled it."), ("“Paused” is on.", ", “paused” is on."),
+    ("Paused.", ", paused."), ("Name it Sam.", ", name it Sam."), ("Disabled it.", ", disabled it."),
+    ("“Paused” is on.", ", “paused” is on."),
     ("Click Restart to go on.", "Click restart to go on."), ("Click Disable.", "Click disable."),
     ("Done. Paused now.", "Done. paused now."),
   ])

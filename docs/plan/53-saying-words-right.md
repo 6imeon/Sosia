@@ -101,3 +101,10 @@ Then "rename" was still wrong in "Click Rename", with nothing after it.
 - [x] `SmallLetters`: about 40 more ("Restart", "Retry", "Reconnect", "Customise", "Enable").
 - [x] `Pronunciations`: "rename", "renamed", "renaming". `Heteronyms`: "duplicate" as a button's name, and "resume" by
   itself.
+
+Then "name" was wrong: "Say name" was "sigh nine" in the standard voice, and "Your name is Sam" was "your nine".
+
+- [x] `OpeningName`: "name" as the second word is spelt "naym", with a comma first. `SmallLetters`: "name" and "named".
+
+"Name" was already right further into a sentence. "Your game" goes wrong the same way, and no spelling tried was right
+each time. "File name" looks like "final name" to the recogniser, but so does the Mac's own voice saying it.
