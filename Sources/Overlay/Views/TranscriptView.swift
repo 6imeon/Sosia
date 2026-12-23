@@ -119,8 +119,14 @@ struct TranscriptView: View {
   /// After this long with nothing new and nobody busy, the captions fade away.
   static let quietAfter: Duration = .seconds(6)
 
+  // `@State` spelt out: in the macOS 27 SDK it is a macro whose plugin ships only with Xcode, and Sosia must
+  // build with the Command Line Tools alone.
+  private var _quiet = State(initialValue: false)
   /// Nothing new for `quietAfter`: the captions are faded out.
-  @State private var quiet = false
+  private var quiet: Bool {
+    get { _quiet.wrappedValue }
+    nonmutating set { _quiet.wrappedValue = newValue }
+  }
 
   /// What restarts the quiet clock: a new or changed line, the box coming back on screen, or a change in who is
   /// busy.

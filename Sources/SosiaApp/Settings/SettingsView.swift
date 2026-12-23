@@ -95,7 +95,13 @@ private struct SettingsTab: View {
   let needsOwner: Bool
   let look: WindowLook
   let choose: () -> Void
-  @State private var hovering = false
+  // `@State` spelt out: in the macOS 27 SDK it is a macro whose plugin ships only with Xcode, and Sosia must
+  // build with the Command Line Tools alone.
+  private var _hovering = State(initialValue: false)
+  private var hovering: Bool {
+    get { _hovering.wrappedValue }
+    nonmutating set { _hovering.wrappedValue = newValue }
+  }
 
   var body: some View {
     Button(action: choose) {

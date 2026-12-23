@@ -41,6 +41,10 @@ A native macOS voice assistant that sees the screen and operates apps while you 
   at the top of each ported file.
 - Logging uses `os.Logger` with the subsystem `app.sosia`. Never log what the user says, screen text, or
   keys.
+- Sosia builds with the Command Line Tools alone, without Xcode. So no macros whose plugin ships only with
+  Xcode: `@State`, `@Entry`, `@Animatable`, `@Previewable`, `#Preview`, `#Predicate`, `#Expression`,
+  `#bundle`. Spell `@State` out as `State(initialValue:)` with a computed property (see `TranscriptView.quiet`).
+  `scripts/lint.sh` checks this. `@Observable` is fine: its plugin comes with Swift.
 
 ## Safety invariants (SPEC §11)
 
