@@ -186,7 +186,8 @@ final class HostRig {
     windowAt: @escaping @Sendable (CGPoint) -> (app: AppInfo, frame: CGRect)? = { _ in nil },
     selection: (@Sendable (AppInfo) async -> String?)? = nil, doors: Doors = Doors(),
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
-    orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil
+    orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil,
+    peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil }
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -262,7 +263,8 @@ final class HostRig {
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
         sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffers: hookOffers,
         bundleFor: bundleFor, researcher: researcher, frontApp: frontApp,
-        frontWindow: frontWindow, windowAt: windowAt, pointerMoved: { 60 }, selection: selection ?? { _ in nil }))
+        frontWindow: frontWindow, windowAt: windowAt, pointerMoved: { 60 }, peek: peek,
+        selection: selection ?? { _ in nil }))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

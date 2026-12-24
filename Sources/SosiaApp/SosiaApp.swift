@@ -56,6 +56,23 @@ public enum SosiaApp {
         app.run()
         return
       }
+      if let out = value(after: "--debug-notices", in: arguments), let demo = value(after: "--chat-demo", in: arguments)
+      {
+        Task { @MainActor in
+          await NoticeProbe.run(demo: demo, to: out)
+          NSApp.terminate(nil)
+        }
+        app.run()
+        return
+      }
+      if let out = value(after: "--debug-chat", in: arguments), let demo = value(after: "--chat-demo", in: arguments) {
+        Task { @MainActor in
+          await ChatProbe.run(demo: demo, to: out)
+          NSApp.terminate(nil)
+        }
+        app.run()
+        return
+      }
       let delegate = AppDelegate(wakeOnLaunch: arguments.contains("--wake"))
     #else
       let delegate = AppDelegate()

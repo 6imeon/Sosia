@@ -734,7 +734,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "type",
       description:
-        "Type text into the focused field, or into element `into` after focusing it. A newline presses Return. Never passwords or card details.",
+        "Type text into the focused field, or into element `into` after focusing it. A newline presses Return. In a chat, type the message with no newline, then send it with key return. Never passwords or card details.",
       inputSchema: object(
         [
           "text": ["type": "string", "maxLength": 4000], "into": id, "because": because,

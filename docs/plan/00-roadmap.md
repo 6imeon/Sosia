@@ -96,6 +96,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 77 | `77-take-it-back.md` | "Undo that": what can be put back is, on Return, and the rest is said | 70 | Built |
 | 78 | `78-a-download-anyone-can-open.md` | A disk image, and Sosia downloads its own speech models | 03, 04, 10 | Built |
 | 79 | `79-permissions-in-one-go.md` | Every permission from one button, with one restart; Input Monitoring no longer needed | 06, 10 | Built |
+| 80 | `80-look-again-before-sending.md` | A chat that changed while you decided is asked about again, before anything is sent | 06, 23 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

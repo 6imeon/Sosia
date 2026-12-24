@@ -452,6 +452,65 @@ public enum RiskRules {
     return nil
   }
 
+  /// Whether the step sends a message, whatever the owner's settings: Return in a message field, a Send button, or text
+  /// with a new line in it (plan 80).
+  public static func sendsMessage(_ action: ProposedAction) -> Bool {
+    let target = action.target
+    let landing = returnRisk(target)
+    let landsOnMessage = landing?.kinds.contains(.messages) == true
+    switch action.kind {
+    case .key(let chord):
+      if chord.isReturn {
+        // With a modifier, Return often sends where nothing says what it does.
+        return landsOnMessage || (landing == nil && !chord.modifiers.isDisjoint(with: [.cmd, .ctrl, .alt]))
+      }
+      return RiskTables.keys[chord]?.kind == .messages
+    case .type(let text), .setValue(let text):
+      return landsOnMessage && text.contains(where: \.isNewline)
+    case .menu(let path):
+      return path.last.map { sends([$0]) } ?? false
+    case .element("confirm") where target.isTextEntry:
+      return landsOnMessage
+    case .element, .click:
+      return action.kind.activates && sends(target.names)
+    default:
+      return false
+    }
+  }
+
+  /// Whether text would send itself as it is typed: where Return sends, a new line does, and there would be no last look
+  /// at the chat (plan 80). A new line in the middle is only a paragraph in a mail.
+  public static func sendsAsTyped(_ action: ProposedAction) -> Bool {
+    guard case .type(let text) = action.kind, sendsMessage(action) else { return false }
+    return text.last?.isNewline == true || RiskTables.returnSends.contains(action.target.bundleID ?? "")
+  }
+
+  /// Whether the step only sends what is in the message field, so the question can say that in place of the step: Return
+  /// there, or a button that says no more than Send. "Send £50" says more.
+  public static func isPlainSend(_ action: ProposedAction) -> Bool {
+    switch action.kind {
+    case .key(let chord):
+      chord.isReturn && returnRisk(action.target)?.kinds.contains(.messages) == true
+    case .element("confirm") where action.target.isTextEntry: true
+    case .element, .click:
+      ["send", "send message", "send now"].contains(words(action.target.label).joined(separator: " "))
+    default: false
+    }
+  }
+
+  /// Whether the step writes in a message field, so the chat above it is what it answers (plan 80).
+  public static func writesMessage(_ action: ProposedAction) -> Bool {
+    switch action.kind {
+    case .type, .setValue:
+      returnRisk(action.target)?.kinds.contains(.messages) == true && !isSearchOrAddress(action.target)
+    default: false
+    }
+  }
+
+  private static func sends(_ names: [String]) -> Bool {
+    riskyWords(in: names).contains { RiskTables.kind(of: $0) == .messages }
+  }
+
   private static func isSearchOrAddress(_ target: TargetFacts) -> Bool {
     if target.role == "AXSearchField" || target.subrole == "AXSearchField" { return true }
     return !Set(target.names.flatMap(words)).isDisjoint(with: ["search", "address", "url", "find", "omnibox"])

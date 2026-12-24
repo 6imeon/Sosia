@@ -159,6 +159,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     var pointerMoved: @Sendable () -> TimeInterval = {
       CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved)
     }
+    /// An app's window now, for the look before a message is sent (plan 80). Nil: through the snapshotter. Tests give
+    /// their own.
+    var peek: (@Sendable (AppInfo?) async -> UISnapshot?)? = nil
     /// The text selected in an app. Nil: asked of Hands.
     var selection: (@Sendable (AppInfo) async -> String?)? = nil
   }
@@ -272,6 +275,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var whiteboardKeysCleared = false
     /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
     var overlayDiagram: DiagramBoard?
+    /// The chat as the model last looked at it, and as it was at the look a message was written on (plan 80). Screen
+    /// text: never logged.
+    var lookedAt: KeptChat?
+    var writtenOn: KeptChat?
     /// The last step typed text, so a Return now sends it rather than answering another app's AI (plan 30).
     var typedLast = false
     /// The last step pressed a character key: a task presses one at a time, never a run of them (plan 30).
@@ -308,6 +315,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     var earlyMap: (display: CGDirectDisplayID, made: ContinuousClock.Instant, map: Task<BusyMap?, Never>)?
     /// Counts what changes the screen, so a map is made only once a step has nothing after it.
     var screenChanges = 0
+  }
+
+  /// A chat, whose it is, and when it was read (plan 80).
+  struct KeptChat: Sendable {
+    let pid: pid_t?
+    var chat: ChatView
+    let at = ContinuousClock.now
   }
 
   /// A note in the model's reply. Holds its words: never log it.
@@ -403,7 +417,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     await parts.screen.clearMarks()
   }
 
-  /// Text the owner pasted into a message (plan 69) counts as from the screen, not as their words.
+  /// Text the owner pasted into a message (plan 69), or that came in a chat, counts as from the screen, not as their words.
   func pasted(_ text: String) {
     state.withLock { $0.screenText = String(($0.screenText + "\n" + text).suffix(Self.screenTextLimit)) }
   }
@@ -784,6 +798,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       app = try frontApp()
     }
     let snapshot = try await look(app, scope: scope)
+    await keepLookedAt(snapshot)
     return await withFrame(snapshot, [.text(snapshot.render())])
   }
 
@@ -899,7 +914,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     // A task looks at its own app: the owner's may be in front (plan 76).
     if let app = task == nil ? Apps.front() ?? app : app ?? Apps.front() {
       let start = ContinuousClock.now
-      do { looked = .success(try await look(app)) } catch { looked = .failure(error) }
+      do {
+        let snapshot = try await look(app)
+        await keepLookedAt(snapshot)
+        looked = .success(snapshot)
+      } catch {
+        looked = .failure(error)
+      }
       lookTime = ContinuousClock.now - start
     }
     let start = ContinuousClock.now
@@ -1573,6 +1594,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// A task's step: how long it waited for its turn, and where it is done, for the log.
     var waited: Duration? = nil
     var place: String? = nil
+    /// A message's step the owner already said yes to (`ask_confirm`): the chat as it was in the question (plan 80).
+    var chat: ChatView? = nil
     var run: @Sendable () async throws(HandsError) -> StepResult
 
     /// The step as the rules judge it.
@@ -1594,8 +1617,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     default: throw Failure("unknown_tool: \(tool)")
     }
     built.unbacked = unbacked
+    if RiskRules.sendsAsTyped(built.proposed) { throw Failure(Self.sendApart) }
     return built
   }
+
+  static let sendApart =
+    "one_at_a_time: a new line sends the message there. Type it with no new line, then send it with key return, so Sosia "
+    + "can look at the chat again first"
 
   /// Hands, when Sosia may act: it can make input events, has Accessibility, and can notice the user's own input.
   private func readyHands() async throws -> Hands {
@@ -2934,6 +2962,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     // The log says when only the owner's settings let a step through, so a step that went without asking can be
     // traced to them.
     var confirm: String? = RiskRules.allowedOnlyBySettings(action, verdict, context) ? Self.bySettings : nil
+    // A message is sent only into the chat it was meant for, as the owner or Sosia last saw it (plan 80).
+    let sends = RiskRules.sendsMessage(action)
+    var chat = !sends ? nil : approved ? step.chat : chatWrittenOn(in: step.app)
     // Stop or a takeover while the pointer moves or the question waits ends the step, even if a new turn or wake
     // has lifted the halt by then.
     let mark = parts.stop.mark()
@@ -2957,13 +2988,16 @@ nonisolated final class SosiaToolHost: ToolHost {
       if approved {
         confirm = ConfirmAnswer.confirmed.rawValue
       } else {
+        var question = summary
+        if sends { (question, chat) = await self.question(for: step, summary, since: chat) }
         let answer = await parts.broker.ask(
-          summary: confirmSummary(summary), button: button, reason: reason, actionHash: ActionHash.of(step.hashParts),
-          frame: step.frame)
+          summary: confirmSummary(question), button: button, reason: reason,
+          actionHash: ActionHash.of(step.hashParts), frame: step.frame)
         confirm = answer.rawValue
         guard answer == .confirmed else {
           await log(step, verdict, confirm: confirm, result: answer.rawValue)
           record(step, isDeclined: true)
+          if sends { forgetChat() }
           return .notDone(Self.declined(answer))
         }
         if let halt = await halted(since: mark, step, verdict, confirm: confirm) { return halt }
@@ -2983,6 +3017,12 @@ nonisolated final class SosiaToolHost: ToolHost {
       await log(step, verdict, confirm: confirm, result: "superseded")
       return .notDone(Self.wroteWords)
     }
+    if let chat {
+      let (refusal, answered) = await lookAgain(step, verdict, chat, since: mark, heard: heard)
+      if let refusal { return refusal }
+      if let answered { confirm = answered.rawValue }
+    }
+    if RiskRules.writesMessage(action), !sends { await willWrite(step) }
     let held = await holdBefore(step)
     let before = await parts.capture.before()
     let start = ContinuousClock.now
@@ -3005,6 +3045,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     await log(
       step, verdict, confirm: confirm, result: "ok", via: result.via.rawValue, ms: result.elapsed.wholeMilliseconds)
+    if sends { forgetChat() }
     record(step)
     made(step, held, job: state.withLock { $0.job })
     // A player's state is the whole answer: no snapshot of the app is needed.
@@ -3027,6 +3068,137 @@ nonisolated final class SosiaToolHost: ToolHost {
     let (reported, look, frame) = await timedReport(result.words, app: app, after: after)
     logAfter(step, after, settled: settled, look: look, frame: frame)
     return reported
+  }
+
+  // MARK: - The chat a message goes into (plan 80)
+
+  /// The chat a message's step sends into, as it is now; nil when its window can't be read.
+  private func readChat(for step: Step) async -> ChatView? {
+    await window(of: step.app).map { ChatView($0, target: step.facts, at: step.frame) }
+  }
+
+  private func window(of app: AppInfo?) async -> UISnapshot? {
+    if let peek = parts.peek { return await peek(app) }
+    guard let app else { return nil }
+    return await parts.snapshotter.peek(at: app)
+  }
+
+  /// How long what Sosia looked at is still held against a message.
+  static let keptChatLife: Duration = .seconds(300)
+
+  /// The chat as it was when the message in its field was written, or else as the model last saw it.
+  private func chatWrittenOn(in app: AppInfo?) -> ChatView? {
+    state.withLock { state in
+      [state.writtenOn, state.lookedAt].compactMap { $0 }
+        .first { $0.pid == app?.pid && .now - $0.at < Self.keptChatLife }?.chat
+    }
+  }
+
+  /// Keeps the chat the model has just been shown. Not called for the looks Sosia takes for itself, such as those between
+  /// the steps of a list: the model doesn't see those.
+  func keepLookedAt(_ snapshot: UISnapshot) async {
+    // Only where there is a chat to keep: a second look costs a few hundredths of a second.
+    let facts = TargetFacts(bundleID: snapshot.app.bundleID)
+    guard snapshot.scope == .window, ChatView(snapshot, target: facts).isChat,
+      var chat = await window(of: snapshot.app).map({ ChatView($0, target: facts) })
+    else { return }
+    // What is in the field may be half written.
+    chat.draft = nil
+    state.withLock { $0.lookedAt = KeptChat(pid: snapshot.app.pid, chat: chat) }
+  }
+
+  /// Before Sosia writes in a chat: what the model last saw is what it answers. More words after those in the field don't
+  /// move that on, so what came between them is still news.
+  private func willWrite(_ step: Step) async {
+    guard var now = await readChat(for: step) else { return }
+    let isMore = if case .type = step.kind { now.draft != nil } else { false }
+    now.draft = nil
+    let pid = step.app?.pid
+    state.withLock { state in
+      if isMore, let written = state.writtenOn, written.pid == pid { return }
+      let looked = state.lookedAt.flatMap { $0.pid == pid ? $0 : nil }
+      state.writtenOn = looked ?? KeptChat(pid: pid, chat: now)
+    }
+  }
+
+  /// The message went, or the owner said no: the next one is written on a look of its own.
+  private func forgetChat() {
+    state.withLock { ($0.writtenOn, $0.lookedAt) = (nil, nil) }
+  }
+
+  /// The question before a message is sent, and the chat it was asked about. `since`: the chat Sosia wrote it for, so what
+  /// came meanwhile is in the first question already.
+  private func question(for step: Step, _ plain: String, since: ChatView?) async -> (String, ChatView?) {
+    let app = step.app?.name ?? step.facts.appName
+    let isPlainSend = RiskRules.isPlainSend(step.proposed)
+    guard let now = await readChat(for: step) else {
+      return (ChatView(unreadable: step.facts).question(plain, app: app, isPlainSend: isPlainSend), nil)
+    }
+    let words = now.question(plain, app: app, isPlainSend: isPlainSend, after: since?.change(to: now))
+    return (words, now)
+  }
+
+  /// How many times one message is asked about again, in a chat that never rests.
+  static let sendQuestions = 5
+
+  /// The last look before a message goes: anything the owner hasn't seen is shown, and asked about, before it is sent.
+  /// Gives what to tell the model when it isn't sent after all, and the owner's answer when they were asked.
+  private func lookAgain(
+    _ step: Step, _ verdict: RiskVerdict, _ chat: ChatView, since mark: StopController.Ticket, heard: String
+  ) async -> (refusal: ToolResult?, answered: ConfirmAnswer?) {
+    var seen = chat
+    var answered: ConfirmAnswer?
+    let button = if case .confirm(_, let button, _) = verdict { button } else { "Send" }
+    let plain = RiskRules.describe(step.proposed)
+    for turn in 0...Self.sendQuestions {
+      let now = await readChat(for: step)
+      let change = now.map { seen.change(to: $0) } ?? ChatView.Change(isLost: true)
+      if change.isNothing { return (nil, answered) }
+      // A question takes the keyboard, so the app comes to the front for it.
+      if step.isBehind { return (Self.needsFront, nil) }
+      if turn == Self.sendQuestions { break }
+      let words = (now ?? seen).question(
+        plain, app: step.app?.name ?? step.facts.appName, isPlainSend: RiskRules.isPlainSend(step.proposed),
+        after: change)
+      let answer = await parts.broker.ask(
+        summary: confirmSummary(words), button: button, reason: "the chat changed",
+        actionHash: ActionHash.of(step.hashParts + ["again"]), frame: step.frame)
+      answered = answer
+      guard answer == .confirmed else {
+        await log(step, verdict, confirm: answer.rawValue, result: answer.rawValue)
+        record(step, isDeclined: true)
+        forgetChat()
+        return (.notDone(Self.declined(answer) + tellNew(change)), answer)
+      }
+      // The window may have been dragged to another screen while the question waited (plan 28).
+      if let refusal = await fenceRefusalAfterWait(step) {
+        await log(step, verdict, confirm: answer.rawValue, result: "fenced")
+        return (.error(refusal), answer)
+      }
+      await parts.typingEnds()
+      if let halt = await halted(since: mark, step, verdict, confirm: answer.rawValue) { return (halt, answer) }
+      guard !Task.isCancelled, parts.userWords() == heard else {
+        await log(step, verdict, confirm: answer.rawValue, result: "superseded")
+        return (.notDone(Self.wroteWords), answer)
+      }
+      // They were told it can't be read, and said yes.
+      guard let now else { return (nil, answer) }
+      seen = now
+    }
+    await log(step, verdict, confirm: answered?.rawValue, result: "chat_changing")
+    return (.notDone(Self.chatNeverRests), answered)
+  }
+
+  static let chatNeverRests =
+    "chat_changing: new messages kept coming in, so nothing was sent. The message is still in its field: tell the user, "
+    + "and let them send it"
+
+  /// What is new in the chat, for the model. It is screen text, so the provenance rule knows it too.
+  private func tellNew(_ change: ChatView.Change) -> String {
+    guard !change.new.isEmpty else { return "" }
+    let words = ChatView.quote(change.new)
+    pasted(words)
+    return ". The chat changed while they decided; new in it: \(words)"
   }
 
   /// Waits for the screen after a step that shows its result late: an app that opens, or events, or with `always` any.
@@ -3536,6 +3708,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       late.withLock { $0 = true }
     }
     guard let snapshot else { return nil }
+    await keepLookedAt(snapshot)
     let rendered = snapshot.render()
     let same = state.withLock { state in
       defer { if state.noteSerial == serial { state.given.screen = rendered } }
@@ -3769,6 +3942,11 @@ nonisolated final class SosiaToolHost: ToolHost {
       step = inner
     }
     if let halt = parts.stop.halted { return .notDone(halt.words) }
+    if let sending = step, RiskRules.sendsMessage(sending.proposed) {
+      let (question, chat) = await question(for: sending, shown, since: chatWrittenOn(in: sending.app))
+      shown = question
+      step?.chat = chat
+    }
     let answer = await parts.broker.ask(
       summary: confirmSummary(shown), button: button, reason: reason,
       actionHash: ActionHash.of(["ask_confirm", summary] + (step?.hashParts ?? [])), frame: step?.frame)

@@ -67,6 +67,8 @@ let package = Package(
     .executableTarget(name: "sosia-axprobe", dependencies: ["AXKit", "Eyes", "Safety"], swiftSettings: strict),
     // Test only: an AppKit window with a known accessibility tree (SPEC §12, plan 06).
     .executableTarget(name: "SosiaFixture", path: "Tests/SosiaFixture", swiftSettings: ui),
+    // Test only: a chat app whose other side writes, edits and types on cue (plan 80, scripts/chat-demo.sh).
+    .executableTarget(name: "ChatDemo", path: "Tests/ChatDemo", swiftSettings: ui),
     // ONNX Runtime 1.32.0, wrapped by scripts/fetch-onnxruntime.sh (plan 03). Not committed.
     .binaryTarget(name: "onnxruntime", path: "Vendor/onnxruntime.xcframework"),
     // Test only: Spark's speech fixtures, from Tests/Fixtures/local/ (scripts/fetch-fixtures.sh).

@@ -55,6 +55,24 @@ public struct Snapshotter: Sendable {
     return try result.get()
   }
 
+  /// The app's window as it is now, for Sosia's own check before it sends a message (plan 80). It keeps no ids, so it
+  /// can't push out the ones the model is using, and reads longer texts than the model is shown. Nil when it can't be
+  /// read.
+  public func peek(at app: AppInfo) async -> UISnapshot? {
+    if let bundle = app.bundleID, excluded().contains(bundle) { return nil }
+    guard AXIsProcessTrusted() else { return nil }
+    var looker = self
+    looker.limits.text = 2_000
+    looker.limits.staticText = 2_000
+    looker.limits.lines = 800
+    // The newest message is the last of a chat's children.
+    looker.limits.children = 500
+    return await ax.run { [looker] service in
+      try? looker.walk(
+        app: app, appElement: AXRead.app(app.pid), scope: .window, service: service, start: .now, keepsIDs: false)
+    }
+  }
+
   /// Switches on a thin app's tree ahead of the snapshot, while the user is still talking (docs/plan/08-feel.md).
   /// It reads nothing and keeps no ids, so it can't push out the snapshot the model is acting on. It does set the
   /// app's tree switch, as a snapshot would. `isAwake` is asked on the accessibility queue, so a warm that lands
@@ -102,7 +120,7 @@ public struct Snapshotter: Sendable {
 
   private func walk(
     app: AppInfo, appElement: AXUIElement, scope: SnapshotScope, service: isolated AXService,
-    start: ContinuousClock.Instant
+    start: ContinuousClock.Instant, keepsIDs: Bool = true
   ) throws(SnapshotError) -> UISnapshot {
     let displays = Displays.current()
     guard let primary = displays.first else { throw .noWindow }
@@ -156,7 +174,9 @@ public struct Snapshotter: Sendable {
     let isRisky = isRisky
     walker.isRisky = { isRisky($0, app) }
     let result = walker.walk(root)
-    service.keep(Array(zip(result.elements, result.nodes)).map { (element: $0.0, node: $0.1) }, app: app)
+    if keepsIDs {
+      service.keep(Array(zip(result.elements, result.nodes)).map { (element: $0.0, node: $0.1) }, app: app)
+    }
     return UISnapshot(
       app: app, display: display, scope: scope, nodes: result.nodes, seen: result.seen, partial: result.partial,
       cut: result.cut, hasUnread: result.hasUnread, elapsed: .now - start)

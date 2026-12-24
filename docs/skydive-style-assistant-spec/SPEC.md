@@ -683,6 +683,11 @@ This thing can click anything you can. Treat that as the main design problem, no
   addresses or amounts that are on the screen but were never said. A step that is two kinds at once asks if
   either would. The settings decide only *whether* a step asks; when it asks, only Return or a click approves
   it.
+- **A yes is to what was there (plan 80).** Just before a message is sent, Sosia reads its chat again. If a message came or
+  was edited, the newest was taken back, it is another chat, or the draft changed since the question, Sosia asks again and
+  shows what is new; nothing is sent meanwhile. When the settings let messages through, the chat is compared with what the
+  model last saw before it wrote, and a new message there asks all the same. The question quotes the message and the newest
+  one it answers, and says when the chat can't be read.
 - **The owner's "never" lines always ask (plan 68).** While the notebook is on, a step on anything named by one asks,
   whatever the settings let through. A line is kept or forgotten only on Return or a click. The notebook is a file on this
   Mac, off until the owner turns it on; while on, it goes to the model with each conversation, as facts that approve
