@@ -9,7 +9,7 @@
 | Decision | Choice | Why |
 |---|---|---|
 | Switches | One each in Settings → Working: reminders and calendar, finding files, scripts, Shortcuts. All off | The owner's decision, 24 December |
-| A shut door | Its tool does nothing if called, and the turn's note names only those that are on. At first it wasn't in the model's list at all; a hand test showed that a switch turned on in a conversation then did nothing, as the list can't change while one lasts | It can't be talked round, and a switch counts from the next thing said |
+| A shut door | Its tool does nothing if called, and every turn's note names those that are on. At first it wasn't in the model's list at all; a hand test showed that a switch turned on in a conversation then did nothing, as the list can't change while one lasts | It can't be talked round, and a switch counts from the next thing said |
 | Shortcuts | Run by macOS's `shortcuts` command, only the ones the owner added, by name. Input goes in by a private file | It is Apple's own way in |
 | Scripts | AppleScript, up to 1,200 characters, shown whole in the question | More couldn't be read before Return |
 | Approval | A Shortcut or a script asks every time. Settings → Approvals can't loosen it | Nobody can say what is inside |
@@ -37,6 +37,7 @@
 |---|---|
 | "Remind me to…" became a standing order: the switch had just been turned on, and the model couldn't see the tool | The model always has these tools, and a note says which are on. `when` says that it isn't the Reminders app |
 | "Find the file called three" didn't find `three.txt`; with ".txt" it did | "Document" left out plain text. A file named just that now comes first |
+| A connector added an item, then the model said it was off when asked to read | The note named what is on only once, and the model took the next one's silence for off. Every turn's note names them now |
 
 ## Check by hand
 

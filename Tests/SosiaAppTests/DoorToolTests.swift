@@ -55,7 +55,7 @@ struct DoorToolTests {
     let rig = HostRig(answer: .confirmed, ways: ways(done))
     // The model has them, as a switch must work in a conversation under way.
     #expect(Doors.tools.isSubset(of: rig.host.tools.map(\.name)))
-    #expect(Doors().note == nil)
+    #expect(Doors().note == nil && Doors().onLine == nil)
     #expect(Doors.tools.isSubset(of: Set(Doors().shut)))
     for name in Doors.tools {
       let words = await rig.call(
@@ -81,12 +81,15 @@ struct DoorToolTests {
     #expect(await rig.host.newTurn("Hello") == nil)
     rig.host.turnSent()
     rig.host.parts.doors.set(open)
-    #expect(await rig.host.newTurn("Hello")?.contains("Turned on by the user, and no others: connector") == true)
+    // In every turn, or the model takes them for off.
+    for _ in 0..<2 {
+      #expect(await rig.host.newTurn("Hello")?.contains("on by the user now: connector, find_files, planner") == true)
+      rig.host.turnSent()
+    }
     let said = await rig.call("planner", ["action": "remind", "title": "Call the bank", "because": "user"])
     #expect(said.firstText?.hasPrefix("done: added the reminder") == true)
-    rig.host.turnSent()
     rig.host.parts.doors.set(Doors())
-    #expect(await rig.host.newTurn("Hello")?.contains("The user has turned off connector") == true)
+    #expect(await rig.host.newTurn("Hello") == nil)
   }
 
   /// Whatever Settings → Approvals says (the owner's decision, 24 December 2026).

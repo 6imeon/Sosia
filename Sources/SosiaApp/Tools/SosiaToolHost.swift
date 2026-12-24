@@ -3426,7 +3426,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     if left != nil { Task { await showPlan() } }
     let notes = [
-      left?.carriedNote, Self.approvalsNote(parts.approvals.current), notebookNote(), parts.routines?.note, doorsNote(),
+      left?.carriedNote, Self.approvalsNote(parts.approvals.current), notebookNote(), parts.routines?.note,
+      parts.doors.current.onLine,
+      doorsNote(),
       screenLine(),
       parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
       screen, pointing,
@@ -3572,14 +3574,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
-  /// The ways without clicking that are on (plan 73), once per conversation and again when that changes.
+  /// The Shortcuts and connectors Sosia may ask to use (plan 73), once per conversation and again when that changes.
   private func doorsNote() -> String? {
     guard task == nil else { return nil }
     let note = parts.doors.current.note
     return state.withLock { state in
       defer { state.given.doors = note }
-      guard state.given.doors != note else { return nil }
-      return note ?? "The user has turned off " + Doors.tools.sorted().joined(separator: ", ") + "."
+      return state.given.doors == note ? nil : note
     }
   }
 

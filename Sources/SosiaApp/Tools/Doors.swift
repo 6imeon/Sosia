@@ -42,13 +42,16 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
 
   static let tools: Set<String> = ["shortcut", "planner", "find_files", "script", "connector"]
 
-  /// The turn note's lines: which are on, and the names to use. The model always has the tools themselves, as its list can't
-  /// change while a conversation lasts, and a switch must work at once.
-  var note: String? {
+  /// In every turn's note: which are on. The model always has the tools themselves, as its list can't change while a
+  /// conversation lasts, and a switch must work at once. Said once only, the model took the next turn's silence for off.
+  var onLine: String? {
     let on = Self.tools.subtracting(shut).sorted()
-    guard !on.isEmpty else { return nil }
+    return on.isEmpty ? nil : "Turned on by the user now: " + on.joined(separator: ", ")
+  }
+
+  /// The names to use, once and again when they change.
+  var note: String? {
     let lines = [
-      "Turned on by the user, and no others: " + on.joined(separator: ", "),
       useShortcuts && !shortcuts.isEmpty
         ? "The user's Shortcuts you may ask to run: " + shortcuts.map(\.name).joined(separator: " | ") : nil,
       connectors && !servers.isEmpty
