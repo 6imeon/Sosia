@@ -113,6 +113,21 @@ public final class EventSynth {
     }
   }
 
+  /// Types one line into an app that isn't in front (plan 76): the events go to it alone, never to the app in front.
+  public func type(_ line: String, toApp pid: pid_t, check: HaltCheck) async throws {
+    for character in line {
+      try check()
+      let units = Array(String(character).utf16)
+      for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+        event.flags = []
+        event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        event.postToPid(pid)
+      }
+      try await pause(.milliseconds(6))
+    }
+  }
+
   /// Keys one after another, `gap` apart, such as a game's moves (plan 16). Stop or the user's input ends the
   /// sequence before the next key.
   public func keys(_ chords: [KeyChord], gap: Duration, check: HaltCheck) async throws {

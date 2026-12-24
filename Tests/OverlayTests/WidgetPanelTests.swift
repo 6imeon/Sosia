@@ -35,8 +35,25 @@ import Testing
     // A first showing asleep is too late.
     let late = overlay.startWidget()
     #expect(!overlay.showWidget(late, card))
+    // Not for one that Sosia was asked to tell.
+    var own = card
+    own.stay = .own
+    let told = overlay.startWidget()
+    #expect(overlay.showWidget(told, own))
+    overlay.closeWidget(told)
     overlay.clearWidgets()
     #expect(overlay.widgets.isEmpty)
+  }
+
+  /// The Mac has just started: Sosia hasn't been woken yet.
+  @Test func oneOfItsOwnShowsBeforeTheFirstWake() {
+    let overlay = Overlay()
+    let id = overlay.startWidget()
+    defer { overlay.closeWidget(id) }
+    var own = card
+    own.stay = .own
+    #expect(overlay.showWidget(id, own))
+    #expect(overlay.widgets.last?.box != nil)
   }
 
   @Test func oneThatGrowsKeepsItsTopWhileThereIsRoom() throws {

@@ -107,6 +107,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Ways in without clicking, and what each does (plan 73).
     var doors = DoorsSetting()
     var ways = DoorWays()
+    /// How a control is put back (plan 77). Nil: with the hands.
+    var putBack: PutBackWays?
     /// The owner's standing orders (plan 75).
     var orders: OrderBook?
     var connectors = ConnectorDesk()
@@ -274,6 +276,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var keyedLast = false
     /// This host holds the shared hands now, so a step inside (a confirmed `ask_confirm`) doesn't take them again.
     var holdingHands = false
+    /// Apps where a step behind the owner's changed nothing (plan 76): they are worked in front from then on.
+    var onlyInFront: Set<pid_t> = []
     /// A `do` list is running (plan 67): each step's look waits for the end, or for the next step's own.
     var listing = false
     /// The list's last step, until the screen has settled after it.
@@ -318,6 +322,8 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   let parts: Parts
   private let state = Mutex(State())
+  /// What the last job changed (plan 77).
+  let ledger = ChangeLedger()
   /// Counts sleeps: a look that began before one doesn't write its snapshot into the fresh state (plan 33).
   private let wakes = Mutex(0)
 
@@ -374,6 +380,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     halt()
     closeJob()
     await parts.connectors.closeAll()
+    if !keeping { letGoOfChanges() }
     wakes.withLock { $0 += 1 }
     state.withLock { state in
       var fresh = State()
@@ -402,6 +409,7 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// The kept conversation was forgotten (plan 36): what `sleep(keeping:)` kept for it goes.
   func forget() {
+    letGoOfChanges()
     state.withLock { $0 = State() }
   }
 
@@ -411,7 +419,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard let task else {
       // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
       // session's question never replaces another's.
-      if ["ask_confirm", "remember", "when", "shortcut", "script", "planner", "connector"].contains(call.name)
+      if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector"].contains(call.name)
         || (call.name == "routine" && call.arguments["action"]?.string != "run")
       {
         return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
@@ -440,7 +448,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     // A list takes the hands for each of its steps, not for all of them: the owner and the conductor come first
     // between steps too (plan 67).
-    if call.name == "do" || call.name == "finish" { return await dispatch(call) }
+    // So does one step that may be done behind the owner's app (plan 76).
+    if ["do", "finish", "ui_act", "type"].contains(call.name) { return Self.pausedWords(await dispatch(call)) }
     // Every other tool holds the hands with the task's app in front: a point is found in the task's app, and its
     // question is asked only while no other session can ask.
     return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
@@ -527,6 +536,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "shortcut", "planner", "find_files", "script", "connector": return withNotes(try await door(call.name, args))
       case "finish": return try await finish(args)
       case "routine": return withNotes(try await routine(args))
+      case "undo": return withNotes(try await undo(args))
       case "when": return withNotes(try await standing(args))
       case "history": return try history(args)
       case "voice":
@@ -620,6 +630,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "planner": return args["action"]?.string == "day" ? "Reading your calendar" : "Adding it"
     case "find_files": return "Finding files"
     case "script": return "Running a script"
+    case "undo": return "Putting things back"
     case "when": return "Checking your standing orders"
     case "connector":
       return args["name"]?.string.map { "Using \($0.prefix(30))" } ?? "Using a connector"
@@ -1551,6 +1562,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var presses = false
     /// A background task's text or keys that the owner's words don't back: why the owner is asked first (plan 40).
     var unbacked: String? = nil
+    /// How to do it in an app that stays behind the owner's (plan 76); nil for steps that need theirs in front.
+    var behind: (@Sendable () async throws(HandsError) -> StepResult)? = nil
+    /// It is being done that way now.
+    var isBehind = false
     var run: @Sendable () async throws(HandsError) -> StepResult
 
     /// The step as the rules judge it.
@@ -1603,6 +1618,15 @@ nonisolated final class SosiaToolHost: ToolHost {
     "press", "confirm", "show_menu", "pick", "select", "expand", "collapse", "increment", "decrement", "cancel",
   ]
 
+  /// Those that work in an app behind the owner's: none opens a menu or brings a window up.
+  static let behindVerbs: Set<String> = [
+    "press", "confirm", "set_value", "select", "expand", "collapse", "increment", "decrement", "cancel",
+  ]
+
+  static let menuRoles: Set<String> = [
+    "AXPopUpButton", "AXMenuButton", "AXMenuBarItem", "AXMenuItem", "AXComboBox",
+  ]
+
   private static func middle(of frame: CGRect?) -> CGPoint? { frame.map { CGPoint(x: $0.midX, y: $0.midY) } }
 
   private func uiAct(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
@@ -1624,15 +1648,17 @@ nonisolated final class SosiaToolHost: ToolHost {
     if verb == "set_value", value == nil { throw Failure("bad_args: set_value needs a value") }
     guard let action = UIAction(verb: verb, value: value) else { throw Failure("bad_args: unknown action \(verb)") }
     let (facts, app, frame) = try await hands.facts(of: id)
+    let act: @Sendable () async throws(HandsError) -> StepResult = { () throws(HandsError) in
+      if verb == "set_value", let value { self.willType(value, in: app) }
+      return try await hands.act(id, action)
+    }
     return Step(
       tool: "ui_act", action: verb, kind: verb == "set_value" ? .setValue(value ?? "") : .element(verb: verb),
       facts: facts, app: app, id: id, frame: frame, because: because,
       hashParts: ["ui_act", id.description, verb, value ?? ""], typed: value, aim: Self.middle(of: frame),
-      presses: Self.pressVerbs.contains(verb)
-    ) { () throws(HandsError) in
-      if verb == "set_value", let value { self.willType(value, in: app) }
-      return try await hands.act(id, action)
-    }
+      presses: Self.pressVerbs.contains(verb),
+      // One that opens a menu would open it over the owner's window.
+      behind: Self.behindVerbs.contains(verb) && !Self.menuRoles.contains(facts.role ?? "") ? act : nil, run: act)
   }
 
   private func willType(_ text: String, in app: AppInfo) {
@@ -1715,10 +1741,15 @@ nonisolated final class SosiaToolHost: ToolHost {
       app = try frontApp()
       facts = await hands.focusedFacts(in: app)
     }
+    let behind: @Sendable () async throws(HandsError) -> StepResult = { () throws(HandsError) in
+      self.willType(text, in: app)
+      return try await hands.typeBehind(text, in: app, into: into)
+    }
     return Step(
       tool: "type", kind: .type(text), facts: facts, app: app, id: into, frame: frame, because: because,
       hashParts: ["type", into?.description ?? "focused", app.bundleID ?? app.name, text], typed: text,
-      aim: Self.middle(of: frame)
+      aim: Self.middle(of: frame),
+      behind: text.contains(where: \.isNewline) ? nil : behind
     ) { () throws(HandsError) in
       self.willType(text, in: app)
       return try await hands.type(text, in: app, into: into)
@@ -2664,7 +2695,11 @@ nonisolated final class SosiaToolHost: ToolHost {
     if let task, let app = step.app, !Self.isOwnApp(app, of: task) {
       return .error("outside: that is in \(app.name), not \(task.app); a task acts only in its own app")
     }
-    let result = await withHands(bringing: step.app) { await self.gate(step, approved: approved) }
+    var result = Self.needsFront
+    if !approved { result = await behind(step) }
+    if result == Self.needsFront {
+      result = await withHands(bringing: step.app) { await self.gate(await self.fresh(step), approved: approved) }
+    }
     let keyed: Bool
     if case .key(let chord) = step.kind { keyed = chord.typesCharacter } else { keyed = false }
     state.withLock { state in
@@ -2675,6 +2710,83 @@ nonisolated final class SosiaToolHost: ToolHost {
       default: state.lastKey = nil
       }
     }
+    return result
+  }
+
+  static let needsFront = ToolResult.notDone("needs_front")
+
+  /// A task's step with its control read again, now that its turn has come: while it waited, the button may have become
+  /// another, or the keyboard gone to a password field. The rules judge what is there now.
+  private func fresh(_ step: Step) async -> Step {
+    guard task != nil, ["ui_act", "type"].contains(step.tool), let hands = parts.hands, let app = step.app else {
+      return step
+    }
+    var step = step
+    if let id = step.id {
+      guard let now = try? await hands.facts(of: id) else { return step }
+      (step.facts, step.frame) = (now.facts, now.frame)
+    } else if step.tool == "type" {
+      step.facts = await hands.focusedFacts(in: app)
+    }
+    return step
+  }
+
+  /// Does a task's step in its app where it is, while the owner works in theirs (plan 76), or says that it needs the front.
+  /// Only a step nobody need be asked about: a question would take the keyboard from under the owner's hands.
+  private func behind(_ step: Step) async -> ToolResult {
+    guard task != nil, let app = step.app, let act = step.behind, let sharing = parts.sharing, step.unbacked == nil,
+      !state.withLock({ $0.holdingHands || $0.onlyInFront.contains(app.pid) }), isBehind(app),
+      case .allow = RiskRules.evaluate(step.proposed, await safetyContext(for: step))
+    else { return Self.needsFront }
+    var step = step
+    step.isBehind = true
+    let inFront: @Sendable () -> Void = { self.state.withLock { _ = $0.onlyInFront.insert(app.pid) } }
+    step.run = { () throws(HandsError) in
+      do throws(HandsError) {
+        let done = try await act()
+        if done.changed == false { inFront() }
+        return done
+      } catch {
+        // The field can't be had while it is behind, and nothing was typed.
+        if case .notFound = error { inFront() }
+        throw error
+      }
+    }
+    return await withHands(behind: app) { [step] in
+      guard let front = sharing.front(), front.pid != app.pid else { return Self.needsFront }
+      let result = await self.gate(await self.fresh(step), approved: false)
+      if result.isError, self.state.withLock({ $0.onlyInFront.contains(app.pid) }) { return Self.needsFront }
+      // A press may bring its app forward by itself, a moment later too: the owner's goes back, so that their next key isn't
+      // typed into it. Typing never does: there the owner came to it themselves, and stays.
+      guard step.tool == "ui_act", !result.isError else { return result }
+      for wait in [0, 150] {
+        try? await Task.sleep(for: .milliseconds(wait))
+        guard sharing.front()?.pid == app.pid, self.parts.stop.halted == nil else { continue }
+        inFront()
+        await self.task?.bringForward(front)
+        break
+      }
+      return result
+    }
+  }
+
+  /// Another app than this one is in front.
+  private func isBehind(_ app: AppInfo) -> Bool { parts.sharing?.front().map { $0.pid != app.pid } ?? false }
+
+  /// Holds the hands for a step behind the owner's app: it needn't wait for them to stop, only for the conductor.
+  private func withHands(behind app: AppInfo, _ body: () async -> ToolResult) async -> ToolResult {
+    guard let sharing = parts.sharing, let task else { return Self.needsFront }
+    let stop = parts.stop
+    let granted = await sharing.lock.take(
+      .task(task.job), ready: { !sharing.foreground.conductorBusy }, stillWanted: { stop.halted != .stopped })
+    guard granted else { return .notDone(StopController.Halt.stopped.words) }
+    state.withLock { $0.holdingHands = true }
+    stop.behind(true)
+    stop.liftTakeover()
+    let result = await body()
+    stop.behind(false)
+    state.withLock { $0.holdingHands = false }
+    sharing.lock.release(.task(task.job))
     return result
   }
 
@@ -2728,6 +2840,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     let action = step.proposed
     let context = await safetyContext(for: step)
     let verdict = Self.askingOwner(RiskRules.evaluate(action, context), step.unbacked, action)
+    // It would ask after all: that is done in front, when the owner is idle.
+    if step.isBehind {
+      guard case .allow = verdict else { return Self.needsFront }
+    }
     // Stopped, or the user took over: nothing more until their next turn.
     if let halt = parts.stop.halted {
       await log(step, verdict, confirm: nil, result: halt == .stopped ? "stopped" : "pause_by_user")
@@ -2752,7 +2868,8 @@ nonisolated final class SosiaToolHost: ToolHost {
       break
     }
     // The ghost pointer goes first, so the user sees where the step will land, and before any question about it.
-    if let aim = step.aim {
+    // Behind the owner's app there is nothing to point at.
+    if let aim = step.aim, !step.isBehind {
       await parts.screen.movePointer(aim)
       if let halt = await halted(since: mark, step, verdict, confirm: nil) { return halt }
     }
@@ -2789,17 +2906,19 @@ nonisolated final class SosiaToolHost: ToolHost {
       await log(step, verdict, confirm: confirm, result: "superseded")
       return .notDone(Self.wroteWords)
     }
+    let held = await holdBefore(step)
     let before = await parts.capture.before()
     let start = ContinuousClock.now
     let result: StepResult
     let end: ContinuousClock.Instant
     do {
       parts.willAct()
-      if step.aim != nil, step.presses { await parts.screen.click() }
+      if step.aim != nil, step.presses, !step.isBehind { await parts.screen.click() }
       result = try await step.run()
       end = ContinuousClock.now
     } catch {
       let ms = (ContinuousClock.now - start).wholeMilliseconds
+      await cutShort(step, held, job: state.withLock { $0.job })
       if case .halted(let halt) = error {
         await log(step, verdict, confirm: confirm, result: halt == .stopped ? "stopped" : "pause_by_user", ms: ms)
         return .notDone(halt.words)
@@ -2810,6 +2929,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     await log(
       step, verdict, confirm: confirm, result: "ok", via: result.via.rawValue, ms: result.elapsed.wholeMilliseconds)
     record(step)
+    made(step, held, job: state.withLock { $0.job })
     // A player's state is the whole answer: no snapshot of the app is needed.
     if step.tool == "media" { return .text(result.words) }
     let done = DoneStep(step: step, before: before, end: end, events: result.via == .events)

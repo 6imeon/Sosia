@@ -183,6 +183,48 @@ public actor Hands {
     }
   }
 
+  /// Types one line into `app` where it is, behind the owner's (plan 76). It stops if the owner comes to that app.
+  /// `changed` says whether the field took it: some apps take no keys while behind.
+  public func typeBehind(_ line: String, in app: AppInfo, into id: ElementID?) async throws(HandsError) -> StepResult {
+    try await run { check in
+      let start = ContinuousClock.now
+      if let id { _ = try await focus(id) }
+      // The letters go to whatever has the keyboard in that app: it must be the one meant, and no password field.
+      let before = await ax.run { service in
+        Self.focused(in: app.pid, meant: id.flatMap { try? service.entry($0).element })
+      }
+      guard let before else { throw HandsError.notFound("a field with the keyboard in \(app.name)") }
+      try await synth.type(line, toApp: app.pid) {
+        try check()
+        guard Apps.front()?.pid != app.pid else { throw StopController.Halt.userTookOver }
+      }
+      var changed = false
+      for _ in 0..<8 where !changed {
+        try await Task.sleep(for: .milliseconds(40))
+        changed = await ax.run { _ in Self.focused(in: app.pid, meant: nil) } != before
+      }
+      return StepResult(via: .events, changed: changed, elapsed: .now - start)
+    }
+  }
+
+  /// What the field with the keyboard in an app holds, to see it change. Nil when there is none, when it is a password
+  /// field, or when it is neither `meant` nor inside it.
+  private static func focused(in pid: pid_t, meant: AXUIElement?) -> [String]? {
+    let app = AXRead.app(pid)
+    guard let element = AXRead.element(app, kAXFocusedUIElementAttribute),
+      AXRead.string(AXRead.copy(element, kAXSubroleAttribute)) != kAXSecureTextFieldSubrole
+    else { return nil }
+    if let meant {
+      var here: AXUIElement? = element
+      for _ in 0..<6 {
+        guard let now = here, !CFEqual(now, meant) else { break }
+        here = AXRead.element(now, kAXParentAttribute)
+      }
+      guard let here, CFEqual(here, meant) else { return nil }
+    }
+    return AXActions.fingerprint(element, app: app)
+  }
+
   /// A key or shortcut, pressed `times` times 30 ms apart.
   public func key(_ chord: KeyChord, times: Int, in app: AppInfo) async throws(HandsError) -> StepResult {
     try await keys(Array(repeating: chord, count: max(1, times)), gap: .milliseconds(30), in: app)

@@ -20,6 +20,9 @@ public actor AXService {
   /// Index ranges of the snapshots kept, newest last.
   private var kept: [Range<Int>] = []
   private var nextIndex = 1
+  /// Controls held past their snapshot, to be put back as they were (plan 77).
+  private var heldElements: [Int: AXUIElement] = [:]
+  private var lastHeld = 0
 
   public init() {}
 
@@ -62,7 +65,18 @@ public actor AXService {
   /// The latest node kept for `id`, without asking the app.
   public func node(_ id: ElementID) -> UINode? { entries[id.index]?.node }
 
-  /// Forgets every element; ids start again from e1. Called when Sosia sleeps.
+  /// Holds a control until it is let go. The same control has the same number.
+  public func hold(_ element: AXUIElement) -> Int {
+    if let key = heldElements.first(where: { CFEqual($0.value, element) })?.key { return key }
+    lastHeld += 1
+    heldElements[lastHeld] = element
+    return lastHeld
+  }
+
+  public func held(_ key: Int) -> AXUIElement? { heldElements[key] }
+  public func letGo(_ keys: [Int]) { for key in keys { heldElements[key] = nil } }
+
+  /// Forgets every element of the snapshots; ids start again from e1. Called when Sosia sleeps.
   public func reset() {
     entries = [:]
     kept = []

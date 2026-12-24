@@ -7,7 +7,7 @@ import Widgets
 /// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]
 /// [--widgets]`, which plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md), and
 /// `--debug-settings [tab] [--colour name] [--dark | --light] [--welcome] [--widget kind]`, which opens the settings window
-/// with throwaway settings (plan 46).
+/// with throwaway settings (plan 46). `--debug-behind <file>` tries steps in apps behind the front one (plan 76).
 public enum SosiaApp {
   public static func main() {
     let app = NSApplication.shared
@@ -37,6 +37,14 @@ public enum SosiaApp {
       if arguments.contains("--scorecard") {
         let card = Scorecard(arguments)
         app.delegate = card
+        app.run()
+        return
+      }
+      if let out = value(after: "--debug-behind", in: arguments) {
+        Task { @MainActor in
+          await BehindProbe.run(to: out)
+          NSApp.terminate(nil)
+        }
         app.run()
         return
       }

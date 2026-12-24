@@ -420,10 +420,13 @@ actor Conversation {
   }
 
   /// A background task finished, failed or needs the owner (plan 38). Sosia tells them at the next quiet moment.
-  func taskNews(_ news: [JobNews]) async {
-    guard awake else { return }
+  /// False when it is asleep, so nothing was taken.
+  @discardableResult
+  func taskNews(_ news: [JobNews]) async -> Bool {
+    guard awake else { return false }
     unsaid += news
     await tellNews()
+    return true
   }
 
   /// Whether a news line is playing (plan 38).

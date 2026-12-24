@@ -92,6 +92,8 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 73 | `73-without-clicking.md` | Reminders, calendar, files, your Shortcuts and scripts, without clicking | 23 | Built |
 | 74 | `74-connectors.md` | Services used through programs the owner adds (Model Context Protocol) | 73 | Built |
 | 75 | `75-standing-orders.md` | "When the export finishes, tell me": a time, or a new file | 59, 68 | Built |
+| 76 | `76-behind-your-windows.md` | A background task works in its app while you type in yours | 30, 34 | Built |
+| 77 | `77-take-it-back.md` | "Undo that": what can be put back is, on Return, and the rest is said | 70 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

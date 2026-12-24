@@ -36,6 +36,8 @@ public final class StopController: Sendable {
     var latched: Halt?
     /// Sosia has acted since the user's last turn, so their input between steps is a takeover too.
     var actedThisTurn = false
+    /// The step acts in an app behind the owner's (plan 76): what they do in their own is no takeover.
+    var isBehind = false
   }
 
   private let state = Mutex(State())
@@ -89,6 +91,7 @@ public final class StopController: Sendable {
   @discardableResult
   public func userInput() -> Bool {
     state.withLock { state in
+      if state.isBehind { return false }
       if state.acting > 0 {
         state.generation += 1
         state.reason = .userTookOver
@@ -100,6 +103,9 @@ public final class StopController: Sendable {
       return true
     }
   }
+
+  /// A step begins or ends in an app behind the owner's (plan 76). Stop still ends it at once.
+  public func behind(_ on: Bool) { state.withLock { $0.isBehind = on } }
 
   /// Sosia hands the screen to the user, to do a step it showed (plan 26): their input from now on is theirs to give,
   /// not a takeover, until Sosia acts again. A step that is acting still halts on any input, and a latched halt

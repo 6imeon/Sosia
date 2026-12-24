@@ -556,6 +556,11 @@ nonisolated enum ToolSchemas {
           "because": because,
         ], required: ["action", "name", "because"])),
     ToolSpec(
+      name: "undo",
+      description:
+        "Puts back what your last job changed, as it was: fields, switches and typed text. Use it when the user says \"undo that\" or \"put it back\". Sosia shows them what can and can't be put back, waits for Return, puts it back and looks that it is. Tell them what couldn't be, such as a message that was sent. For an app's own undo of one thing the user did, use key cmd+z.",
+      inputSchema: object(["because": because], required: ["because"])),
+    ToolSpec(
       name: "when",
       description:
         "Things the user wants to be told later, whether Sosia is awake or asleep: \"when the export finishes, tell me\", \"every weekday at nine, remind me to stretch\". add (say, and at or folder), forget (say: words of it), list. It only tells: it does nothing else then, so say so if they want more. For an export or a download, give the folder it will be saved in and a word of the file's name; ask which folder if you can't tell. Only when the user asks for it; Sosia asks them to press Return.",

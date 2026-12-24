@@ -53,7 +53,9 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   island shows the steps. Say "go faster" or "slow down" to change its pace.
 - **Runs background tasks.** Long work in another app, such as a render or a Claude Code or Codex session, runs
   as a task with its own icon beside the island. Each task watches its app and carries on alone. When one
-  finishes, fails or needs you, Sosia says so, and remembers it if you ask later.
+  finishes, fails or needs you, Sosia says so, and remembers it if you ask later. Where it can, it works in its app
+  behind your window while you type.
+- **Takes it back.** "Undo that" puts back the fields, switches and text it changed, and says what it can't.
 - **Looks things up.** It can research an app on the web, quietly or where you can watch, and keeps what it
   learns as an app guide.
 - **Replies out loud or on screen.** Say "just show me" for replies in a note where there's room, and "talk

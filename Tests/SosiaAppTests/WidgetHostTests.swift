@@ -95,6 +95,15 @@ import Testing
     }
   }
 
+  /// It may first show while Sosia sleeps, whatever the owner's choices for the model's cards (plan 75).
+  @Test func aStandingOrdersCardIsSosiasOwn() {
+    let desk = Desk()
+    desk.stopped = true
+    for kind in WidgetKind.allCases { desk.choices.set(kind, on: false) }
+    desk.host.told(OrderNews(say: "The export is done", file: "film.mov"), rings: true)
+    #expect(desk.cards[1]?.stay == .own && desk.cards[1]?.title == "The export is done")
+  }
+
   private static let money = ["money": "250 GBP EUR"]
 
   @Test func oneTheOwnerTurnedOnIsFetched() async {

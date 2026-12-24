@@ -20,6 +20,10 @@ nonisolated struct StandingOrder: Codable, Equatable, Sendable, Identifiable {
   var file: String?
   /// For each file, not only the first.
   var isEach = false
+  /// For each file: those told already, and when each had changed.
+  var told: [String: Date]?
+  /// The time zone `at` was worked out in: nine o'clock is nine where the owner is.
+  var zone: String?
   /// Files from before this don't count.
   var since = Date.now
   var isPaused = false
@@ -47,12 +51,25 @@ nonisolated struct StandingOrder: Codable, Equatable, Sendable, Identifiable {
 
   /// The next time after `now`, for one that repeats.
   func next(after now: Date, calendar: Calendar = .current) -> Date? {
-    guard var time = at, let repeats else { return nil }
+    guard let at, let repeats else { return nil }
+    var made = calendar
+    if let zone, let zone = TimeZone(identifier: zone) { made.timeZone = zone }
+    // By the clock on the wall, so a clock change or another time zone doesn't move it.
+    var wall = made.dateComponents([.hour, .minute], from: at)
+    if repeats == .weekly { wall.weekday = made.component(.weekday, from: at) }
+    var time = now
     repeat {
-      guard let later = calendar.date(byAdding: .day, value: repeats == .weekly ? 7 : 1, to: time) else { return nil }
+      guard let later = calendar.nextDate(after: time, matching: wall, matchingPolicy: .nextTime) else { return nil }
       time = later
-    } while time <= now || (repeats == .weekdays && calendar.isDateInWeekend(time))
+    } while repeats == .weekdays && calendar.isDateInWeekend(time)
     return time
+  }
+
+  /// Its next time, where the owner is now.
+  mutating func move(after now: Date, calendar: Calendar = .current) {
+    guard let next = next(after: now, calendar: calendar) else { return }
+    // The clock's own time is kept as it was asked for: a time the spring change skips is back the next day.
+    (at, zone) = (next, calendar.timeZone.identifier)
   }
 }
 
@@ -173,13 +190,14 @@ nonisolated final class OrderBook: Sendable {
       all[index].isPaused = isPaused
       // What came while it was paused isn't told.
       all[index].since = now
-      if !isPaused, let at = all[index].at, at <= now, let next = all[index].next(after: now) { all[index].at = next }
+      if !isPaused, let at = all[index].at, at <= now, all[index].repeats != nil { all[index].move(after: now) }
     }
     wake()
   }
 
   /// How long a repeated one may be late, as after the Mac slept, and still be worth telling.
   static let lateLimit: TimeInterval = 3_600
+  static let toldLimit = 200
 
   /// What is due now. One that is done with goes from the file; one that repeats waits for its next time.
   func due(_ now: Date = .now) -> [OrderNews] {
@@ -190,20 +208,36 @@ nonisolated final class OrderBook: Sendable {
         all = all.compactMap { order in
           guard !order.isPaused else { return order }
           var order = order
+          if order.repeats != nil, let zone = order.zone, zone != TimeZone.current.identifier {
+            // The owner has travelled.
+            order.move(after: now)
+          }
           if let at = order.at {
             guard at <= now else { return order }
             let late = now.timeIntervalSince(at)
             if order.repeats == nil || late < Self.lateLimit {
               news.append(OrderNews(say: order.say, wasDue: late > 90 ? at : nil))
             }
-            guard let next = order.next(after: now) else { return nil }
-            order.at = next
+            guard order.repeats != nil else { return nil }
+            order.move(after: now)
             return order
           }
-          guard let found = landed(order, now).first else { return order }
-          news.append(OrderNews(say: order.say, file: found.name))
-          guard order.isEach else { return nil }
-          order.since = max(now, found.changed)
+          let found = landed(order, now)
+          guard let first = found.first else { return order }
+          guard order.isEach else {
+            news.append(OrderNews(say: order.say, file: first.name))
+            return nil
+          }
+          for file in found {
+            news.append(OrderNews(say: order.say, file: file.name))
+            order.told = (order.told ?? [:]).merging([file.name: file.changed]) { $1 }
+          }
+          // Only the latest are remembered one by one; what is older than those is past.
+          if let told = order.told, told.count > Self.toldLimit {
+            let latest = told.sorted { $0.value > $1.value }.prefix(Self.toldLimit / 2)
+            order.told = Dictionary(uniqueKeysWithValues: latest.map { ($0.key, $0.value) })
+            order.since = latest.last?.value ?? order.since
+          }
           return order
         }
       }
@@ -219,6 +253,8 @@ nonisolated final class OrderBook: Sendable {
     guard let folder = order.folder, let all = try? look(folder) else { return [] }
     let new = all.filter { file in
       file.changed > order.since && !file.isPart
+        // The file keeps whole seconds.
+        && (order.told?[file.name]).map { file.changed.timeIntervalSince($0) >= 1 } ?? true
         && (order.file.map { file.name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
           ?? true)
     }
@@ -236,7 +272,9 @@ nonisolated final class OrderBook: Sendable {
   /// How long until the next look. Nil: there is nothing to wait for.
   func pause(_ now: Date = .now) -> TimeInterval? {
     guard isOn else { return nil }
-    return written.filter { !$0.isPaused }.map { order in
+    // It can't be read, or has gone for a moment, as when the owner saves it: looked at again soon.
+    guard let all = try? read(), FileManager.default.fileExists(atPath: file.path) else { return 30 }
+    return all.filter { !$0.isPaused }.map { order in
       // The clock may be changed, or the Mac sleep: never far off.
       order.at.map { min(max($0.timeIntervalSince(now), 0.2), 30) } ?? Self.fileGap
     }.min()
@@ -354,9 +392,11 @@ nonisolated extension SosiaToolHost {
     if let at {
       guard let time = Planner.time(at), !time.isDay else { throw Failure("bad_args: at is YYYY-MM-DDTHH:MM") }
       (order.at, order.repeats) = (time.date, try args.choice("repeats", of: StandingOrder.Repeats.self))
-      if time.date <= .now {
-        guard let next = order.next(after: .now) else { throw Failure("bad_args: that time has gone") }
-        order.at = next
+      order.zone = TimeZone.current.identifier
+      let isWeekend = order.repeats == .weekdays && Calendar.current.isDateInWeekend(time.date)
+      if time.date <= .now || isWeekend {
+        guard order.repeats != nil else { throw Failure("bad_args: that time has gone") }
+        order.move(after: max(time.date, .now))
       }
     } else if let folder {
       let path = URL(filePath: (folder as NSString).expandingTildeInPath).standardizedFileURL.path

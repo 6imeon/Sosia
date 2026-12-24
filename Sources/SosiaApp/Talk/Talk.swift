@@ -228,9 +228,9 @@ final class Talk {
 
   /// What a standing order was waiting for has come (plan 75). Its card shows, awake or asleep; asleep, with a bell.
   private func ordersCame(_ news: [OrderNews]) async {
-    for one in news { widgets.told(one, rings: !wanted) }
-    guard wanted else { return }
-    await conversation.taskNews(news.map(JobNews.init))
+    // Awake, but not listening yet or just gone: it rings then too.
+    let isSaid = wanted ? await conversation.taskNews(news.map(JobNews.init)) : false
+    for one in news { widgets.told(one, rings: !isSaid) }
   }
 
   /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next

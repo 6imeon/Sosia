@@ -1,0 +1,68 @@
+# Plan 76: work behind your windows
+
+**Date:** 2026-12-24
+**Goal:** a background task gets on in its own app while you type in yours. Nothing comes forward.
+**Based on:** `docs/research/next-level.md`, idea 10. Decision 2 of 24 December: a task may act while the owner types.
+
+## Tried first
+
+`--debug-behind` in a signed debug copy, 24 December 2026, on macOS 26.6.2. Another app was in front all along.
+
+| Step in an app behind | Result |
+|---|---|
+| Calculator: press 5, press 7 | Worked, in 10 and 2 ms |
+| Calculator: a key typed | Worked, in 27 ms |
+| Dictionary: a word typed | Worked, in 65 ms |
+| Opening both | Neither came forward |
+| TextEdit | Not tried: it was in use |
+
+Two of Apple's own apps. Web pages and web-based apps are not tried yet.
+
+## Design
+
+| Decision | Choice | Why |
+|---|---|---|
+| Which steps | Pressing, choosing, opening a row and setting a value through accessibility, and typing one line | They go to the app itself, not to whatever is in front |
+| Which don't | Clicks at a point, scrolls, drags, keys, menus and the buttons that open them, several lines, bringing a window up | They need the pointer or the front, or were not tried |
+| When | The task's app isn't in front, and the step needs no question | A question would take the keyboard from under the owner's hands. It is asked in front, once they are idle, as before |
+| The owner's input | Doesn't pause such a step. It stops at the next letter if they come to that app | Their own app is theirs; the task's isn't in it |
+| The conductor's turn | Tasks still wait for it. Once theirs comes, what the step acts on is read again | Its own steps come first, and may have changed things |
+| Nothing changed | The model is told, and that app is worked in front from then on | Some apps take nothing while behind |
+| It came forward by itself after a press | The owner's app goes back at once, and that app is worked in front from then on | Their next key must not land in it |
+| Shown | No pointer and no ripple. The task's card says what it is doing | There is nothing to point at |
+| Stop | Ends it at once, as ever | SPEC §11 |
+| Not built | The last picture of the window on the task's card | See whether it is missed |
+
+## Checklist
+
+- [x] The probe
+- [x] Typing to one app; the stop controller
+- [x] The way behind, and the way back to the front
+- [x] Tests, SPEC, README
+- [x] Review, tests twice
+
+## Check by hand
+
+1. Start a task in an app with buttons and fields. Type in another app the whole time. Does the task get on? Does any letter
+   land in the wrong place?
+2. The same in a browser and in a web-based app such as VS Code.
+3. Go to the task's app while it types. Does it stop?
+4. Press Esc twice while it works.
+
+## Code review — 2026-12-24, against 5e315e6
+
+One reviewer read this plan and plan 75.
+
+### Fixes
+
+- [x] Typing behind could go to another field, or to a password field, if the app moved the keyboard. It is refused
+- [x] With no field to type in behind, the step now goes to the front, as before
+- [x] What a step acts on was read before a wait for its turn. It is read again after it
+- [x] Buttons that open a menu are worked in front: a menu takes the keyboard
+- [x] Giving the front back to the owner's app could undo the owner's own switch. It is done only after a press, and only
+  while the task still has its turn
+
+### Not fixing
+
+- `CLAUDE.md` still says that the owner's input always pauses the assistant. Decision 2 changed that, and SPEC §11 says
+  so. The owner decides about that file

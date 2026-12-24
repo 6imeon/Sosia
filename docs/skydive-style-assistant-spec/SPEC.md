@@ -437,6 +437,7 @@ Claude Console.
 | `remember(text or forget, never?, because)` | Keeps one line in the owner's notebook, or forgets one, when they ask. Always waits for Return. Not a task tool (plan 68) |
 | `planner(action, title?, when?, …)` | Adds a reminder or an event, or reads a day, through EventKit. Never changes or deletes one. Offered only when its switch is on, like the next three; none is a task tool (plan 73) |
 | `find_files(words, kind?, folder?)` | Paths from Spotlight. Reads only |
+| `undo(because)` | Puts back what the last job set or typed, checked to be as it was, and says what can't be. Always waits for Return |
 | `when(action, say?, at?, repeats?, folder?, file?, each?, because)` | Something to tell the owner later, at a time or when a new file is in a folder. Kept on Return |
 | `connector(action, name, tool?, arguments?, because)` | What a service the owner added can do, or one thing done with it. Off until turned on; each call asks |
 | `shortcut(name, input?)` | Runs one of the Shortcuts the owner added. Always waits for Return |
@@ -688,6 +689,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   nothing.
 - **Without clicking (plan 73).** Shortcuts and scripts are off until the owner turns them on. They then ask every time;
   Settings → Approvals can't loosen that. What they give back is data. A script can't press keys or click.
+- **Undo asks too (plan 77).** It shows what will be put back and what can't be. It leaves alone what the owner has changed
+  since.
 - **Standing orders only tell (plan 75).** One is kept or forgotten only on Return or a click. When its time comes or
   its file appears, Sosia shows a card and says it. It never acts then.
 - **Connectors (plan 74).** Programs the owner adds, off at first. Every use asks and shows all that is sent;
@@ -709,7 +712,9 @@ This thing can click anything you can. Treat that as the main design problem, no
   hears the owner, goes first. A background task acts only once the owner has used nothing for 4 s and no turn of
   the conductor's is under way, nor a question or a step it showed: it brings its app forward, acts only in that
   app, and puts the owner's app back. The owner's input pauses it at once, even while its app comes forward.
-  Foreground first (plan 34): a step that brings a task's app forward also waits until 10 s after the conductor's
+  Behind the owner's app (plan 76), a task may press, choose, set a value or type a line in its own app while the owner
+  works in theirs: only a step that needs no question, the pointer or the front. Their input doesn't pause it unless they
+  come to that app; Stop ends it. Foreground first (plan 34): a step that brings a task's app forward also waits until 10 s after the conductor's
   last turn, and until no other task has had a turn in the app in front for 10 s. A task looks without the hands
   and without switching: its pictures show only the looked-at app's windows, where they are. A
   question is asked only by the session holding the hands. A task's text built on

@@ -12,7 +12,7 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreThirtyNineToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreFortyToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
@@ -20,7 +20,7 @@ import Testing
         "change_marks",
         "clear_marks",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
-        "remember", "routine", "when", "shortcut", "planner", "find_files", "script", "connector", "history",
+        "remember", "routine", "undo", "when", "shortcut", "planner", "find_files", "script", "connector", "history",
         "diagram",
         "ask_confirm",
         "screenshot",
@@ -186,7 +186,7 @@ final class HostRig {
     windowAt: @escaping @Sendable (CGPoint) -> (app: AppInfo, frame: CGRect)? = { _ in nil },
     selection: (@Sendable (AppInfo) async -> String?)? = nil, doors: Doors = Doors(),
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
-    orders: OrderBook? = nil
+    orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -253,7 +253,7 @@ final class HostRig {
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals), notebook: notebook, diary: diary, routines: routines,
-        doors: self.doors, ways: ways, orders: orders, connectors: connectors,
+        doors: self.doors, ways: ways, putBack: putBack, orders: orders, connectors: connectors,
         recentWords: { recentWords }, notes: notes,
         busyMap: { _ in
           seen.add("map")

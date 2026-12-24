@@ -225,7 +225,8 @@ extension Overlay {
   }
 
   private var widgetScreen: CGRect? {
-    activeScreenFrame.map { ScreenSpace.ax(fromAppKit: $0, primaryHeight: primaryHeight) }
+    // Before the first wake there is no screen of Sosia's yet, and a card of its own may still have to show (plan 75).
+    (activeScreenFrame ?? NSScreen.main?.frame).map { ScreenSpace.ax(fromAppKit: $0, primaryHeight: primaryHeight) }
   }
 
   private func looked(_ id: Int, _ map: BusyMap?) {
