@@ -217,13 +217,18 @@ actor JobSession {
     missedWake = false
     dropLaterWake()
     if spec.research == nil { foreground?.turnStarted(spec.id, in: spec.foregroundApp) }
-    let stream = brain.send(TurnInput(text: text))
+    let (stream, start) = (brain.send(TurnInput(text: text)), ContinuousClock.now)
     let usage = usage
     turn = Task {
       var end = TurnEnd.interrupted
       for await event in stream {
         switch event {
         case .usage(let used): usage(used, brain.maker)
+        case .toolStarted(let call, _):
+          // The tool and the time only, to say where a task's time goes.
+          Self.log.info(
+            "task turn: \(call.name, privacy: .public) at \((ContinuousClock.now - start).wholeMilliseconds, privacy: .public) ms"
+          )
         case .done(let how): end = how
         default: break
         }
@@ -293,8 +298,9 @@ nonisolated extension JobSpec {
 nonisolated enum JobWords {
   static func first(_ spec: JobSpec, said: String) -> String {
     let start =
-      "Your task: “\(spec.title)”, in \(spec.app). What the user said: “\(said)”. Start now: look at \(spec.app), "
-      + "then act, and report as you go."
+      "Your task: “\(spec.title)”, in \(spec.app). What the user said: “\(said)”. Start now. If the first step is "
+      + "to open a page, open its address at once, a search with the words in it if you don't know one: there's no need to "
+      + "look first. Otherwise look at \(spec.app), then act. Report as you go."
     let parts = [start, CodingRecipe.forApp(spec.bundleID)?.text, spec.guide].compactMap { $0 }
     return parts.joined(separator: "\n\n")
   }

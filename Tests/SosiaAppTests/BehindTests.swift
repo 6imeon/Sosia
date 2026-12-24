@@ -71,6 +71,16 @@ struct BehindTests {
     #expect(brought.all.isEmpty)
   }
 
+  /// The noise of the owner's keys counts as Sosia hearing: a step behind doesn't wait for quiet.
+  @Test func itGoesWhileSosiaHears() async {
+    let foreground = Foreground()
+    foreground.conductor(busy: true)
+    let sharing = TaskHostTests.sharing(foreground: foreground, front: TaskHostTests.mail)
+    let rig = HostRig(answer: .confirmed, role: TaskHostTests.role(), sharing: sharing)
+    #expect(!(await rig.host.perform(step(rig.seen), approved: false)).isError)
+    #expect(rig.seen.all.contains("behind"))
+  }
+
   /// A question would take the keyboard from the owner while they type.
   @Test func oneThatAsksIsNeverDoneBehind() async {
     let rig = rig(front: TaskHostTests.mail)

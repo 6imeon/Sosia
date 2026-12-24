@@ -15,6 +15,8 @@ nonisolated struct JobNews: Sendable, Equatable {
   let step: String?
   /// What it asks the owner, when it needs them.
   let question: String?
+  /// What came of it, in words to say to the owner.
+  let tell: String?
 
   init(_ order: OrderNews) {
     let late = order.wasDue.map { ", due \(SosiaToolHost.said(($0, false)))" } ?? ""
@@ -22,9 +24,11 @@ nonisolated struct JobNews: Sendable, Equatable {
       id: 0, name: "", title: order.say + late, app: "", kind: .order, step: order.file, question: nil)
   }
 
-  init(id: Int, name: String, title: String, app: String, kind: Kind, step: String?, question: String?) {
+  init(
+    id: Int, name: String, title: String, app: String, kind: Kind, step: String?, question: String?, tell: String? = nil
+  ) {
     (self.id, self.name, self.title, self.app, self.kind) = (id, name, title, app, kind)
-    (self.step, self.question) = (step, question)
+    (self.step, self.question, self.tell) = (step, question, tell)
   }
 
   /// The news in one change of the board: a card that became done or failed, or that needs the owner with a new
@@ -41,7 +45,7 @@ nonisolated struct JobNews: Sendable, Equatable {
       }
       return JobNews(
         id: job.id, name: job.name, title: job.title, app: job.app, kind: kind, step: job.step,
-        question: kind == .needsYou ? job.question : nil)
+        question: kind == .needsYou ? job.question : nil, tell: job.tell)
     }
   }
 }

@@ -59,12 +59,17 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
   public var result: String
   public var ms: Int?
   public var after: After?
+  /// How long a background task's step waited for its turn, and where it was done: `behind` the owner's app, or why it
+  /// needed the front (plan 76).
+  public var waitedMs: Int?
+  public var place: String?
 
   public init(
     kind: String = "tool", tool: String? = nil, action: String? = nil, app: String? = nil, target: Target? = nil,
     typed: String? = nil, copied: Int? = nil, via: String? = nil, because: String? = nil, risk: String? = nil,
     confirm: String? = nil,
-    result: String, ms: Int? = nil, after: After? = nil
+    result: String, ms: Int? = nil, after: After? = nil, waitedMs: Int? = nil,
+    place: String? = nil
   ) {
     self.kind = kind
     self.tool = tool
@@ -79,6 +84,8 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
     self.result = result
     self.ms = ms
     self.after = after
+    self.waitedMs = waitedMs
+    self.place = place
   }
 }
 

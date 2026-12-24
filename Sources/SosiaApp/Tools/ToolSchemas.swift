@@ -203,6 +203,11 @@ nonisolated enum ToolSchemas {
             "description": "What is happening now, or how it ended",
           ],
           "state": oneOf(JobReportState.self),
+          "tell": [
+            "type": "string", "maxLength": .number(Double(JobBoard.tellLimit)),
+            "description":
+              "Always with done or failed: what Sosia says aloud to the user then, in one or two sentences that stand on their own. If they wanted to know something, the answer itself: The British Museum opens at ten tomorrow. Else what was made and where it is, or why it failed.",
+          ],
           "question": [
             "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
             "description": "needs_you: what the user must answer",

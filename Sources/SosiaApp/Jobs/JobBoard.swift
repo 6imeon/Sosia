@@ -49,6 +49,8 @@ nonisolated struct Job: Sendable, Equatable {
   var state: State
   /// What it is doing now, or how it ended.
   var step: String?
+  /// Over: what came of it, in words to say to the owner, such as the answer they wanted.
+  var tell: String?
   /// What it needs the owner to answer, while it needs them.
   var question: String?
   /// The answers the card offers for `question`; a click on one is the owner's choice.
@@ -74,6 +76,7 @@ nonisolated struct Job: Sendable, Equatable {
       case .needsYou: question ?? ""
       case .queued: "Starts when another research finishes"
       case .working: step ?? "Starting"
+      case .done, .failed: tell.map { JobBoard.cut($0, JobBoard.stepLimit) } ?? step ?? state.words.capitalized
       default: step ?? state.words.capitalized
       }
     return JobCard(
@@ -110,6 +113,7 @@ nonisolated struct JobBoard: Sendable, Equatable {
   static let cap = 6
   static let titleLimit = 60
   static let stepLimit = 200
+  static let tellLimit = 300
   static let answerLimit = 4
   static let answerLength = 40
 
@@ -161,7 +165,7 @@ nonisolated struct JobBoard: Sendable, Equatable {
   @discardableResult
   mutating func update(
     _ name: String, step: String? = nil, state: Job.State? = nil, question: String? = nil, answers: [String] = [],
-    now: ContinuousClock.Instant = .now
+    tell: String? = nil, now: ContinuousClock.Instant = .now
   ) throws(Failure) -> Job {
     let index = try openIndex(name)
     var job = jobs[index]
@@ -180,6 +184,8 @@ nonisolated struct JobBoard: Sendable, Equatable {
       job.answers = []
     }
     job.state = state
+    let told = tell.map { Self.trimmed(Notebook.oneLine($0)) } ?? ""
+    job.tell = state.isOpen || told.isEmpty ? nil : Self.cut(told, Self.tellLimit)
     if let step = step.map(Self.trimmed), !step.isEmpty { job.step = Self.cut(step, Self.stepLimit) }
     job.changed = now
     jobs[index] = job
@@ -188,10 +194,10 @@ nonisolated struct JobBoard: Sendable, Equatable {
 
   /// Ends an open task as done, with how it ended.
   @discardableResult
-  mutating func finish(_ name: String, step: String? = nil, now: ContinuousClock.Instant = .now) throws(Failure)
-    -> Job
-  {
-    try update(name, step: step, state: .done, now: now)
+  mutating func finish(
+    _ name: String, step: String? = nil, tell: String? = nil, now: ContinuousClock.Instant = .now
+  ) throws(Failure) -> Job {
+    try update(name, step: step, state: .done, tell: tell, now: now)
   }
 
   /// Ends a task as stopped. Stopping one that is over already changes nothing.
@@ -307,7 +313,7 @@ nonisolated struct JobBoard: Sendable, Equatable {
 
   private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  private static func cut(_ text: String, _ limit: Int) -> String {
+  fileprivate static func cut(_ text: String, _ limit: Int) -> String {
     let text = trimmed(text)
     guard text.count > limit else { return text }
     return text.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"

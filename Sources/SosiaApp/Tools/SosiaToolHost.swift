@@ -1566,6 +1566,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     var isBehind = false
     /// The app an `open` step opens or opens in: it may not be running yet, so it isn't `app`.
     var opens: (bundleID: String, name: String)? = nil
+    /// A task's step: how long it waited for its turn, and where it is done, for the log.
+    var waited: Duration? = nil
+    var place: String? = nil
     var run: @Sendable () async throws(HandsError) -> StepResult
 
     /// The step as the rules judge it.
@@ -1856,52 +1859,38 @@ nonisolated final class SosiaToolHost: ToolHost {
       let openerID = (appURL ?? url.flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) })
         .flatMap { Bundle(url: $0)?.bundleIdentifier }
       let openerWasOpen = openerID.flatMap(Apps.running(named:)) != nil
-      // A window that must be moved to a screen is opened in front, as before.
-      var behind: (@Sendable () async throws(HandsError) -> StepResult)?
-      if let url, screen == nil {
-        behind = { () throws(HandsError) in
-          let start = ContinuousClock.now
-          try await hands.open(url: url, with: appURL, behind: true)
-          return StepResult(via: .launch, changed: nil, elapsed: .now - start)
-        }
-      }
-      return Step(
-        tool: "open", action: "url", kind: .open(app: appName, url: text),
-        facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
-        hashParts: ["open", text, bundleID ?? "", screen.map { String($0.number) } ?? ""],
-        behind: behind, opens: openerID.map { ($0, appName ?? $0) }
-      ) { () throws(HandsError) in
+      // In front, or behind the owner's app (plan 76).
+      let show: @Sendable (_ behind: Bool) async throws(HandsError) -> StepResult = { behind async throws(HandsError) in
         guard let url else { throw .failed("that address isn't valid") }
         let start = ContinuousClock.now
-        try await hands.open(url: url, with: appURL)
+        try await hands.open(url: url, with: appURL, behind: behind)
         guard screen != nil, let app = await Self.running(openerID) else {
           return StepResult(via: .launch, changed: nil, elapsed: .now - start)
         }
         let said = try await placeOpened(app, openerWasOpen)
         return StepResult(via: .launch, changed: nil, elapsed: .now - start, said: said)
       }
+      return Step(
+        tool: "open", action: "url", kind: .open(app: appName, url: text),
+        facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
+        hashParts: ["open", text, bundleID ?? "", screen.map { String($0.number) } ?? ""],
+        behind: { () throws(HandsError) in try await show(true) }, opens: openerID.map { ($0, appName ?? $0) }
+      ) { () throws(HandsError) in try await show(false) }
     }
     guard let appName, let appURL else { throw Failure("bad_args: give app or url") }
     let wasOpen = bundleID.flatMap(Apps.running(named:)) != nil
-    var behind: (@Sendable () async throws(HandsError) -> StepResult)?
-    if screen == nil {
-      behind = { () throws(HandsError) in
-        let start = ContinuousClock.now
-        _ = try await hands.open(app: appURL, behind: true)
-        return StepResult(via: .launch, changed: nil, elapsed: .now - start)
-      }
+    let show: @Sendable (_ behind: Bool) async throws(HandsError) -> StepResult = { behind async throws(HandsError) in
+      let start = ContinuousClock.now
+      let app = try await hands.open(app: appURL, behind: behind)
+      let said = try await placeOpened(app, wasOpen)
+      return StepResult(via: .launch, changed: nil, elapsed: .now - start, said: said)
     }
     return Step(
       tool: "open", action: "app", kind: .open(app: appName, url: nil),
       facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
       hashParts: ["open", appURL.path, screen.map { String($0.number) } ?? ""],
-      behind: behind, opens: bundleID.map { ($0, appName) }
-    ) { () throws(HandsError) in
-      let start = ContinuousClock.now
-      let app = try await hands.open(app: appURL)
-      let said = try await placeOpened(app, wasOpen)
-      return StepResult(via: .launch, changed: nil, elapsed: .now - start, said: said)
-    }
+      behind: { () throws(HandsError) in try await show(true) }, opens: bundleID.map { ($0, appName) }
+    ) { () throws(HandsError) in try await show(false) }
   }
 
   /// The running app with `bundleID`, waiting up to 3 s for a link's app to start. A cancelled step stops waiting.
@@ -2578,23 +2567,25 @@ nonisolated final class SosiaToolHost: ToolHost {
         }
       }
       if reported == .done, let words = uncheckedWords() { return .error(words) }
-      var step = try args.string("step")
+      var (step, tell) = (try args.string("step"), try args.string("tell"))
       if reported == .done, let job = parts.diary.job(state.withLock { $0.job }), !job.isShownDone,
         job.doneCount >= JobDiary.worthALine
       {
         // Said by code, so a task's "done" can't hide it.
         let note = " (\(job.checkWords))"
         step = String((step ?? "Done").prefix(JobBoard.stepLimit - note.count)) + note
+        tell = tell.map { String($0.prefix(JobBoard.tellLimit - note.count)) + note }
       }
       let question = try args.string("question")
       let answers = try args.strings("answers") ?? []
       let name = Job.name(id: task.job)
       let job = try parts.jobs.change(telling: true) { board throws(JobBoard.Failure) in
         switch reported {
-        case .done: try board.finish(name, step: step)
+        case .done: try board.finish(name, step: step, tell: tell)
         default:
           try board.update(
-            name, step: step, state: Job.State(rawValue: reported.rawValue), question: question, answers: answers)
+            name, step: step, state: Job.State(rawValue: reported.rawValue), question: question, answers: answers,
+            tell: tell)
         }
       }
       switch job.state {
@@ -2714,10 +2705,19 @@ nonisolated final class SosiaToolHost: ToolHost {
     if let task, let app = step.app, !Self.isOwnApp(app, of: task) {
       return .error("outside: that is in \(app.name), not \(task.app); a task acts only in its own app")
     }
+    let asked = ContinuousClock.now
     var result = Self.needsFront
-    if !approved { result = await behind(step) }
+    var place = await whyInFront(step, approved: approved)
+    if place == nil {
+      result = await behind(step, asked)
+      place = "went to the front"
+    }
     if result == Self.needsFront {
-      result = await withHands(bringing: step.app) { await self.gate(await self.fresh(step), approved: approved) }
+      result = await withHands(bringing: step.app) { [place] in
+        var step = await self.fresh(step)
+        if self.task != nil { (step.waited, step.place) = (.now - asked, place) }
+        return await self.gate(step, approved: approved)
+      }
     }
     let keyed: Bool
     if case .key(let chord) = step.kind { keyed = chord.typesCharacter } else { keyed = false }
@@ -2750,13 +2750,24 @@ nonisolated final class SosiaToolHost: ToolHost {
     return step
   }
 
-  /// Does a task's step in its app where it is, while the owner works in theirs (plan 76), or says that it needs the front.
-  /// Only a step nobody need be asked about: a question would take the keyboard from under the owner's hands.
-  private func behind(_ step: Step) async -> ToolResult {
-    guard let task, let app = step.app ?? step.opens.map(Self.opened), let act = step.behind,
-      let sharing = parts.sharing, step.unbacked == nil,
-      !state.withLock({ $0.holdingHands || $0.onlyInFront.contains(app.pid) }), isBehind(app),
+  /// Why a step can't be done behind the owner's app, in a word or two for the log; nil when it can (plan 76). Only a step
+  /// nobody need be asked about: a question would take the keyboard from under the owner's hands.
+  private func whyInFront(_ step: Step, approved: Bool) async -> String? {
+    guard task != nil, parts.sharing != nil else { return "not a task" }
+    guard step.behind != nil, let app = step.app ?? step.opens.map(Self.opened) else { return "no other way" }
+    guard !approved, step.unbacked == nil,
       case .allow = RiskRules.evaluate(step.proposed, await safetyContext(for: step))
+    else { return "it asks" }
+    let (isHolding, isOnlyInFront) = state.withLock { ($0.holdingHands, $0.onlyInFront.contains(app.pid)) }
+    if isHolding { return "within a step" }
+    if isOnlyInFront { return "it did nothing behind" }
+    return isBehind(app) ? nil : "in front already"
+  }
+
+  /// Does a task's step in its app where it is, while the owner works in theirs (plan 76), or says that it needs the front.
+  private func behind(_ step: Step, _ asked: ContinuousClock.Instant) async -> ToolResult {
+    guard let task, let app = step.app ?? step.opens.map(Self.opened), let act = step.behind,
+      let sharing = parts.sharing
     else { return Self.needsFront }
     var step = step
     step.isBehind = true
@@ -2774,7 +2785,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     return await withHands(behind: app) { [step] in
       guard let front = sharing.front(), front.pid != app.pid else { return Self.needsFront }
-      let result = await self.gate(await self.fresh(step), approved: false)
+      var fresh = await self.fresh(step)
+      (fresh.waited, fresh.place) = (.now - asked, "behind")
+      let result = await self.gate(fresh, approved: false)
       if result.isError, self.state.withLock({ $0.onlyInFront.contains(app.pid) }) { return Self.needsFront }
       // A press may bring its app forward by itself, a moment later too: the owner's goes back, so that their next key isn't
       // typed into it. Typing never does: there the owner came to it themselves, and stays.
@@ -2800,12 +2813,13 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Another app than this one is in front.
   private func isBehind(_ app: AppInfo) -> Bool { parts.sharing?.front().map { $0.pid != app.pid } ?? false }
 
-  /// Holds the hands for a step behind the owner's app: it needn't wait for them to stop, only for the conductor.
+  /// Holds the hands for a step behind the owner's app. It needn't wait for them to stop, nor for the conductor to be done
+  /// hearing or speaking, as the noise of keys counts as hearing: only for a step of the conductor's to end.
   private func withHands(behind app: AppInfo, _ body: () async -> ToolResult) async -> ToolResult {
     guard let sharing = parts.sharing, let task else { return Self.needsFront }
     let stop = parts.stop
     let granted = await sharing.lock.take(
-      .task(task.job), ready: { !sharing.foreground.conductorBusy }, stillWanted: { stop.halted != .stopped })
+      .task(task.job), ready: { true }, stillWanted: { stop.halted != .stopped })
     guard granted else { return .notDone(StopController.Halt.stopped.words) }
     state.withLock { $0.holdingHands = true }
     stop.behind(true)
@@ -3791,7 +3805,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         kind: kind, tool: step.tool, action: step.action, app: step.facts.bundleID ?? step.app?.bundleID,
         target: target, typed: step.typed, copied: step.typed.map { Provenance.copiedRun($0, safetyContext()) },
         via: via, because: step.because.rawValue, risk: verdict.name,
-        confirm: confirm, result: result, ms: ms))
+        confirm: confirm, result: result, ms: ms, waitedMs: step.waited?.wholeMilliseconds, place: step.place))
   }
 
   // MARK: - Helpers

@@ -26,7 +26,7 @@ Two of Apple's own apps. Web pages and web-based apps are not tried yet.
 | Which don't | Clicks at a point, scrolls, drags, keys, menus and the buttons that open them, several lines, bringing a window up | They need the pointer or the front, or were not tried |
 | When | The task's app isn't in front, and the step needs no question | A question would take the keyboard from under the owner's hands. It is asked in front, once they are idle, as before |
 | The owner's input | Doesn't pause such a step. It stops at the next letter if they come to that app | Their own app is theirs; the task's isn't in it |
-| The conductor's turn | Tasks still wait for it. Once theirs comes, what the step acts on is read again | Its own steps come first, and may have changed things |
+| The conductor's turn | A task waits only while one of its steps is being done. Then what the task's step acts on is read again | Its own steps come first, and may have changed things |
 | Nothing changed | The model is told, and that app is worked in front from then on | Some apps take nothing while behind |
 | It came forward by itself after a press | The owner's app goes back at once, and that app is worked in front from then on | Their next key must not land in it |
 | Shown | No pointer and no ripple. The task's card says what it is doing | There is nothing to point at |
@@ -47,8 +47,12 @@ The owner typed while a task looked something up in Chrome. It worked, but took 
 
 | Cause | What changed |
 |---|---|
-| Opening a page or an app still waited until the owner was idle, as it brought that app forward | It opens behind, at once. Only a window that must go to a chosen screen is still opened in front |
+| Opening a page or an app still waited until the owner was idle, as it brought that app forward | It opens behind, at once, on a chosen screen too |
 | After a step behind, the task was given a look at the owner's front app, and a picture of the whole screen | It gets its own app's window, and no other |
+| Tried again, it still took 26 seconds. A step behind also waited while Sosia was hearing or speaking, and the noise of keys counts as hearing | It waits only for a step of the conductor's to end |
+| A task looked at its app before it opened a page | It opens the page first. With the real model and a made-up page: asked for after 1.7 and 2.3 seconds, from 3.7 |
+| Nothing said what a step had waited for | The action log has the wait, and why a step needed the front |
+| "… is done", and never the answer | A task's report has `tell`, the words Sosia says: the answer itself, or why it failed. An address in it still asks |
 
 ## Check by hand
 

@@ -236,6 +236,8 @@ final class Talk {
   /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next
   /// turn's note. Asleep, the card opens by itself and the wake note says where each task is (plan 37).
   private func taskNewsArrived(_ news: [JobNews]) async {
+    // A task's words may come from the app or the web: an address in them still asks.
+    news.compactMap(\.tell).forEach(tools.host.pasted)
     guard wanted else { return }
     await conversation.taskNews(news)
   }
