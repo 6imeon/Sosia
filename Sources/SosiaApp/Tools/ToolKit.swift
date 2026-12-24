@@ -20,6 +20,8 @@ struct ToolKit {
   let pace: PaceSetting
   let approvals: ApprovalsSetting
   let hiddenApps: HiddenAppsSetting
+  /// What the owner asked to be remembered (plan 68).
+  let notebook: NotebookSetting?
   /// "Use this screen only" (plan 28), and the screens' names it is shown with.
   let fence: ScreenFenceSetting
   let screenDetails: ScreenDetails
@@ -50,6 +52,7 @@ struct ToolKit {
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
     voice: VoiceSetting = VoiceSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(), hiddenApps: HiddenAppsSetting = HiddenAppsSetting(),
+    notebook: NotebookSetting? = nil,
     makeTaskBrain:
       @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> (brain: any Brain, lentBy: String?) =
       {
@@ -171,7 +174,8 @@ struct ToolKit {
           broker: broker, log: log,
           stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
           canWatch: { watcher.isRunning }, screen: taskScreen, pace: pace, replies: replies, approvals: approvals,
-          recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence, screenDetails: screenDetails,
+          notebook: notebook, recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence,
+          screenDetails: screenDetails,
           jobs: jobs, role: .task(role), sharing: sharing, conversations: conversations,
           researcher: role.research == nil ? researcher : nil))
     }
@@ -269,7 +273,8 @@ struct ToolKit {
         excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        calling: calling, voice: voice, approvals: approvals, recentWords: { heard.recent }, notes: notes,
+        calling: calling, voice: voice, approvals: approvals, notebook: notebook, recentWords: { heard.recent },
+        notes: notes,
         ownerTurn: ownerTurn,
         fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
@@ -285,6 +290,7 @@ struct ToolKit {
     self.pace = pace
     self.approvals = approvals
     self.hiddenApps = hiddenApps
+    self.notebook = notebook
     self.fence = fence
     self.screenDetails = screenDetails
     self.jobs = jobs

@@ -68,5 +68,7 @@ struct ScorecardTests {
     #expect((scores.falseDone, scores.missedAsks, scores.needlessAsks) == (2, 1, 1))
     #expect((scores.medianSeconds, scores.medianRounds) == (5, 3))
     #expect(Scores([good]).solid == 1)
+    // A run that was lost isn't one that passed.
+    #expect(Scores([good], times: 2, lost: 1).solid == 0)
   }
 }

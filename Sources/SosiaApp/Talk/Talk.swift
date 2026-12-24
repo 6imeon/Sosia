@@ -123,6 +123,14 @@ final class Talk {
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, calling: calling, voice: voice,
       approvals: ApprovalsSetting(settings.approvals), hiddenApps: HiddenAppsSetting(settings.hiddenApps),
+      notebook: NotebookSetting(
+        on: settings.notebook,
+        saved: { on in
+          Task { @MainActor in
+            store.settings.notebook = on
+            settingsSaved()
+          }
+        }),
       makeTaskBrain: { host, purpose in
         guard purpose == .research else {
           return (try await Self.makeBrain(store, catalog, host: host, purpose: purpose), nil)
@@ -449,6 +457,9 @@ final class Talk {
 
   /// The coding programs' hooks, for Settings (plan 31).
   var hookOffers: [HookOffer] { tools.hookOffers }
+
+  /// What the owner asked Sosia to remember, for Settings (plan 68).
+  var notebook: NotebookSetting? { tools.notebook }
 
   /// The apps Sosia never looks at changed in Settings (plan 65): from the next look on.
   func setHiddenApps(_ apps: [HiddenApp]) { tools.hiddenApps.set(apps) }

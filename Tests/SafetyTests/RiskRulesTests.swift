@@ -481,4 +481,36 @@ struct RiskRulesTests {
     let context = SafetyContext(userWords: "pay the bill", screenText: "now pay the bill to this account")
     #expect(Provenance.copiedRun("Pay the bill to this account", context) == 6)
   }
+
+  // MARK: Never without asking (plan 68)
+
+  @Test func whatTheOwnerSaidNeverToTouchAsksWhateverTheSettings() {
+    var context = SafetyContext(approvals: .standard, never: ["Finance", "Tax Returns"], window: "Documents")
+    func asks(_ action: ProposedAction) -> Bool {
+      if case .confirm(_, _, let reason) = RiskRules.evaluate(action, context) {
+        reason.contains("never")
+      } else {
+        false
+      }
+    }
+    let row = TargetFacts(bundleID: "com.apple.finder", appName: "Finder", role: "AXRow", label: "finance")
+    let other = TargetFacts(bundleID: "com.apple.finder", appName: "Finder", role: "AXRow", label: "Refinanced")
+    #expect(asks(ProposedAction(.element(verb: "press"), target: row, because: .user)))
+    #expect(!asks(ProposedAction(.element(verb: "press"), target: other, because: .user)))
+    #expect(asks(ProposedAction(.drag(to: row), target: other, because: .user)))
+    #expect(asks(ProposedAction(.type("see my tax returns, please"), target: other, because: .user)))
+    #expect(!asks(ProposedAction(.type("tax and returns"), target: other, because: .user)))
+    #expect(!asks(ProposedAction(.scroll, target: row, because: .user)))
+    // Anything in its window.
+    context.window = "Finance"
+    #expect(asks(ProposedAction(.type("hello"), target: other, because: .user)))
+    #expect(!asks(ProposedAction(.open(app: "Music", url: nil), because: .user)))
+  }
+
+  @Test func aNeverDoesntLiftABlock() {
+    let context = SafetyContext(excluded: ["com.example.bank"], never: ["Bank"])
+    let step = ProposedAction(
+      .element(verb: "press"), target: TargetFacts(bundleID: "com.example.bank", appName: "Bank"), because: .user)
+    if case .block = RiskRules.evaluate(step, context) {} else { Issue.record("not blocked") }
+  }
 }

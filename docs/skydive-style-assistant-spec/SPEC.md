@@ -411,6 +411,7 @@ Claude Console.
 |---|---|
 | `ui_snapshot(scope)` | The focused window's accessibility tree as compact text, each element with a short id, role, label, value and frame |
 | `ui_act(id, action, value?)` | Press, set value, focus, select, show menu on an element by id |
+| `do(steps)` | Up to 12 steps in one go, each naming its control by label. Each is found on a fresh look, goes through the same rules and questions as on its own, and the list stops at the first surprise (plan 67) |
 | `open(app or url, display?)` | Launch or switch. With `display`, or while Sosia keeps to one screen, the window it opened moves onto that screen (plan 28) |
 | `screens(only? or all?, because)` | Lists the screens, sets "use this screen only", or lifts it. Only the owner's words change it: moving it needs them to have spoken of screens, lifting it needs them to have asked for more than one (plan 28) |
 | `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something. `clear_marks` takes the widgets away too, except timers |
@@ -430,6 +431,7 @@ Claude Console.
 | `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` takes `owner_words`, the owner's words that back the text (plan 30); without them Sosia asks the owner first, showing the text's first line (plan 40) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a note on the screen, when the user asks; saved to the setting (plans 19, 22 and 56) |
+| `remember(text or forget, never?, because)` | Keeps one line in the owner's notebook, or forgets one, when they ask. Always waits for Return. Not a task tool (plan 68) |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
 | `diagram(add?, link?, change?, remove?, clear?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20). `clear` takes away only what Sosia drew (plan 39) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
@@ -543,7 +545,7 @@ Where Skydive gets speed from the model, we get it from not waiting:
    as "model and waiting".
 
 Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
-slower, a step every second or two where the model has to look, and near-instant where a batch runs.
+slower, a step every second or two where the model has to look, and about three a second where a list runs (plan 67).
 
 ## 10. Look and feel
 
@@ -663,6 +665,10 @@ This thing can click anything you can. Treat that as the main design problem, no
   addresses or amounts that are on the screen but were never said. A step that is two kinds at once asks if
   either would. The settings decide only *whether* a step asks; when it asks, only Return or a click approves
   it.
+- **The owner's "never" lines always ask (plan 68).** While the notebook is on, a step on anything named by one asks,
+  whatever the settings let through. A line is kept or forgotten only on Return or a click. The notebook is a file on this
+  Mac, off until the owner turns it on; while on, it goes to the model with each conversation, as facts that approve
+  nothing.
 - **Never by voice.** See 6.4.
 - **Stop is local.** Esc-Esc and the Stop control cut audio, cancel the request and halt the action queue
   without asking the model.

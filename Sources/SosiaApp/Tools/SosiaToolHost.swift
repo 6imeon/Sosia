@@ -94,6 +94,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var voice = VoiceSetting()
     /// Which kinds of step the owner lets through (plan 23). Every kind asks unless the caller says otherwise.
     var approvals = ApprovalsSetting()
+    /// What the owner asked to be remembered (plan 68). Nil: there is no notebook.
+    var notebook: NotebookSetting? = nil
     /// What the user said in this turn and the one before, for "Ask when risky".
     var recentWords: @Sendable () -> String = { "" }
     /// The notes on screen and the ones the user closed, for each turn's note (plan 24).
@@ -190,9 +192,17 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let readOnly = looks.union(marks).union(["plan", "pace", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
-    "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "task", "research", waitTool,
+    "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", waitTool,
   ]
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
+
+  /// A step that went through, for the wait and the look after it.
+  private struct DoneStep {
+    var step: Step
+    var before: ScreenBefore
+    var end: ContinuousClock.Instant
+    var events: Bool
+  }
 
   private struct State {
     var latest: UISnapshot?
@@ -225,8 +235,14 @@ nonisolated final class SosiaToolHost: ToolHost {
     var keyedLast = false
     /// This host holds the shared hands now, so a step inside (a confirmed `ask_confirm`) doesn't take them again.
     var holdingHands = false
+    /// A `do` list is running (plan 67): each step's look waits for the end, or for the next step's own.
+    var listing = false
+    /// The list's last step, until the screen has settled after it.
+    var lastDone: DoneStep?
     /// The guides given in this wake's turn notes, by key, with the date of the version given (plan 32).
     var guidesGiven: [String: Date] = [:]
+    /// The notebook as last given in a turn note (plan 68).
+    var notebookGiven: String?
     /// The note being written in the model's reply (plan 54).
     var replyNote: ReplyNote?
     /// Counts them, so one whose place came too late, after its reply was cut, isn't kept.
@@ -315,6 +331,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         fresh.planCarried = state.plan != nil
         fresh.whiteboard = state.whiteboard
         fresh.screenText = state.screenText
+        fresh.notebookGiven = state.notebookGiven
       }
       state = fresh
     }
@@ -362,6 +379,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     if Self.looks.contains(call.name) || call.toolset == ComputerToolset.name {
       return Self.pausedWords(await dispatch(call))
     }
+    // A list takes the hands for each of its steps, not for all of them: the owner and the conductor come first
+    // between steps too (plan 67).
+    if call.name == "do" { return await dispatch(call) }
     // Every other tool holds the hands with the task's app in front: a point is found in the task's app, and its
     // question is asked only while no other session can ask.
     return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
@@ -373,6 +393,15 @@ nonisolated final class SosiaToolHost: ToolHost {
       return result
     }
     return .notDone(Self.taskPaused)
+  }
+
+  /// Why a list of steps was cut short.
+  private func haltWords() -> String {
+    switch parts.stop.halted {
+    case .userTookOver? where task != nil: Self.taskPaused
+    case let halt?: halt.words
+    case nil: Self.superseded
+    }
   }
 
   static let taskPaused =
@@ -435,6 +464,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         parts.replies.set(mode)
         return .text(mode.toolResult)
       case "call": return try setCalling(args)
+      case "remember": return try await remember(args)
       case "voice":
         let choice = try args.required("voice", of: VoiceChoice.self)
         // After Stop, the setting isn't changed.
@@ -453,6 +483,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "screens": return try await screens(args)
       case "task": return try await task(args)
       case "research": return try await research(args)
+      case "do": return withNotes(try await doSteps(args))
       default:
         // A step that couldn't be built still says where the plan is, so the model keeps its place.
         do {
@@ -488,6 +519,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         state.withLock { $0.latest?.node(id)?.label }
       }
       return label.map { "Pressing “\(String($0.prefix(30)))”" } ?? "Pressing"
+    case "do": return "Doing \(args["steps"]?.array?.count ?? 1) steps"
     case "open": return "Opening " + (args["app"]?.string ?? "the link")
     case "click": return "Clicking"
     case "type": return "Typing"
@@ -520,6 +552,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case nil: return "Taking a new name"
       }
     case "voice": return "Changing voice"
+    case "remember": return args["forget"] == nil ? "Remembering" : "Forgetting"
     default: return call.name
     }
   }
@@ -554,6 +587,72 @@ nonisolated final class SosiaToolHost: ToolHost {
         "not changed: the owner didn't say when you should answer. Change it only when they ask in their own words.")
     }
     return .text(parts.calling.set(name: newName, byName: byName).toolResult)
+  }
+
+  // MARK: - The notebook (plan 68)
+
+  /// Keeps or forgets one line of the owner's notebook. It lasts and steers later turns, so the owner always answers
+  /// a question first, whatever the settings let through; with the notebook off, the same question turns it on.
+  private func remember(_ args: ToolArgs) async throws -> ToolResult {
+    guard let notebook = parts.notebook, task == nil else { throw Failure("unavailable: there is no notebook here") }
+    let (text, forget) = (try args.string("text"), try args.string("forget"))
+    guard (text == nil) != (forget == nil) else { throw Failure("bad_args: give text to keep or forget, not both") }
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    let mark = parts.stop.mark()
+    do {
+      let line: Notebook.Line
+      let summary: String
+      if let text {
+        let because = try args.because()
+        let context = safetyContext()
+        // Passwords and card numbers aren't kept, as they are never typed.
+        if case .block(let reason) = RiskRules.evaluate(ProposedAction(.type(text), because: because), context) {
+          return .error("blocked: \(reason)")
+        }
+        let watch = try args.string("never")
+        var new = Notebook.Line(
+          kind: watch == nil ? .fact : .never, text: Notebook.oneLine(text), watch: watch,
+          kept: Date.now.formatted(Notebook.day))
+        new.fromScreen = because == .screen || Provenance.copiedRun(text, context) >= Self.screenRun
+        try notebook.book.check(new, among: notebook.written)
+        line = new
+        summary =
+          (notebook.isOn ? "Remember" : "Turn on the notebook and remember") + ": " + new.text
+          + (new.fromScreen ? " (from the screen)" : "")
+      } else {
+        guard notebook.isOn else {
+          return .notDone("off: the owner's notebook is off, so there is nothing in it to use")
+        }
+        line = try notebook.book.line(saying: forget ?? "")
+        summary = "Forget: " + line.text
+      }
+      let answer = await parts.broker.ask(
+        summary: summary, button: text == nil ? "Forget" : "Remember", reason: "it lasts",
+        actionHash: ActionHash.of(["remember", text == nil ? "forget" : "keep", line.id, line.watch ?? ""]), frame: nil)
+      await parts.log.write(
+        ActionLogEntry(
+          kind: answer == .confirmed ? "act" : "cancelled", tool: "remember", risk: "confirm", confirm: answer.rawValue,
+          result: answer.rawValue))
+      guard answer == .confirmed else { return .notDone(Self.declined(answer)) }
+      try parts.stop.check(mark)
+      if text == nil { try notebook.remove(line) } else { try notebook.add(line) }
+      // The model knows what changed: the next turn needn't say it again.
+      state.withLock { $0.notebookGiven = Notebook.note(notebook.lines) }
+      return .text(text == nil ? "forgotten" : "kept in the notebook, from now on")
+    } catch let failure as Notebook.Failure {
+      return .error(failure.words)
+    } catch let halt as StopController.Halt {
+      return .notDone(halt.words)
+    }
+  }
+
+  /// This many words in a row that are on the screen and not the owner's mark a line as from the screen.
+  static let screenRun = 4
+
+  /// The title of the window last looked at, for the owner's "never" words.
+  private func windowTitle() -> String? {
+    guard let nodes = state.withLock({ $0.latest })?.nodes else { return nil }
+    return nodes.first { ["AXWindow", "AXSheet", "AXDialog"].contains($0.axRole) }?.label
   }
 
   // MARK: - Looking
@@ -2599,9 +2698,30 @@ nonisolated final class SosiaToolHost: ToolHost {
       step, verdict, confirm: confirm, result: "ok", via: result.via.rawValue, ms: result.elapsed.wholeMilliseconds)
     // A player's state is the whole answer: no snapshot of the app is needed.
     if step.tool == "media" { return .text(result.words) }
-    var after = AfterStep(end: end, events: result.via == .events && step.tool != "type")
+    let done = DoneStep(step: step, before: before, end: end, events: result.via == .events)
+    if state.withLock({ $0.listing }) {
+      if task == nil {
+        state.withLock { $0.lastDone = done }
+      } else {
+        // Its app goes back behind the owner's after each step, so what the step did is waited for while it is in
+        // front.
+        let (after, settled) = await settle(after: done, always: true)
+        logAfter(step, after, settled: settled, look: nil, frame: nil)
+      }
+      return .text(result.words)
+    }
+    let (after, settled) = await settle(after: done, always: false)
+    let (reported, look, frame) = await timedReport(result.words, app: step.app, after: after)
+    logAfter(step, after, settled: settled, look: look, frame: frame)
+    return reported
+  }
+
+  /// Waits for the screen after a step that shows its result late: an app that opens, or events, or with `always` any.
+  private func settle(after done: DoneStep, always: Bool) async -> (after: AfterStep, settled: Duration?) {
+    let (step, before, end) = (done.step, done.before, done.end)
+    var after = AfterStep(end: end, events: done.events && step.tool != "type")
     var settled: Duration?
-    if step.tool == "open" || result.via == .events {
+    if step.tool == "open" || done.events || always {
       // Let the app catch up before looking again: an app needs time to launch, and events take effect only when
       // the app draws, so wait until the screen settles (plan 16).
       if step.tool == "open" { try? await Task.sleep(for: .milliseconds(400)) }
@@ -2618,13 +2738,100 @@ nonisolated final class SosiaToolHost: ToolHost {
         settled = ContinuousClock.now - end
       }
     }
-    let (reported, look, frame) = await timedReport(result.words, app: step.app, after: after)
-    // On a line of their own, so `scripts/timings.py` can say where a step's result waited (plan 33). Not waited
-    // for: the result goes back to the model at once.
+    return (after, settled)
+  }
+
+  /// On a line of their own, so `scripts/timings.py` can say where a step's result waited (plan 33). Not waited for:
+  /// the result goes back to the model at once.
+  private func logAfter(_ step: Step, _ after: AfterStep, settled: Duration?, look: Duration?, frame: Duration?) {
     let entry = Self.afterEntry(
       tool: step.tool, action: step.action, settled: settled, how: after.settle, look: look, frame: frame)
     Task { [log = parts.log] in await log.write(entry) }
-    return reported
+  }
+
+  // MARK: - Several steps in one go (plan 67)
+
+  /// The `do` tool: a short list of steps, each found on a fresh look and sent through the same gate as any other.
+  private func doSteps(_ args: ToolArgs) async throws -> ToolResult {
+    let because = try args.because()
+    guard let listed = try args.objects("steps", limit: ListedStep.limit), !listed.isEmpty else {
+      throw Failure("bad_args: steps is required")
+    }
+    // Every step is read before the first is done: a list with a mistake in it does nothing.
+    let steps = try listed.map { try ListedStep(ToolArgs($0, known: ListedStep.names)) }
+    state.withLock { ($0.listing, $0.lastDone) = (true, nil) }
+    defer { state.withLock { ($0.listing, $0.lastDone) = (false, nil) } }
+    var last: (step: Step, after: AfterStep)?
+    // The owner's words since end the list where it is: they may change what comes next.
+    let heard = parts.userWords()
+    var spoke = false
+    var answers: [String] = []
+    let settleLast = {
+      guard
+        let done = self.state.withLock({ state in
+          defer { state.lastDone = nil }
+          return state.lastDone
+        })
+      else { return }
+      let (after, settled) = await self.settle(after: done, always: true)
+      self.logAfter(done.step, after, settled: settled, look: nil, frame: nil)
+      last = (done.step, after)
+    }
+    let runner = StepRunner(
+      hooks: StepRunner.Hooks(
+        look: { try await self.look(self.frontApp()) }, settle: settleLast,
+        act: { tool, arguments in
+          do {
+            guard let names = ToolSchemas.argumentNames[tool] else { return .error("unknown_tool: \(tool)") }
+            let step = try await self.step(tool, ToolArgs(arguments, known: names))
+            let answer = Self.pausedWords(await self.perform(step, approved: false))
+            if !answer.endsBatch, case .text(let words)? = answer.content.first { answers.append(words) }
+            return answer
+          } catch {
+            return .error(Self.words(error))
+          }
+        },
+        goesOn: {
+          guard !Task.isCancelled, self.parts.stop.halted == nil else { return false }
+          guard self.parts.userWords() == heard else {
+            spoke = true
+            return false
+          }
+          return await self.parts.turnConfirmed()
+        }, tick: { await self.tick($0) }))
+    let end = await runner.run(steps, because: because.rawValue)
+    // What each step's own result said, such as that nothing changed.
+    let words =
+      StepRunner.words(end, steps) + (answers.isEmpty ? "" : "\nTheir results: " + answers.joined(separator: "; "))
+    let isOver = if case .halted = end { true } else { parts.stop.halted != nil }
+    if isOver, !spoke || parts.stop.halted != nil { return .notDone(haltWords() + "\n" + words) }
+    if spoke { return .notDone(Self.spokeWords + "\n" + words) }
+    var said: [ToolContent] = [.text(words)]
+    var failed = false
+    if case .stopped(_, _, let answer?) = end {
+      said += answer.content
+      failed = answer.isError
+      // A failed step's answer has its look already; Stop and a takeover want none.
+      if answer.content.count > 1 {
+        return ToolResult(content: said, isError: answer.isError, endsBatch: true)
+      }
+    }
+    await settleLast()
+    let look = await report("now:", app: last?.step.app, after: last?.after)
+    return ToolResult(content: said + look.content, isError: failed, endsBatch: end != .done)
+  }
+
+  static let spokeWords =
+    "the user spoke, so the list ended here; their words come next. If they change nothing, look and carry on"
+
+  /// A step of a list finished this item of the checklist.
+  private func tick(_ item: Int) async {
+    state.withLock { state in
+      guard var plan = state.plan, (try? plan.apply([.done(item)])) != nil else { return }
+      state.plan = plan.isFinished ? nil : plan
+      state.planCarried = false
+    }
+    await showPlan()
   }
 
   /// The action log's line for what a done step's result waited for: the tool, the action and the times; no app,
@@ -2721,7 +2928,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     if left != nil { Task { await showPlan() } }
     let notes = [
-      left?.carriedNote, Self.approvalsNote(parts.approvals.current), screenLine(),
+      left?.carriedNote, Self.approvalsNote(parts.approvals.current), notebookNote(), screenLine(),
       parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
       screen,
     ]
@@ -2784,6 +2991,17 @@ nonisolated final class SosiaToolHost: ToolHost {
         onLate()
         late.resume(returning: nil)
       }
+    }
+  }
+
+  /// The notebook (plan 68), once per conversation and again when it has changed.
+  func notebookNote() -> String? {
+    guard task == nil, let notebook = parts.notebook else { return nil }
+    let note = Notebook.note(notebook.lines)
+    return state.withLock { state in
+      guard state.notebookGiven != note else { return nil }
+      defer { state.notebookGiven = note }
+      return note ?? "The owner's notebook is empty or off now: what it said no longer holds."
     }
   }
 
@@ -2937,7 +3155,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     SafetyContext(
       secureInputOn: IsSecureEventInputEnabled(), excluded: parts.excluded(), userWords: parts.userWords(),
       screenText: state.withLock { $0.screenText }, turnConfirmed: true, approvals: parts.approvals.current,
-      recentWords: parts.recentWords(), otherAI: task != nil, typedJustBefore: state.withLock { $0.typedLast })
+      recentWords: parts.recentWords(), otherAI: task != nil, typedJustBefore: state.withLock { $0.typedLast },
+      never: parts.notebook?.nevers ?? [], window: windowTitle())
   }
 
   private func log(

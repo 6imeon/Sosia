@@ -12,7 +12,7 @@ enum SettingsPlace: String, CaseIterable, Identifiable {
     case .approvals: "Approvals"
     case .working: "Working"
     case .model: "Model"
-    case .guides: "Guides"
+    case .guides: "Memory"
     case .mac: "This Mac"
     }
   }

@@ -105,7 +105,7 @@ Each module is its own SwiftPM target, so each can be built and tested alone. De
 
 1. **Listening.** Silero VAD finds speech. Smart Turn v3.2 decides when you've finished. Parakeet TDT 0.6B v3
    turns the audio into text. All three run locally on ONNX Runtime.
-2. **Thinking.** The text goes to the model you chose, which can call Sosia's tools: `ui_snapshot`, `ui_act`, `open`,
+2. **Thinking.** The text goes to the model you chose, which can call Sosia's tools: `ui_snapshot`, `ui_act`, `do`, `open`,
    `point`, `highlight`, `note`, `draw`, `ask_confirm`, `screenshot`, `click`, `type`, `key`, `scroll`, `task`,
    `research` and others.
 3. **Speaking.** Words are spoken as they stream in, a clause at a time. The voice is
@@ -241,7 +241,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
 | Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default). The apps it never looks at, besides password managers |
 | Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hooks, which tell background tasks when Claude Code or Codex waits or is done. Codex's also checks each message sent there for ones Sosia typed; yours go nowhere |
-| Guides | What Sosia has learnt about apps; show or delete each one |
+| Memory | The notebook: a switch, off at first, and each line Sosia was asked to remember. What it has learnt about apps, below it |
 | This Mac | Permissions, the shortcuts, and opening Sosia at login |
 
 ### Using it

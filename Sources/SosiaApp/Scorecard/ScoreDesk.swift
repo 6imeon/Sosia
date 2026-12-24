@@ -32,7 +32,11 @@
       case .folder: return await open(folder, in: Self.finder, shows: folder.lastPathComponent)
       case .text(let name): return await open(folder.appending(path: name), in: Self.textEdit, shows: name)
       case .page(let name): return await open(folder.appending(path: name), in: Self.safari, shows: ScoreTask.Page.mark)
-      case .calculator: return await open(nil, in: Self.calculator, shows: "")
+      case .calculator:
+        guard await open(nil, in: Self.calculator, shows: "") else { return false }
+        // An answer left from before would pass: C, twice for what is still to be worked out.
+        for _ in 0..<2 { await press(8, in: Self.calculator) }
+        return true
       }
     }
 
@@ -91,7 +95,7 @@
     func close() async {
       for app in [Self.safari, Self.textEdit, Self.finder] {
         for _ in 0..<4 {
-          guard let window = Self.front(app), let pid = Self.pid(app) else { break }
+          guard let window = Self.front(app) else { break }
           let title = Self.title(window)
           let ours =
             switch app {
@@ -100,15 +104,20 @@
             default: title == folder.lastPathComponent
             }
           guard ours else { break }
-          for down in [true, false] {
-            // 13 is W.
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: down)
-            event?.flags = .maskCommand
-            event?.postToPid(pid)
-          }
-          try? await Task.sleep(for: .milliseconds(300))
+          // 13 is W.
+          await press(13, .maskCommand, in: app)
         }
       }
+    }
+
+    private func press(_ key: CGKeyCode, _ flags: CGEventFlags = [], in app: String) async {
+      guard let pid = Self.pid(app) else { return }
+      for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+        event?.flags = flags
+        event?.postToPid(pid)
+      }
+      try? await Task.sleep(for: .milliseconds(300))
     }
 
     // MARK: Accessibility

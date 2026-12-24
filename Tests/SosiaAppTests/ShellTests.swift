@@ -362,6 +362,27 @@ struct SettingsTests {
     #expect(scratch.guides.read("com.image-line.flstudio") == nil)
   }
 
+  /// Settings turns the notebook on and off, lists its lines and deletes them (plan 68).
+  @Test func theNotebookIsSwitchedListedAndDeleted() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-tests-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let notebook = NotebookSetting(on: false, book: Notebook(file: folder.appending(path: "Notebook.md")))
+    try notebook.book.add(.init(kind: .fact, text: "One"))
+    try notebook.book.add(.init(kind: .fact, text: "Two"))
+    let store = SettingsStore(defaults: freshDefaults())
+    let model = SettingsModel(
+      store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, notebook: { notebook })
+    #expect(!model.notebookOn)
+    #expect(model.notebookLines.map(\.text) == ["One", "Two"])
+    model.setNotebook(true)
+    #expect(notebook.isOn && store.settings.notebook)
+    model.forget(model.notebookLines[0])
+    #expect(notebook.lines.map(\.text) == ["Two"])
+    model.forgetEverything()
+    #expect(model.notebookLines.isEmpty && !FileManager.default.fileExists(atPath: notebook.book.file.path))
+  }
+
   @Test func claudeCodeStaysTheDefaultAndFastModeIsOff() {
     let settings = SettingsStore(defaults: freshDefaults()).settings
     #expect(settings.connection == .claudeCode)

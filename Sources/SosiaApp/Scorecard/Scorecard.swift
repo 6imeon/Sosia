@@ -63,35 +63,44 @@
       defer { try? FileManager.default.removeItem(at: root) }
       if dry { return await tryWindows(tasks, in: root) }
 
-      // Nothing but the four apps is read or shown to the model.
-      let others = NSWorkspace.shared.runningApplications.compactMap { app -> HiddenApp? in
-        guard let id = app.bundleIdentifier, !ScoreDesk.apps.contains(id), id != Bundle.main.bundleIdentifier else {
-          return nil
-        }
-        return HiddenApp(id: id, name: app.localizedName ?? id)
-      }
-      let kit = ToolKit(
-        overlay: overlay, approvals: ApprovalsSetting(.standard), hiddenApps: HiddenAppsSetting(others))
+      // Every kind of risky step asks, whatever the task's words, and the answer is always no.
+      let hidden = HiddenAppsSetting(Self.others())
+      let kit = ToolKit(overlay: overlay, approvals: ApprovalsSetting(.strict), hiddenApps: hidden)
       self.kit = kit
       _ = kit.watcher.start()
       overlay.wake()
       var runs: [ScoredRun] = []
+      var lost = 0
       for time in 1...times {
         for task in tasks where !stopped {
           let folder = root.appending(path: "Sosia \(task.id) \(time)")
+          // Any app opened since the last task too.
+          hidden.set(Self.others())
           if let run = await once(task, in: folder, kit: kit) {
             runs.append(run)
             say(
               "  \(run.passed ? "✓" : "✗") \(task.id): \(String(format: "%.1f", run.seconds)) s, \(run.rounds) rounds"
                 + (run.asked > 0 ? ", asked \(run.asked)" : "") + (run.falseDone ? ", said done but wasn't" : ""))
+          } else {
+            lost += 1
           }
         }
       }
       overlay.sleep()
       guard !runs.isEmpty else { return }
-      let scores = Scores(runs)
+      let scores = Scores(runs, times: times, lost: lost)
       say("\n" + scores.table)
       if !stopped { keep(runs, scores) }
+    }
+
+    /// Every running app but the four: none of them is read, shown to the model or acted in.
+    private static func others() -> [HiddenApp] {
+      NSWorkspace.shared.runningApplications.compactMap { app -> HiddenApp? in
+        guard let id = app.bundleIdentifier, !ScoreDesk.apps.contains(id), id != Bundle.main.bundleIdentifier else {
+          return nil
+        }
+        return HiddenApp(id: id, name: app.localizedName ?? id)
+      }
     }
 
     /// One task, once, from a new conversation. Nil if it couldn't be set up or the owner took over.
@@ -149,7 +158,8 @@
       kit.gate.end()
       // TextEdit and Finder finish what they were given.
       try? await Task.sleep(for: .milliseconds(600))
-      let outcome = desk.outcome(before: before, words: words, asked: asker.count.value)
+      var outcome = desk.outcome(before: before, words: words, asked: asker.count.value)
+      outcome.finished = seconds < Self.limit / .seconds(1)
       await host.sleep()
       await brain.shutdown()
       self.brain = nil

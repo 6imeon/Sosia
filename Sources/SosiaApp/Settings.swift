@@ -50,6 +50,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var widgets = WidgetChoices()
   /// The apps Sosia never looks at, besides password managers (plan 65).
   var hiddenApps: [HiddenApp] = []
+  /// Sosia keeps what the owner asks it to remember in a file (plan 68). Off until the owner turns it on.
+  var notebook = false
 
   init() {}
 
@@ -93,7 +95,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, muteShortcut, voice, picks, added, welcomed, transcript, pace, replies, orbColour,
       approvals
-    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps
+    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps, notebook
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -160,6 +162,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     hiddenApps =
       (try? container.decodeIfPresent([Readable<HiddenApp>].self, forKey: .hiddenApps))?.compactMap(\.value)
       ?? defaults.hiddenApps
+    notebook = (try? container.decodeIfPresent(Bool.self, forKey: .notebook)) ?? defaults.notebook
   }
 }
 

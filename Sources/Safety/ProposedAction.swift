@@ -131,12 +131,18 @@ public struct SafetyContext: Sendable, Equatable {
   public var otherAI: Bool
   /// The task's last step typed into this app, so Return now sends what it typed rather than approving a prompt.
   public var typedJustBefore: Bool
+  /// The words of the owner's "never without asking" lines (plan 68), such as Finance.
+  public var never: [String]
+  /// The title of the window the step acts in, for those words only.
+  public var window: String?
 
   public init(
     secureInputOn: Bool = false, excluded: Set<String> = Exclusions.defaults, userWords: String = "",
     screenText: String = "", turnConfirmed: Bool = true, approvals: Approvals = .strict, recentWords: String = "",
-    otherAI: Bool = false, typedJustBefore: Bool = false
+    otherAI: Bool = false, typedJustBefore: Bool = false, never: [String] = [], window: String? = nil
   ) {
+    self.never = never
+    self.window = window
     self.otherAI = otherAI
     self.typedJustBefore = typedJustBefore
     self.secureInputOn = secureInputOn

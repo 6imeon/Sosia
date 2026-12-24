@@ -4,13 +4,44 @@ import Foundation
 /// action and context always give the same verdict. The model's own `ask_confirm` is the other half; either one
 /// stops the action.
 public enum RiskRules {
+  /// The rules' answer. What the owner said never to touch without asking (plan 68) then asks, whatever the settings
+  /// let through; a block stays one.
   public static func evaluate(_ action: ProposedAction, _ context: SafetyContext) -> RiskVerdict {
+    let verdict = judge(action, context)
+    guard verdict == .allow, let never = neverTouched(action, context) else { return verdict }
+    return .confirm(
+      summary: describe(action), button: button(action), reason: "you said never without asking: \(never)")
+  }
+
+  /// The first of the owner's "never" words that names what a step touches: its control, its window, its app, or what
+  /// it types, opens or picks from a menu. Whole words. Scrolling touches nothing.
+  static func neverTouched(_ action: ProposedAction, _ context: SafetyContext) -> String? {
+    guard !context.never.isEmpty else { return nil }
+    var names = action.target.names + [action.target.appName, context.window].compactMap { $0 }
+    switch action.kind {
+    case .scroll, .media: return nil
+    case .drag(let to): names += to.names + [to.appName].compactMap { $0 }
+    case .menu(let path): names += path
+    case .type(let text), .setValue(let text): names.append(text)
+    case .open(let app, let url):
+      // Another app or a link: the window in front has nothing to do with it.
+      names = [app, url?.removingPercentEncoding ?? url].compactMap { $0 }
+    default: break
+    }
+    let touched = names.map(words)
+    return context.never.first { never in
+      let never = words(never)
+      return !never.isEmpty && touched.contains { $0.count >= never.count && $0.contains(never) }
+    }
+  }
+
+  private static func judge(_ action: ProposedAction, _ context: SafetyContext) -> RiskVerdict {
     // A sequence is as strict as its strictest key: any block blocks, else the first key that asks.
     if case .keys(let chords) = action.kind {
       guard !chords.isEmpty else { return .block(reason: "bad_args: no keys to press") }
       if let reason = notAMove(chords, in: action.target) { return .block(reason: reason) }
       let verdicts = chords.map {
-        evaluate(ProposedAction(.key($0), target: action.target, because: action.because), context)
+        judge(ProposedAction(.key($0), target: action.target, because: action.because), context)
       }
       if let blocked = verdicts.first(where: { if case .block = $0 { true } else { false } }) { return blocked }
       return verdicts.first { $0 != .allow } ?? .allow

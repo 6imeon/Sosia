@@ -19,6 +19,7 @@ final class SettingsWindow {
   private let calling: (Calling) -> Void
   private let conversationChanged: () -> Void
   private let guides: AppGuides?
+  private let notebook: () -> NotebookSetting?
   private let catalog: ModelCatalog
   private let art: OrbArt
   private let hidden: ([HiddenApp]) -> Void
@@ -37,7 +38,8 @@ final class SettingsWindow {
     hidden: @escaping ([HiddenApp]) -> Void,
     calling: @escaping (Calling) -> Void = { _ in },
     conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
-    guides: AppGuides? = nil, catalog: ModelCatalog, art: OrbArt, hush: @escaping (Bool) -> Void,
+    guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil }, catalog: ModelCatalog, art: OrbArt,
+    hush: @escaping (Bool) -> Void,
     maySample: @escaping () -> Bool
   ) {
     self.art = art
@@ -49,6 +51,7 @@ final class SettingsWindow {
     self.conversationChanged = conversationChanged
     self.hookOffers = hookOffers
     self.guides = guides
+    self.notebook = notebook
     self.shortcut = shortcut
     self.muteFailed = muteFailed
     self.changed = changed
@@ -93,7 +96,7 @@ final class SettingsWindow {
       colour: colour, voice: voice, approvals: approvals, hidden: hidden, calling: calling,
       conversationChanged: conversationChanged,
       hookOffers: hookOffers,
-      guides: guides, catalog: catalog,
+      guides: guides, notebook: notebook, catalog: catalog,
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },

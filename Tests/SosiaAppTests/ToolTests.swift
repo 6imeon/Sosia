@@ -12,13 +12,14 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreTwentyEightToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreThirtyToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
-        "ui_snapshot", "ui_act", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
+        "ui_snapshot", "ui_act", "do", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
         "clear_marks",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
+        "remember",
         "diagram",
         "ask_confirm",
         "screenshot",
@@ -177,6 +178,7 @@ final class HostRig {
     here: CGPoint? = nil, jobs: JobDesk = JobDesk(), role: SosiaToolHost.Role = .conductor,
     sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
     hookOffers: [HookOffer] = [], bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
+    notebook: NotebookSetting? = nil,
     frontApp: @escaping @Sendable () -> (bundleID: String?, name: String)? = { nil },
     frontWindow: @escaping @Sendable () -> AppInfo? = { nil }, map: BusyMap? = nil
   ) {
@@ -243,7 +245,7 @@ final class HostRig {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
-        approvals: ApprovalsSetting(approvals),
+        approvals: ApprovalsSetting(approvals), notebook: notebook,
         recentWords: { recentWords }, notes: notes,
         busyMap: { _ in
           seen.add("map")

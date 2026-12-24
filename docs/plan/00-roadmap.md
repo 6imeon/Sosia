@@ -82,7 +82,9 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 63 | `63-cards-while-talking.md` | Cards can be moved and closed while anyone talks | 61 | Built |
 | 64 | `64-card-scenes.md` | Each card is drawn on a picture of what it is about | 57 | Built |
 | 65 | `65-small-faults.md` | Hidden apps stay hidden, steps wait for their own app, and the logs see each model round | 16, 33 | Built |
-| 66 | `66-scorecard.md` | 30 real jobs, checked by code, to know whether they get done | 65 | Built, not yet run |
+| 66 | `66-scorecard.md` | 30 real jobs, checked by code, to know whether they get done | 65 | Built; the full run is the owner's |
+| 67 | `67-several-steps.md` | A list of steps in one answer, each found by name and checked | 65, 66 | Built |
+| 68 | `68-notebook.md` | What the owner asks Sosia to remember, in a file of theirs; "never" lines held in code | 23, 32 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

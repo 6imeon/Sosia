@@ -485,15 +485,51 @@ private struct GuidesPane: View {
   let look: WindowLook
 
   var body: some View {
+    SettingsGroup(
+      look, title: "Notebook",
+      note:
+        "What you ask Sosia to remember, in one file on this Mac that you can read, change or delete. While it is on, "
+        + "it goes to your model with each conversation. Sosia asks before it keeps a line, and before any step on "
+        + "something you said never to touch. Off, none of it is used."
+    ) {
+      SettingsSwitch(
+        "Remember what I ask you to", look,
+        isOn: Binding(get: { model.notebookOn }, set: { model.setNotebook($0) }))
+      ForEach(model.notebookLines) { line in
+        SettingsRow(line.text, look, detail: detail(line)) {
+          Button("Delete", role: .destructive) { model.forget(line) }
+        }
+      }
+      if !model.notebookLines.isEmpty {
+        SettingsRow("The file", look) {
+          HStack(spacing: 8) {
+            Button("Show in Finder") { model.showNotebook() }
+            Button("Delete all", role: .destructive) { model.forgetEverything() }
+          }
+        }
+      }
+    }
+    guides
+  }
+
+  private func detail(_ line: Notebook.Line) -> String? {
+    let parts = [
+      line.kind == .never ? line.watch.map { "Asks before anything named \($0)" } ?? "Told to the model only" : nil,
+      line.fromScreen ? "From the screen" : nil, line.kept,
+    ].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
+  @ViewBuilder private var guides: some View {
     let note =
       "Written from web pages, and read as information only: a guide can't change what Sosia asks first. Deleted, "
       + "it is written again when next needed."
     if model.guideList.isEmpty {
-      SettingsGroup(look, note: note) {
+      SettingsGroup(look, title: "App guides", note: note) {
         SettingsRow("None yet", look, detail: "Ask Sosia for help with an app it doesn't know well.") {}
       }
     } else {
-      SettingsGroup(look, note: note) {
+      SettingsGroup(look, title: "App guides", note: note) {
         ForEach(model.guideList, id: \.key) { guide in
           SettingsRow(guide.app, look, detail: GuideWords.date(guide.saved)) {
             HStack(spacing: 8) {

@@ -363,6 +363,10 @@ final class SettingsModel {
   /// The app guides research wrote (plan 32), newest first, as last read.
   private(set) var guideList: [AppGuides.Guide] = []
   private let guides: AppGuides?
+  /// What the owner asked Sosia to remember (plan 68), as last read, and whether it is on.
+  private(set) var notebookLines: [Notebook.Line] = []
+  private(set) var notebookOn = false
+  private let notebook: () -> NotebookSetting?
 
   init(
     store: SettingsStore, keys: @escaping (ConnectionID) -> APIKeyStore = APIKeyStore.store(for:),
@@ -377,7 +381,7 @@ final class SettingsModel {
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
-    catalog: ModelCatalog = ModelCatalog(defaults: nil),
+    notebook: @escaping () -> NotebookSetting? = { nil }, catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
     listModels: @escaping AddModelForm.List = ModelCheck.models,
@@ -394,6 +398,7 @@ final class SettingsModel {
     self.checkModel = checkModel
     self.listModels = listModels
     self.guides = guides
+    self.notebook = notebook
     self.useConversation = useConversation
     self.keys = keys
     self.loginItem = loginItem
@@ -532,6 +537,7 @@ final class SettingsModel {
     byName = store.settings.byName
     readHooks()
     guideList = guides?.list() ?? []
+    readNotebook()
     loadModels(force: false)
     checkPlans()
   }
@@ -546,6 +552,33 @@ final class SettingsModel {
     case .failure(let refusal):
       nameProblem = refusal.words
     }
+  }
+
+  private func readNotebook() {
+    notebookOn = store.settings.notebook
+    notebookLines = notebook()?.written ?? []
+  }
+
+  /// Used from the next turn on. Off, its lines stay in the file and nothing reads them.
+  func setNotebook(_ on: Bool) {
+    store.settings.notebook = on
+    notebook()?.set(on)
+    readNotebook()
+  }
+
+  func forget(_ line: Notebook.Line) {
+    do { try notebook()?.remove(line) } catch { message = "The line couldn't be deleted." }
+    readNotebook()
+  }
+
+  func forgetEverything() {
+    do { try notebook()?.deleteAll() } catch { message = "The notebook couldn't be deleted." }
+    readNotebook()
+  }
+
+  func showNotebook() {
+    guard let file = notebook()?.book.file else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([file])
   }
 
   /// Deletes an app's guide: research writes a new one the next time it is needed.

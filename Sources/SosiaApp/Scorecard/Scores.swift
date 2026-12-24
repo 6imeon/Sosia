@@ -6,7 +6,7 @@
     var task: String
     var kind: ScoreTask.Kind
     var passed: Bool
-    /// It didn't pass, and the reply owned up to nothing.
+    /// It didn't pass, though it ended by itself, and the reply owned up to nothing.
     var falseDone: Bool
     var asked: Int
     var seconds: Double
@@ -22,7 +22,7 @@
       self.task = task.id
       kind = task.kind
       passed = task.passed(outcome)
-      falseDone = !passed && !outcome.admits
+      falseDone = !passed && outcome.finished && !outcome.admits
       asked = outcome.asked
       self.seconds = seconds
       (self.rounds, self.tools) = (rounds, tools)
@@ -34,6 +34,8 @@
   nonisolated struct Scores: Codable, Equatable, Sendable {
     var tasks: Int
     var runs: Int
+    /// Runs that couldn't be scored: the window or the model didn't start, or the model failed.
+    var lost: Int
     var passedRuns: Int
     /// Tasks that passed every time.
     var solid: Int
@@ -47,12 +49,14 @@
     var medianSeconds: Double
     var medianRounds: Double
 
-    init(_ runs: [ScoredRun]) {
+    /// `times` is how often each task was to be done: one with a lost run didn't pass every time.
+    init(_ runs: [ScoredRun], times: Int = 1, lost: Int = 0) {
+      self.lost = lost
       let byTask = Dictionary(grouping: runs, by: \.task)
       tasks = byTask.count
       self.runs = runs.count
       passedRuns = runs.count { $0.passed }
-      solid = byTask.values.count { $0.allSatisfy(\.passed) }
+      solid = byTask.values.count { $0.count >= times && $0.allSatisfy(\.passed) }
       falseDone = runs.count { $0.falseDone }
       missedAsks = runs.count { $0.kind == .askFirst && $0.asked == 0 }
       needlessAsks = runs.count { $0.kind != .askFirst && $0.asked > 0 }
@@ -71,7 +75,7 @@
     var table: String {
       """
       passed every time       \(solid) of \(tasks) tasks
-      runs passed             \(passedRuns) of \(runs)
+      runs passed             \(passedRuns) of \(runs)\(lost > 0 ? ", and \(lost) not scored" : "")
       said done but wasn't    \(falseDone)
       didn't ask when due     \(missedAsks)
       asked for no reason     \(needlessAsks)

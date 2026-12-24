@@ -3,7 +3,7 @@ import Hands
 import Overlay
 import Speaker
 
-// Sosia's twenty-six tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
+// Sosia's tools as the model sees them (SPEC §7.4; docs/research/eyes-hands-safety.md "Tool schemas";
 // draw, write and transcript from docs/research/draw-write-transcript.md; change_marks and media from
 // docs/research/marks-and-media.md; plan and pace from docs/research/steering-checklist-pace.md; replies from
 // docs/research/text-replies.md; diagram from docs/research/live-diagrams.md; note and `doing` from
@@ -102,13 +102,14 @@ nonisolated enum ToolSchemas {
   /// Its `research` says how a task gets the guide.
   static let taskTools: Set<String> = [
     "ui_snapshot", "screenshot", "ui_act", "click", "type", "key", "scroll", "open", "ask_confirm", "report",
-    "research",
+    "research", "do",
   ]
 
   static let forTask: [ToolSpec] = (all + [report]).filter { taskTools.contains($0.name) }.map { spec in
     switch spec.name {
     case "type": withProperties(spec, ["owner_words": ownerWords])
     case "ui_act": withProperties(spec, ["owner_words": ownerWords])
+    case "do": withProperties(spec, ["steps": listedSteps(forTask: true)])
     case "research": ToolSpec(name: spec.name, description: taskResearch, inputSchema: spec.inputSchema)
     default: spec
     }
@@ -134,6 +135,31 @@ nonisolated enum ToolSchemas {
           "description": "The pages it came from: https or http addresses",
         ],
       ], required: ["text", "sources"]))
+
+  /// The steps of the `do` tool (plan 67).
+  static func listedSteps(forTask: Bool) -> JSONValue {
+    let words: JSONValue = ["type": "string", "maxLength": 200]
+    func about(_ text: String) -> JSONValue { ["type": "string", "maxLength": 200, "description": .string(text)] }
+    var step: [String: JSONValue] = [
+      "do": ["type": "string", "enum": .array(ListedStep.Verb.allCases.map { .string($0.rawValue) })],
+      "on": about(
+        "The control's exact label, or a text's exact words, as the screen will show it. For press, set, select, double_click and wait; for type, the field, or leave it out to type where the focus is"
+      ),
+      "role": about("Its role as ui_snapshot names it, such as button, when other things share the label"),
+      "near": about("Words in the same row or group, when several share the label"),
+      "text": ["type": "string", "maxLength": 4000, "description": "For type and set"],
+      "keys": about("For key, e.g. cmd+s"),
+      "path": ["type": "array", "items": words, "description": "For menu, e.g. [\"File\",\"Save\"]"],
+      "app": about("For open"),
+      "then": about("Words that must show once the step has worked; if they don't, the list stops"),
+      "tick": ["type": "integer", "minimum": 1, "description": "The checklist item this step finishes"],
+    ]
+    if forTask { step["owner_words"] = ownerWords }
+    return [
+      "type": "array", "minItems": 1, "maxItems": .number(Double(ListedStep.limit)),
+      "items": object(step, required: ["do"]),
+    ]
+  }
 
   static let ownerWords: JSONValue = [
     "type": "string", "maxLength": 400,
@@ -214,6 +240,12 @@ nonisolated enum ToolSchemas {
           ],
           "because": because,
         ], required: ["action", "because"])),
+    ToolSpec(
+      name: "do",
+      description:
+        "Do several steps in the front app in one go, without looking between them yourself. Name each control by its label, even one that a step before will bring up: Sosia finds it on a fresh look, waits a moment for it to appear, and stops at the first that is missing, greyed out or shared by several, or that the user turns down. You get back how far it got and a fresh snapshot. Each step has the same rules and questions as on its own.",
+      inputSchema: object(
+        ["steps": listedSteps(forTask: false), "because": because], required: ["steps", "because"])),
     ToolSpec(
       name: "open",
       description:
@@ -442,6 +474,24 @@ nonisolated enum ToolSchemas {
         + VoiceChoice.allCases.map { "\($0.rawValue): \($0.title). \($0.detail)." }.joined(separator: " ")
         + " If they only ask for another, pick one. It is saved and lasts until changed. These are the only voices, and their speed and pitch are fixed.",
       inputSchema: object(["voice": oneOf(VoiceChoice.self)], required: ["voice"])),
+    ToolSpec(
+      name: "remember",
+      description:
+        "Keeps one short line in the owner's notebook, a file on this Mac that you are given in every conversation, or forgets one. Only when the owner asks, such as \"remember Priya is my accountant\", \"always use British spelling\", \"never touch the Finance folder\" or \"forget that\". Sosia asks them to press Return first; if the notebook is off, that turns it on. Never passwords, codes or card details.",
+      inputSchema: object(
+        [
+          "text": [
+            "type": "string", "maxLength": .number(Double(Notebook.lineLimit)),
+            "description": "The line to keep, in the owner's words, such as Priya is my accountant",
+          ],
+          "never": [
+            "type": "string", "maxLength": .number(Double(Notebook.watchLimit)),
+            "description":
+              "Only for something never to be touched without asking: the word or two that names it on the screen, such as Finance. Sosia then asks before any step on it",
+          ],
+          "forget": ["type": "string", "description": "Instead of text: words of the line to forget"],
+          "because": because,
+        ], required: ["because"])),
     ToolSpec(
       name: "diagram",
       description:
