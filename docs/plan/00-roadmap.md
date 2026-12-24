@@ -86,6 +86,8 @@ The prototype counts as working once plan 06 is done: talk, see, act and confirm
 and feel right.
 
 **Later, not yet planned:**
+- What would take Sosia past Skydive: ten ideas in order, with the small faults to fix first
+  (`docs/research/next-level.md`).
 - Onboarding polish, beyond plan 10's first-run welcome. (Launch at login came with plan 10.)
 - Music that sounds right while Sosia is awake (plan 15, `quiet-replies.md` §3.5).
 - Developer ID signing, if Sosia is ever handed to others.
