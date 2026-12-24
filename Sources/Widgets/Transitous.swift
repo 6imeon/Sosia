@@ -8,8 +8,10 @@ enum Transitous {
   static let page = URL(string: "https://transitous.org/sources/")
 
   static let agent: String = {
-    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-    return "Sosia/\(version) (+https://github.com/6imeon/Sosia)"
+    // A test's main bundle is the test runner, with a version of its own.
+    let isApp = Bundle.main.bundleIdentifier == "app.sosia.Sosia"
+    let version = isApp ? Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String : nil
+    return "Sosia/\(version ?? "dev") (+https://github.com/6imeon/Sosia)"
   }()
 
   struct Answer: Decodable { let itineraries: [Itinerary] }
@@ -45,11 +47,13 @@ enum Transitous {
     let precision: Int
   }
 
+  /// `maxItineraries` below `numItineraries`, which is 5 when left out, is refused.
   static func url(_ from: Place, _ to: Place, _ kind: Trip.Way.Kind?) throws -> URL {
     try WebFetch.url(
       "https://api.transitous.org/api/v6/plan",
       [
-        ("fromPlace", from.point), ("toPlace", to.point), ("maxItineraries", "4"), ("detailedTransfers", "false"),
+        ("fromPlace", from.point), ("toPlace", to.point), ("numItineraries", "3"), ("maxItineraries", "3"),
+        ("detailedTransfers", "false"),
         ("transitModes", modes(kind)),
       ])
   }
@@ -82,8 +86,14 @@ enum Transitous {
 
   private static func isWalk(_ mode: String) -> Bool { mode == "WALK" }
 
+  /// A line's name. A train known only by its running number, such as NT064600, goes by who runs it.
+  private static func line(_ name: String?, by agency: String?) -> String {
+    let line = plain(name ?? "", limit: 24)
+    return line.count(where: \.isNumber) < 5 ? line : plain(agency ?? "", limit: 24)
+  }
+
   private static func name(_ leg: Leg) -> String {
-    let line = plain(leg.displayName ?? leg.routeShortName ?? "", limit: 24)
+    let line = line(leg.displayName ?? leg.routeShortName, by: leg.agencyName)
     let kind = kind(leg.mode)
     if line.isEmpty { return kind }
     // "Bus 42", but "RE 1" and "Red Line" say what they are.
@@ -151,6 +161,7 @@ enum Transitous {
       let headsign: String?
       let displayName: String?
       let routeShortName: String?
+      let agencyName: String?
       let routeColor: String?
       let cancelled: Bool?
       let tripCancelled: Bool?
@@ -176,7 +187,7 @@ enum Transitous {
       guard time.cancelled != true, time.tripCancelled != true, let at = time.place.departure.flatMap(date),
         let to = time.headsign
       else { return nil }
-      let line = plain(time.displayName ?? time.routeShortName ?? "", limit: 16)
+      let line = line(time.displayName ?? time.routeShortName, by: time.agencyName)
       return Departure(
         line: line.isEmpty ? kind(time.mode) : line, to: plain(to, limit: 48),
         platform: [plain(time.place.name, limit: 40), time.place.track.map { "platform \(plain($0, limit: 8))" }]

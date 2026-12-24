@@ -53,8 +53,8 @@ owner is told before turning it on. No key, no account and nothing about the own
 - [x] The kinds, what they send, the tags
 - [x] Places: found, named, kept
 - [x] TfL: routes, steps, fares, disruption, departures
-- [x] Transitous: routes, steps, departures (tested on answers shaped as its documentation says; not yet live)
-- [ ] Transitous, live: one request from the owner's Mac, with their yes
+- [x] Transitous: routes, steps, departures (tested on answers shaped as its documentation says, and live)
+- [x] Transitous, live, with the owner's yes: 24 December 2026, below
 - [x] MapKit: walk, cycle, drive, and the total time by public transport
 - [x] The trip card: ways, steps, buttons
 - [x] A map for each way
@@ -89,6 +89,24 @@ The model, with the instructions Sosia ships, from the question being sent to th
 So with Opus a trip in London shows about 1.7 to 2.7 s after the question is sent, and with Sonnet about 1.2 to 2.2 s.
 Run them again with `SOSIA_NET=1 swift test --filter LiveTrip` and
 `scripts/measure/brain/bench_widgets.py --use-my-plan --ways trip-opus`.
+
+### Transitous, live
+
+24 December 2026, just before 1 am in London. Public places, one request at a time.
+
+| Trip | Answer | Its own time | The whole card |
+|---|---|---|---|
+| Gare du Nord to the Louvre, Paris | 30 min, night buses N13 and N24 | 214 ms | 1.7 s |
+| Alexanderplatz to the Brandenburg Gate, Berlin | 12 min, U5 | 111 ms | 1.4 s |
+| Manchester Piccadilly to the Etihad Stadium | 17 min, Blue Line tram at 05:07 | 98 ms | 1.6 s |
+| Grand Central to the Brooklyn Museum, New York | 36 min, 4 and 2 | 127 ms | 1.7 s |
+| Departures: Gare du Nord, Manchester Piccadilly | Seven each | 44 and 46 ms | Not timed |
+
+**It found a fault.** Every trip had been refused, as Sosia asked for at most 4 routes and Transitous looks for 5 unless
+told. Sosia then showed Apple's total with no steps. It now asks for 3 of both, and a refusal is logged with its number.
+A train known only by its running number, such as NT064600, now shows who runs it.
+
+To run it again: `SOSIA_TRANSITOUS=1 swift test --filter LiveTransitous`.
 
 ## Check by hand
 

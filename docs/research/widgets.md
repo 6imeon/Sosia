@@ -149,7 +149,7 @@ Tried on public places, King's Cross to Tower Bridge, from a program signed as S
 | World time | Yes | Yes | On the Mac |
 | Walk, drive, cycle, with a map | Yes | Yes | Seven cities, 0.1 to 0.6 s; one drive took 1.2 s |
 | Public transport, total time only (Apple) | Yes | Yes | The same seven cities, 0.3 to 0.9 s |
-| Public transport, step by step (Transitous) | Feeds listed for nearly every country | Feeds listed for 40 states and Washington DC, plus Amtrak | **Feed list read; no route tried** |
+| Public transport, step by step (Transitous) | Feeds listed for nearly every country | Feeds listed for 40 states and Washington DC, plus Amtrak | **Tried on 24 December 2026** in Paris, Berlin, Manchester and New York: steps in 0.1 to 0.2 s (plan 58) |
 
 - The American feeds include New York's subway and buses, Chicago's CTA, Boston's MBTA, Washington's WMATA, San Francisco's
   SFMTA and Los Angeles Metro. The British ones include every English region, Scotland, Wales, Northern Ireland and
@@ -239,8 +239,9 @@ Build it in three plans.
 For the owner to decide:
 
 - whether the place may go to Open-Meteo, the currencies to Frankfurter, and a trip to TfL and Apple;
-- "from here": macOS's location permission, or a home address in Settings;
-- whether Transitous may be sent the repo's address as the contact.
+- "from here": macOS's location permission, or a home address in Settings.
+
+Not known: how well Transitous covers smaller towns.
 
 ## Sources
 

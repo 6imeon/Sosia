@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Fetches one small answer from a service a widget uses. Tests pass their own.
 public typealias Fetch = @Sendable (URL) async throws -> Data
@@ -32,6 +33,8 @@ public enum WebFetch {
     return URLSession(configuration: configuration, delegate: StaysPut(), delegateQueue: nil)
   }()
 
+  private static let log = Logger(subsystem: "app.sosia", category: "widgets")
+
   public static let live: Fetch = { try await get($0) }
 
   /// `key`: the owner's own, for a service that asks for one.
@@ -46,6 +49,8 @@ public enum WebFetch {
       throw URLError(.badServerResponse)
     }
     guard response.statusCode == 200 else {
+      // Only who and what: the address can hold a place.
+      log.error("\(url.host() ?? "", privacy: .public) answered \(response.statusCode, privacy: .public)")
       switch response.statusCode {
       case 404: throw URLError(.resourceUnavailable)
       case 401, 403: throw URLError(.userAuthenticationRequired)

@@ -132,6 +132,24 @@ private func trip(_ card: WidgetCard) throws -> Trip {
     #expect(world.asked.withLock { $0[0].query()?.contains("transitModes=BUS,COACH") } == true)
   }
 
+  /// Transitous refuses a most below the number it looks for, so both are said.
+  @Test func transitousIsAskedForAsManyAsItMayGive() throws {
+    let place = Place("A", latitude: 1, longitude: 2)
+    let query = try #require(Transitous.url(place, place, nil).query())
+    #expect(query.contains("numItineraries=3") && query.contains("maxItineraries=3"))
+  }
+
+  @Test func aTrainKnownByItsNumberGoesByWhoRunsIt() throws {
+    let times = try JSONDecoder().decode(
+      Transitous.Times.self,
+      from: Data(
+        """
+        {"stopTimes":[{"place":{"name":"Piccadilly","departure":"2026-12-24T09:00:00Z"},"mode":"REGIONAL_RAIL",
+        "headsign":"Manchester Airport","displayName":"NT064600","routeShortName":"","agencyName":"Northern"}]}
+        """.utf8))
+    #expect(Transitous.departures(times).map(\.line) == ["Northern"])
+  }
+
   @Test func withNoRouteThereIsStillApplesTotal() async throws {
     let world = World(["api.transitous.org": #"{"itineraries":[]}"#])
     let trip = try trip(try await world.maker.make(.trip(from: "Louvre Museum", to: "Gare du Nord", by: nil)))
@@ -403,6 +421,46 @@ struct LiveTripTests {
       print(
         "NET departures \(place): \(Int((ContinuousClock.now - start) / .milliseconds(1))) ms. \(card.spoken ?? "") \(card.summary)"
       )
+    }
+  }
+}
+
+/// Transitous, timed (plan 58). Public places only, and few of them: volunteers run it, and each question carries Sosia's
+/// name and page. Run alone, seldom: SOSIA_TRANSITOUS=1 swift test --filter LiveTransitous
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_TRANSITOUS"] == "1"), .serialized)
+struct LiveTransitousTests {
+  @Test func itAnswers() async throws {
+    print("NET as \(Transitous.agent)")
+    let maker = WidgetMaker(fetch: { url in
+      let start = ContinuousClock.now
+      defer {
+        print("NET   \(url.host() ?? "") \(url.path()) \(Int((ContinuousClock.now - start) / .milliseconds(1))) ms")
+      }
+      return try await WebFetch.live(url)
+    })
+    let trips = [
+      ("Gare du Nord, Paris", "Louvre, Paris"), ("Alexanderplatz, Berlin", "Brandenburg Gate, Berlin"),
+      ("Manchester Piccadilly, Manchester", "Etihad Stadium, Manchester"),
+      ("Grand Central Terminal, New York", "Brooklyn Museum, New York"),
+    ]
+    for (from, to) in trips {
+      let start = ContinuousClock.now
+      do {
+        var last: WidgetCard?
+        for try await card in maker.steps(.trip(from: from, to: to, by: .transit)) { last = card }
+        print(
+          "NET \(last?.title ?? ""), all \(Int((ContinuousClock.now - start) / .milliseconds(1))) ms: \(last?.spoken ?? "")"
+        )
+        for way in last?.trip?.ways ?? [] where way.source == Transitous.source {
+          print("NET   " + way.legs.map { "\($0.name) \($0.minutes) min \($0.words)" }.joined(separator: " > "))
+        }
+      } catch { print("NET \(from) to \(to): \(error)") }
+    }
+    for place in ["Gare du Nord, Paris", "Manchester Piccadilly, Manchester"] {
+      do {
+        let card = try await maker.make(.departures(place: place, by: nil))
+        print("NET departures \(place): \(card.spoken ?? "") \(card.summary)")
+      } catch { print("NET departures \(place): \(error)") }
     }
   }
 }
