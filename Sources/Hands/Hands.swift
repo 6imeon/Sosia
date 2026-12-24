@@ -242,15 +242,19 @@ public actor Hands {
 
   // MARK: Opening
 
-  public func open(app url: URL) async throws(HandsError) -> AppInfo {
+  public func open(app url: URL, behind: Bool = false) async throws(HandsError) -> AppInfo {
     try await run { _ in
-      do { return try await launcher.open(app: url) } catch { throw HandsError.failed("couldn't open the app") }
+      do { return try await launcher.open(app: url, behind: behind) } catch {
+        throw HandsError.failed("couldn't open the app")
+      }
     }
   }
 
-  public func open(url: URL, with app: URL?) async throws(HandsError) {
+  public func open(url: URL, with app: URL?, behind: Bool = false) async throws(HandsError) {
     try await run { _ in
-      do { try await launcher.open(url: url, with: app) } catch { throw HandsError.failed("couldn't open the link") }
+      do { try await launcher.open(url: url, with: app, behind: behind) } catch {
+        throw HandsError.failed("couldn't open the link")
+      }
     }
   }
 

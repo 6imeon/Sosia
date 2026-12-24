@@ -57,6 +57,20 @@ struct BehindTests {
     #expect(rig.seen.all.contains("in front"))
   }
 
+  /// A page or an app is opened at once too, running or not: that was what a task's start waited for.
+  @Test func openingDoesNotWaitForTheOwner() async {
+    let (idle, brought) = (OwnerIdle(), Seen())
+    idle.input()
+    let rig = rig(front: TaskHostTests.mail, idle: idle, brought: brought)
+    var step = step(rig.seen)
+    (step.tool, step.action, step.kind) = ("open", "app", .open(app: "Code", url: nil))
+    (step.app, step.aim, step.presses) = (nil, nil, false)
+    step.opens = ("com.example.not-running", "Code")
+    let result = await rig.host.perform(step, approved: false)
+    #expect(!result.isError && rig.seen.all.contains("behind") && !rig.seen.all.contains("in front"))
+    #expect(brought.all.isEmpty)
+  }
+
   /// A question would take the keyboard from the owner while they type.
   @Test func oneThatAsksIsNeverDoneBehind() async {
     let rig = rig(front: TaskHostTests.mail)

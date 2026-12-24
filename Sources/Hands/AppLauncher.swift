@@ -39,20 +39,21 @@ public final class AppLauncher: Sendable {
     apps.filter { $0.key.hasPrefix(key) }.min { ($0.key.count, $0.key) < ($1.key.count, $1.key) }?.value
   }
 
-  /// Opens or switches to the app, then waits up to a second for it to be in front with a window.
-  public func open(app url: URL) async throws -> AppInfo {
+  /// Opens or switches to the app, then waits up to a second for it to be in front with a window. `behind`: the owner's app
+  /// stays in front, and only the window is waited for.
+  public func open(app url: URL, behind: Bool = false) async throws -> AppInfo {
     let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = true
+    configuration.activates = !behind
     let running = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     let info = Apps.info(running)
-    await waitForFront(info)
+    await waitForWindow(info, inFront: !behind)
     return info
   }
 
-  /// Opens a link, in `app` if given.
-  public func open(url: URL, with app: URL?) async throws {
+  /// Opens a link, in `app` if given; `behind` the owner's app, which stays in front.
+  public func open(url: URL, with app: URL?, behind: Bool = false) async throws {
     let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = true
+    configuration.activates = !behind
     if let app {
       _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration)
     } else {
@@ -72,10 +73,13 @@ public final class AppLauncher: Sendable {
     }
   }
 
-  private func waitForFront(_ app: AppInfo) async {
+  private func waitForWindow(_ app: AppInfo, inFront: Bool) async {
     for _ in 0..<20 {
-      if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.pid,
-        AXRead.element(AXRead.app(app.pid), kAXFocusedWindowAttribute) != nil
+      let root = AXRead.app(app.pid)
+      if inFront
+        ? NSWorkspace.shared.frontmostApplication?.processIdentifier == app.pid
+          && AXRead.element(root, kAXFocusedWindowAttribute) != nil
+        : !AXRead.elements(root, kAXWindowsAttribute, limit: 1).isEmpty
       {
         return
       }

@@ -22,7 +22,7 @@ Two of Apple's own apps. Web pages and web-based apps are not tried yet.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Which steps | Pressing, choosing, opening a row and setting a value through accessibility, and typing one line | They go to the app itself, not to whatever is in front |
+| Which steps | Opening a page or an app, pressing, choosing, opening a row and setting a value through accessibility, and typing one line | They go to the app itself, not to whatever is in front |
 | Which don't | Clicks at a point, scrolls, drags, keys, menus and the buttons that open them, several lines, bringing a window up | They need the pointer or the front, or were not tried |
 | When | The task's app isn't in front, and the step needs no question | A question would take the keyboard from under the owner's hands. It is asked in front, once they are idle, as before |
 | The owner's input | Doesn't pause such a step. It stops at the next letter if they come to that app | Their own app is theirs; the task's isn't in it |
@@ -40,6 +40,15 @@ Two of Apple's own apps. Web pages and web-based apps are not tried yet.
 - [x] The way behind, and the way back to the front
 - [x] Tests, SPEC, README
 - [x] Review, tests twice
+
+## After the first hand test, 24 December 2026
+
+The owner typed while a task looked something up in Chrome. It worked, but took 16 and 29 seconds to open its page.
+
+| Cause | What changed |
+|---|---|
+| Opening a page or an app still waited until the owner was idle, as it brought that app forward | It opens behind, at once. Only a window that must go to a chosen screen is still opened in front |
+| After a step behind, the task was given a look at the owner's front app, and a picture of the whole screen | It gets its own app's window, and no other |
 
 ## Check by hand
 

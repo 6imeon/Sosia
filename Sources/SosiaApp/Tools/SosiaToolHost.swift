@@ -873,9 +873,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   /// The frame for a look. A task's look outside a step shows only the looked-at app's windows, as that app may be
-  /// behind the owner's (plan 34); after a step its app is in front, and the stream's frame from after it is used.
+  /// behind the owner's (plan 34); after a step done in front, the stream's frame from after it is used.
   private func frame(of snapshot: UISnapshot, after: AfterStep?) async throws(CaptureError) -> ScreenFrame {
-    if task != nil, after == nil {
+    if task != nil, after == nil || Apps.front()?.pid != snapshot.app.pid {
       return try await parts.capture.capture(display: snapshot.display, region: nil, only: snapshot.app)
     }
     return try await parts.capture.frame(of: snapshot.display, newerThan: after?.end)
@@ -892,7 +892,8 @@ nonisolated final class SosiaToolHost: ToolHost {
   {
     var looked: Result<UISnapshot, any Error>?
     var lookTime: Duration?
-    if let app = Apps.front() ?? app {
+    // A task looks at its own app: the owner's may be in front (plan 76).
+    if let app = task == nil ? Apps.front() ?? app : app ?? Apps.front() {
       let start = ContinuousClock.now
       do { looked = .success(try await look(app)) } catch { looked = .failure(error) }
       lookTime = ContinuousClock.now - start
@@ -1563,6 +1564,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var behind: (@Sendable () async throws(HandsError) -> StepResult)? = nil
     /// It is being done that way now.
     var isBehind = false
+    /// The app an `open` step opens or opens in: it may not be running yet, so it isn't `app`.
+    var opens: (bundleID: String, name: String)? = nil
     var run: @Sendable () async throws(HandsError) -> StepResult
 
     /// The step as the rules judge it.
@@ -1853,10 +1856,20 @@ nonisolated final class SosiaToolHost: ToolHost {
       let openerID = (appURL ?? url.flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) })
         .flatMap { Bundle(url: $0)?.bundleIdentifier }
       let openerWasOpen = openerID.flatMap(Apps.running(named:)) != nil
+      // A window that must be moved to a screen is opened in front, as before.
+      var behind: (@Sendable () async throws(HandsError) -> StepResult)?
+      if let url, screen == nil {
+        behind = { () throws(HandsError) in
+          let start = ContinuousClock.now
+          try await hands.open(url: url, with: appURL, behind: true)
+          return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+        }
+      }
       return Step(
         tool: "open", action: "url", kind: .open(app: appName, url: text),
         facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
-        hashParts: ["open", text, bundleID ?? "", screen.map { String($0.number) } ?? ""]
+        hashParts: ["open", text, bundleID ?? "", screen.map { String($0.number) } ?? ""],
+        behind: behind, opens: openerID.map { ($0, appName ?? $0) }
       ) { () throws(HandsError) in
         guard let url else { throw .failed("that address isn't valid") }
         let start = ContinuousClock.now
@@ -1870,10 +1883,19 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     guard let appName, let appURL else { throw Failure("bad_args: give app or url") }
     let wasOpen = bundleID.flatMap(Apps.running(named:)) != nil
+    var behind: (@Sendable () async throws(HandsError) -> StepResult)?
+    if screen == nil {
+      behind = { () throws(HandsError) in
+        let start = ContinuousClock.now
+        _ = try await hands.open(app: appURL, behind: true)
+        return StepResult(via: .launch, changed: nil, elapsed: .now - start)
+      }
+    }
     return Step(
       tool: "open", action: "app", kind: .open(app: appName, url: nil),
       facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
-      hashParts: ["open", appURL.path, screen.map { String($0.number) } ?? ""]
+      hashParts: ["open", appURL.path, screen.map { String($0.number) } ?? ""],
+      behind: behind, opens: bundleID.map { ($0, appName) }
     ) { () throws(HandsError) in
       let start = ContinuousClock.now
       let app = try await hands.open(app: appURL)
@@ -2731,7 +2753,8 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Does a task's step in its app where it is, while the owner works in theirs (plan 76), or says that it needs the front.
   /// Only a step nobody need be asked about: a question would take the keyboard from under the owner's hands.
   private func behind(_ step: Step) async -> ToolResult {
-    guard task != nil, let app = step.app, let act = step.behind, let sharing = parts.sharing, step.unbacked == nil,
+    guard let task, let app = step.app ?? step.opens.map(Self.opened), let act = step.behind,
+      let sharing = parts.sharing, step.unbacked == nil,
       !state.withLock({ $0.holdingHands || $0.onlyInFront.contains(app.pid) }), isBehind(app),
       case .allow = RiskRules.evaluate(step.proposed, await safetyContext(for: step))
     else { return Self.needsFront }
@@ -2755,16 +2778,23 @@ nonisolated final class SosiaToolHost: ToolHost {
       if result.isError, self.state.withLock({ $0.onlyInFront.contains(app.pid) }) { return Self.needsFront }
       // A press may bring its app forward by itself, a moment later too: the owner's goes back, so that their next key isn't
       // typed into it. Typing never does: there the owner came to it themselves, and stays.
-      guard step.tool == "ui_act", !result.isError else { return result }
+      guard step.tool != "type", !result.isError else { return result }
       for wait in [0, 150] {
         try? await Task.sleep(for: .milliseconds(wait))
-        guard sharing.front()?.pid == app.pid, self.parts.stop.halted == nil else { continue }
+        // One that has only just been opened has its number now.
+        let opened = step.opens.map(Self.opened) ?? app
+        guard sharing.front()?.pid == opened.pid, self.parts.stop.halted == nil else { continue }
         inFront()
-        await self.task?.bringForward(front)
+        await task.bringForward(front)
         break
       }
       return result
     }
+  }
+
+  /// The app an `open` step opens, as it runs now; one not yet running has no number.
+  private static func opened(_ app: (bundleID: String, name: String)) -> AppInfo {
+    Apps.running(named: app.bundleID) ?? AppInfo(pid: 0, bundleID: app.bundleID, name: app.name)
   }
 
   /// Another app than this one is in front.
@@ -2942,7 +2972,9 @@ nonisolated final class SosiaToolHost: ToolHost {
       return .text(result.words)
     }
     let (after, settled) = await settle(after: done, always: false)
-    let (reported, look, frame) = await timedReport(result.words, app: step.app, after: after)
+    // What a task opened isn't in front to be looked at.
+    let app = step.app ?? (task == nil ? nil : step.opens.flatMap { Apps.running(named: $0.bundleID) })
+    let (reported, look, frame) = await timedReport(result.words, app: app, after: after)
     logAfter(step, after, settled: settled, look: look, frame: frame)
     return reported
   }
@@ -2961,7 +2993,9 @@ nonisolated final class SosiaToolHost: ToolHost {
         // A step's result shows in its own app. An app that is slow to open isn't in front yet, so for one the whole
         // display is watched until it is.
         let app =
-          step.tool == "open" ? Apps.front().flatMap { $0.pid == before.front ? nil : $0 } : step.app ?? Apps.front()
+          step.isBehind
+          ? step.app ?? step.opens.map(Self.opened)
+          : step.tool == "open" ? Apps.front().flatMap { $0.pid == before.front ? nil : $0 } : step.app ?? Apps.front()
         after.settle = await parts.capture.settle(
           after: end, on: shown, app: app?.pid, since: before,
           rule: SettleRule(cap: parts.pace.current.settleCap))
