@@ -31,7 +31,7 @@ then web pages opened in the browser from 01:00. The faults above were found by 
 | Web pages | The model is told that the card is the whole answer, and to open a site only when asked |
 | What is sent | The time too, to Apple, TfL and Transitous. The settings say so |
 
-## Measured, 24 December 2026 at 01:20
+## Measured, 24 December 2026, soon after 01:00
 
 | Trip | Answer | First answer |
 |---|---|---|
