@@ -11,7 +11,7 @@ struct Responses: APIFormat {
     /// Nil for a model with no effort setting.
     var effort: Effort?
     var fast = false
-    /// Web search, for a research session.
+    /// Web search, for research and flight prices.
     var webSearch = false
     /// The reply and the thinking before it. OpenAI's guide asks for 25,000 at least.
     var maxTokens = 32_000

@@ -9,6 +9,7 @@
 #   real    what Sosia ships: its own instructions, nothing added, live and written questions
 #   trip    the same, for directions and departures (plan 58)
 #   own     the same, for timers, lists, this Mac, the calendar and flights (plan 59)
+#   fares   the same, for flight prices (plan 60). bench_fares.py times the search itself
 #   web     the model searches the web itself, then writes the lines
 #
 # It uses the signed-in Claude plan's usage, so it asks for --use-my-plan before it runs anything.
@@ -40,6 +41,9 @@ TRIPS = ["How do I get from King's Cross to Tower Bridge on the tube?", "When's 
 OWN = ["Set a timer for nine minutes for the pasta.", "Make me a packing list for two nights in Paris.",
        "What's on in my calendar tomorrow?", "How's my Mac doing?", "Is BA117 on time?", "Give the pasta five more minutes.",
        "Cancel the pasta timer."]
+FARES = ["Find me flights from London to New York from the 10th to the 17th of February.",
+         "How much is a one way flight from Berlin to Lisbon on the 6th of March?",
+         "What would it cost to fly from Chicago to Denver some time in April?"]
 
 ASK = "For this turn, show the answer as a card on the screen, written in your reply. Say nothing else. "
 LINES = ASK + """Write <card> then short lines, then </card>. Each line is one part, and Sosia draws it as it arrives:
@@ -72,7 +76,7 @@ LOOK_UP = {"name": "look_up", "description": "Fetches live facts and shows them 
 
 OPUS, SONNET, HAIKU = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"
 FORMS = {"lines": (LINES, MADE), "json": (JSON, MADE), "html": (HTML, MADE), "live": (LIVE, FETCHED),
-         "tool": (TOOL, FETCHED), "real": ("", FETCHED + MADE[1:]), "trip": ("", TRIPS), "own": ("", OWN),
+         "tool": (TOOL, FETCHED), "real": ("", FETCHED + MADE[1:]), "trip": ("", TRIPS), "own": ("", OWN), "fares": ("", FARES),
          "web": (WEB, FETCHED[:2])}
 MODELS = {"opus": OPUS, "sonnet": SONNET, "haiku": HAIKU}
 WAYS = [f"{form}-{model}" for form in FORMS for model in MODELS]
@@ -89,7 +93,7 @@ class World(world_mod.World):
 
 def first_part(form, body):
     """Whether the first thing worth showing has come: a whole line, component or element."""
-    if form in ("lines", "web", "real", "own"):
+    if form in ("lines", "web", "real", "own", "fares"):
         return bool(re.search(r"^\s*[#!=~|-].*\n", body, re.M))
     if form == "json":
         return bool(re.search(r'\{[^{}]*"component"\s*:\s*"(?!Column|Row)[^{}]*\}', body))
@@ -129,7 +133,7 @@ def ask(claude, form, words, extra):
                 continue
             if row["opened"] is None and "<card" in text:
                 row["opened"] = ms(at)
-            if form == "live" or (form in ("real", "trip", "own") and re.search(r"<card\s", text)):
+            if form == "live" or (form in ("real", "trip", "own", "fares") and re.search(r"<card\s", text)):
                 if row["complete"] is None and re.search(r"<card\s[^>]*>", text):
                     row["first"] = row["complete"] = ms(at)
             elif "<card>" in text:

@@ -32,12 +32,13 @@ public struct ClaudeCodeConnection: Connection {
     var configuration = ClaudeCodeBrain.Configuration(model: request.pick.model, effort: request.effort)
     configuration.onModels = request.onModels
     configuration.onUsage = request.onUsage
+    configuration.webTools = request.purpose.webTools
     switch request.purpose {
     case .talk: configuration.terminalTools = request.quietTools
     case .task: break
     case .research:
-      configuration.webTools = true
       configuration.maxTurns = BrainPurpose.researchTurns
+    case .fares: configuration.maxTurns = BrainPurpose.fareTurns
     }
     return configuration
   }

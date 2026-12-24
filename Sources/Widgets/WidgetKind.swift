@@ -2,7 +2,7 @@ import Foundation
 
 /// The kinds of widget the owner can turn on and off (plan 57), in the order Settings lists them.
 public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
-  case weather, money, trip, flight, location
+  case weather, money, trip, flight, fares, location
   case written, timer, list, time, mac, day
 
   public var id: Self { self }
@@ -16,6 +16,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     case .written: "Tables, charts and steps"
     case .time: "World time"
     case .flight: "Flight status"
+    case .fares: "Flight prices"
     case .timer: "Timers"
     case .list: "Lists"
     case .mac: "This Mac"
@@ -33,6 +34,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     case .written: "Drawn from what your model writes"
     case .time: "From this Mac’s clock"
     case .flight: "Whether it is on time"
+    case .fares: "What it costs to fly somewhere"
     case .timer: "Run on this Mac, even with Sosia asleep"
     case .list: "Tick things off"
     case .mac: "Battery, storage and memory"
@@ -71,6 +73,11 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
       Disclosure(
         brief: "the flight number to FlightAware", sent: "The flight number and your key", to: "FlightAware",
         alsoSeen: "Which account is asking, from your key, this Mac’s internet address, and that Sosia is asking")
+    case .fares:
+      Disclosure(
+        brief: "the trip to your model’s web search", sent: "Where and when you want to fly",
+        to: "Your model’s maker, which searches the web for prices",
+        alsoSeen: "Nothing more than with any question you ask")
     case .written, .timer, .list, .time, .mac, .day: nil
     }
   }
@@ -101,6 +108,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     case .written: "tablecells"
     case .time: "globe"
     case .flight: "airplane"
+    case .fares: "tag"
     case .timer: "timer"
     case .list: "checklist"
     case .mac: "laptopcomputer"

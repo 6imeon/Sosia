@@ -9,6 +9,9 @@ public actor WidgetMaker {
   private let maps: Maps
   private let diary: Diary
   private let flights: Flights
+  private let fares: FareFinder
+  /// Has the owner's model search the web, and gives the lines it wrote.
+  public typealias FareFinder = @Sendable (FareAsk) async throws -> String
   /// Asks FlightAware with the owner's key. Throws when none is saved.
   public typealias Flights = @Sendable (URL) async throws -> Data
   /// Places found and rates fetched already, so asking again is quicker and sends less.
@@ -21,9 +24,11 @@ public actor WidgetMaker {
 
   public init(
     fetch: @escaping Fetch = WebFetch.live, hour: HourWords = .mac, maps: Maps = .apple, diary: Diary = .apple,
-    flights: @escaping Flights = { _ in throw URLError(.userAuthenticationRequired) }
+    flights: @escaping Flights = { _ in throw URLError(.userAuthenticationRequired) },
+    fares: @escaping FareFinder = { _ in throw URLError(.unsupportedURL) }
   ) {
-    (self.fetch, self.hour, self.maps, self.diary, self.flights) = (fetch, hour, maps, diary, flights)
+    (self.fetch, self.hour, self.maps, self.diary) = (fetch, hour, maps, diary)
+    (self.flights, self.fares) = (flights, fares)
   }
 
   /// `key`: reads the owner's own, each time.
@@ -44,6 +49,10 @@ public actor WidgetMaker {
         do {
           if case .trip(let from, let to, let by) = request {
             try await trip(from, to, by) { steps.yield($0) }
+          } else if case .fares(let ask) = request {
+            // The search takes a while, so the card and its button come first.
+            steps.yield(Fares.card(ask, .looking))
+            steps.yield(await priced(ask))
           } else {
             steps.yield(try await make(request))
           }
@@ -104,6 +113,7 @@ public actor WidgetMaker {
     case .mac: return ThisMac.read().card
     case .calendar(let day): return try await calendar(day)
     case .flight(let code, let day): return try await flight(code, day)
+    case .fares(let ask): return await priced(ask)
     case .departures(let words, let kind):
       let planner = TripPlanner(fetch: fetch, maps: maps, clock: hour)
       do { return try await planner.departures(try await planner.place(words), by: kind) } catch let trouble
@@ -114,6 +124,16 @@ public actor WidgetMaker {
       try await trip(from, to, by) { card in last.withLock { $0 = card } }
       guard let card = last.withLock({ $0 }) else { throw WidgetTrouble("I couldn’t find the way.") }
       return card
+    }
+  }
+
+  /// The card is up already, so a trouble is said on it, beside its button.
+  private func priced(_ ask: FareAsk) async -> WidgetCard {
+    do {
+      let found = Fares.read(try await fares(ask))
+      return Fares.card(ask, found.isEmpty ? .none("I couldn’t find a price for that trip.") : .found(found))
+    } catch {
+      return Fares.card(ask, .none((error as? WidgetTrouble)?.words ?? "I couldn’t look for fares just now."))
     }
   }
 

@@ -784,7 +784,8 @@ struct SettingsTests {
     #expect(configuration(.talk).terminalTools.count == 3)
     #expect(configuration(.task).terminalTools.isEmpty)
     #expect(configuration(.research).terminalTools.isEmpty)
-    #expect(configuration(.research).webTools)
+    #expect(configuration(.research).webTools == .searchAndFetch)
+    #expect(configuration(.fares).webTools == .search && configuration(.fares).maxTurns == BrainPurpose.fareTurns)
   }
 
   @Test func badDataFallsBackToDefaults() {

@@ -1,7 +1,16 @@
 import Brain
+import Foundation
 
 /// What the talk loop adds to a turn or says itself (SPEC §6.3 and §6.4; docs/plan/05-talk-loop.md).
 nonisolated enum TalkWords {
+  /// On every turn, as a conversation can run past midnight: "in February" needs a year (plan 60).
+  static func today(_ now: Date) -> String {
+    // The Mac's own calendar may count years another way.
+    let style = Date.FormatStyle(
+      locale: Locale(identifier: "en_GB"), calendar: Calendar(identifier: .gregorian), timeZone: .current)
+    return "Today is " + now.formatted(style.weekday(.wide).day().month(.wide).year()) + "."
+  }
+
   /// On every spoken turn, never in the system prompt, so the prompt cache stays warm (SPEC §6.4). Adapted from
   /// Spark's `VoiceInput.Note` (backend/src/Spark.App/Sessions/VoiceInput.cs): "in a call" became "aloud", and
   /// "put tables and detail on screen" is dropped, because Sosia has no transcript to put them in yet. "Say what

@@ -63,15 +63,16 @@ public enum ClaudeCli {
   ///   prompt (Sosia's own confirm gate does that job), and nothing else may;
   /// - `--no-session-persistence`: no transcript or image is written to disk (SPEC §11).
   ///
-  /// `webTools` is for a research session (plan 32): its only built-in tools are web search and web fetch, which
-  /// `--restricted` leaves on only because `--tools` names them. It has no shell, files or screen.
+  /// `webTools` is for a session that reads the web: search and fetch for research (plan 32), search alone for flight prices
+  /// (plan 60). They are its only built-in tools, which `--restricted` leaves on only because `--tools` names them. It has no shell, files or screen.
   ///
   /// With no `effort`, no `--effort` is passed: some models have no effort setting (research model-list.md §1).
   public static func arguments(
-    model: String, effort: Effort?, systemPromptFile: String, maxTurns: Int = 60, webTools: Bool = false
+    model: String, effort: Effort?, systemPromptFile: String, maxTurns: Int = 60, webTools: WebTools = .none
   ) -> [String] {
-    let builtIn = webTools ? Self.webToolNames.joined(separator: ",") : ""
-    let allowed = (webTools ? Self.webToolNames : []) + ["mcp__\(serverName)__*"]
+    let web = webToolNames(webTools)
+    let builtIn = web.joined(separator: ",")
+    let allowed = web + ["mcp__\(serverName)__*"]
     return [
       "-p",
       "--model", model,
@@ -96,8 +97,14 @@ public enum ClaudeCli {
     ] + (effort.map { ["--effort", $0.rawValue] } ?? [])
   }
 
-  /// A research session's built-in tools (plan 32).
-  public static let webToolNames = ["WebSearch", "WebFetch"]
+  /// The CLI's own tools a session has (plans 32 and 60).
+  static func webToolNames(_ tools: WebTools) -> [String] {
+    switch tools {
+    case .none: []
+    case .search: ["WebSearch"]
+    case .searchAndFetch: ["WebSearch", "WebFetch"]
+    }
+  }
 
   /// The only variables the CLI inherits.
   ///

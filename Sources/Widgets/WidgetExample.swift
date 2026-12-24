@@ -40,6 +40,22 @@ extension WidgetCard {
               to: .init(code: "JFK", time: "18:45", was: "18:10"))),
           .facts([Fact("Terminal", "5"), Fact("Gate", "B36"), Fact("Lands in", "4 h 20")]),
         ], source: FlightAware.source)
+    case .fares:
+      WidgetCard(
+        "London to New York, 10 to 17 February",
+        blocks: [
+          .fares([
+            Fare(price: "£361", airline: "Aer Lingus", detail: "One stop, return, 10 to 17 February", site: "Kayak"),
+            Fare(
+              price: "£412", airline: "British Airways", detail: "Direct, return, 8 to 15 February", site: "Skyscanner"),
+            Fare(
+              price: "£438", airline: "Virgin Atlantic", detail: "Direct, return, 10 to 17 February", site: "Expedia"),
+          ])
+        ],
+        buttons: URL(string: "https://www.google.com/travel/flights").map {
+          [.init("Google Flights", .open($0), isMain: true)]
+        }
+          ?? [], source: Fares.source)
     case .timer:
       {
         var timer = Countdown("Pasta", 540)

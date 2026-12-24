@@ -32,7 +32,7 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 - **Shows widgets.** Ask about the weather, a price in euros or the time in Tokyo and a small card opens with the answer.
   Ask how to get somewhere and it shows each way to travel with its own map, or what leaves a stop next.
   It runs timers, even asleep, makes lists you can tick, shows the day's events, how the Mac is doing, and whether a
-  flight is on time.
+  flight is on time. It can also look for flight prices, with your own model's web search.
   It also draws tables, charts and step-by-step plans. Settings → Widgets turns each kind on or off, and one that sends
   anything says what and to whom before it turns on.
 - **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.

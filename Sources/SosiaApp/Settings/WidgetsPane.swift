@@ -12,8 +12,8 @@ struct WidgetsPane: View {
     group(
       "Use the internet", WidgetKind.allCases.filter { $0.disclosure != nil },
       note:
-        "None of these services gets your screen or your voice. None is told who you are, but FlightAware knows whose key "
-        + "is asking.")
+        "None of these gets your screen or your voice for a widget. Only the two for flights can tell it is you: FlightAware by "
+        + "your key, your model by your account.")
     group(
       "Stay on this Mac", WidgetKind.allCases.filter { $0.disclosure == nil },
       note:

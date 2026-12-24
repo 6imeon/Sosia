@@ -86,10 +86,9 @@ public struct CodexConnection: Connection {
       prompt: try BrainFolder.bundledPrompt(named: request.purpose.rawValue))
     configuration.onModels = request.onModels
     configuration.onUsage = request.onUsage
-    if request.purpose == .research {
-      configuration.fence = .research
-      configuration.maxReplies = BrainPurpose.researchTurns
-    }
+    if request.purpose.webTools != .none { configuration.fence = .webSearch }
+    if request.purpose == .research { configuration.maxReplies = BrainPurpose.researchTurns }
+    if request.purpose == .fares { configuration.maxReplies = BrainPurpose.fareTurns }
     return configuration
   }
 }

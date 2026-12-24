@@ -202,6 +202,7 @@ private struct BlockView: View {
     case .ticks(let ticks): TicksView(ticks: ticks, model: model)
     case .events(let events): EventsView(events: events)
     case .flight(let flight): FlightView(flight: flight)
+    case .fares(let fares): FaresView(fares: fares)
     case .departures(let departures): DeparturesView(departures: departures)
     case .words(let words): Text(words).foregroundStyle(Look.soft.color)
     }

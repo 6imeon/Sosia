@@ -93,8 +93,17 @@ public struct WidgetCard: Sendable, Equatable {
     case ticks([Tick])
     case events([Event])
     case flight(Flight)
+    case fares([Fare])
     case departures([Departure])
     case words(String)
+  }
+
+  /// A price someone was shown for a flight.
+  public struct Fare: Sendable, Equatable {
+    public var price: String
+    public var airline: String
+    public var detail: String
+    public var site: String
   }
 
   public struct Fact: Sendable, Equatable {

@@ -316,7 +316,7 @@ struct MessagesRequestTests {
 
   /// A research session (plan 32): no computer toolset, so Sosia's own tools aren't replaced, and the web tools.
   @Test func researchHasWebToolsAndNoToolset() {
-    let tools = MessagesRequest.tools(specs, computerUse: false, webTools: true)
+    let tools = MessagesRequest.tools(specs, computerUse: false, webTools: .searchAndFetch)
     #expect(tools.compactMap { $0["name"]?.string }.prefix(specs.count) == ArraySlice(specs.map(\.name)))
     #expect(!tools.contains { $0["type"] == "computer_toolset_20260801" })
     #expect(

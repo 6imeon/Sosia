@@ -78,8 +78,28 @@ public enum BrainPurpose: String, Sendable {
   /// Finding out about an app: web search, and no screen (plan 32).
   case research
 
+  /// Finding flight prices: web search, and nothing else (plan 60).
+  case fares
+
+  /// A search for prices is two searches and an answer.
+  public static let fareTurns = 5
+
+  /// The provider's web tools a session has.
+  var webTools: WebTools {
+    switch self {
+    case .talk, .task: .none
+    case .research: .searchAndFetch
+    case .fares: .search
+    }
+  }
+
   /// A research session's model turns at most (plan 32): its time limit, with the card's Stop.
   static let researchTurns = 30
+}
+
+/// The web tools a provider runs for a session.
+public enum WebTools: Sendable {
+  case none, search, searchAndFetch
 }
 
 /// What a connection makes a brain from.
@@ -155,7 +175,8 @@ public protocol Connection: Sendable {
   /// It has a fast mode. `fastRefused` says when a model turned out not to take it.
   var hasFastMode: Bool { get }
   func fastRefused(_ model: String) -> Bool
-  /// It can search the web in a research session. For one that can't, another that can is used (plan 51).
+  /// It can search the web. For research, another that can stands in for one that can't (plan 51), but never for flight
+  /// prices (plan 60).
   var hasWebSearch: Bool { get }
   /// What the owner added it with, so they can check it again or take it out (plan 51). Nil for one Sosia comes with.
   var added: AddedModel? { get }

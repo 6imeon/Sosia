@@ -289,7 +289,7 @@ to it over stdin and stdout.
 
 - Its conversation is isolated: only Sosia's tools, no shell, no files, none of the owner's own Codex setup. Sosia
   checks that Codex confirms this, and doesn't start on one that doesn't.
-- A research session has web search and nothing else of Codex's. The owner's own global Codex instructions still reach it.
+- A session for research or flight prices has web search and nothing else of Codex's. The owner's own global Codex instructions still reach it.
 - Any command, file change or MCP call that appears all the same ends the turn and the program.
 - Nothing said or seen is written to disk. The environment is an allowlist, with no `OPENAI_*` variable.
 
@@ -353,8 +353,9 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
     agreed in plan 02; the fallback is the Sosia binary as a stdio MCP server.
   - Also set: `--strict-mcp-config`, `--setting-sources ""`, `--settings '{"disableAllHooks":true}'` (plan 31),
     `--allowedTools mcp__sosia__*`, `--permission-prompts none`, `--system-prompt-file`.
-  - A research session (plan 32) is the one exception: `--tools WebSearch,WebFetch` and
+  - A research session (plan 32) is one exception: `--tools WebSearch,WebFetch` and
     `--allowedTools WebSearch,WebFetch,mcp__sosia__*`, with a limit of 30 turns. It has no screen tools.
+    A search for flight prices (plan 60) is the other: `WebSearch` alone, with a limit of 5.
 - **No extra round after a silent step (plan 33).** When a turn ends without words after a step, the CLI adds a
   "no visible output" prompt, which costs a model round of about a second. The conductor's CLI gets
   `CLAUDE_CODE_TERMINAL_MCP_TOOLS`, naming every Sosia tool but the two looks and `wait_for_user`, so a turn may
@@ -397,7 +398,8 @@ Claude Console.
   default and let the model `zoom` when it needs detail.
 - **Research** (plan 32): a research session sends the server tools `web_search_20260318` and
   `web_fetch_20260318`, each with `max_uses` 10, and no `computer_toolset`. It runs up to 30 rounds, and a
-  `pause_turn` carries on. Citations on text blocks are kept in the history.
+  `pause_turn` carries on. Citations on text blocks are kept in the history. A search for flight prices (plan 60)
+  sends `web_search_20260318` alone, with `max_uses` 3, for up to 5 rounds.
 - **Refusals**: check `stop_reason` before reading content; handle `refusal` by saying so out loud.
 - **Do not force `tool_choice`**: it returns a 400 on current models.
 - Check the exact request shapes against the computer use page in Claude's docs before coding; this section
@@ -415,7 +417,7 @@ Claude Console.
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, font?, bold?, italic?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`). A colour is a name or any hex code; written words take any installed font and any size that fits on the screen (plan 27) |
 | `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
 | `<note at? name? size? display? sticky?>words</note>` in the reply | Not a tool: how the model writes any note that needs no colour, font, exact size or `rect` (plan 54). Sosia takes it out of what is said and shows it as it is written. A line starting `# ` is a title, one starting `- ` an item. Its id comes with the next tool result, or the next turn's note |
-| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`, `from` and `to`, `departures`, `timer`, `calendar`, `mac`, `flight`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
+| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`, `from` and `to`, `departures`, `timer`, `calendar`, `mac`, `flight`, `fares`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
 | `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
@@ -598,6 +600,9 @@ Shared rules, whichever look:
   only their ×, Done or the owner asking takes one away. A list to tick stays until it is closed, or Stop.
 - **The calendar (plan 59)** is read and drawn on the Mac. The model hears how many events there are, never what they
   are. The same goes for the names of the apps using the most memory.
+- **Flight prices (plan 60)** come from a session of the owner's own model that has web search and nothing else: no tools of
+  Sosia's, no screen, nothing of the conversation. It never borrows another connection. The card and a button for Google
+  Flights show at once, and the prices follow. Sosia never books.
 - **Settings → Widgets (plan 57)**: a switch for each kind. One that sends anything is off until the owner turns it on
   by a click, in Settings or on the card that offers it, after seeing what is sent, to whom, and what else they see.
   Nothing is fetched for a kind that is off.
@@ -714,7 +719,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
   currency codes to Frankfurter (plan 57), the two ends of a trip or a stop to Apple and to TfL or Transitous, and where the
-  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
+  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing

@@ -144,7 +144,9 @@ final class Talk {
         start: { overlay.startWidget() }, show: { id, card, isOpen in overlay.showWidget(id, card, isOpen: isOpen) },
         close: { overlay.closeWidget($0) }, open: { NSWorkspace.shared.open($0) },
         settings: { kind in showSettings(kind) }),
-      maker: WidgetMaker(flights: WidgetMaker.flightAware { APIKeyStore.widget(.flight).read() }),
+      maker: WidgetMaker(
+        flights: WidgetMaker.flightAware { APIKeyStore.widget(.flight).read() },
+        fares: { ask in try await FareSearch { try await Self.makeFareBrain(store, catalog) }.find(ask) }),
       choices: { store.settings.widgets },
       save: { choices in
         store.settings.widgets = choices
@@ -157,8 +159,8 @@ final class Talk {
       replies: replies, calling: calling, onCalled: { call in callSink.yield(call) },
       onTurn: { [host = tools.host] in
         stop.resume()
-        let notes = [await host.newTurn(), await widgets.turnLine()].compactMap { $0 }
-        return notes.isEmpty ? nil : notes.joined(separator: "\n")
+        return [TalkWords.today(.now), await host.newTurn(), await widgets.turnLine()].compactMap { $0 }
+          .joined(separator: "\n")
       },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() },
@@ -385,7 +387,9 @@ final class Talk {
     let settings = store.settings
     let connection = lender ?? Connections.with(settings.connection, in: settings.connections(after: connections))
     let id = connection.id
-    let pick = settings.pick(for: connection)
+    var pick = settings.pick(for: connection)
+    // The wait is the searching. Thinking longer would only add to it.
+    if purpose == .fares { pick.effort = Effort.low.rawValue }
     let request = BrainRequest(
       pick: pick, known: catalog.entry(for: pick.model, on: id), purpose: purpose,
       quietTools: SosiaToolHost.terminalTools(tools), key: { APIKeyStore.store(for: id).read() },
@@ -403,6 +407,17 @@ final class Talk {
     let (connection, request) = await recipe(
       store, catalog, purpose: purpose, tools: host.tools.map(\.name), in: connections, lender: lender)
     return try await connection.makeBrain(request, host: host)
+  }
+
+  /// The brain that looks for flight prices (plan 60). It is always the owner's own model: Settings says the trip goes to
+  /// its maker, so no other connection stands in.
+  nonisolated static func makeFareBrain(
+    _ store: SettingsStore, _ catalog: ModelCatalog, in connections: [any Connection] = Connections.all
+  ) async throws -> any Brain {
+    guard await recipe(store, catalog, purpose: .fares, tools: [], in: connections).connection.hasWebSearch else {
+      throw WidgetTrouble("Your model can’t search the web, so I can’t look for prices.")
+    }
+    return try await makeBrain(store, catalog, host: FareSearch.NoTools(), purpose: .fares, in: connections)
   }
 
   /// A research session's brain. A connection that can't search the web borrows the first ready one that can, and

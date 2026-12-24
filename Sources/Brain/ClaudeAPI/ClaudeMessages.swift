@@ -34,10 +34,11 @@ struct ClaudeMessages: APIFormat {
     /// Sosia's own tools kept even though the computer toolset stands in for them: a background task's `type`
     /// carries the owner's words, which the toolset's `type` can't (plan 30).
     var keptTools: Set<String> = []
-    /// Claude's computer toolset. Off for a research session, which has no screen (plan 32).
+    /// Claude's computer toolset. Off for research and flight prices, which have no screen.
     var computerUse = true
-    /// The API's web search and web fetch server tools, for a research session (plan 32).
-    var webTools = false
+    /// The API's web search and web fetch server tools, for research (plan 32), or search alone for flight prices
+    /// (plan 60).
+    var webTools = WebTools.none
 
     init(
       model: String = ClaudeCli.standardModel, effort: String? = "low", fast: Bool = false, maxTokens: Int = 16_000,
@@ -121,14 +122,17 @@ struct ClaudeMessages: APIFormat {
 
   /// Path A's prompt with Path B's addition. `prompt` is the bundled prompt's name: the conductor's `system`, a
   /// background task's `task` (plan 30), which has its own addition: its words aren't spoken, and it types with
-  /// Sosia's `type`; or a research session's `research` (plan 32), whose addition names the server's web tools.
+  /// Sosia's `type`; or a research session's `research` (plan 32), whose addition names the server's web tools. A search
+  /// for prices needs none.
   static func bundledSystemPrompt(named prompt: String = "system") throws -> String {
-    let addition =
+    let addition: String? =
       switch prompt {
       case "task": "task-api"
       case "research": "research-api"
+      case BrainPurpose.fares.rawValue: nil
       default: "system-api"
       }
+    guard let addition else { return try BrainFolder.bundledPrompt(named: prompt) }
     guard let url = Bundle.module.url(forResource: addition, withExtension: "md") else {
       throw BrainFailure("The brain's system prompt is missing from the app.")
     }

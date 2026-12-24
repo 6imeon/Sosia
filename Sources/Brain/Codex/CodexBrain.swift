@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// ChatGPT on the owner's plan: one unmodified `codex app-server` process with one conversation (plan 48). Sosia's
-/// tools reach the model as `dynamicTools`. It has no others, except web search in a research session.
+/// tools reach the model as `dynamicTools`. It has no others, except web search in a session for research or flight prices.
 actor CodexBrain: Brain {
   struct Configuration: Sendable {
     var model: String

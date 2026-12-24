@@ -45,7 +45,8 @@ import Testing
         + "Systems, servers\n| Packages | Swift Package Manager | Cargo\n- Pick Swift for Mac apps\n- 0:00 | Hardest "
         + "topic first\n- 0:25 | Break: stand up, get some water and look out of the window", isWhole: true),
     WidgetCard.offer(.weather), WidgetCard.offer(.trip), .example(.timer), .example(.list), .example(.mac),
-    .example(.day), .example(.flight), WidgetCard.offer(.flight, hasKey: false), WidgetCard.offer(.day),
+    .example(.day), .example(.flight), .example(.fares), WidgetCard.offer(.fares),
+    WidgetCard.offer(.flight, hasKey: false), WidgetCard.offer(.day),
     trip(),
     WidgetCard(
       "King’s Cross",

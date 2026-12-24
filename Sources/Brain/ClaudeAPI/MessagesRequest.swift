@@ -50,15 +50,26 @@ enum MessagesRequest {
 
   /// The API's web tools, which Anthropic runs (plan 32). Their calls and results come back as `server_tool_use`
   /// and `web_*_tool_result` blocks, never as Sosia's tool calls.
-  static let webToolEntries: [JSONValue] = [
-    ["type": "web_search_20260318", "name": "web_search", "max_uses": .number(Double(webUses))],
-    ["type": "web_fetch_20260318", "name": "web_fetch", "max_uses": .number(Double(webUses))],
-  ]
+  static func webToolEntries(_ tools: WebTools) -> [JSONValue] {
+    switch tools {
+    case .none: []
+    case .search: [webSearch(uses: fareSearches)]
+    case .searchAndFetch: [webSearch(uses: webUses), webFetch]
+    }
+  }
 
-  /// The tools entry: Sosia's own tools in the host's order, then the computer toolset, then the web tools for a
-  /// research session. Built once per brain, so it is the same bytes on every request and stays cached.
+  /// A search for prices is quick (plan 60).
+  static let fareSearches = 3
+  private static func webSearch(uses: Int) -> JSONValue {
+    ["type": "web_search_20260318", "name": "web_search", "max_uses": .number(Double(uses))]
+  }
+  private static let webFetch: JSONValue =
+    ["type": "web_fetch_20260318", "name": "web_fetch", "max_uses": .number(Double(webUses))]
+
+  /// The tools entry: Sosia's own tools in the host's order, then the computer toolset, then the web tools of a
+  /// session that has them. Built once per brain, so it is the same bytes on every request and stays cached.
   static func tools(
-    _ specs: [ToolSpec], keeping kept: Set<String> = [], computerUse: Bool = true, webTools: Bool = false
+    _ specs: [ToolSpec], keeping kept: Set<String> = [], computerUse: Bool = true, webTools: WebTools = .none
   ) -> [JSONValue] {
     let replaced = replaced(keeping: kept, computerUse: computerUse)
     let own: [JSONValue] = specs.filter { !replaced.contains($0.name) }.map { spec in
@@ -67,7 +78,7 @@ enum MessagesRequest {
     let configs = Dictionary(uniqueKeysWithValues: membersOff.map { ($0, ["enabled": false] as JSONValue) })
     let toolset: [JSONValue] =
       computerUse ? [["type": "computer_toolset_20260801", "configs": .object(configs)]] : []
-    return own + toolset + (webTools ? webToolEntries : [])
+    return own + toolset + webToolEntries(webTools)
   }
 
   /// The request body. No `temperature`, `top_p` or `top_k` (refused on this API version), no `tool_choice`

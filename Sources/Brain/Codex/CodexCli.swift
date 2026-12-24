@@ -8,11 +8,12 @@ enum CodexCli {
   /// The first model, before the owner chooses. Every plan has it.
   static let standardModel = "gpt-6-luna"
 
-  /// What Codex may start: a conversation with only Sosia's tools, or a research session with web search as well.
+  /// What Codex may start: a conversation with only Sosia's tools, or a session for research or flight prices, with web search
+  /// as well.
   enum Fence: Sendable {
-    case isolated, research
+    case isolated, webSearch
 
-    var hasWebSearch: Bool { self == .research }
+    var hasWebSearch: Bool { self == .webSearch }
     /// Codex must say that the conversation has none of its own tools. One with web search can't be isolated.
     var mustBeIsolated: Bool { self == .isolated }
   }
@@ -28,7 +29,7 @@ enum CodexCli {
     "tool_suggest", "unified_exec", "view_image",
   ]
 
-  /// Web search reaches the model through this one, so a research session keeps it.
+  /// Web search reaches the model through this one, so a session with it keeps it.
   static let webSearchFeature = "code_mode_host"
 
   /// Where the program may be: one the owner installed first, then the one inside the ChatGPT app.

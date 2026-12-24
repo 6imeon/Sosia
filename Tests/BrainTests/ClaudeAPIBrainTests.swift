@@ -535,7 +535,7 @@ struct ClaudeAPIBrainTests {
   @Test func withoutTheToolsetSosiasOwnToolsRun() async throws {
     var configuration = ClaudeMessages.Configuration()
     configuration.computerUse = false
-    configuration.webTools = true
+    configuration.webTools = .searchAndFetch
     let host = APITestHost()
     let transport = FakeAPI([
       .ok(SSE.start() + SSE.toolUse(0, id: "t1", name: "screenshot", input: [:]) + SSE.end("tool_use")),

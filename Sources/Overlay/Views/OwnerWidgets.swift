@@ -129,3 +129,29 @@ struct FlightView: View {
     .accessibilityLabel("\(name) \(end.code) at \(end.time)" + (end.was.map { ", was \($0)" } ?? ""))
   }
 }
+
+/// What each price is for, and the price, large.
+struct FaresView: View {
+  let fares: [WidgetCard.Fare]
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(Array(fares.enumerated()), id: \.offset) { index, fare in
+        if index > 0 { Rectangle().fill(Look.hairline.color).frame(height: 0.5) }
+        HStack(spacing: 12) {
+          VStack(alignment: .leading, spacing: 1) {
+            Text(fare.airline).fontWeight(.semibold).lineLimit(1)
+            Text("\(fare.detail). \(fare.site)").font(.system(size: 12)).foregroundStyle(Look.faint.color)
+              .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Text(fare.price).font(.system(size: 18, weight: .semibold)).monospacedDigit().fixedSize()
+        }
+        .padding(.vertical, 9)
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+}

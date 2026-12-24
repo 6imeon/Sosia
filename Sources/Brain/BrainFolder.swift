@@ -42,7 +42,7 @@ public final class BrainFolder: Sendable {
   }
 
   /// A prompt bundled with the brain: `system` for the conductor, `task` for a background task (plan 30),
-  /// `research` for a research session (plan 32).
+  /// `research` for a research session (plan 32), `fares` for flight prices (plan 60).
   public static func bundledPrompt(named name: String) throws -> String {
     guard let url = Bundle.module.url(forResource: name, withExtension: "md") else {
       throw BrainFailure("The brain's system prompt is missing from the app.")

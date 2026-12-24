@@ -32,10 +32,10 @@ public struct OpenAIConnection: Connection {
   static func configuration(_ request: BrainRequest) -> Responses.Configuration {
     var configuration = Responses.Configuration(
       model: request.pick.model, effort: request.effort, fast: request.pick.fast)
-    if request.purpose == .research {
-      configuration.webSearch = true
-      configuration.rounds = BrainPurpose.researchTurns
-    }
+    // Its web search opens pages by itself.
+    configuration.webSearch = request.purpose.webTools != .none
+    if request.purpose == .research { configuration.rounds = BrainPurpose.researchTurns }
+    if request.purpose == .fares { configuration.rounds = BrainPurpose.fareTurns }
     return configuration
   }
 }

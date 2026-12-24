@@ -64,10 +64,29 @@ struct ClaudeCliTests {
     #expect(arguments.contains("claude-haiku-4-5-20251001"))
   }
 
+  /// A search for flight prices (plan 60) has web search and nothing else, on every connection.
+  @Test func faresGetWebSearchAlone() throws {
+    let claude = ClaudeCli.arguments(
+      model: "claude-opus-5-5", effort: .low, systemPromptFile: "/p/fares.md", maxTurns: 5, webTools: .search)
+    #expect(claude.contains("WebSearch") && !claude.contains { $0.contains("WebFetch") })
+    let request = { (pick: ModelPick) in BrainRequest(pick: pick, purpose: .fares) }
+    let api = ClaudeAPIConnection.configuration(request(ClaudeAPIConnection().standard))
+    #expect(api.webTools == .search && !api.computerUse && api.maxRounds == BrainPurpose.fareTurns)
+    #expect(
+      MessagesRequest.tools([], computerUse: false, webTools: .search)
+        == [["type": "web_search_20260318", "name": "web_search", "max_uses": 3]])
+    #expect(try ClaudeMessages.bundledSystemPrompt(named: "fares") == BrainFolder.bundledPrompt(named: "fares"))
+    let codex = try CodexConnection.configuration(request(CodexConnection().standard))
+    #expect(codex.fence == .webSearch && codex.maxReplies == BrainPurpose.fareTurns)
+    let openAI = OpenAIConnection.configuration(request(OpenAIConnection().standard))
+    #expect(openAI.webSearch && openAI.rounds == BrainPurpose.fareTurns)
+  }
+
   /// A research session (plan 32) has web search and web fetch only; every other fence flag stays.
   @Test func researchAddsOnlyTheWebTools() {
     let research = ClaudeCli.arguments(
-      model: "claude-opus-5-5", effort: .low, systemPromptFile: "/p/research.md", maxTurns: 30, webTools: true)
+      model: "claude-opus-5-5", effort: .low, systemPromptFile: "/p/research.md", maxTurns: 30,
+      webTools: .searchAndFetch)
     func value(after flag: String) -> String? {
       guard let index = research.firstIndex(of: flag), index + 1 < research.count else { return nil }
       return research[index + 1]

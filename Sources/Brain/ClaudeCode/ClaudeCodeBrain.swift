@@ -19,8 +19,8 @@ public actor ClaudeCodeBrain: Brain {
     public var interruptGrace: Duration
     /// How long a turn kept open for an unread steer waits for the CLI to say anything before it ends.
     public var steerWait: Duration
-    /// A research session's web search and web fetch (plan 32). Off for every other session.
-    public var webTools = false
+    /// A research session's web search and web fetch (plan 32), or web search alone (plan 60). None for every other.
+    public var webTools = WebTools.none
     /// Sosia's tools after which a turn may end without words, so the CLI adds no extra round (plan 33).
     public var terminalTools: [String] = []
     /// Told the account's models after each `initialize`, so the settings offer them (plan 42).

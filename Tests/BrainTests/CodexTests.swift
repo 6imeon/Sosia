@@ -165,18 +165,18 @@ private func ends(_ events: [BrainEvent]) -> TurnEnd? {
       fake.words("Found.", turn: turn)
       fake.ends(turn)
     }
-    let events = await collect(launches.brain(fence: .research).send(TurnInput(text: "Find out")))
+    let events = await collect(launches.brain(fence: .webSearch).send(TurnInput(text: "Find out")))
     #expect(ends(events) == .completed)
     let start = try #require(launches.fakes.first?.sent("thread/start").first)
     #expect(start["sandbox"] == "read-only" && start["approvalPolicy"] == "never")
     #expect(start["config"] == ["web_search": "live"])
     // One of the owner's own servers still on: no session.
     let open = CodexLaunches(FakeCodex.Opening(mcpTools: ["run": [:]]))
-    let refused = await collect(open.brain(fence: .research).send(TurnInput(text: "Find out")))
+    let refused = await collect(open.brain(fence: .webSearch).send(TurnInput(text: "Find out")))
     #expect(ends(refused) == .failed(CodexWords.notStarting))
     // An answer that can't be read isn't a yes.
     let unread = CodexLaunches(FakeCodex.Opening(mcpTools: nil))
-    let odd = await collect(unread.brain(fence: .research).send(TurnInput(text: "Find out")))
+    let odd = await collect(unread.brain(fence: .webSearch).send(TurnInput(text: "Find out")))
     #expect(ends(odd) == .failed(CodexWords.notStarting))
   }
 
@@ -468,10 +468,10 @@ private func ends(_ events: [BrainEvent]) -> TurnEnd? {
     #expect(talk.contains("shell_tool") && talk.contains("code_mode_host"))
     // A name it doesn't have would stop it from starting.
     #expect(!talk.contains("apps") && !talk.contains("fast_mode"))
-    let research = try #require(CodexCli.arguments(.research, features: features, mcpServers: ["node_repl"]))
+    let research = try #require(CodexCli.arguments(.webSearch, features: features, mcpServers: ["node_repl"]))
     #expect(!research.contains("code_mode_host"))
     #expect(research.contains("mcp_servers.node_repl.enabled=false"))
-    #expect(CodexCli.arguments(.research, features: features, mcpServers: ["a.b=1"]) == nil)
+    #expect(CodexCli.arguments(.webSearch, features: features, mcpServers: ["a.b=1"]) == nil)
     #expect(CodexCli.features("apps    stable   true\ngoals   removed  false\n") == ["apps", "goals"])
   }
 
@@ -487,7 +487,7 @@ private func ends(_ events: [BrainEvent]) -> TurnEnd? {
     let fake = FakeCodex(FakeCodex.Opening(settings: settings))
     let names = try await CodexSession.mcpServers(AppServer(fake))
     #expect(names == ["files", "notes"])
-    let research = try #require(CodexCli.arguments(.research, features: ["shell_tool"], mcpServers: names))
+    let research = try #require(CodexCli.arguments(.webSearch, features: ["shell_tool"], mcpServers: names))
     #expect(research.contains("mcp_servers.files.enabled=false"))
     #expect(research.contains("mcp_servers.notes.enabled=false"))
     #expect(research.contains("notify=[]"))

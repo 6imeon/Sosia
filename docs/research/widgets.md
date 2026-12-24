@@ -168,7 +168,7 @@ Tried on public places, King's Cross to Tower Bridge, from a program signed as S
 | Fares | Amadeus Self-Service | — | Closed in July 2026 |
 | Fares | Duffel | No fee to search, up to 1,500 searches a booking | Meant for selling tickets |
 | Fares | SerpApi | 250 a month | Copies Google's pages, so not Google's own service |
-| Fares | The model's web search | On the owner's plan | About 11 s for other questions; not tried for fares, and prices may be old |
+| Fares | The model's web search | On the owner's plan | Tried on 24 December 2026: 9 to 17 s. Mostly "from" prices, for days near the ones asked (plan 60) |
 
 **Recommended.** Fares: a written card from the web search, marked with when it was checked, and a button to Google
 Flights. Flight status: a live card later, with the owner's own free key. Booking stays with the owner.

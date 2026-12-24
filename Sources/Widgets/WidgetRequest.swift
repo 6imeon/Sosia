@@ -15,9 +15,10 @@ public enum WidgetRequest: Sendable, Equatable {
   case calendar(day: String)
   /// `BA117`, and the date it leaves as 2027-02-10.
   case flight(String, day: String?)
+  case fares(FareAsk)
 
   private static let names = [
-    "weather", "rain", "money", "time", "to", "departures", "timer", "mac", "calendar", "flight",
+    "weather", "rain", "money", "time", "to", "departures", "timer", "mac", "calendar", "flight", "fares",
   ]
 
   /// Whether a tag with these attributes is live, so has no words of its own.
@@ -46,6 +47,12 @@ public enum WidgetRequest: Sendable, Equatable {
         throw WidgetTrouble("Which flight do you mean?")
       }
       self = .flight(code, day: day)
+    } else if let from = attributes["fares"] {
+      guard let to = attributes["to"] else { throw WidgetTrouble("Where would you fly to?") }
+      self = .fares(
+        try FareAsk(
+          from: try Self.place(from), to: try Self.place(to), out: plain(attributes["out"] ?? ""),
+          back: attributes["back"].map { plain($0) }))
     } else if let to = attributes["to"] {
       guard let from = attributes["from"] else { throw WidgetTrouble("Where does the trip start?") }
       let (start, end) = (try Self.place(from), try Self.place(to))
@@ -68,6 +75,7 @@ public enum WidgetRequest: Sendable, Equatable {
     case .mac: .mac
     case .calendar: .day
     case .flight: .flight
+    case .fares: .fares
     }
   }
 
@@ -77,7 +85,7 @@ public enum WidgetRequest: Sendable, Equatable {
       switch self {
       case .weather(let place, _), .rain(let place, _), .departures(let place, _): [place]
       case .trip(let from, let to, _): [from, to]
-      case .money, .time, .timer, .mac, .calendar, .flight: []
+      case .money, .time, .timer, .mac, .calendar, .flight, .fares: []
       }
     return [kind] + (places.contains(where: Place.isHere) ? [.location] : [])
   }
@@ -94,6 +102,7 @@ public enum WidgetRequest: Sendable, Equatable {
     case .mac: "Checking this Mac"
     case .calendar: "Reading your calendar"
     case .flight: "Checking the flight"
+    case .fares: "Looking for fares"
     }
   }
 

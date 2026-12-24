@@ -30,14 +30,17 @@ public struct ClaudeAPIConnection: Connection {
   static func configuration(_ request: BrainRequest) -> ClaudeMessages.Configuration {
     var configuration = ClaudeMessages.Configuration(
       model: request.pick.model, effort: request.effort?.rawValue, fast: request.pick.fast)
+    configuration.webTools = request.purpose.webTools
     switch request.purpose {
     case .talk: break
     // A background task types only with the owner's words, which Sosia's own `type` carries (plan 30).
     case .task: configuration.keptTools = ["type"]
     case .research:
       configuration.computerUse = false
-      configuration.webTools = true
       configuration.maxRounds = BrainPurpose.researchTurns
+    case .fares:
+      configuration.computerUse = false
+      configuration.maxRounds = BrainPurpose.fareTurns
     }
     return configuration
   }
