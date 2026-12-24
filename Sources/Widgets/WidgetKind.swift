@@ -56,7 +56,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
         to: "Frankfurter, a free service for daily rates")
     case .trip:
       Disclosure(
-        brief: "the trip to Apple, TfL and Transitous", sent: "Where the trip starts and ends, or the stop",
+        brief: "the trip to Apple, TfL and Transitous", sent: "Where the trip starts and ends and when, or the stop",
         to: "Apple Maps for finding places, maps, walking, cycling and driving. TfL for public transport in London. "
           + "Transitous, run by volunteers, for public transport elsewhere",
         extra:

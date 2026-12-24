@@ -40,10 +40,10 @@ import Testing
       let slow = slow
       return Maps(
         find: { words, _ in Place(words, latitude: 40, longitude: words == "A" ? 0 : 0.05) },
-        way: { kind, _, _ in
+        way: { kind, _, _, _ in
           if kind == .drive { try await Task.sleep(for: slow) }
           return Trip.Way(kind, minutes: 22)
-        }, transit: { _, _ in 9 }, picture: { _ in throw URLError(.unknown) },
+        }, transit: { _, _, _ in 9 }, picture: { _ in throw URLError(.unknown) },
         here: { Place("Here", latitude: 40, longitude: 0, isHere: true) }, town: { _ in ("Town", nil) })
     }
     private(set) lazy var host: WidgetHost = WidgetHost(

@@ -7,9 +7,11 @@ public struct Maps: Sendable {
   /// The place the words mean, near another when there is one.
   var find: @Sendable (_ words: String, _ near: Place?) async throws -> Place
   /// On foot, by bike or by car.
-  var way: @Sendable (_ kind: Trip.Way.Kind, _ from: Place, _ to: Place) async throws -> Trip.Way
+  var way:
+    @Sendable (_ kind: Trip.Way.Kind, _ from: Place, _ to: Place, _ moment: TripTime.Moment?) async throws ->
+      Trip.Way
   /// How long public transport takes. Apple gives no steps.
-  var transit: @Sendable (_ from: Place, _ to: Place) async throws -> Int
+  var transit: @Sendable (_ from: Place, _ to: Place, _ moment: TripTime.Moment?) async throws -> Int
   var picture: @Sendable (_ way: Trip.Way) async throws -> MapPicture
   /// Where the Mac is.
   var here: @Sendable () async throws -> Place
@@ -17,8 +19,10 @@ public struct Maps: Sendable {
   var town: @Sendable (_ place: Place) async throws -> (name: String, country: String?)
 
   public static let apple = Maps(
-    find: { try await AppleMaps.find($0, near: $1) }, way: { try await AppleMaps.way($0, from: $1, to: $2) },
-    transit: { try await AppleMaps.transit(from: $0, to: $1) }, picture: { try await AppleMaps.picture($0) },
+    find: { try await AppleMaps.find($0, near: $1) },
+    way: { try await AppleMaps.way($0, from: $1, to: $2, moment: $3) },
+    transit: { try await AppleMaps.transit(from: $0, to: $1, moment: $2) },
+    picture: { try await AppleMaps.picture($0) },
     here: { try await Whereabouts.shared.here() }, town: { try await AppleMaps.town($0) })
 }
 
@@ -82,9 +86,11 @@ private enum AppleMaps {
     {
       name += ", \(town)"
     }
-    return Place(
+    var place = Place(
       name, area: town,
       latitude: spot.latitude, longitude: spot.longitude, country: item.addressRepresentations?.region?.identifier)
+    place.zone = item.timeZone
+    return place
   }
 
   static func town(_ place: Place) async throws -> (name: String, country: String?) {
@@ -93,18 +99,23 @@ private enum AppleMaps {
     return (known?.cityName.map { plain($0) } ?? "Here", known?.region?.identifier)
   }
 
-  private static func directions(_ from: Place, _ to: Place, _ type: MKDirectionsTransportType) -> MKDirections {
+  private static func directions(
+    _ from: Place, _ to: Place, _ type: MKDirectionsTransportType, _ moment: TripTime.Moment?
+  )
+    -> MKDirections
+  {
     let request = MKDirections.Request()
     let item = { (place: Place) in
       MKMapItem(location: CLLocation(latitude: place.latitude, longitude: place.longitude), address: nil)
     }
     (request.source, request.destination, request.transportType) = (item(from), item(to), type)
+    if let moment, moment.isArrival { request.arrivalDate = moment.at } else { request.departureDate = moment?.at }
     return MKDirections(request: request)
   }
 
-  static func way(_ kind: Trip.Way.Kind, from: Place, to: Place) async throws -> Trip.Way {
+  static func way(_ kind: Trip.Way.Kind, from: Place, to: Place, moment: TripTime.Moment?) async throws -> Trip.Way {
     let type: MKDirectionsTransportType = kind == .walk ? .walking : kind == .cycle ? .cycling : .automobile
-    guard let route = try await directions(from, to, type).calculate().routes.first else {
+    guard let route = try await directions(from, to, type, moment).calculate().routes.first else {
       throw MKError(.directionsNotFound)
     }
     var way = Trip.Way(kind, minutes: max(1, Int((route.expectedTravelTime / 60).rounded())))
@@ -123,8 +134,8 @@ private enum AppleMaps {
     return way
   }
 
-  static func transit(from: Place, to: Place) async throws -> Int {
-    let estimate = try await directions(from, to, .transit).calculateETA()
+  static func transit(from: Place, to: Place, moment: TripTime.Moment?) async throws -> Int {
+    let estimate = try await directions(from, to, .transit, moment).calculateETA()
     return max(1, Int((estimate.expectedTravelTime / 60).rounded()))
   }
 

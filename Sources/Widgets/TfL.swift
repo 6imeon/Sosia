@@ -35,19 +35,23 @@ enum TfL {
     struct Disruption: Decodable { let description: String? }
   }
 
-  static func url(_ from: Place, _ to: Place, _ kind: Trip.Way.Kind) throws -> URL {
+  static func url(_ from: Place, _ to: Place, _ kind: Trip.Way.Kind, _ moment: TripTime.Moment? = nil) throws -> URL {
     let modes = kind == .bus ? "bus" : "tube,dlr,elizabeth-line,overground,tram,national-rail"
     return try WebFetch.url(
       "https://api.tfl.gov.uk/Journey/JourneyResults/", path: "\(from.point)/to/\(to.point)",
-      [("mode", modes + ",walking"), ("journeyPreference", "LeastTime")])
+      [("mode", modes + ",walking"), ("journeyPreference", "LeastTime")]
+        + (moment.map(when) ?? []))
   }
 
-  static func way(_ kind: Trip.Way.Kind, _ answer: Answer, to: Place, clock: HourWords, now: Date) -> Trip.Way? {
+  static func way(
+    _ kind: Trip.Way.Kind, _ answer: Answer, to: Place, moment: TripTime.Moment?, clock: HourWords, now: Date
+  ) -> Trip.Way? {
     // One that is all walking isn't this way.
     let journeys = (answer.journeys ?? []).filter { $0.legs.contains { $0.mode.id != "walking" } }
-    guard let best = journeys.min(by: { ($0.arrivalDateTime, $0.duration) < ($1.arrivalDateTime, $1.duration) }) else {
-      return nil
+    let times = { (one: Journey) -> (start: Date, end: Date)? in
+      date(one.arrivalDateTime).map { (one.startDateTime.flatMap(date) ?? $0 - Double(one.duration * 60), $0) }
     }
+    guard let (best, start, end) = TripTime.best(journeys, moment, times: times) else { return nil }
     var way = Trip.Way(kind, minutes: best.duration)
     let modes = Set(best.legs.map(\.mode.id))
     if kind == .tube, modes.isDisjoint(with: ["tube", "dlr", "elizabeth-line"]) {
@@ -63,9 +67,7 @@ enum TfL {
         words: !isWalk && stops > 1 ? "\(stops) stops, to \(stop)" : "to \(stop)",
         colour: isWalk ? nil : colour(line, leg.mode.id), line: spots(leg.path?.lineString))
     }
-    if let start = best.startDateTime.flatMap(date), let end = date(best.arrivalDateTime) {
-      way.set(from: start, to: end, in: zone, clock: clock, now: now)
-    }
+    way.set(from: start, in: zone, to: end, in: zone, clock: clock, now: now)
     if let cost = best.fare?.totalCost, cost > 0 {
       way.details.append("£" + String(format: "%d.%02d", cost / 100, cost % 100))
     }
@@ -76,6 +78,18 @@ enum TfL {
   }
 
   private static let zone = TimeZone(identifier: "Europe/London") ?? .gmt
+
+  /// In London's own time, as `20261224` and `0900`.
+  private static func when(_ moment: TripTime.Moment) -> [(String, String)] {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let part = { (unit: Calendar.Component) in calendar.component(unit, from: moment.at) }
+    return [
+      ("date", String(format: "%04d%02d%02d", part(.year), part(.month), part(.day))),
+      ("time", String(format: "%02d%02d", part(.hour), part(.minute))),
+      ("timeIs", moment.isArrival ? "Arriving" : "Departing"),
+    ]
+  }
 
   /// Its times are London's, and don't say so.
   static func date(_ stamp: String) -> Date? {

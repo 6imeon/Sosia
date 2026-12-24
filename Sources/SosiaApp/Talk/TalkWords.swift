@@ -3,12 +3,14 @@ import Foundation
 
 /// What the talk loop adds to a turn or says itself (SPEC §6.3 and §6.4; docs/plan/05-talk-loop.md).
 nonisolated enum TalkWords {
-  /// On every turn, as a conversation can run past midnight: "in February" needs a year (plan 60).
+  /// On every turn, as a conversation can run past midnight: "in February" needs a year (plan 60),
+  /// and "in two hours" needs the time (plan 62).
   static func today(_ now: Date) -> String {
     // The Mac's own calendar may count years another way.
     let style = Date.FormatStyle(
       locale: Locale(identifier: "en_GB"), calendar: Calendar(identifier: .gregorian), timeZone: .current)
-    return "Today is " + now.formatted(style.weekday(.wide).day().month(.wide).year()) + "."
+    return "Today is " + now.formatted(style.weekday(.wide).day().month(.wide).year()) + ", "
+      + now.formatted(style.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) + "."
   }
 
   /// On every spoken turn, never in the system prompt, so the prompt cache stays warm (SPEC §6.4). Adapted from

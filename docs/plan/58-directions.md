@@ -26,7 +26,7 @@ Ask how to get somewhere, and a card shows the ways side by side: how long each 
 
 | Part | What |
 |---|---|
-| The tag | `<card from="King's Cross, London" to="Tower Bridge, London" by="tube"/>`, `<card departures="King's Cross, London"/>`. "here" stands for the Mac's place |
+| The tag | `<card from="King's Cross, London" to="Tower Bridge, London" by="tube"/>`, `<card departures="King's Cross, London"/>`. `leave` and `arrive` came with plan 62. "here" stands for the Mac's place |
 | Finding a place | MapKit: the town first, then the name inside it. Asked whole, "Brandenburg Gate, Berlin" found a street in another town. The card shows the name it found, so a wrong one is plain |
 | Which service | Both ends inside TfL's area: TfL. Otherwise Transitous: any public transport, or only buses or trains when the owner asks for one. Walk, cycle and drive: MapKit |
 | The order | Every way is asked for at once. The card opens with the first answer, and the others fill their places |
@@ -41,7 +41,7 @@ Ask how to get somewhere, and a card shows the ways side by side: how long each 
 
 | Widget | Sent | To |
 |---|---|---|
-| Directions | Where the trip starts and ends | Apple; TfL in London; Transitous elsewhere, with Sosia's name, version and GitHub page |
+| Directions | Where the trip starts and ends, and when (plan 62) | Apple; TfL in London; Transitous elsewhere, with Sosia's name, version and GitHub page |
 | Departures | The stop | Apple to find it, then TfL or Transitous |
 | My location | Where the Mac is, when the owner says "here" | The services of the widgets that are on, and Apple to name the town |
 
@@ -106,6 +106,7 @@ Run them again with `SOSIA_NET=1 swift test --filter LiveTrip` and
 told. Sosia then showed Apple's total with no steps. It now asks for 3 of both, and a refusal is logged with its number.
 A train known only by its running number, such as NT064600, now shows who runs it.
 
+One trip, told whole: add `SOSIA_TRIP="London; York; train; today 12:00"` (plan 62).
 To run it again: `SOSIA_TRANSITOUS=1 swift test --filter LiveTransitous`.
 
 ## Check by hand

@@ -60,13 +60,13 @@ private final class World: Sendable {
         }
         return place
       },
-      way: { kind, _, to in
+      way: { kind, _, to, _ in
         if kind == .drive, !self.isDriveFound { throw Offline() }
         var way = Trip.Way(kind, minutes: 22)
         let line = [Trip.Spot(latitude: 51.5, longitude: 0), Trip.Spot(latitude: 51.6, longitude: 0)]
         way.legs = [Trip.Leg(name: kind.title, minutes: 22, words: "to \(to.name)", colour: 1, line: line)]
         return way
-      }, transit: { _, _ in 40 }, picture: { _ in MapPicture(image: dot) },
+      }, transit: { _, _, _ in 40 }, picture: { _ in MapPicture(image: dot) },
       here: {
         Place("Here", latitude: 51.503399, longitude: -0.127456, isHere: true)
       }, town: { _ in ("London", "GB") })
@@ -161,7 +161,7 @@ private func trip(_ card: WidgetCard) throws -> Trip {
     let world = World([:], drive: false)
     let card = try await world.maker.make(.trip(from: "King's Cross", to: "Tower Bridge", by: .bus))
     #expect(try trip(card).ways.map(\.kind) == [.cycle, .walk])
-    #expect(card.spoken?.hasPrefix("It’s about 22 minutes ") == true)
+    #expect(card.spoken?.hasPrefix("I couldn’t find a way by bus. It’s about 22 minutes ") == true)
   }
 
   @Test func aPlaceNobodyKnowsIsSaidPlainly() async {
@@ -195,6 +195,98 @@ private func trip(_ card: WidgetCard) throws -> Trip {
     let first = try #require(cards.firstIndex { $0.spoken != nil })
     #expect(cards[first...].allSatisfy { $0.spoken == cards[first].spoken })
     #expect(try trip(cards[cards.count - 1]).ways.allSatisfy { $0.map != nil })
+  }
+
+  // MARK: When
+
+  private static let now = Date(timeIntervalSince1970: 1_798_074_000)  // Thursday 24 December 2026, 01:00 in London
+
+  private func moment(_ tag: [String: String]) throws -> TripTime.Moment? {
+    try TripTime(tag)?.moment(in: try #require(TimeZone(identifier: "Europe/London")), now: Self.now)
+  }
+
+  @Test func aTimeIsRead() throws {
+    let hour = 3600.0
+    #expect(try moment([:]) == nil && moment(["leave": "today"]) == nil && moment(["leave": "now"]) == nil)
+    #expect(try moment(["leave": "today 09:30"])?.at == Self.now + 8.5 * hour)
+    #expect(try moment(["leave": "2026-12-24T09:30"])?.at == Self.now + 8.5 * hour)
+    #expect(try moment(["leave": "09:00", "day": "tomorrow"])?.at == Self.now + 32 * hour)
+    // A day with no hour leaves at eight, and an hour gone by today is tomorrow's.
+    #expect(try moment(["day": "tomorrow"])?.at == Self.now + 31 * hour)
+    #expect(try moment(["leave": "00:00"])?.at == Self.now + 23 * hour)
+    #expect(try moment(["arrive": "Saturday 17:30"]) == .init(at: Self.now + 64.5 * hour, isArrival: true))
+    // Every weekday, written as the model writes it.
+    for (ahead, day) in ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"].enumerated() {
+      #expect(try moment(["leave": "\(day) 09:00"])?.at == Self.now + (8 + 24 * Double(ahead)) * hour, "\(day)")
+    }
+    #expect(try moment(["leave": "Today 09:00"])?.at == Self.now + 8 * hour)
+    // Just gone is now, and a weekday whose hour has gone is next week's.
+    let nine = Self.now + 8 * hour + 20
+    let zone = try #require(TimeZone(identifier: "Europe/London"))
+    #expect(try TripTime(["leave": "09:00"])?.moment(in: zone, now: nine) == nil)
+    #expect(
+      try TripTime(["leave": "Thursday 07:30"])?.moment(in: zone, now: nine)?.at == Self.now + (6.5 + 168) * hour)
+    #expect(try moment(["leave": "tonight"])?.at == Self.now + 18 * hour)
+    #expect(try moment(["leave": "tomorrow afternoon"])?.at == Self.now + 36 * hour)
+    // In York on Saturday is no early start.
+    #expect(try moment(["arrive": "Saturday"]) == .init(at: Self.now + 55 * hour))
+    for bad in [["leave": "25:00"], ["leave": "soon"], ["arrive": "2026-12-20 09:00"], ["arrive": "today 00:30"]] {
+      #expect(throws: WidgetTrouble.self, "\(bad)") { try moment(bad) }
+    }
+  }
+
+  @Test func bothServicesAreToldTheTime() throws {
+    let time = TripTime.Moment(at: Self.now + 8.5 * 3600, isArrival: true)
+    let tfl = try #require(TfL.url(kingsCross, towerBridge, .tube, time).query())
+    #expect(tfl.contains("date=20261224&time=0930&timeIs=Arriving"))
+    let other = try #require(Transitous.url(louvre, gareDuNord, .tube, time).query())
+    #expect(other.contains("time=2026-12-24T09:30:00Z&arriveBy=true"))
+    #expect(try Transitous.url(louvre, gareDuNord, .tube).query()?.contains("time=") == false)
+  }
+
+  /// What the owner met: at one in the morning, seven hours of night buses "arrived first" (plan 62).
+  @Test func aNightOfBusesLosesToTheMorningsTrain() {
+    let hour = 3600.0
+    let journeys = [(0.2, 7.6), (0.6, 7.6), (4.5, 8.0), (4.9, 8.6)].map {
+      (start: Self.now + $0.0 * hour, end: Self.now + $0.1 * hour)
+    }
+    #expect(TripTime.best(journeys, nil) { $0 }?.start == Self.now + 4.5 * hour)
+    // To be there by a time: the last that is in time, never one that is late.
+    let by = TripTime.Moment(at: Self.now + 8.1 * hour, isArrival: true)
+    #expect(TripTime.best(journeys, by) { $0 }?.start == Self.now + 4.5 * hour)
+    let early = TripTime.Moment(at: Self.now + hour, isArrival: true)
+    #expect(TripTime.best(journeys, early) { $0 } == nil)
+  }
+
+  @Test func aMissingTrainIsSaidEvenWithApplesTotal() async throws {
+    let world = World(["api.transitous.org": #"{"itineraries":[]}"#])
+    let card = try await world.maker.make(
+      .trip(from: "King's Cross", to: "Gare du Nord", by: .tube, time: try TripTime(["leave": "2099-01-01 09:00"])))
+    #expect(card.spoken?.hasPrefix("I couldn’t find a way by train. It’s about 40 minutes by public transport") == true)
+    #expect(card.spoken?.contains("leaving on 1 January at 09:00") == true)
+    // The model can say when it leaves, and driving is for that day too.
+    #expect(card.summary.contains("leaving on 1 January at 09:00") && card.summary.contains("no way by train found"))
+    #expect(try trip(card).ways.last?.details.first == "On 1 January")
+  }
+
+  @Test func aDriveToArriveByLeavesInTime() {
+    var way = Trip.Way(.drive, minutes: 50)
+    let clock = HourWords(is24: true)
+    var (from, to) = (kingsCross, towerBridge)
+    (from.zone, to.zone) = (.gmt, .gmt)
+    way.set(.init(at: Self.now + 16 * 3600, isArrival: true), from: from, to: to, clock: clock, now: Self.now)
+    #expect(way.details == ["16:10 to 17:00"] && way.later == "leaving at 16:10 and getting there at 17:00")
+  }
+
+  @Test func anotherDayIsSaid() throws {
+    let zone = try #require(TimeZone(identifier: "Europe/London"))
+    var way = Trip.Way(.tube, minutes: 60)
+    way.set(
+      from: Self.now + 32 * 3600, in: zone, to: Self.now + 33 * 3600,
+      in: try #require(TimeZone(identifier: "Europe/Paris")), clock: HourWords(is24: true), now: Self.now)
+    #expect(way.details == ["Tomorrow", "09:00 to 11:00"])
+    #expect(TripTime.dayWords(Self.now + 60 * 3600, in: zone, now: Self.now) == "on Saturday")
+    #expect(TripTime.dayWords(Self.now + 240 * 3600, in: zone, now: Self.now) == "on 3 January")
   }
 
   // MARK: What the services say
@@ -316,10 +408,10 @@ private func trip(_ card: WidgetCard) throws -> Trip {
     let start = Date(timeIntervalSince1970: 5 * 3600)
     var way = Trip.Way(.tube, minutes: 20)
     let clock = HourWords(is24: true)
-    way.set(from: start, to: start + 1200, in: .gmt, clock: clock, now: start - 7200)
-    #expect(way.leaves == "05:00" && way.details == ["05:00 to 05:20"])
+    way.set(from: start, in: .gmt, to: start + 1200, in: .gmt, clock: clock, now: start - 7200)
+    #expect(way.later == "leaving at 05:00 and getting there at 05:20" && way.details == ["05:00 to 05:20"])
     let card = Trip(from: kingsCross, to: towerBridge, ways: [way], chosen: .tube).card()
-    #expect(card.spoken == "It’s about 20 minutes by tube, leaving at 05:00.")
+    #expect(card.spoken == "It’s about 20 minutes by tube, leaving at 05:00 and getting there at 05:20.")
     // In summer London is an hour ahead of what its times would mean as they are written.
     #expect(TfL.date("2026-07-01T12:00:00") == (try? Date("2026-07-01T11:00:00Z", strategy: .iso8601)))
   }
@@ -461,6 +553,30 @@ struct LiveTransitousTests {
         let card = try await maker.make(.departures(place: place, by: nil))
         print("NET departures \(place): \(card.spoken ?? "") \(card.summary)")
       } catch { print("NET departures \(place): \(error)") }
+    }
+  }
+
+  /// One trip, told whole: SOSIA_TRIP="London; York; train"
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_TRIP"] != nil)) func oneTrip() async throws {
+    for trip in ProcessInfo.processInfo.environment["SOSIA_TRIP"]?.split(separator: "|") ?? [] {
+      let parts = trip.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+      let start = ContinuousClock.now
+      let since = { Int((ContinuousClock.now - start) / .milliseconds(1)) }
+      let request = try WidgetRequest([
+        "from": parts[0], "to": parts[1], "by": parts[2], "leave": parts.count > 3 ? parts[3] : "today",
+      ])
+      print("NET == \(trip) \(request)")
+      do {
+        var last: WidgetCard?
+        for try await card in WidgetMaker().steps(request) {
+          if last?.spoken == nil, let line = card.spoken { print("NET \(since()) ms: \(line)") }
+          last = card
+        }
+        print("NET \(last?.title ?? "") \(since()) ms: \(last?.summary ?? "")")
+        for way in last?.trip?.ways ?? [] {
+          print("NET   \(way.title) \(way.minutes ?? -1) \(way.details) \(way.source) map \(way.map != nil)")
+        }
+      } catch { print("NET \(since()) ms: \(error)") }
     }
   }
 }

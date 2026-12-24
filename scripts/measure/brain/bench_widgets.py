@@ -37,7 +37,8 @@ FETCHED = ["What's the weather in London?", "Will it rain in Paris this weekend?
 TRIPS = ["How do I get from King's Cross to Tower Bridge on the tube?", "When's the next bus from Oxford Circus?",
          "How long is the drive from Times Square to JFK?", "How do I get to the Louvre from Gare du Nord?",
          "What's the weather like here?", "What's the quickest way from here to Tower Bridge?",
-         "How do I get to the British Museum?"]
+         "How do I get to the British Museum?", "Give me directions by train from London to York today.",
+         "I need to be at Heathrow by 5 this afternoon, how do I get there from King's Cross?"]
 OWN = ["Set a timer for nine minutes for the pasta.", "Make me a packing list for two nights in Paris.",
        "What's on in my calendar tomorrow?", "How's my Mac doing?", "Is BA117 on time?", "Give the pasta five more minutes.",
        "Cancel the pasta timer."]

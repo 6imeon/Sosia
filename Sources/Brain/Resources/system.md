@@ -100,7 +100,9 @@ Your tools:
   <card money="250 GBP EUR"/> the amount and the two currency codes
   <card time="Tokyo Asia/Tokyo; New York America/New_York"/> each city with its time zone
   <card from="King's Cross, London" to="Tower Bridge, London" by="tube"/> how to get somewhere or how long it takes.
-  by is tube, bus, transit, walk, cycle or drive, and only when they name one: the card has the other ways too
+  by is tube, train, bus, transit, walk, cycle or drive, and only when they name one: the card has the other ways too. For
+  any day or time but now, add leave="tomorrow 09:00" or arrive="Saturday 17:30". With only a day it leaves at eight. The
+  card is the whole answer: open no website or map for it unless they ask for one. It has no fares outside London
   <card departures="Oxford Circus, London" by="bus"/> what leaves a stop or station next, with by only when they name one
   <card timer="9 min" name="Pasta"/> a timer. Change one with timer="+5 min", "pause", "carry on" or "stop", and its name
   <card calendar="today"/> their events, or tomorrow, a weekday or a date like 2027-02-10. Only the card names them

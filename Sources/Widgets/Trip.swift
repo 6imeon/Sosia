@@ -11,6 +11,8 @@ public struct Place: Sendable, Equatable {
   /// "GB", "US".
   public var country: String?
   public var isHere: Bool
+  /// Its own, when Apple says.
+  var zone: TimeZone?
 
   public init(
     _ name: String, area: String? = nil, latitude: Double, longitude: Double, country: String? = nil,
@@ -50,6 +52,8 @@ public struct Trip: Sendable, Equatable {
   public var ways: [Way]
   /// The way shown first.
   public var chosen: Way.Kind
+  /// The way asked for by name, once it is known that there is none.
+  var missing: Way.Kind?
 
   public struct Way: Sendable, Equatable, Identifiable {
     public enum Kind: String, Sendable, CaseIterable {
@@ -62,9 +66,11 @@ public struct Trip: Sendable, Equatable {
     public var minutes: Int?
     /// When it gets there, and what it costs or how far it is.
     public var details: [String] = []
-    /// When it leaves, if that is a while away.
-    var leaves: String?
+    /// "leaving tomorrow at 09:00 and getting there at 10:20", if that is a while away.
+    var later: String?
     public var legs: [Leg] = []
+    /// Apple's total for all public transport, in place of the train or the bus asked for.
+    var isOnlyTotal = false
     /// Something wrong on the way, in the service's words.
     public var notice: String?
     public var source = ""
@@ -111,10 +117,26 @@ public struct MapPicture: Sendable, Equatable {
 }
 
 extension Trip.Way {
-  /// When it leaves and gets there, on the clock of the place.
-  mutating func set(from start: Date, to end: Date, in zone: TimeZone, clock: HourWords, now: Date) {
-    details.insert("\(clock.time(start, in: zone)) to \(clock.time(end, in: zone))", at: 0)
-    if start.timeIntervalSince(now) > 15 * 60 { leaves = clock.time(start, in: zone) }
+  /// When it leaves and gets there, each on the clock of its own place.
+  mutating func set(
+    from start: Date, in here: TimeZone, to end: Date, in there: TimeZone, clock: HourWords, now: Date
+  ) {
+    let day = TripTime.dayWords(start, in: here, now: now)
+    details.insert("\(clock.time(start, in: here)) to \(clock.time(end, in: there))", at: 0)
+    if !day.isEmpty { details.insert(day.capitalisedFirst, at: 0) }
+    guard start.timeIntervalSince(now) > 15 * 60 else { return }
+    later =
+      "leaving " + (day.isEmpty ? "" : day + " ") + "at \(clock.time(start, in: here)) and getting there at "
+      + clock.time(end, in: there)
+  }
+
+  /// One whose length is all that is known, for the time asked for.
+  mutating func set(_ moment: TripTime.Moment?, from: Place, to: Place, clock: HourWords, now: Date) {
+    guard let moment, let minutes else { return }
+    let length = Double(minutes * 60)
+    let start = moment.isArrival ? moment.at - length : moment.at
+    set(
+      from: start, in: from.zone ?? .current, to: start + length, in: to.zone ?? .current, clock: clock, now: now)
   }
 }
 
@@ -210,7 +232,12 @@ extension Trip {
       // The first stop would say where the Mac is, so the model hears only how long it takes.
       let steps =
         isHere ? "" : way.legs.map { "\($0.name) \(Self.minutes($0.minutes)) \($0.words)" }.joined(separator: ", ")
-      return "\(way.title) \(Self.minutes(way.minutes ?? 0))" + (steps.isEmpty ? "" : " (\(steps))")
+      return "\(way.title) \(Self.minutes(way.minutes ?? 0))" + (way.later.map { ", \($0)" } ?? "")
+        + (steps.isEmpty ? "" : " (\(steps))")
+    }
+    // In London the tube and the trains are one way.
+    let none = missing.map {
+      "a way \($0.said($0 == .tube && !(from.isInLondon && to.isInLondon) ? "Train" : $0.title))"
     }
     var spoken: String?
     if let way, let minutes = way.minutes {
@@ -218,14 +245,15 @@ extension Trip {
         way.kind == .bus ? $0.name.replacing("Bus ", with: "") : $0.name
       }
       spoken =
-        "It’s about \(Self.said(minutes)) \(way.kind.said(way.title))"
+        (none.map { "I couldn’t find \($0). " } ?? "") + "It’s about \(Self.said(minutes)) \(way.kind.said(way.title))"
         + (lines.isEmpty || lines.count > 3
           ? "" : ", on the " + lines.formatted(.list(type: .and).locale(Locale(identifier: "en_GB"))))
-        + (way.leaves.map { ", leaving at \($0)" } ?? "") + "."
+        + (way.later.map { ", \($0)" } ?? "") + "."
     }
     return WidgetCard(
       title, blocks: [.trip(self)], spoken: spoken,
-      summary: "the way from \(from.full) to \(to.full): " + summary.joined(separator: "; "))
+      summary: "the way from \(from.full) to \(to.full): " + (none.map { "no \($0.dropFirst(2)) found; " } ?? "")
+        + summary.joined(separator: "; "))
   }
 
   static func said(_ minutes: Int) -> String {

@@ -593,7 +593,8 @@ Shared rules, whichever look:
   says what each one shows, as data.
 - **Directions (plan 58)**: every way to travel is asked for at once. The card opens with the first answer and fills in,
   one tab for each way, with its steps, its own map and buttons that open the same trip in Google Maps or Apple Maps.
-  London's public transport comes from TfL, the rest from Transitous, and everything else from Apple's maps.
+  London's public transport comes from TfL, the rest from Transitous, and everything else from Apple's maps. A trip can be for a day and
+  time to leave or arrive by (plan 62); the buttons open it for now, as a link to either can't be relied on to carry a time.
 - **"Here" (plan 58)**: the Mac's place is read only for a question about "here", once the owner has turned My location
   on and macOS has asked. It is kept for five minutes in memory and never logged. Weather sends it to the nearest
   kilometre. The model is told the answer, never the town, the stops or the steps.
@@ -719,7 +720,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   use: Anthropic for Claude, OpenAI for ChatGPT and its API. For a model
   the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
-  currency codes to Frankfurter (plan 57), the two ends of a trip or a stop to Apple and to TfL or Transitous, and where the
+  currency codes to Frankfurter (plan 57), the two ends of a trip and its time, or a stop, to Apple and to TfL or Transitous, and where the
   Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 

@@ -26,6 +26,7 @@ enum Transitous {
   struct Leg: Decodable {
     let mode: String
     let duration: Int
+    var from: Stop?
     let to: Stop
     let routeShortName: String?
     let displayName: String?
@@ -48,22 +49,27 @@ enum Transitous {
   }
 
   /// `maxItineraries` below `numItineraries`, which is 5 when left out, is refused.
-  static func url(_ from: Place, _ to: Place, _ kind: Trip.Way.Kind?) throws -> URL {
+  static func url(_ from: Place, _ to: Place, _ kind: Trip.Way.Kind?, _ moment: TripTime.Moment? = nil) throws -> URL {
     try WebFetch.url(
       "https://api.transitous.org/api/v6/plan",
       [
         ("fromPlace", from.point), ("toPlace", to.point), ("numItineraries", "3"), ("maxItineraries", "3"),
         ("detailedTransfers", "false"),
         ("transitModes", modes(kind)),
-      ])
+      ] + (moment.map { [("time", $0.at.formatted(.iso8601)), ("arriveBy", String($0.isArrival))] } ?? []))
   }
 
-  static func way(_ kind: Trip.Way.Kind, _ answer: Answer, to: Place, clock: HourWords, now: Date) -> Trip.Way? {
+  static func way(
+    _ kind: Trip.Way.Kind, _ answer: Answer, from: Place, to: Place, moment: TripTime.Moment?, clock: HourWords,
+    now: Date
+  ) -> Trip.Way? {
     let journeys = answer.itineraries.filter { $0.legs.contains { !isWalk($0.mode) } }
-    guard let best = journeys.compactMap({ one in date(one.endTime).map { (one, $0) } }).min(by: { $0.1 < $1.1 }) else {
+    let times = { (one: Itinerary) -> (start: Date, end: Date)? in
+      date(one.endTime).map { (one.startTime.flatMap(date) ?? $0 - Double(one.duration), $0) }
+    }
+    guard let (journey, start, end) = TripTime.best(journeys, moment, times: times) else {
       return nil
     }
-    let (journey, end) = best
     var way = Trip.Way(kind, minutes: max(1, journey.duration / 60))
     if kind == .tube { way.title = "Train" }
     way.legs = journey.legs.enumerated().filter { $0.element.duration >= 60 || !isWalk($0.element.mode) }.map {
@@ -76,9 +82,10 @@ enum Transitous {
         words: !isWalk && stops > 1 ? "\(stops) stops, to \(stop)" : "to \(stop)",
         colour: isWalk ? nil : colour(leg.routeColor), line: leg.legGeometry.map(spots) ?? [])
     }
-    // The end of the trip may be a street, which has no zone of its own.
-    let zone = journey.legs.compactMap(\.to.tz).last.flatMap(TimeZone.init(identifier:)) ?? .current
-    if let start = journey.startTime.flatMap(date) { way.set(from: start, to: end, in: zone, clock: clock, now: now) }
+    // Either end may be a street, which has no zone of its own.
+    let there = journey.legs.compactMap(\.to.tz).last.flatMap(TimeZone.init(identifier:)) ?? to.zone ?? .current
+    let here = from.zone ?? journey.legs.compactMap { $0.from?.tz }.first.flatMap(TimeZone.init(identifier:)) ?? there
+    way.set(from: start, in: here, to: end, in: there, clock: clock, now: now)
     way.source = source
     way.sourcePage = page
     return way

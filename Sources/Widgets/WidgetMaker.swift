@@ -47,8 +47,8 @@ public actor WidgetMaker {
     AsyncThrowingStream { steps in
       let work = Task {
         do {
-          if case .trip(let from, let to, let by) = request {
-            try await trip(from, to, by) { steps.yield($0) }
+          if case .trip(let from, let to, let by, let time) = request {
+            try await trip(from, to, by, time) { steps.yield($0) }
           } else if case .fares(let ask) = request {
             // The search takes a while, so the card and its button come first.
             steps.yield(Fares.card(ask, .looking))
@@ -64,12 +64,13 @@ public actor WidgetMaker {
   }
 
   private func trip(
-    _ from: String, _ to: String, _ by: Trip.Way.Kind?, show: @escaping @Sendable (WidgetCard) -> Void
+    _ from: String, _ to: String, _ by: Trip.Way.Kind?, _ time: TripTime?,
+    show: @escaping @Sendable (WidgetCard) -> Void
   ) async throws(WidgetTrouble) {
     let planner = TripPlanner(fetch: { try await self.route($0) }, maps: maps, clock: hour)
     do {
       let (start, end) = try await planner.places(from, to)
-      try await planner.plan(from: start, to: end, by: by, show: show)
+      try await planner.plan(from: start, to: end, by: by, time: time, show: show)
     } catch let trouble as WidgetTrouble { throw trouble } catch { throw WidgetTrouble(Self.words(error, "the way")) }
   }
 
@@ -119,9 +120,9 @@ public actor WidgetMaker {
       do { return try await planner.departures(try await planner.place(words), by: kind) } catch let trouble
         as WidgetTrouble
       { throw trouble } catch { throw WidgetTrouble(Self.words(error, "the times")) }
-    case .trip(let from, let to, let by):
+    case .trip(let from, let to, let by, let time):
       let last = Mutex<WidgetCard?>(nil)
-      try await trip(from, to, by) { card in last.withLock { $0 = card } }
+      try await trip(from, to, by, time) { card in last.withLock { $0 = card } }
       guard let card = last.withLock({ $0 }) else { throw WidgetTrouble("I couldn’t find the way.") }
       return card
     }
@@ -147,8 +148,9 @@ public actor WidgetMaker {
   }
 
   /// "today", "tomorrow", "Friday" or 2027-02-10, and how it is said.
-  static func day(_ words: String, now: Date) -> (DateInterval, String)? {
-    let calendar = Calendar.current
+  static func day(_ words: String, now: Date, in zone: TimeZone? = nil) -> (DateInterval, String)? {
+    var calendar = Calendar.current
+    if let zone { calendar.timeZone = zone }
     let word = words.lowercased()
     var english = Calendar(identifier: .gregorian)
     english.locale = Locale(identifier: "en_GB")

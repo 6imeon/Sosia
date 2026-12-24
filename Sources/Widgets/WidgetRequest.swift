@@ -7,7 +7,7 @@ public enum WidgetRequest: Sendable, Equatable {
   case money(amount: Double, from: String, to: String)
   /// The cities, and the ones whose time zone isn’t known.
   case time([WidgetCard.City], unknown: [String] = [])
-  case trip(from: String, to: String, by: Trip.Way.Kind?)
+  case trip(from: String, to: String, by: Trip.Way.Kind?, time: TripTime? = nil)
   case departures(place: String, by: Trip.Way.Kind?)
   case timer(Countdown.Ask, name: String?)
   case mac
@@ -57,7 +57,8 @@ public enum WidgetRequest: Sendable, Equatable {
       guard let from = attributes["from"] else { throw WidgetTrouble("Where does the trip start?") }
       let (start, end) = (try Self.place(from), try Self.place(to))
       guard start.lowercased() != end.lowercased() else { throw WidgetTrouble("That starts and ends in one place.") }
-      self = .trip(from: start, to: end, by: attributes["by"].flatMap { Trip.Way.Kind(words: $0) })
+      self = .trip(
+        from: start, to: end, by: attributes["by"].flatMap { Trip.Way.Kind(words: $0) }, time: try TripTime(attributes))
     } else if let place = attributes["departures"] {
       self = .departures(place: try Self.place(place), by: attributes["by"].flatMap { Trip.Way.Kind(words: $0) })
     } else {
@@ -84,7 +85,7 @@ public enum WidgetRequest: Sendable, Equatable {
     let places: [String] =
       switch self {
       case .weather(let place, _), .rain(let place, _), .departures(let place, _): [place]
-      case .trip(let from, let to, _): [from, to]
+      case .trip(let from, let to, _, _): [from, to]
       case .money, .time, .timer, .mac, .calendar, .flight, .fares: []
       }
     return [kind] + (places.contains(where: Place.isHere) ? [.location] : [])

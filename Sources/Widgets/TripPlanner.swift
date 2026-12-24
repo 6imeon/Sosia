@@ -59,7 +59,11 @@ struct TripPlanner: Sendable {
     return (from.distance(to: to) < 1.2 ? .walk : kinds.first ?? .drive)
   }
 
-  func plan(from: Place, to: Place, by wanted: Trip.Way.Kind?, show: @Sendable (WidgetCard) -> Void) async throws {
+  func plan(
+    from: Place, to: Place, by wanted: Trip.Way.Kind?, time: TripTime? = nil,
+    show: @Sendable (WidgetCard) -> Void
+  ) async throws {
+    let moment = try time?.moment(in: (time?.isArrival == true ? to : from).zone ?? .current, now: .now)
     let kinds = Self.kinds(from, to, by: wanted)
     var trip = Trip(
       from: from, to: to, ways: kinds.map { Trip.Way($0) }, chosen: Self.likely(from, to, kinds, by: wanted))
@@ -67,7 +71,9 @@ struct TripPlanner: Sendable {
     try await withThrowingTaskGroup(of: Part.self) { group in
       for kind in kinds {
         group.addTask {
-          do { return .way(kind, .success(try await way(kind, from, to))) } catch { return .way(kind, .failure(error)) }
+          do { return .way(kind, .success(try await way(kind, from, to, moment))) } catch {
+            return .way(kind, .failure(error))
+          }
         }
       }
       var undrawn: [Trip.Way] = []
@@ -88,11 +94,14 @@ struct TripPlanner: Sendable {
           guard let index = trip.ways.firstIndex(where: { $0.kind == kind }) else { continue }
           if case .failure(let error) = answer { trouble = error }
           if var way = (try? answer.get()) ?? nil {
+            // Asked for the train or the bus, and only Apple's total of everything came.
+            if kind == wanted, way.isOnlyTotal { trip.missing = kind }
             way.buttons = kind.buttons(from: from, to: to)
             trip.ways[index] = way
             if way.legs.contains(where: { $0.line.count > 1 }) { undrawn.append(way) }
           } else {
             trip.ways.remove(at: index)
+            if kind == wanted { trip.missing = kind }
             // The next best, when the one in view can't be had.
             if kind == trip.chosen, let next = trip.ways.first(where: { $0.minutes != nil }) ?? trip.ways.first {
               trip.chosen = next.kind
@@ -112,25 +121,32 @@ struct TripPlanner: Sendable {
     throw WidgetTrouble("I couldn’t find a way from \(from.name) to \(to.name).")
   }
 
-  private func way(_ kind: Trip.Way.Kind, _ from: Place, _ to: Place) async throws -> Trip.Way? {
+  private func way(_ kind: Trip.Way.Kind, _ from: Place, _ to: Place, _ moment: TripTime.Moment?) async throws
+    -> Trip.Way?
+  {
     switch kind {
     case .tube, .bus, .transit:
       if from.isInLondon, to.isInLondon {
-        let answer = try await decode(TfL.Answer.self, TfL.url(from, to, kind))
-        return TfL.way(kind, answer, to: to, clock: clock, now: .now)
+        let answer = try await decode(TfL.Answer.self, TfL.url(from, to, kind, moment))
+        return TfL.way(kind, answer, to: to, moment: moment, clock: clock, now: .now)
       }
-      if let answer = try? await decode(Transitous.Answer.self, Transitous.url(from, to, kind)),
-        let way = Transitous.way(kind, answer, to: to, clock: clock, now: .now)
+      if let answer = try? await decode(Transitous.Answer.self, Transitous.url(from, to, kind, moment)),
+        let way = Transitous.way(kind, answer, from: from, to: to, moment: moment, clock: clock, now: .now)
       {
         return way
       }
       try Task.checkCancellation()
-      var way = Trip.Way(kind, minutes: try await maps.transit(from, to))
+      var way = Trip.Way(kind, minutes: try await maps.transit(from, to, moment))
+      way.isOnlyTotal = kind != .transit
       way.title = Trip.Way.Kind.transit.title
       way.details = ["Apple gives only the total.", "The steps are in Maps."]
       way.source = "Apple Maps"
+      way.set(moment, from: from, to: to, clock: clock, now: .now)
       return way
-    case .walk, .cycle, .drive: return try await maps.way(kind, from, to)
+    case .walk, .cycle, .drive:
+      var way = try await maps.way(kind, from, to, moment)
+      way.set(moment, from: from, to: to, clock: clock, now: .now)
+      return way
     }
   }
 
