@@ -446,7 +446,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     // A list takes the hands for each of its steps, not for all of them: the owner and the conductor come first
     // between steps too (plan 67).
     // So does one step that may be done behind the owner's app (plan 76).
-    if ["do", "finish", "ui_act", "type"].contains(call.name) { return Self.pausedWords(await dispatch(call)) }
+    if ["do", "finish", "ui_act", "type", "open"].contains(call.name) { return Self.pausedWords(await dispatch(call)) }
     // Every other tool holds the hands with the task's app in front: a point is found in the task's app, and its
     // question is asked only while no other session can ask.
     return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
@@ -2772,10 +2772,18 @@ nonisolated final class SosiaToolHost: ToolHost {
     var step = step
     step.isBehind = true
     let inFront: @Sendable () -> Void = { self.state.withLock { _ = $0.onlyInFront.insert(app.pid) } }
+    let isPress = step.tool == "ui_act"
     step.run = { () throws(HandsError) in
       do throws(HandsError) {
+        let looked = self.state.withLock { $0.latest }.flatMap {
+          $0.app.pid == app.pid ? Self.contents($0.render()) : nil
+        }
         let done = try await act()
-        if done.changed == false { inFront() }
+        // Many apps say nothing when they change: what the window shows decides. Typing reads its own field.
+        if done.changed == false {
+          let now = isPress ? (try? await self.look(app)).map { Self.contents($0.render()) } : looked
+          if looked == nil || now == nil || now == looked { inFront() }
+        }
         return done
       } catch {
         // The field can't be had while it is behind, and nothing was typed.
@@ -2812,6 +2820,12 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// Another app than this one is in front.
   private func isBehind(_ app: AppInfo) -> Bool { parts.sharing?.front().map { $0.pid != app.pid } ?? false }
+
+  /// What a window shows, to compare two looks: without the first line, which has the time the look took, and without the
+  /// controls' ids, which are new at each.
+  static func contents(_ rendered: String) -> String {
+    rendered.split(separator: "\n").dropFirst().map { $0.replacing(#/^\s*e\d+\s/#, with: "") }.joined(separator: "\n")
+  }
 
   /// Holds the hands for a step behind the owner's app. It needn't wait for them to stop, nor for the conductor to be done
   /// hearing or speaking, as the noise of keys counts as hearing: only for a step of the conductor's to end.

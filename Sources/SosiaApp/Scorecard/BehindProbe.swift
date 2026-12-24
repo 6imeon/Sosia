@@ -2,6 +2,10 @@
   import AXKit
   import AppKit
   import ApplicationServices
+  import Brain
+  import Eyes
+  import Hands
+  import Safety
 
   /// `--debug-behind <file>`: whether presses, values, menus and keys reach an app that isn't in front, and whether it
   /// stays behind (plan 76). It uses TextEdit, with a file of its own, and Calculator and Dictionary if they aren't
@@ -98,7 +102,85 @@
         try? await Task.sleep(for: .milliseconds(400))
       }
       try? FileManager.default.removeItem(at: file)
+      lines += await task()
       try? lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+    }
+
+    /// A real task's own tools, called as its model calls them, while an owner never stops typing and Sosia hears them: the
+    /// whole way from the call to the app, as the tests of its parts missed a wait between two of them.
+    private static func task() async -> [String] {
+      var lines: [String] = []
+      let idle = OwnerIdle()
+      let foreground = Foreground()
+      foreground.conductor(busy: true)
+      let typing = Task {
+        while !Task.isCancelled {
+          idle.input()
+          try? await Task.sleep(for: .milliseconds(50))
+        }
+      }
+      defer { typing.cancel() }
+      for (name, id, link) in [
+        ("Calculator", "com.apple.calculator", nil), ("Safari", "com.apple.Safari", "https://example.com"),
+      ] as [(String, String, String?)] {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty else {
+          lines.append("task, \(name): left alone, it is in use")
+          continue
+        }
+        let (ax, stop) = (AXService(), StopController())
+        let screen = SosiaToolHost.Screen(
+          point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { _ in }, movePointer: { _ in },
+          click: {})
+        let host = SosiaToolHost(
+          parts: SosiaToolHost.Parts(
+            ax: ax, snapshotter: Snapshotter(ax: ax, excluded: { Exclusions.defaults }),
+            capture: ScreenCapture(excluded: { Exclusions.defaults }), hands: Hands(ax: ax, stop: stop),
+            broker: ConfirmBroker { _ in },
+            log: ActionLog(folder: FileManager.default.temporaryDirectory.appending(path: "sosia-behind-log")),
+            stop: stop, excluded: { Exclusions.defaults }, userWords: { "example.com" }, willAct: {},
+            canWatch: { true },
+            screen: screen, ownerTurn: OwnerTurn(),
+            role: .task(.init(job: 1, app: name, bundleID: id, record: OwnerRecord("example.com"))),
+            sharing: .init(lock: HandsLock(), idle: idle, foreground: foreground)))
+        func call(_ what: String, _ tool: String, _ arguments: JSONValue) async -> String {
+          let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+          let start = ContinuousClock.now
+          // One that waits for the owner would wait for ever.
+          let limit = Task {
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { stop.stop() }
+          }
+          let result = await host.call(ToolCall(id: what, name: tool, arguments: arguments))
+          limit.cancel()
+          let took = (ContinuousClock.now - start).wholeMilliseconds
+          let words = result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(
+            separator: "\n")
+          let stayed = NSWorkspace.shared.frontmostApplication?.processIdentifier == front
+          let isDone = !result.isError && !result.endsBatch
+          lines.append(
+            "task, \(name) \(what): \(isDone ? "done" : "NOT DONE, " + words.prefix(80)), \(took) ms, "
+              + (stayed ? "stayed behind" : "CAME FORWARD") + ", looks at its own app: \(words.contains(name))")
+          return words
+        }
+        _ = await call(
+          "open", "open",
+          link.map { ["app": .string(name), "url": .string($0), "because": "user"] }
+            ?? ["app": .string(name), "because": "user"])
+        if link == nil {
+          _ = await call(
+            "press by label", "do",
+            [
+              "because": "user",
+              "steps": [["do": "press", "on": "5"], ["do": "press", "on": "7"], ["do": "press", "on": "8"]],
+            ])
+        }
+        // Two looks at a window nothing happened in must read the same, or an app that ignores its presses isn't noticed.
+        let first = SosiaToolHost.contents(await call("look", "ui_snapshot", [:]))
+        let second = SosiaToolHost.contents(await call("look again", "ui_snapshot", [:]))
+        lines.append("task, \(name): two looks read \(first == second ? "the same" : "DIFFERENTLY")")
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) { app.terminate() }
+      }
+      return lines
     }
 
     private static func role(_ element: AXUIElement) -> String? {

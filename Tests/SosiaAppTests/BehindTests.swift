@@ -81,6 +81,29 @@ struct BehindTests {
     #expect(rig.seen.all.contains("behind"))
   }
 
+  /// The tools that can be done behind don't wait outside the gate either: `open` once did, for as long as the owner typed.
+  /// There are no hands here, so each says so, at once.
+  @Test(arguments: ["open", "ui_act", "type"]) func theCallItselfDoesNotWait(_ tool: String) async {
+    let foreground = Foreground()
+    foreground.conductor(busy: true)
+    let sharing = TaskHostTests.sharing(foreground: foreground, front: TaskHostTests.mail)
+    let rig = HostRig(answer: .confirmed, role: TaskHostTests.role(), sharing: sharing)
+    // Had it waited, only Stop would end it.
+    let limit = Task {
+      try? await Task.sleep(for: .seconds(5))
+      if !Task.isCancelled { rig.stop.stop() }
+    }
+    let result = await rig.call(tool, ["because": "user"])
+    limit.cancel()
+    #expect(result.firstText?.hasPrefix("unavailable") == true)
+  }
+
+  @Test func twoLooksAtTheSameWindowReadTheSame() {
+    let first = SosiaToolHost.contents("app Calculator · 40 ms\ne1 window \"C\"\n e2 text \"5\"")
+    #expect(first == SosiaToolHost.contents("app Calculator · 43 ms\ne8 window \"C\"\n e9 text \"5\""))
+    #expect(first != SosiaToolHost.contents("app Calculator · 40 ms\ne8 window \"C\"\n e9 text \"57\""))
+  }
+
   /// A question would take the keyboard from the owner while they type.
   @Test func oneThatAsksIsNeverDoneBehind() async {
     let rig = rig(front: TaskHostTests.mail)

@@ -27,7 +27,7 @@ Two of Apple's own apps. Web pages and web-based apps are not tried yet.
 | When | The task's app isn't in front, and the step needs no question | A question would take the keyboard from under the owner's hands. It is asked in front, once they are idle, as before |
 | The owner's input | Doesn't pause such a step. It stops at the next letter if they come to that app | Their own app is theirs; the task's isn't in it |
 | The conductor's turn | A task waits only while one of its steps is being done. Then what the task's step acts on is read again | Its own steps come first, and may have changed things |
-| Nothing changed | The model is told, and that app is worked in front from then on | Some apps take nothing while behind |
+| Nothing changed | If the window reads the same after a press, or the field after typing, that app is worked in front from then on | Some apps take nothing while behind |
 | It came forward by itself after a press | The owner's app goes back at once, and that app is worked in front from then on | Their next key must not land in it |
 | Shown | No pointer and no ripple. The task's card says what it is doing | There is nothing to point at |
 | Stop | Ends it at once, as ever | SPEC §11 |
@@ -52,6 +52,8 @@ The owner typed while a task looked something up in Chrome. It worked, but took 
 | Tried again, it still took 26 seconds. A step behind also waited while Sosia was hearing or speaking, and the noise of keys counts as hearing | It waits only for a step of the conductor's to end |
 | A task looked at its app before it opened a page | It opens the page first. With the real model and a made-up page: asked for after 1.7 and 2.3 seconds, from 3.7 |
 | Nothing said what a step had waited for | The action log has the wait, and why a step needed the front |
+| The third time, it waited 31 seconds. `open` was still on the list of tools that take the hands before anything else, and the tests began after that point | It is off the list. The tests now go through the call itself, and `--debug-behind` runs a real task's tools while a pretend owner never stops typing: Calculator opens in 1.2 s; before, never |
+| The same probe: after one press, the next waited for the front. Calculator doesn't say when it changes, and that was taken for "nothing happened" | What the window shows decides. Three presses take 2.7 s |
 | "… is done", and never the answer | A task's report has `tell`, the words Sosia says: the answer itself, or why it failed. An address in it still asks |
 
 ## Check by hand
