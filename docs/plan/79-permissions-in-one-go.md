@@ -18,6 +18,7 @@ needed it, so they came one at a time.
 | Being sure of that | After the input watch starts, Sosia reads back whether macOS lets it hear keys. If not, it doesn't act, and Input Monitoring joins the list | `CGEvent.h`: without permission, macOS may start the watch but leave the keys out. Pausing when the owner types must not fail unseen (SPEC §11) |
 | Order | Microphone, Accessibility, Screen Recording | Only the last needs a restart |
 | Moving on | Sosia looks twice a second, and goes to the next as soon as one is given | Nobody has to come back and press anything |
+| Looking twice | A moment after any change in the Accessibility list, Sosia has macOS tell apps to look again | Seen in the first real test: macOS told Sosia to look 2 ms before it saved the change, and Sosia kept the old "no" |
 | The restart | macOS offers "Quit & Reopen"; the card has "Restart Sosia" too, for whoever pressed Later | |
 | After it | Sosia carries on where it was, for ten minutes after it quit | Later than that, a start at login must not open System Settings |
 | Showing where you are | A small card beside System Settings: three lines, ticks, and what to do now | System Settings covers Sosia's own window |
@@ -56,6 +57,7 @@ macOS doesn't let an app turn these on for itself, so the switches stay the owne
 - [x] Somebody slow with the switches came back to nothing after the restart. The ten minutes count from the quit
 - [x] A wake during the walk asked again
 - [x] The check that the watch hears keys could have looked at an old one
+- [x] Found by the owner's test: Accessibility was on, but the card kept waiting for it. Sosia now looks twice
 
 ### Not fixing
 

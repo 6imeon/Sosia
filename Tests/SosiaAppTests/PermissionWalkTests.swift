@@ -194,6 +194,21 @@ import Testing
     #expect(mac.record == nil)
   }
 
+  /// macOS may tell apps to look before it has saved the change, so Sosia has it tell them once more; but never in
+  /// answer to an echo, or two copies would go on for ever.
+  @Test func aChangedSwitchIsLookedAtTwice() async {
+    var sent = 0
+    let recheck = TrustRecheck(wait: .milliseconds(5), send: { sent += 1 })
+    recheck.changed(from: TrustRecheck.echo)
+    try? await Task.sleep(for: .milliseconds(40))
+    #expect(sent == 0)
+    recheck.changed(from: nil)
+    recheck.changed(from: nil)
+    for _ in 0..<400 where sent == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+    try? await Task.sleep(for: .milliseconds(40))
+    #expect(sent == 1)
+  }
+
   @Test func itIsKeptWithTheSettings() throws {
     var settings = SosiaSettings()
     settings.allowing = PermissionWalk.Record(at: Date(timeIntervalSince1970: 1_000_000), refused: [.microphone])

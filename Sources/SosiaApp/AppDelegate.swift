@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Asks for every missing permission in one go, with a card that says where it is (plan 79).
   private let permissionWalk = PermissionWalk()
   private let permissionPanel = PermissionPanel()
+  private let trustRecheck = TrustRecheck()
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -112,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func preparePermissionWalk() {
+    trustRecheck.start()
     talk.askPermissions { [weak self] in self?.permissionWalk.offer() }
     permissionWalk.onRecord = { [weak self] in self?.settingsStore.settings.allowing = $0 }
     permissionWalk.onShown = { [weak self] shown in
