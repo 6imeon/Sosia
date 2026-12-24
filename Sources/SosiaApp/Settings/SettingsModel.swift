@@ -311,7 +311,7 @@ final class SettingsModel {
     }
   }
 
-  /// Ways to do things without clicking (plan 73). Shut, one is shut at once; opened, the model knows from the next wake.
+  /// Ways to do things without clicking (plan 73). Shut or opened, it counts from the next thing the owner says.
   var doors = Doors() {
     didSet {
       guard doors != oldValue, doors != store.settings.doors else { return }

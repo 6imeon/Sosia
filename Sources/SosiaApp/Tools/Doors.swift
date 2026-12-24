@@ -29,7 +29,7 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
     shortcuts = (try? container.decodeIfPresent([Shortcuts.Item].self, forKey: .shortcuts)) ?? []
   }
 
-  /// The tools of the doors that are shut: the model isn't told of them.
+  /// The tools of the doors that are shut. They refuse, whatever the model says.
   var shut: Set<String> {
     var tools: Set<String> = []
     if !useShortcuts || shortcuts.isEmpty { tools.insert("shortcut") }
@@ -42,9 +42,13 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
 
   static let tools: Set<String> = ["shortcut", "planner", "find_files", "script", "connector"]
 
-  /// The turn note's lines, for the names to use.
+  /// The turn note's lines: which are on, and the names to use. The model always has the tools themselves, as its list can't
+  /// change while a conversation lasts, and a switch must work at once.
   var note: String? {
+    let on = Self.tools.subtracting(shut).sorted()
+    guard !on.isEmpty else { return nil }
     let lines = [
+      "Turned on by the user, and no others: " + on.joined(separator: ", "),
       useShortcuts && !shortcuts.isEmpty
         ? "The user's Shortcuts you may ask to run: " + shortcuts.map(\.name).joined(separator: " | ") : nil,
       connectors && !servers.isEmpty

@@ -50,10 +50,13 @@ struct DoorToolTests {
     return doors
   }
 
-  @Test func shutTheyAreNotOfferedAndDoNothing() async {
+  @Test func shutTheyDoNothing() async {
     let done = Done()
     let rig = HostRig(answer: .confirmed, ways: ways(done))
-    #expect(Doors.tools.isDisjoint(with: rig.host.tools.map(\.name)))
+    // The model has them, as a switch must work in a conversation under way.
+    #expect(Doors.tools.isSubset(of: rig.host.tools.map(\.name)))
+    #expect(Doors().note == nil)
+    #expect(Doors.tools.isSubset(of: Set(Doors().shut)))
     for name in Doors.tools {
       let words = await rig.call(
         name,
@@ -69,7 +72,21 @@ struct DoorToolTests {
       #expect(words?.hasPrefix("off:") == true)
     }
     #expect(done.all.isEmpty && rig.asked.list.withLock { $0.isEmpty })
-    #expect(Doors.tools.isSubset(of: HostRig(answer: .confirmed, doors: open).host.tools.map(\.name)))
+  }
+
+  /// Turned on while awake, one is known and works from the next thing said.
+  @Test func aSwitchCountsAtOnce() async {
+    let done = Done()
+    let rig = HostRig(answer: .confirmed, ways: ways(done))
+    #expect(await rig.host.newTurn("Hello") == nil)
+    rig.host.turnSent()
+    rig.host.parts.doors.set(open)
+    #expect(await rig.host.newTurn("Hello")?.contains("Turned on by the user, and no others: connector") == true)
+    let said = await rig.call("planner", ["action": "remind", "title": "Call the bank", "because": "user"])
+    #expect(said.firstText?.hasPrefix("done: added the reminder") == true)
+    rig.host.turnSent()
+    rig.host.parts.doors.set(Doors())
+    #expect(await rig.host.newTurn("Hello")?.contains("The user has turned off connector") == true)
   }
 
   /// Whatever Settings → Approvals says (the owner's decision, 24 December 2026).

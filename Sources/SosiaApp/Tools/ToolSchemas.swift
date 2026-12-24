@@ -563,7 +563,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "when",
       description:
-        "Things the user wants to be told later, whether Sosia is awake or asleep: \"when the export finishes, tell me\", \"every weekday at nine, remind me to stretch\". add (say, and at or folder), forget (say: words of it), list. It only tells: it does nothing else then, so say so if they want more. For an export or a download, give the folder it will be saved in and a word of the file's name; ask which folder if you can't tell. Only when the user asks for it; Sosia asks them to press Return.",
+        "Things the user wants Sosia itself to tell them later, awake or asleep: \"when the export finishes, tell me\", \"every weekday at nine, tell me to stretch\". It is kept in Sosia, not in the Reminders app: for \"remind me to…\" use planner when that is on. With planner off, use this, and say that it is in Sosia. add (say, and at or folder), forget (say: words of it), list. It only tells: it does nothing else then, so say so if they want more. For an export or a download, give the folder it will be saved in and a word of the file's name; ask which folder if you can't tell. Only when the user asks for it; Sosia asks them to press Return.",
       inputSchema: object(
         [
           "action": ["type": "string", "enum": ["add", "forget", "list"]],
@@ -593,7 +593,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "planner",
       description:
-        "The user's reminders and calendar, without opening an app. remind (title, when, list, notes, repeats) adds a reminder or an item to a list, such as milk to Shopping. event (title, when, until, place, list, repeats) adds an event. day (when) gives a day's events. It can't change or delete one.",
+        "The user's own Reminders and Calendar apps, without opening them. remind (title, when, list, notes, repeats) adds a reminder, as for \"remind me to call the bank on Friday\", or an item to a list, such as milk to Shopping. event (title, when, until, place, list, repeats) adds an event. day (when) gives a day's events. It can't change or delete one.",
       inputSchema: object(
         [
           "action": ["type": "string", "enum": ["remind", "event", "day"]],

@@ -373,7 +373,7 @@ nonisolated extension SosiaToolHost {
         return no
       }
       try book.add(order)
-      return .text("kept: Sosia will tell the user \(order.when), asleep or awake")
+      return .text("kept in Sosia, not in the Reminders app: Sosia will tell the user \(order.when), asleep or awake")
     } catch OrderBook.Failure.full {
       throw Failure("full: there are \(OrderBook.limit) already; one has to go first")
     } catch OrderBook.Failure.unreadable {

@@ -9,7 +9,7 @@
 | Decision | Choice | Why |
 |---|---|---|
 | Switches | One each in Settings → Working: reminders and calendar, finding files, scripts, Shortcuts. All off | The owner's decision, 24 December |
-| A shut door | Its tool isn't in the model's list, and does nothing if called | It costs no words, and can't be talked round |
+| A shut door | Its tool does nothing if called, and the turn's note names only those that are on. At first it wasn't in the model's list at all; a hand test showed that a switch turned on in a conversation then did nothing, as the list can't change while one lasts | It can't be talked round, and a switch counts from the next thing said |
 | Shortcuts | Run by macOS's `shortcuts` command, only the ones the owner added, by name. Input goes in by a private file | It is Apple's own way in |
 | Scripts | AppleScript, up to 1,200 characters, shown whole in the question | More couldn't be read before Return |
 | Approval | A Shortcut or a script asks every time. Settings → Approvals can't loosen it | Nobody can say what is inside |

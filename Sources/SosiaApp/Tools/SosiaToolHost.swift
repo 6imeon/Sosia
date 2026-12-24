@@ -332,10 +332,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   var tools: [ToolSpec] {
-    guard let task else {
-      let shut = parts.doors.current.shut
-      return ToolSchemas.all.filter { !shut.contains($0.name) }
-    }
+    guard let task else { return ToolSchemas.all }
     return task.research == nil ? ToolSchemas.forTask : ToolSchemas.forResearch
   }
 
@@ -3575,13 +3572,14 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
-  /// The Shortcuts Sosia may ask to run (plan 73), once per conversation and again when that changes.
+  /// The ways without clicking that are on (plan 73), once per conversation and again when that changes.
   private func doorsNote() -> String? {
     guard task == nil else { return nil }
     let note = parts.doors.current.note
     return state.withLock { state in
       defer { state.given.doors = note }
-      return state.given.doors == note ? nil : note
+      guard state.given.doors != note else { return nil }
+      return note ?? "The user has turned off " + Doors.tools.sorted().joined(separator: ", ") + "."
     }
   }
 
