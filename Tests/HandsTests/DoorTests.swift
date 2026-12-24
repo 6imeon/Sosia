@@ -61,7 +61,15 @@ struct DoorTests {
     #expect(
       FileFinder.query("tax \"2026\" || *", kind: .pdf, byName: true)
         == "kMDItemFSName == \"*tax*\"cd && kMDItemFSName == \"*2026*\"cd && kMDItemFSName == \"*||*\"cd && "
-        + "kMDItemContentTypeTree == \"com.adobe.pdf\"")
+        + "(kMDItemContentTypeTree == \"com.adobe.pdf\")")
+    // A plain text file is a document too.
+    #expect(FileFinder.query("three", kind: .document, byName: true).contains("\"public.composite-content\" || "))
+    #expect(FileFinder.query("three", kind: .document, byName: true).contains("\"public.text\""))
+    let files = ["/a/threefold.pdf", "/a/three.js", "/a/Three.txt"].enumerated().map {
+      FileFinder.Found(path: $1, changed: Date(timeIntervalSince1970: Double(-$0)))
+    }
+    #expect(
+      FileFinder.ordered(files, "three").map(\.path) == ["/a/three.js", "/a/Three.txt", "/a/threefold.pdf"])
     #expect(!FileFinder.isShown("/Users/me/Library/Mail/x", home: "/Users/me"))
     #expect(!FileFinder.isShown("/Users/me/.ssh/x", home: "/Users/me"))
     #expect(FileFinder.isShown("/Users/me/Documents/x.pdf", home: "/Users/me"))

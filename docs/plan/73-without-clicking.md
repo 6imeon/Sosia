@@ -31,6 +31,13 @@
 - [x] Tests, SPEC, README, prompt
 - [x] Review, tests twice
 
+## After the first hand tests, 24 December 2026
+
+| What was seen | What changed |
+|---|---|
+| "Remind me to…" became a standing order: the switch had just been turned on, and the model couldn't see the tool | The model always has these tools, and a note says which are on. `when` says that it isn't the Reminders app |
+| "Find the file called three" didn't find `three.txt`; with ".txt" it did | "Document" left out plain text. A file named just that now comes first |
+
 ## Check by hand
 
 1. Turn on "Reminders and calendar". macOS should ask twice. "Remind me to call the bank on Friday at ten."

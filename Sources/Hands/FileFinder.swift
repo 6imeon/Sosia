@@ -5,16 +5,17 @@ public enum FileFinder {
   public enum Kind: String, Sendable, CaseIterable {
     case any, folder, pdf, image, movie, audio, document
 
-    /// The type it must be, as Spotlight names it.
-    var type: String? {
+    /// The types it may be, as Spotlight names them; none for any.
+    var types: [String] {
       switch self {
-      case .any: nil
-      case .folder: "public.folder"
-      case .pdf: "com.adobe.pdf"
-      case .image: "public.image"
-      case .movie: "public.movie"
-      case .audio: "public.audio"
-      case .document: "public.composite-content"
+      case .any: []
+      case .folder: ["public.folder"]
+      case .pdf: ["com.adobe.pdf"]
+      case .image: ["public.image"]
+      case .movie: ["public.movie"]
+      case .audio: ["public.audio"]
+      // Plain text isn't "composite", nor is every spreadsheet.
+      case .document: ["public.composite-content", "public.text", "public.spreadsheet", "public.presentation"]
       }
     }
   }
@@ -28,7 +29,8 @@ public enum FileFinder {
 
   public static let limit = 20
 
-  /// Files whose names have all of `words`; with none, those whose text has them. The last changed come first.
+  /// Files whose names have all of `words`; with none, those whose text has them. Those named just that come first, then the
+  /// last changed.
   public static func find(
     _ words: String, kind: Kind = .any, in folder: String? = nil, isStopped: @escaping @Sendable () -> Bool
   ) async throws(HandsError) -> [Found] {
@@ -44,10 +46,22 @@ public enum FileFinder {
             path: path,
             changed: (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)
         }
-        .sorted { ($0.changed ?? .distantPast) > ($1.changed ?? .distantPast) }
-      if !found.isEmpty { return Array(found.prefix(limit)) }
+      if !found.isEmpty { return Array(ordered(found, words).prefix(limit)) }
     }
     return []
+  }
+
+  static func ordered(_ found: [Found], _ words: String) -> [Found] {
+    func isNamed(_ file: Found) -> Bool {
+      let name = (file.path as NSString).lastPathComponent
+      return [name, (name as NSString).deletingPathExtension].contains {
+        $0.compare(words, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+      }
+    }
+    return found.sorted {
+      let (first, second) = (isNamed($0), isNamed($1))
+      return first == second ? ($0.changed ?? .distantPast) > ($1.changed ?? .distantPast) : first
+    }
   }
 
   /// A Spotlight query. The words are only ever text in it: quotes, stars and backslashes are taken out.
@@ -56,7 +70,8 @@ public enum FileFinder {
     let attribute = byName ? "kMDItemFSName" : "kMDItemTextContent"
     var parts = clean.map { "\(attribute) == \"*\($0)*\"cd" }
     if !byName { parts = clean.map { "\(attribute) == \"\($0)*\"cdw" } }
-    if let type = kind.type { parts.append("kMDItemContentTypeTree == \"\(type)\"") }
+    let types = kind.types.map { "kMDItemContentTypeTree == \"\($0)\"" }
+    if !types.isEmpty { parts.append("(" + types.joined(separator: " || ") + ")") }
     return parts.joined(separator: " && ")
   }
 
