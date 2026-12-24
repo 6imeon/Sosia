@@ -65,14 +65,15 @@ public actor Hands {
   let synth: EventSynth
   private let stop: StopController
   public nonisolated let launcher: AppLauncher
-  /// Called when a synthetic mouse step starts and ends, so the overlay can say it is using your pointer.
-  let usingPointer: @Sendable (Bool) -> Void
+  /// Awaited before a synthetic mouse step starts and after it ends, so Sosia's own cards are out of its way first
+  /// (plan 63), and the overlay can say it is using your pointer.
+  private let usingPointer: @Sendable (Bool) async -> Void
   /// For pasting a drawing, with the user's own contents put back after (plan 20).
   let pasteboard: any Pasteboard
 
   public init?(
     ax: AXService, stop: StopController, launcher: AppLauncher = AppLauncher(),
-    pasteboard: any Pasteboard = SystemPasteboard(), usingPointer: @escaping @Sendable (Bool) -> Void = { _ in },
+    pasteboard: any Pasteboard = SystemPasteboard(), usingPointer: @escaping @Sendable (Bool) async -> Void = { _ in },
     shortcuts: OwnShortcuts = .none
   ) {
     guard let synth = EventSynth() else { return nil }
@@ -136,17 +137,13 @@ public actor Hands {
   ) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
-      let home = EventSynth.pointer()
-      usingPointer(true)
-      defer { usingPointer(false) }
-      if let dragTo {
-        try await synth.drag(from: point, to: dragTo, check: check)
-      } else {
-        try await synth.click(at: point, button: button, count: count, flags: KeyMap.flags(modifiers), check: check)
+      try await withPointer(check) {
+        if let dragTo {
+          try await synth.drag(from: point, to: dragTo, check: check)
+        } else {
+          try await synth.click(at: point, button: button, count: count, flags: KeyMap.flags(modifiers), check: check)
+        }
       }
-      // Your pointer goes back where it was, unless you moved it meanwhile (then this run has already halted).
-      try check()
-      synth.move(to: home)
       return StepResult(via: .events, changed: nil, elapsed: .now - start)
     }
   }
@@ -154,14 +151,25 @@ public actor Hands {
   public func scroll(at point: CGPoint, dx: Int, dy: Int) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
-      let home = EventSynth.pointer()
-      usingPointer(true)
-      defer { usingPointer(false) }
-      try await synth.scroll(at: point, dx: dx, dy: dy, check: check)
-      try check()
-      synth.move(to: home)
+      try await withPointer(check) { try await synth.scroll(at: point, dx: dx, dy: dy, check: check) }
       return StepResult(via: .events, changed: nil, elapsed: .now - start)
     }
+  }
+
+  /// Runs `body` with the pointer, once Sosia's own cards are out of its way. Your pointer goes back where it was,
+  /// unless you moved it meanwhile (then this run has already halted): it never pulls away from your own hand.
+  func withPointer(_ check: HaltCheck, _ body: () async throws -> Void) async throws {
+    let home = EventSynth.pointer()
+    await usingPointer(true)
+    do {
+      try await body()
+      try check()
+      synth.move(to: home)
+    } catch {
+      await usingPointer(false)
+      throw error
+    }
+    await usingPointer(false)
   }
 
   /// Types into the focused element of `app`, focusing `into` first if given.

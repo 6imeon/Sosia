@@ -111,6 +111,7 @@ struct ToolKit {
     let pauses = TaskPauses()
     // Sosia's own shortcuts, such as mute (plan 44), still pause a step, but are not the owner doing a guided one.
     let watch = HotKeyCenter.watch
+    let cardTouch = overlay.cardTouch
     let watcher = InputWatcher(isShortcut: { code, flags in watch.isOwn(KeyCombo(keyCode: code, flags: flags)) }) {
       input in
       // The idle clock hears every input, even an answer to a question: a task waits until the owner is quiet.
@@ -118,7 +119,8 @@ struct ToolKit {
       guard !broker.isAnswering else { return }
       pauses.input()
       let tookOver = stop.userInput()
-      ownerTurn.input(input)
+      // A press on one of Sosia's own cards isn't the step it showed (plan 63).
+      if input.kind != .click || !cardTouch.isOn { ownerTurn.input(input) }
       guard tookOver else { return }
       Task { await log.write(ActionLogEntry(kind: "pause_by_user", result: "paused")) }
       Task { @MainActor in presenter.tookOver() }
@@ -149,9 +151,7 @@ struct ToolKit {
     overlay.onNoteClosed = { id in notes.closed(id) }
     let foreground = Foreground()
     let sharing = SosiaToolHost.HandsSharing(lock: HandsLock(), idle: pauses.idle, foreground: foreground)
-    let usingPointer: @Sendable (Bool) -> Void = { using in
-      if using { Task { @MainActor in presenter.usingPointer() } }
-    }
+    let usingPointer: @Sendable (Bool) async -> Void = { await presenter.usingPointer($0) }
     let taskUsage = TaskUsage()
     // A task's host has its own accessibility service, snapshots, hands and stop controller; it shares the confirm
     // row, the log, the settings and the ghost pointer. It draws no marks of its own.
@@ -335,8 +335,11 @@ final class ToolPresenter {
     Task { await conversation?.notice(TalkWords.tookOver) }
   }
 
-  /// A click or scroll is about to move the user's own pointer.
-  func usingPointer() {
+  /// A click or scroll is about to move the user's own pointer, or has done. The overlay's cards are out of its way
+  /// once this returns.
+  func usingPointer(_ using: Bool) async {
+    await overlay.usePointer(using)
+    guard using else { return }
     let conversation = conversation
     Task { await conversation?.usingPointer() }
   }

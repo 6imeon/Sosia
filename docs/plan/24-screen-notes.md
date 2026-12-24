@@ -1,6 +1,8 @@
 # Plan 24: screen notes and the status pill
 
 **Date:** 2026-12-19
+**Changed by plan 63:** notes now take clicks whoever is talking, and are shut only during Sosia's own pointer steps. Where
+this plan says "only while Sosia listens or rests", that is how it began.
 **Status:** done.
 **Based on:** `docs/research/screen-notes.md` (§1–9). The owner chose mockup D (an × on each note, and Sosia
 clears notes itself) and F2 (a small pill under the orb).
@@ -164,7 +166,7 @@ ask row.
 | `Parts.busyMap` can be swapped | Tests never capture the screen. The app uses `capture.frame(of:)` when screen recording is allowed. |
 | Debug story: `--quiet` | Shows the pill and a note on the real overlay for a look by eye. Debug builds only. |
 | Note panels fade in and out under Reduce Motion | A fade is the Reduce Motion substitute for movement. The hover change has no animation then. |
-| Notes take clicks, and show their ×, only while Sosia listens or rests | A step can run while Sosia speaks or hears, not only while it works. Found in review. |
+| Notes take clicks, and show their ×, only while Sosia listens or rests (since plan 63: at any time but during Sosia's own pointer steps) | A step can run while Sosia speaks or hears, not only while it works. Found in review. |
 | Note panels sit one level under the island | The island grows for a question or the reply card after a note is placed. Under it, the ask row and the ring round its target are never hidden. Found in review. |
 | A rewritten note stays at its top-left if that is still free, else it is placed again beside its anchor | Grown from its top-left, a note left of its anchor would cover it. Found in review. |
 | `doing` names only steps that change no app | A click, a key or an opened app shows what it does, so the owner watches the real action. Found in review. |

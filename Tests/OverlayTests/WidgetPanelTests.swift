@@ -110,6 +110,54 @@ import Testing
     #expect(overlay.widgets.isEmpty)
   }
 
+  /// The owner can take hold of a card whoever is talking, but none of Sosia's own clicks can land on it (plan 63).
+  @Test func itIsTheOwnersWhoeverIsTalking() async throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer {
+      overlay.clearWidgets()
+      overlay.sleep()
+    }
+    let id = overlay.startWidget()
+    let widget = try #require(overlay.widgets.last)
+    widget.isLooked = true
+    overlay.showWidget(id, card)
+    let first = try #require(widget.box)
+    let centre = CGPoint(x: first.midX, y: first.midY)
+    for phase in OverlayPhase.allCases {
+      overlay.setPhase(phase)
+      overlay.pointerMoved(at: centre)
+      #expect(!widget.panel.ignoresMouseEvents && overlay.cardTouch.isOn, "\(phase)")
+      overlay.pointerMoved(at: CGPoint(x: first.maxX + 5, y: first.midY))
+      #expect(widget.panel.ignoresMouseEvents && !overlay.cardTouch.isOn, "\(phase)")
+    }
+    // Two steps at once, such as a task's: shut until both are over, whatever else happens, with the pointer on it.
+    let isShut = {
+      overlay.setPhase(.speaking)
+      overlay.pointerMoved(at: centre)
+      return widget.panel.ignoresMouseEvents && !overlay.cardTouch.isOn
+    }
+    #expect(!isShut())
+    await overlay.usePointer(true)
+    #expect(isShut())
+    await overlay.usePointer(true)
+    await overlay.usePointer(false)
+    let move = try #require(
+      CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left))
+    // From the hardware, not from this process, whose events count as Sosia's.
+    move.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    // The owner's own move doesn't open it while a step is still at it.
+    overlay.pointerMoved(NSEvent(cgEvent: move), at: centre)
+    #expect(widget.panel.ignoresMouseEvents)
+    await overlay.usePointer(false)
+    overlay.pointerMoved(NSEvent(cgEvent: move), at: centre)
+    #expect(!widget.panel.ignoresMouseEvents)
+    // After a step, it takes the owner's move to open it.
+    await overlay.usePointer(true)
+    await overlay.usePointer(false)
+    #expect(isShut())
+  }
+
   private static func slider(in view: NSView) -> NSSlider? {
     view as? NSSlider ?? view.subviews.lazy.compactMap { slider(in: $0) }.first
   }

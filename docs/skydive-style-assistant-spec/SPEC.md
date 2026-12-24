@@ -578,8 +578,8 @@ Shared rules, whichever look:
   or Never (always on), when only the shortcut, the menu or Stop put Sosia to sleep.
 - **Notes (plan 24)**: boxes of text the model puts beside what they are about, or in empty space, never over
   their subject, the island or the confirm row. They sit under the island and the confirm row, so a question that
-  comes later is never hidden. Notes take clicks, and show their ×, only while Sosia listens or rests, so none of
-  Sosia's own clicks can land on one. Reaching for a note while Sosia acts moves the pointer, which pauses Sosia as
+  comes later is never hidden. Notes take clicks, and show their ×, whoever is talking. Each of Sosia's own
+  pointer steps shuts them first and waits for that, so none of its clicks can land on one (plan 63). Reaching for a note while Sosia acts moves the pointer, which pauses Sosia as
   any real input does.
 - **Notes write themselves (plan 54)**: the words appear one at a time on a small card that grows to hold them,
   while a light in the orb's colours runs round its edge; the light goes when the note is done. A note in the

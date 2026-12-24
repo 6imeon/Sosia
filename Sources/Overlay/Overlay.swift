@@ -85,6 +85,10 @@ public final class Overlay {
   var widgetSerial = 0
   /// The last pointer move was Sosia's own, so a note stays closed to the click that may follow it.
   private var pointerIsOurs = false
+  /// Whether a click now is for one of Sosia's cards.
+  public nonisolated let cardTouch = CardTouch()
+  /// The steps of Sosia's own that are using the pointer now (plan 63).
+  private var pointerSteps = 0
   /// The note the model is writing in its reply, until it is finished (plan 54).
   private var writing: WrittenNote?
   /// What `onNotesChanged` last said.
@@ -1417,13 +1421,40 @@ public final class Overlay {
     pointerMonitors = []
     island?.ignoresMouseEvents = true
     openPanels.forEach { $0.setOpen(false) }
+    noteCardTouch()
   }
 
-  /// `event` is the move that brought the pointer here, when there is one. A note opens to clicks only for the
-  /// owner's own pointer and only while Sosia listens or rests: a step can run while Sosia speaks or hears, so then
-  /// none of Sosia's own clicks, aimed at the app under a note, can land on it (plan 24).
-  func pointerMoved(_ event: NSEvent? = nil) {
-    let mouse = NSEvent.mouseLocation
+  private func noteCardTouch() {
+    let isOn =
+      openPanels.contains { !$0.panel.ignoresMouseEvents }
+      || widgets.contains { !$0.panel.ignoresMouseEvents }
+    cardTouch.set(isOn)
+  }
+
+  /// A step of Sosia's own is about to use the pointer, or has done. Every note and widget is shut to it before this
+  /// returns, so none of Sosia's own clicks, aimed at the app beneath, can land on one (plan 63). They stay shut until
+  /// the owner moves the pointer, as the step's last events may still be on their way.
+  public func usePointer(_ using: Bool) async {
+    guard using else {
+      pointerSteps = max(0, pointerSteps - 1)
+      return
+    }
+    // A card the owner is pressing would get the end of Sosia's click. Moving it pauses Sosia, so this is seldom long.
+    let limit = ContinuousClock.now + Self.pressWait
+    while cardTouch.isOn, NSEvent.pressedMouseButtons & 1 == 1, .now < limit {
+      try? await Task.sleep(for: .milliseconds(20))
+      if Task.isCancelled { break }
+    }
+    pointerSteps += 1
+    pointerIsOurs = true
+    pointerMoved()
+  }
+
+  private static let pressWait: Duration = .seconds(3)
+
+  /// `event` is the move that brought the pointer here, when there is one. A note or a widget opens to clicks only for
+  /// the owner's own pointer, whoever is talking, and never during a pointer step of Sosia's.
+  func pointerMoved(_ event: NSEvent? = nil, at mouse: CGPoint = NSEvent.mouseLocation) {
     if let event { pointerIsOurs = event.cgEvent.map(SyntheticMarker.isOurs) ?? false }
     if isAwake || model.dozing, let island, let screen = activeScreen {
       // Sosia's own pointer passes over the task icons and card, so a step's click lands in the app beneath them.
@@ -1431,13 +1462,14 @@ public final class Overlay {
       let over = rects.contains { $0.contains(mouse) }
       if island.ignoresMouseEvents == over { island.ignoresMouseEvents = !over }
     }
-    let notesOpen = isAwake && !pointerIsOurs && (model.phase == .listening || model.phase == .idle)
+    let isOwners = !pointerIsOurs && pointerSteps == 0
     for panel in openPanels {
       // A note still being written has no close button yet.
       panel.setOpen(
-        notesOpen && panel.card.isDone && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
+        isAwake && isOwners && panel.card.isDone && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
     }
-    openWidgets(mouse: mouse, ours: pointerIsOurs)
+    openWidgets(mouse: mouse, isOwners: isOwners)
+    noteCardTouch()
   }
 
   private func placeIsland(on screen: NSScreen) {

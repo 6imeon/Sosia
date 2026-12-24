@@ -14,7 +14,7 @@
 | More of it comes, or it changes height | Its top-left corner stays. It moves up only when it has no room below |
 | New widgets, notes and replies | Keep clear of where it is now |
 | Dragged over another card | It goes on top |
-| Whose hand | Only the owner's own mouse, as with a widget's buttons. Never Sosia's pointer. A drag can't start while Sosia acts, and one already under way pauses it, as any real input does |
+| Whose hand | Only the owner's own mouse, as with a widget's buttons. Never Sosia's pointer. A drag can't start during one of Sosia's own pointer steps (plan 63; at first, only while Sosia listened or rested). While Sosia acts, it pauses it, as any real input does |
 | Esc twice while Sosia sleeps | Takes away cards that would go by themselves. When only placed cards and lists are left, Esc is the front app's again: they have a × |
 | The next widget | Opens where there is room, as before. No place is remembered |
 

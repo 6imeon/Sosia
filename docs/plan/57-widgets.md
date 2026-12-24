@@ -47,7 +47,7 @@ The lines: `# title`, `! figure | words | icon`, `= label | value`, `~ line` or 
 | Later questions | The next turn's note says what each widget on screen shows, as data, so "will I need a coat?" works. |
 | Its place | As a reply's note: quiet space near the island, clear of notes, the reply and other widgets. Three at most; the oldest goes. |
 | Its life | A minute and a half, longer while the pointer is on it. × closes it. It outlives Sosia's sleep, which comes after 30 s of quiet. Stop takes it away. |
-| Clicks | As notes: only the owner's own pointer, and only while Sosia listens or rests, so no step of Sosia's can land on one. |
+| Clicks | As notes: only the owner's own pointer, and only while Sosia listens or rests, so no step of Sosia's can land on one (since plan 63: at any time but during Sosia's own pointer steps). |
 | Units | °F and mph in the USA, °C and mph in the UK, °C and km/h elsewhere: by the place asked about. |
 | The network | One session with no cookies, no cache on disk and no redirects. It says only that Sosia is asking. 4 s a request, so 8 s at most. HTTPS only. Sizes are capped. |
 | What comes back | Read as data. Names from a service are cut short and stripped of line breaks before the model sees them. |

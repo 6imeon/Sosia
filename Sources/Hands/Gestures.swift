@@ -41,34 +41,31 @@ extension Hands {
   ) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
-      let home = EventSynth.pointer()
-      usingPointer(true)
-      defer { usingPointer(false) }
-      await launcher.bringToFront(app)
-      for (index, gesture) in gestures.enumerated() {
-        if index > 0 { try await Task.sleep(for: gap) }
-        try check()
-        guard gesture.points.allSatisfy(lands) else { throw Self.movedAway }
-        switch gesture {
-        case .click(let point, let count):
-          try await synth.click(at: point, count: count, check: check)
-        case .drag(let from, let to):
-          try await synth.drag(from: from, to: to, check: check)
-        case .keys(let chords):
-          try await synth.keys(chords, gap: gap, check: check)
-        case .type(let text):
-          try await synth.type(text, check: check)
-        case .paste(let text):
-          try await PasteGuard.paste(text, on: pasteboard) {
-            try await synth.keys([KeyChord("v", [.cmd])], gap: gap, check: check)
+      try await withPointer(check) {
+        await launcher.bringToFront(app)
+        for (index, gesture) in gestures.enumerated() {
+          if index > 0 { try await Task.sleep(for: gap) }
+          try check()
+          guard gesture.points.allSatisfy(lands) else { throw Self.movedAway }
+          switch gesture {
+          case .click(let point, let count):
+            try await synth.click(at: point, count: count, check: check)
+          case .drag(let from, let to):
+            try await synth.drag(from: from, to: to, check: check)
+          case .keys(let chords):
+            try await synth.keys(chords, gap: gap, check: check)
+          case .type(let text):
+            try await synth.type(text, check: check)
+          case .paste(let text):
+            try await PasteGuard.paste(text, on: pasteboard) {
+              try await synth.keys([KeyChord("v", [.cmd])], gap: gap, check: check)
+            }
+          case .pause(let duration):
+            try await Task.sleep(for: duration)
           }
-        case .pause(let duration):
-          try await Task.sleep(for: duration)
+          done(index + 1)
         }
-        done(index + 1)
       }
-      try check()
-      synth.move(to: home)
       return StepResult(via: .events, changed: nil, elapsed: .now - start)
     }
   }

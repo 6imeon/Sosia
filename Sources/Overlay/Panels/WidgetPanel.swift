@@ -365,14 +365,13 @@ extension Overlay {
 
   func redrawWidgets() { widgets.forEach(applyDisplay) }
 
-  /// The widgets take clicks only from the owner's pointer, over them, while no step of Sosia's can be running. One being
-  /// carried stays in the owner's hand, whose moves pause Sosia.
-  func openWidgets(mouse: CGPoint, ours: Bool) {
-    let may = !ours && (model.phase == .listening || model.phase == .idle)
+  /// The widgets take clicks only from the owner's pointer, over them. One being carried stays in the owner's hand,
+  /// however fast it goes.
+  func openWidgets(mouse: CGPoint, isOwners: Bool) {
     for widget in widgets {
-      // One in the owner's hand isn't dropped because Sosia began to speak.
-      let isCarried = !ours && widget.isHeld && NSEvent.pressedMouseButtons & 1 == 1
-      widget.setOpen(isCarried || may && !widget.model.isOpen && widget.box?.contains(mouse) == true)
+      let isCarried = widget.isHeld && NSEvent.pressedMouseButtons & 1 == 1
+      let isUnder = !widget.model.isOpen && widget.box?.contains(mouse) == true
+      widget.setOpen(isOwners && (isCarried || isUnder))
     }
   }
 }
