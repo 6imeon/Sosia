@@ -43,8 +43,14 @@ public final class InputWatcher: Sendable {
     public var isReturn: Bool
     /// A key that is one of Sosia's shortcuts, such as mute (plan 44): the owner is using Sosia, not the app.
     public var isShortcut: Bool
+    /// A key typed to Sosia itself, or the shortcut to begin (plan 69): between steps it isn't a takeover.
+    public var isToSosia: Bool
 
-    public init(_ kind: Kind, at location: CGPoint = .zero, isReturn: Bool = false, isShortcut: Bool = false) {
+    public init(
+      _ kind: Kind, at location: CGPoint = .zero, isReturn: Bool = false, isShortcut: Bool = false,
+      isToSosia: Bool = false
+    ) {
+      self.isToSosia = isToSosia
       self.kind = kind
       self.location = location
       self.isReturn = isReturn
@@ -75,15 +81,18 @@ public final class InputWatcher: Sendable {
   private let state = Mutex(WatcherState())
   private let onInput: @Sendable (Input) -> Void
   private let isShortcut: @Sendable (_ keyCode: Int64, _ flags: CGEventFlags) -> Bool
+  private let isToSosia: @Sendable (_ keyCode: Int64, _ flags: CGEventFlags) -> Bool
   private static let log = Logger(subsystem: "app.sosia", category: "input")
 
   /// `onInput` and `isShortcut` run on the tap's thread: keep them short. `isShortcut` tells a key press that is
-  /// one of Sosia's own shortcuts.
+  /// one of Sosia's own shortcuts, and `isToSosia` one that is for Sosia itself.
   public init(
     isShortcut: @escaping @Sendable (_ keyCode: Int64, _ flags: CGEventFlags) -> Bool = { _, _ in false },
+    isToSosia: @escaping @Sendable (_ keyCode: Int64, _ flags: CGEventFlags) -> Bool = { _, _ in false },
     onInput: @escaping @Sendable (Input) -> Void
   ) {
     self.isShortcut = isShortcut
+    self.isToSosia = isToSosia
     self.onInput = onInput
   }
 
@@ -185,7 +194,9 @@ public final class InputWatcher: Sendable {
     let code = event.getIntegerValueField(.keyboardEventKeycode)
     let isReturn = kind == .key && Self.returnKeys.contains(code)
     let isShortcut = kind == .key && self.isShortcut(code, event.flags)
-    onInput(Input(kind, at: event.location, isReturn: isReturn, isShortcut: isShortcut))
+    let isToSosia = kind == .key && self.isToSosia(code, event.flags)
+    onInput(
+      Input(kind, at: event.location, isReturn: isReturn, isShortcut: isShortcut, isToSosia: isToSosia))
   }
 }
 

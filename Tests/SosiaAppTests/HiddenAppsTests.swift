@@ -9,7 +9,7 @@ import Testing
   let notes = URL(filePath: "/System/Applications/Notes.app")
 
   @Test func theToolsAlwaysLeaveOutPasswordManagersToo() {
-    let setting = HiddenAppsSetting([HiddenApp(id: "com.example.diary", name: "Diary")])
+    let setting = HiddenAppsSetting([HiddenApp(id: "com.example.diary", name: "JobDiary")])
     #expect(setting.current == Exclusions.all(adding: ["com.example.diary"]))
     setting.set([])
     #expect(setting.current == Exclusions.all(adding: []))
@@ -33,8 +33,8 @@ import Testing
   }
 
   @Test func oneUnreadableEntryDoesntUnhideTheOthers() throws {
-    let saved = #"{"hiddenApps": [{"id": "com.example.diary", "name": "Diary"}, {"nonsense": 1}]}"#
+    let saved = #"{"hiddenApps": [{"id": "com.example.diary", "name": "JobDiary"}, {"nonsense": 1}]}"#
     let settings = try JSONDecoder().decode(SosiaSettings.self, from: Data(saved.utf8))
-    #expect(settings.hiddenApps == [HiddenApp(id: "com.example.diary", name: "Diary")])
+    #expect(settings.hiddenApps == [HiddenApp(id: "com.example.diary", name: "JobDiary")])
   }
 }

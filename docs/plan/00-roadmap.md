@@ -85,6 +85,13 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 66 | `66-scorecard.md` | 30 real jobs, checked by code, to know whether they get done | 65 | Built; the full run is the owner's |
 | 67 | `67-several-steps.md` | A list of steps in one answer, each found by name and checked | 65, 66 | Built |
 | 68 | `68-notebook.md` | What the owner asks Sosia to remember, in a file of theirs; "never" lines held in code | 23, 32 | Built |
+| 69 | `69-quiet-ways-in.md` | Type to Sosia, or hold a key and speak softly | 03, 19, 44 | Built |
+| 70 | `70-done-means-checked.md` | Sosia looks before it says done; what it did, step by step, and a diary if wanted | 17, 66, 67 | Built |
+| 71 | `71-routines.md` | A job kept once is done again in seconds | 67, 70 | Built |
+| 72 | `72-this.md` | "What does this do?": the pointer and the selection go with the words | 33 | Built |
+| 73 | `73-without-clicking.md` | Reminders, calendar, files, your Shortcuts and scripts, without clicking | 23 | Built |
+| 74 | `74-connectors.md` | Services used through programs the owner adds (Model Context Protocol) | 73 | Built |
+| 75 | `75-standing-orders.md` | "When the export finishes, tell me": a time, or a new file | 59, 68 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

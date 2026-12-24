@@ -20,8 +20,15 @@ struct ToolKit {
   let pace: PaceSetting
   let approvals: ApprovalsSetting
   let hiddenApps: HiddenAppsSetting
+  let doors: DoorsSetting
   /// What the owner asked to be remembered (plan 68).
   let notebook: NotebookSetting?
+  /// What Sosia has done (plan 70).
+  let diary: JobDiary
+  /// The owner's routines (plan 71).
+  let routines: RoutineBook?
+  /// The owner's standing orders (plan 75).
+  let orders: OrderBook?
   /// "Use this screen only" (plan 28), and the screens' names it is shown with.
   let fence: ScreenFenceSetting
   let screenDetails: ScreenDetails
@@ -52,7 +59,9 @@ struct ToolKit {
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
     voice: VoiceSetting = VoiceSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(), hiddenApps: HiddenAppsSetting = HiddenAppsSetting(),
-    notebook: NotebookSetting? = nil,
+    doors: DoorsSetting = DoorsSetting(),
+    notebook: NotebookSetting? = nil, diary: JobDiary = JobDiary(),
+    routines: RoutineBook? = nil, orders: OrderBook? = nil,
     makeTaskBrain:
       @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> (brain: any Brain, lentBy: String?) =
       {
@@ -115,12 +124,18 @@ struct ToolKit {
     // Sosia's own shortcuts, such as mute (plan 44), still pause a step, but are not the owner doing a guided one.
     let watch = HotKeyCenter.watch
     let cardTouch = overlay.cardTouch
-    let watcher = InputWatcher(isShortcut: { code, flags in watch.isOwn(KeyCombo(keyCode: code, flags: flags)) }) {
-      input in
+    let typing = overlay.typingTouch
+    let watcher = InputWatcher(
+      isShortcut: { code, flags in watch.isOwn(KeyCombo(keyCode: code, flags: flags)) },
+      isToSosia: { code, flags in typing.isOn || watch.isToSosia(KeyCombo(keyCode: code, flags: flags)) }
+    ) { input in
       // The idle clock hears every input, even an answer to a question: a task waits until the owner is quiet.
       pauses.idle.input()
       guard !broker.isAnswering else { return }
       pauses.input()
+      // Words typed to Sosia (plan 69) steer the turn, and aren't the step it showed. A step that is acting still
+      // stops at any key.
+      if input.isToSosia, !stop.isActing { return }
       let tookOver = stop.userInput()
       // A press on one of Sosia's own cards isn't the step it showed (plan 63).
       if input.kind != .click || !cardTouch.isOn { ownerTurn.input(input) }
@@ -148,7 +163,8 @@ struct ToolKit {
       endNote: { [weak overlay] id, words in overlay?.endNote(id, words) ?? false },
       cutNote: { [weak overlay] id in overlay?.cutNote(id) },
       readyReply: { [weak overlay] in overlay?.readyReply() },
-      clearWidgets: { [weak overlay] in overlay?.clearWidgets() })
+      clearWidgets: { [weak overlay] in overlay?.clearWidgets() },
+      receipt: { job in presenter.widgets?.receipt(job) })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }
@@ -173,8 +189,9 @@ struct ToolKit {
           hands: Hands(ax: ax, stop: taskStop, usingPointer: usingPointer, shortcuts: KeyCombo.ownShortcuts),
           broker: broker, log: log,
           stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
-          canWatch: { watcher.isRunning }, screen: taskScreen, pace: pace, replies: replies, approvals: approvals,
-          notebook: notebook, recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence,
+          canWatch: { watcher.isRunning }, screen: taskScreen, typingEnds: { await gate.typingEnds() },
+          pace: pace, replies: replies, approvals: approvals,
+          notebook: notebook, diary: diary, recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence,
           screenDetails: screenDetails,
           jobs: jobs, role: .task(role), sharing: sharing, conversations: conversations,
           researcher: role.research == nil ? researcher : nil))
@@ -272,8 +289,11 @@ struct ToolKit {
         broker: broker, log: log, stop: stop,
         excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
-        turnConfirmed: { await gate.confirmed() }, turnSeen: { gate.seen() }, pace: pace, replies: replies,
-        calling: calling, voice: voice, approvals: approvals, notebook: notebook, recentWords: { heard.recent },
+        turnConfirmed: { await gate.confirmed() }, typingEnds: { await gate.typingEnds() }, turnSeen: { gate.seen() },
+        pace: pace, replies: replies,
+        calling: calling, voice: voice, approvals: approvals, notebook: notebook, diary: diary, routines: routines,
+        doors: doors, orders: orders,
+        recentWords: { heard.recent },
         notes: notes,
         ownerTurn: ownerTurn,
         fence: fence,
@@ -290,7 +310,11 @@ struct ToolKit {
     self.pace = pace
     self.approvals = approvals
     self.hiddenApps = hiddenApps
+    self.doors = doors
     self.notebook = notebook
+    self.diary = diary
+    self.routines = routines
+    self.orders = orders
     self.fence = fence
     self.screenDetails = screenDetails
     self.jobs = jobs
@@ -307,6 +331,7 @@ final class ToolPresenter {
   private let overlay: Overlay
   var broker: ConfirmBroker?
   var conversation: Conversation?
+  weak var widgets: WidgetHost?
   private var asked: Set<PermissionKind> = []
 
   init(overlay: Overlay) {

@@ -249,6 +249,35 @@ private struct WorkingPane: View {
       }
     }
     SettingsGroup(
+      look, title: "Without clicking",
+      note:
+        "Quicker than working an app's windows, and all off until you turn them on. Shortcuts and scripts ask every "
+        + "time, whatever Approvals says, as Sosia can't see all that is in them; a script is shown to you whole. A new "
+        + "reminder or event you asked for is added at once. A day's events, the names of files found, and what a "
+        + "Shortcut or a script gives back go to your model."
+    ) {
+      SettingsSwitch("Reminders and calendar", look, isOn: $model.doors.planner)
+      SettingsSwitch("Find files", look, isOn: $model.doors.files)
+      SettingsSwitch("Scripts Sosia writes", look, isOn: $model.doors.scripts)
+      SettingsSwitch(
+        "Your Shortcuts", look, detail: model.doors.useShortcuts ? "Only the ones you add here" : nil,
+        isOn: $model.doors.useShortcuts)
+      if model.doors.useShortcuts {
+        ForEach(model.doors.shortcuts) { item in
+          SettingsRow(item.name, look) { Button("Remove") { model.disallow(item) } }
+        }
+        if !model.otherShortcuts.isEmpty {
+          SettingsRow(model.doors.shortcuts.isEmpty ? "None added" : "Another Shortcut", look) {
+            Menu("Add…") {
+              ForEach(model.otherShortcuts) { item in Button(item.name) { model.allow(item) } }
+            }
+            .fixedSize()
+          }
+        }
+      }
+    }
+    connectors
+    SettingsGroup(
       look, title: "Apps Sosia never looks at",
       note:
         "Sosia doesn't read them, leaves them out of every picture of the screen and does nothing in them, from now "
@@ -261,6 +290,41 @@ private struct WorkingPane: View {
         Button("Add…") { chooseApps() }
       }
     }
+  }
+
+  private var connectors: some View {
+    SettingsGroup(
+      look, title: "Connectors",
+      note:
+        "A connector is a program that lets Sosia use a service, over the Model Context Protocol. It runs on this Mac "
+        + "with your own permissions, so add only ones you trust. Sosia shows you all it would send and asks, every "
+        + "time. What comes back goes to your model."
+    ) {
+      SettingsSwitch("Use connectors", look, isOn: $model.doors.connectors)
+      if model.doors.connectors {
+        ForEach(model.doors.servers) { one in
+          SettingsRow(one.name, look, detail: one.command) {
+            Button("Remove", role: .destructive) { model.remove(one) }
+          }
+        }
+        SettingsRow("Name", look, detail: "What you will call it") { field("Name", $model.connectorName) }
+        SettingsRow("Command", look, detail: "What its page says to run. It shows here, so keep keys out of it") {
+          field("Command", $model.connectorCommand)
+        }
+        SettingsRow("Secret", look, detail: "If it needs one: NAME=value. Kept in your Keychain") {
+          SecureField("Secret", text: $model.connectorSecret).modifier(SettingsFieldStyle(look: look, width: 270))
+        }
+        SettingsRow(
+          model.isCheckingConnector ? "Starting it once…" : "Add a connector", look, detail: model.connectorNote
+        ) {
+          Button("Check and add") { model.addConnector() }.disabled(!model.canAddConnector)
+        }
+      }
+    }
+  }
+
+  private func field(_ title: String, _ text: Binding<String>) -> some View {
+    TextField(title, text: text).modifier(SettingsFieldStyle(look: look, width: 270))
   }
 
   private func chooseApps() {
@@ -500,8 +564,11 @@ private struct GuidesPane: View {
           Button("Delete", role: .destructive) { model.forget(line) }
         }
       }
-      if !model.notebookLines.isEmpty {
-        SettingsRow("The file", look) {
+      if !model.notebookLines.isEmpty || model.notebookUnreadable {
+        SettingsRow(
+          "The file", look,
+          detail: model.notebookUnreadable ? "It can't be read, so nothing new in it is held to." : nil, isProblem: true
+        ) {
           HStack(spacing: 8) {
             Button("Show in Finder") { model.showNotebook() }
             Button("Delete all", role: .destructive) { model.forgetEverything() }
@@ -509,7 +576,76 @@ private struct GuidesPane: View {
         }
       }
     }
+    routines
+    orders
+    diary
     guides
+  }
+
+  private var routines: some View {
+    SettingsGroup(
+      look, title: "Routines",
+      note:
+        "Jobs you asked Sosia to keep: “save that as month-end receipts”. Done again, a routine goes much faster, as your "
+        + "model needn't work it out. Every step that would ask still asks. Their names go to your model with each "
+        + "request. If one's file is changed outside Sosia, each of its steps asks."
+    ) {
+      SettingsSwitch(
+        "Use routines", look, isOn: Binding(get: { model.routinesOn }, set: { model.setRoutines($0) }))
+      ForEach(model.routineList) { routine in
+        SettingsRow(
+          routine.name, look,
+          detail: "\(routine.steps.count) step\(routine.steps.count == 1 ? "" : "s")"
+            + (routine.isAsKept ? "" : " · Its file was changed, so each step asks")
+        ) {
+          Button("Delete", role: .destructive) { model.delete(routine) }
+        }
+      }
+      if !model.routineList.isEmpty {
+        SettingsRow("The files", look) { Button("Show in Finder") { model.showRoutines() } }
+      }
+    }
+  }
+
+  private var orders: some View {
+    SettingsGroup(
+      look, title: "Standing orders",
+      note:
+        "“When the export finishes, tell me.” “Every weekday at nine, tell me to stretch.” Sosia tells you on a card, asleep "
+        + "or awake, and does nothing else. They are kept in a file on this Mac. While you are talking, your model is told too."
+    ) {
+      SettingsSwitch(
+        "Use standing orders", look, isOn: Binding(get: { model.ordersOn }, set: { model.setOrders($0) }))
+      ForEach(model.orderList) { order in
+        SettingsRow(order.say, look, detail: order.when.prefix(1).uppercased() + order.when.dropFirst()) {
+          HStack(spacing: 8) {
+            Button(order.isPaused ? "Carry on" : "Pause") { model.pause(order) }
+            Button("Delete", role: .destructive) { model.delete(order) }
+          }
+        }
+      }
+    }
+  }
+
+  private var diary: some View {
+    SettingsGroup(
+      look, title: "What Sosia did",
+      note:
+        "One line for each job, in a file on this Mac: when, what was done in a few words of your model's, in which apps "
+        + "and what the check found. The model is told to leave out people's names and what you wrote. It sees the file "
+        + "only when you ask what Sosia did. Off, Sosia knows only what it did since it was opened."
+    ) {
+      SettingsSwitch(
+        "Keep a diary of jobs", look, isOn: Binding(get: { model.diaryOn }, set: { model.setDiary($0) }))
+      if model.diaryWritten {
+        SettingsRow("The file", look) {
+          HStack(spacing: 8) {
+            Button("Show in Finder") { model.showDiary() }
+            Button("Delete all", role: .destructive) { model.deleteDiary() }
+          }
+        }
+      }
+    }
   }
 
   private func detail(_ line: Notebook.Line) -> String? {

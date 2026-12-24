@@ -66,6 +66,14 @@ struct StepListTests {
     ]
     #expect(try find(["do": "press", "on": "Delete", "near": "Invoice 1"], rows) == .notNear(1))
     #expect(id(try find(["do": "press", "on": "Delete", "near": "invoice 10"], rows)) == 7)
+    // The same in a group with a name, whose rows are plain groups.
+    let groups = rows.map { row in
+      var row = row
+      if ["AXTable", "AXRow"].contains(row.axRole) { row.axRole = "AXGroup" }
+      return row
+    }
+    #expect(try find(["do": "press", "on": "Delete", "near": "Invoice 1"], groups) == .notNear(1))
+    #expect(id(try find(["do": "press", "on": "Delete", "near": "invoice 10"], groups)) == 7)
   }
 
   @Test func aRowAndTheCellInItAreOneThing() throws {
@@ -235,6 +243,11 @@ struct StepListTests {
     #expect(why == "Chat came to the front in place of Mail")
     let opened = World([Self.mail[0], chat])
     #expect(try await opened.run([["do": "open", "app": "Chat"], ["do": "type", "text": "Yes"]]) == .done)
+    // Another app in front isn't the one it opened.
+    let other = World([Self.mail[0], chat])
+    #expect(
+      try await other.run([["do": "open", "app": "Notes"], ["do": "type", "text": "Yes"]])
+        == .stopped(at: 0, why: "Notes hasn't come to the front", answer: nil))
   }
 
   @Test func stopEndsItBeforeTheNextStep() async throws {

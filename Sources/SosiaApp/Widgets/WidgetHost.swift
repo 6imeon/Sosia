@@ -61,6 +61,8 @@ final class WidgetHost {
   /// What the model couldn't be told when the owner clicked, for the next turn.
   private var untold: String?
   private var shown: [(id: Int, card: WidgetCard)] = []
+  /// The card of the last job checked.
+  private var lastReceipt: Int?
   private static let summaryLimit = 400
   private static let log = Logger(subsystem: "app.sosia", category: "widgets")
 
@@ -228,6 +230,33 @@ final class WidgetHost {
 
   private static func words(_ error: any Error) -> String {
     (error as? WidgetTrouble)?.words ?? "I couldn’t make that widget."
+  }
+
+  /// What a job did and what the check of it found (plan 70), in place of the last one's.
+  func receipt(_ job: JobRecord) {
+    guard !isStopped(), choices().isOn(.written) else { return }
+    if let last = lastReceipt { screen.close(last) }
+    let lines = job.checks.map { checked in
+      switch checked.held {
+      case .yes: "✓ \(checked.check.line)"
+      case .no: "✗ Not so: \(checked.check.line)"
+      case .notSure: "? Couldn’t tell: \(checked.check.line)"
+      }
+    }
+    let steps = "\(job.doneCount) step\(job.doneCount == 1 ? "" : "s")"
+    let card = WidgetCard(
+      job.did ?? "Done", blocks: [.items(lines)], source: ([steps] + job.apps).joined(separator: " · "),
+      summary: job.checkWords)
+    let id = screen.start()
+    lastReceipt = put(id, fit(card)) ? id : nil
+  }
+
+  /// Something the owner asked to be told (plan 75). It shows whether or not Sosia is awake or was stopped.
+  func told(_ news: OrderNews, rings: Bool) {
+    let late = news.wasDue.map { "Due \(SosiaToolHost.said(($0, false)))" }
+    let card = WidgetCard(
+      news.say, blocks: news.file.map { [.items([$0])] } ?? [], source: late ?? "You asked to be told")
+    if put(screen.start(), fit(card)), rings { ring() }
   }
 
   private func put(_ id: Int, _ card: WidgetCard, isOpen: Bool = false) -> Bool {

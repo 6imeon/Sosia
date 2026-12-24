@@ -106,13 +106,14 @@ nonisolated final class ToneVoice: TextToSpeech {
   var text: String { all.joined(separator: " ") }
 }
 
-/// The speakers, faster than real time: renders 32 ms of playback every millisecond.
-func speakers(_ playback: Playback) -> Task<Void, Never> {
+/// The speakers, faster than real time: renders 32 ms of playback every millisecond, or every `pause`. A test that cuts in on
+/// the words needs them slower, or a busy Mac has them all played before it does.
+func speakers(_ playback: Playback, pause: Duration = .milliseconds(1)) -> Task<Void, Never> {
   Task.detached {
     var block = [Float](repeating: 0, count: Playback.sampleRate * 32 / 1000)
     while !Task.isCancelled {
       block.withUnsafeMutableBufferPointer { playback.render(into: $0) }
-      try? await Task.sleep(for: .milliseconds(1))
+      try? await Task.sleep(for: pause)
     }
   }
 }
@@ -136,22 +137,24 @@ final class Rig {
     pace: PaceSetting = PaceSetting(), replies: ReplyModeSetting = ReplyModeSetting(),
     calling: CallSetting = CallSetting(), onCalled: @escaping @Sendable (NameCall) -> Void = { _ in },
     onTurn: @escaping @Sendable () async -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
+    isPaused: @escaping @Sendable () -> Bool = { false },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() },
-    script: @escaping FakeBrain.Script
+    speakerPause: Duration = .milliseconds(1), script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)
     speaker = SpeakQueue(voice: voice, playback: playback)
     self.gate = gate
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
-      timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled, onTurn: onTurn,
-      onUserSpoke: onUserSpoke, onNote: onNote, onCard: onCard)
+      timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled,
+      onTurn: { _ in await onTurn() },
+      onUserSpoke: onUserSpoke, isPaused: isPaused, onNote: onNote, onCard: onCard)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
     tasks.append(Task { await conversation.run(listening: events) })
-    tasks.append(speakers(playback))
+    tasks.append(speakers(playback, pause: speakerPause))
     tasks.append(
       Task { [weak self] in
         for await update in conversation.updates { self?.updates.append(update) }
@@ -307,7 +310,7 @@ struct ConversationTests {
     let long =
       "First, here is a sentence you will hear. Second, here is another one that goes on for a while longer. "
       + "Third, this one is never heard at all because you cut in."
-    let rig = Rig { input, continuation in
+    let rig = Rig(speakerPause: .milliseconds(8)) { input, continuation in
       if input.text == "Tell me something" {
         continuation.yield(.words(long))  // Never completes: still going when cut off.
       } else {
@@ -942,7 +945,7 @@ struct SteeringTests {
     let long =
       "First, here is a sentence you will hear. Second, here is another one that goes on for a while longer. "
       + "Third, this one is never heard at all because you cut in."
-    let rig = Rig(gate: Self.quickGate()) { input, continuation in
+    let rig = Rig(gate: Self.quickGate(), speakerPause: .milliseconds(8)) { input, continuation in
       guard input.text == "Write an email" else { return }
       continuation.yield(.words(long))
       continuation.yield(.toolStarted(ToolCall(id: "1", name: "type", arguments: [:]), summary: "Typing"))
@@ -1186,7 +1189,7 @@ struct OnScreenReplyTests {
   /// Plan 56: a notice has its own place, so it neither hides the reply nor brings it back.
   @Test func aNoticeLeavesTheReplyAlone() async {
     var timing = Conversation.Timing()
-    timing.readingTime = { _ in .milliseconds(400) }
+    timing.readingTime = { _ in .milliseconds(1500) }
     let rig = Rig(timing: timing, replies: ReplyModeSetting(.onScreen), script: FakeBrain.replying("Noon."))
     await rig.conversation.wake()
     rig.say("What time is it")
@@ -1401,5 +1404,19 @@ struct OnScreenReplyTests {
     replies.reset(to: .spoken)
     #expect(replies.current == .spoken)
     #expect(saved.withLock { $0 } == [.onScreen, .onScreen])
+  }
+
+  @Test func aTypedQuestionIsAnsweredOnScreenUntilTheOwnerSpeaks() {
+    let saved = Mutex<[ReplyMode]>([])
+    let shown = Mutex<[ReplyMode]>([])
+    let replies = ReplyModeSetting(
+      saved: { mode in saved.withLock { $0.append(mode) } }, shown: { mode in shown.withLock { $0.append(mode) } })
+    replies.answer(typed: true)
+    replies.answer(typed: true)
+    #expect(replies.current == .onScreen)
+    replies.answer(typed: false)
+    #expect(replies.current == .spoken)
+    #expect(shown.withLock { $0 } == [.onScreen, .spoken])
+    #expect(saved.withLock { $0 }.isEmpty)
   }
 }

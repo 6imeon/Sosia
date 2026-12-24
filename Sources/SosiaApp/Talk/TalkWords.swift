@@ -50,6 +50,9 @@ nonisolated enum TalkWords {
   /// Said when the user speaks while a step waits for Return (SPEC §11: never approved by voice).
   static let confirmByKey = "Press Return to confirm, or Esc to cancel."
 
+  /// Shown when the owner sends typed words while a step waits for Return: they are taken after it (plan 69).
+  static let typedLater = "Return or Esc first, then I’ll take your message."
+
   /// Shown when the user's own mouse or keyboard paused Sosia (SPEC §11).
   static let tookOver = "Paused — you took over."
   static let usingPointer = "Using your pointer — move it to take over."
@@ -111,6 +114,7 @@ nonisolated enum TalkWords {
     switch news.kind {
     case .done: return "\(task) is done."
     case .failed: return "\(task) failed."
+    case .order: return news.title + (news.title.last.map { ".?!".contains($0) } ?? true ? "" : ".")
     case .needsYou:
       guard let question = news.question?.trimmingCharacters(in: .whitespaces), !question.isEmpty else {
         return "\(task) needs you."
@@ -124,11 +128,15 @@ nonisolated enum TalkWords {
   /// Titles, steps and questions may quote another app's screen, so they are quoted as data.
   static func taskNewsNote(_ news: [JobNews], told: Bool) -> String {
     let each = news.map { news in
+      if news.kind == .order {
+        return "a standing order of the user's, “\(news.title)”" + (news.step.map { ": the file “\($0)” came" } ?? "")
+      }
       var words = "\(news.name) “\(news.title)” in \(news.app), "
       switch news.kind {
       case .done: words += "done"
       case .failed: words += "failed"
       case .needsYou: words += "needs the user"
+      case .order: break
       }
       if let question = news.question {
         words += ": asked “\(question)”"

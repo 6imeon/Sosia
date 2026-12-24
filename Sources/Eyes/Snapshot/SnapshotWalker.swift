@@ -78,6 +78,9 @@ public struct WalkResult<Node> {
   public var partial = false
   /// The line cap ended the walk early.
   public var cut = false
+  /// Something of the window wasn't read: rows or parts out of view, more children than the limit, a level too deep, or a
+  /// text that was shortened. Words not found may still be there.
+  public var hasUnread = false
 }
 
 public struct SnapshotWalker<Source: NodeSource> {
@@ -118,7 +121,11 @@ public struct SnapshotWalker<Source: NodeSource> {
     let raw = source.read(node)
     if raw.hidden == true || Pruning.isDecorative(raw, keepWindowButtons: keepWindowButtons) { return }
     if let clip, let frame = raw.frame {
-      if frame.width <= 0 || frame.height <= 0 || !frame.intersects(clip) { return }
+      if frame.width <= 0 || frame.height <= 0 { return }
+      if !frame.intersects(clip) {
+        result.hasUnread = true
+        return
+      }
     }
 
     var label = Pruning.label(raw, limit: limits.text, staticLimit: limits.staticText)
@@ -128,6 +135,9 @@ public struct SnapshotWalker<Source: NodeSource> {
     let value = Pruning.value(raw, limit: limits.text)
     let (children, total) =
       depth < limits.depth ? source.children(of: node, raw: raw, limit: limits.children) : ([], nil)
+    if depth >= limits.depth || (total ?? 0) > children.count || [label, value].contains(where: Pruning.isShortened) {
+      result.hasUnread = true
+    }
 
     if Pruning.flattens(raw, label: label, value: value) {
       for child in children { visit(child, depth: depth + 1, level: level, parentLabel: parentLabel) }

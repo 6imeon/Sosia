@@ -69,6 +69,11 @@ nonisolated struct APIKeyStore: Sendable {
   /// Saves the key, replacing any saved before. Spaces and line ends around it are dropped.
   func save(_ key: String) throws(Failure) {
     guard let trimmed = Self.cleaned(key) else { throw Failure(status: errSecParam) }
+    try save(text: trimmed)
+  }
+
+  /// Saves any text as it is, spaces and all: a connector's secret (plan 74).
+  func save(text trimmed: String) throws(Failure) {
     // Replaced in place, so a failed save keeps the old key.
     let data = Data(trimmed.utf8)
     let updated = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)

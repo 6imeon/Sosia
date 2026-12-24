@@ -103,6 +103,20 @@ public enum WindowOwner {
   /// The pid owning the frontmost window in `windows` (the window server's list, front to back) that a click at
   /// `point` would land on.
   static func frontmost(in windows: [[String: Any]], at point: CGPoint, own: pid_t) -> pid_t? {
+    top(in: windows, at: point, own: own)?.pid
+  }
+
+  /// The same window's owner and its frame (Quartz).
+  public static func window(at point: CGPoint) -> (app: AppInfo, frame: CGRect)? {
+    guard
+      let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]], let top = top(in: windows, at: point, own: Apps.ownPID),
+      let app = Apps.info(pid: top.pid)
+    else { return nil }
+    return (app, top.frame)
+  }
+
+  private static func top(in windows: [[String: Any]], at point: CGPoint, own: pid_t) -> (pid: pid_t, frame: CGRect)? {
     for window in windows {
       guard let pid = window[kCGWindowOwnerPID as String] as? Int32, pid != own,
         let layer = window[kCGWindowLayer as String] as? Int, layer >= 0, layer < pointerLayer,
@@ -110,7 +124,7 @@ public enum WindowOwner {
         let bounds = window[kCGWindowBounds as String] as? NSDictionary,
         let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point)
       else { continue }
-      return pid
+      return (pid, rect)
     }
     return nil
   }
@@ -199,6 +213,109 @@ extension Hands {
         AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
         return AXRead.frame(window)
       }
+    }
+  }
+}
+
+/// What names the things a step touches, beyond its control's own labels (plan 68).
+public struct Surroundings: Sendable, Equatable {
+  public var texts: [String] = []
+  /// The time or the count ran out first, so something may be missing.
+  public var isCut = false
+
+  public init() {}
+}
+
+extension Hands {
+  /// The window's title and document in `app`, the rows selected in the focused list, and the texts in and around the
+  /// control `id` and the ones at `points`. Read only to look for the owner's "never" words, before each step, so it has
+  /// a limit in time and in how much it reads.
+  public func surroundings(of id: ElementID?, at points: [CGPoint], in app: AppInfo?) async -> Surroundings {
+    await ax.run { service in
+      var reader = SurroundingsReader()
+      if let app { reader.app(app.pid) }
+      if let id, let element = try? service.entry(id).element { reader.control(element) }
+      for point in points {
+        var hit: AXUIElement?
+        if AXUIElementCopyElementAtPosition(AXRead.systemWide(), Float(point.x), Float(point.y), &hit) == .success,
+          let hit
+        {
+          reader.control(hit)
+        }
+      }
+      return reader.found
+    }
+  }
+}
+
+/// Reads elements' texts until its time or its count runs out. Lives inside one `AXService.run`.
+private struct SurroundingsReader {
+  private(set) var found = Surroundings()
+  private let end = ContinuousClock.now + .milliseconds(400)
+  private var left = 400
+
+  /// Counts one element; false once there is no room for it.
+  private mutating func take() -> Bool {
+    guard left > 0, ContinuousClock.now < end else {
+      found.isCut = true
+      return false
+    }
+    left -= 1
+    return true
+  }
+
+  mutating func app(_ pid: pid_t) {
+    let application = AXRead.app(pid)
+    if let window = AXRead.element(application, kAXFocusedWindowAttribute) ?? AXRead.window(of: application) {
+      own(window)
+      if let document = AXRead.string(AXRead.copy(window, kAXDocumentAttribute)) {
+        found.texts.append(document.removingPercentEncoding ?? document)
+      }
+    }
+    guard let focused = AXRead.element(application, kAXFocusedUIElementAttribute) else { return }
+    own(focused)
+    // One more than there is room for, so a longer selection shows as cut.
+    for list in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute, kAXSelectedCellsAttribute] {
+      let rows = AXRead.elements(focused, list, limit: left + 1)
+      for row in rows { all(in: row) }
+      if !rows.isEmpty { break }
+    }
+  }
+
+  /// The control, what is in it, and the row or item it is in.
+  mutating func control(_ element: AXUIElement) {
+    all(in: element)
+    var above = element
+    for _ in 0..<4 {
+      guard let parent = AXRead.element(above, kAXParentAttribute),
+        let role = AXRead.string(AXRead.copy(parent, kAXRoleAttribute)),
+        !["AXWindow", "AXTable", "AXOutline", "AXList", "AXBrowser", "AXWebArea"].contains(role)
+      else { return }
+      if role == "AXRow" || role == "AXCell" { all(in: parent) } else { own(parent) }
+      above = parent
+    }
+  }
+
+  /// An element's label and, when it is short, its value: a file's name in Finder is one. Never a password field's.
+  private mutating func own(_ element: AXUIElement) {
+    guard take() else { return }
+    let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXRoleAttribute, kAXSubroleAttribute]
+    let values = AXRead.multiple(element, names)
+    let secure = AXRead.isSecure(role: AXRead.string(values[3]), subrole: AXRead.string(values[4]))
+    found.texts += values[..<(secure ? 2 : 3)].compactMap { AXRead.string($0) }.filter {
+      !$0.isEmpty && $0.count <= 200
+    }
+  }
+
+  /// The same for it and what is in it: three levels down, 30 things at most. A row's name is near its top.
+  private mutating func all(in element: AXUIElement) {
+    var (level, room) = ([element], 30)
+    for _ in 0..<4 where !level.isEmpty && room > 0 {
+      level = Array(level.prefix(room))
+      room -= level.count
+      for one in level { own(one) }
+      guard !found.isCut else { return }
+      level = level.flatMap { AXRead.elements($0, kAXChildrenAttribute, limit: 12) }
     }
   }
 }

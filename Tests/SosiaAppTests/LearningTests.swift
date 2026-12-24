@@ -525,6 +525,7 @@ struct ResearchToolTests {
       answer: .confirmed, researcher: Researcher(guides: guides, desk: JobDesk()),
       frontApp: { ("com.image-line.flstudio", "FL Studio") })
     #expect(await rig.host.newTurn()?.contains("<guide>\nF9 opens the mixer.\n</guide>") == true)
+    rig.host.turnSent()
     #expect(await rig.host.newTurn()?.contains("<guide>") != true)
     try guides.save(
       key: "com.image-line.flstudio", app: "FL Studio", text: "F9 opens the mixer. F5 the playlist.", sources: [],

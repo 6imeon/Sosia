@@ -223,7 +223,10 @@ struct IslandView: View {
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
-      KeyCap(key: .returnKey, title: ask.button, theme: theme) { model.onAnswer(true) }
+      // A question that doesn't show whole here is read, and answered, on its own card.
+      if !ask.summary.contains("\n"), IslandMetrics.textWidth(ask.summary, ConfirmPanel.questionFont) < 290 {
+        KeyCap(key: .returnKey, title: ask.button, theme: theme) { model.onAnswer(true) }
+      }
       KeyCap(key: .escape, title: "Cancel", theme: theme) { model.onAnswer(false) }
     }
     .padding(EdgeInsets(top: 8, leading: 9, bottom: 6, trailing: 6))

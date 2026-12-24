@@ -35,9 +35,11 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Sosia plays, pauses and skips music in Spotify or Music when you ask it to.</string>
+	<string>Sosia plays music in Spotify or Music when you ask it to, and runs a script you have read and approved if you turn scripts on.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Sosia shows a day's events on a card when you ask. They are read and drawn on this Mac, and your model hears only how many there are. Sosia never changes them.</string>
+	<string>Sosia shows a day's events on a card when you ask. If you turn on “Reminders and calendar”, it can also add the events you ask for and tell your model what is on a day. It never changes or deletes one.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Sosia adds the reminders you ask for. It never changes or deletes one.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Sosia uses where this Mac is only when you ask about here, such as the weather here or the way from here.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -158,7 +158,17 @@ struct SnapshotWalkerTests {
     let tree = node("AXWindow", "W", frame: window, children: [table])
     let result = walk(tree)
     #expect(result.nodes[1].note == "rows=1834 shown=50")
+    #expect(result.hasUnread)
     #expect(result.nodes.count == 52)
+  }
+
+  /// Words out of view, or cut short, may still be there (plan 70).
+  @Test func whatWasntReadIsKnown() {
+    let out = CGRect(x: window.maxX + 50, y: window.minY, width: 80, height: 20)
+    #expect(!walk(node("AXWindow", "W", frame: window, children: [node("AXButton", "Send")])).hasUnread)
+    #expect(walk(node("AXWindow", "W", frame: window, children: [node("AXButton", "Send", frame: out)])).hasUnread)
+    let long = node("AXButton", String(repeating: "word ", count: 40))
+    #expect(walk(node("AXWindow", "W", frame: window, children: [long])).hasUnread)
   }
 
   @Test func theLineCapCutsTheWalk() {

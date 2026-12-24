@@ -46,4 +46,6 @@ public enum TurnEndReason: String, Sendable {
   case finishedSentence
   /// 3 s of silence, whatever Smart Turn said.
   case silence
+  /// The hold-to-talk key was let go (plan 69).
+  case released
 }

@@ -9,30 +9,40 @@ public enum RiskRules {
   public static func evaluate(_ action: ProposedAction, _ context: SafetyContext) -> RiskVerdict {
     let verdict = judge(action, context)
     guard verdict == .allow, let never = neverTouched(action, context) else { return verdict }
+    // Said in the question itself, or the owner can't tell why it is asked.
     return .confirm(
-      summary: describe(action), button: button(action), reason: "you said never without asking: \(never)")
+      summary: "\(describe(action))? You said never to touch “\(never)” without asking", button: button(action),
+      reason: "you said never without asking: \(never)")
   }
 
-  /// The first of the owner's "never" words that names what a step touches: its control, its window, its app, or what
-  /// it types, opens or picks from a menu. Whole words. Scrolling touches nothing.
+  /// The first of the owner's "never" words that names what a step touches: its control, its window or document,
+  /// what is selected, its app, or what it types, plays, opens or picks from a menu. Whole words. Scrolling touches nothing.
   static func neverTouched(_ action: ProposedAction, _ context: SafetyContext) -> String? {
     guard !context.never.isEmpty else { return nil }
-    var names = action.target.names + [action.target.appName, context.window].compactMap { $0 }
+    var names = action.target.names + [action.target.appName].compactMap { $0 } + context.around
     switch action.kind {
-    case .scroll, .media: return nil
+    case .scroll: return nil
+    case .media(_, let start): names += [start].compactMap { $0 }
     case .drag(let to): names += to.names + [to.appName].compactMap { $0 }
     case .menu(let path): names += path
-    case .type(let text), .setValue(let text): names.append(text)
-    case .open(let app, let url):
-      // Another app or a link: the window in front has nothing to do with it.
-      names = [app, url?.removingPercentEncoding ?? url].compactMap { $0 }
+    case .type(let text), .setValue(let text), .diagram(let text): names.append(text)
+    case .open(let app, let url): names += [app, url?.removingPercentEncoding ?? url].compactMap { $0 }
     default: break
     }
-    let touched = names.map(words)
+    // What it touches couldn't all be read: asking is the safe way to be wrong.
+    if context.aroundCut { return context.never.first }
+    // "WhatsApp" is one word to a person and two in a control's identifier: either way counts.
+    let touched = names.flatMap { [words($0), whole($0)] }
     return context.never.first { never in
-      let never = words(never)
-      return !never.isEmpty && touched.contains { $0.count >= never.count && $0.contains(never) }
+      [words(never), whole(never)].contains { never in
+        !never.isEmpty && touched.contains { $0.count >= never.count && $0.contains(never) }
+      }
     }
+  }
+
+  /// The words as people see them, capitals inside one or not.
+  private static func whole(_ text: String) -> [String] {
+    text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
   }
 
   private static func judge(_ action: ProposedAction, _ context: SafetyContext) -> RiskVerdict {
@@ -307,7 +317,7 @@ public enum RiskRules {
 
   /// A card number anywhere in the text: 13 to 19 digits in a row, in groups split by spaces, dashes, dots or
   /// slashes, that pass the Luhn check.
-  static func looksLikeCard(_ text: String) -> Bool {
+  public static func looksLikeCard(_ text: String) -> Bool {
     let separators: Set<Character> = [" ", "-", ".", "/"]
     var runs: [[String]] = []
     var groups: [String] = []
@@ -524,7 +534,7 @@ public enum RiskRules {
 
   // MARK: - Words for the confirm row
 
-  static func summary(_ action: ProposedAction) -> String {
+  public static func summary(_ action: ProposedAction) -> String {
     let name = action.target.label.map { "“\(String($0.prefix(40)))”" } ?? "that"
     switch action.kind {
     case .element(let verb):

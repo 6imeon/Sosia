@@ -9,10 +9,12 @@ final class HotKeyCenter {
   static let shared = HotKeyCenter()
 
   /// Each shortcut's id, in one place so two never share one.
-  enum ID {
+  nonisolated enum ID {
     static let wake: UInt32 = 1
     static let stop: UInt32 = 2
     static let mute: UInt32 = 3
+    static let type: UInt32 = 4
+    static let hold: UInt32 = 5
   }
 
   enum Failure: Error, Equatable {
@@ -24,12 +26,15 @@ final class HotKeyCenter {
     let ref: EventHotKeyRef
     let combo: KeyCombo
     let action: () -> Void
+    /// The keys were let go.
+    let released: () -> Void
   }
 
   /// A shortcut taken off while Sosia presses the same keys itself (plan 41), with how many presses hold it off.
   private struct Aside {
     let combo: KeyCombo
     var action: () -> Void
+    var released: () -> Void
     var presses: Int
   }
 
@@ -46,16 +51,20 @@ final class HotKeyCenter {
 
   /// Registers `combo` under `id`. A combination already registered under `id` stays in place until the new
   /// one has registered, so a failed change keeps the old shortcut working.
-  func register(_ combo: KeyCombo, id: UInt32, action: @escaping () -> Void) throws(Failure) {
+  /// `released` runs when the keys are let go.
+  func register(
+    _ combo: KeyCombo, id: UInt32, released: @escaping () -> Void = {}, action: @escaping () -> Void
+  ) throws(Failure) {
     guard combo.isAllowedAsHotKey else { throw .notAllowed(combo.display) }
     try installHandlerIfNeeded()
     // Aside for a press now: it comes back with this action once the press has arrived.
     if asideNow[id]?.combo == combo {
       asideNow[id]?.action = action
+      asideNow[id]?.released = released
       return
     }
     if let old = registrations[id], old.combo == combo {
-      registrations[id] = Registration(ref: old.ref, combo: combo, action: action)
+      registrations[id] = Registration(ref: old.ref, combo: combo, action: action, released: released)
       return
     }
     var ref: EventHotKeyRef?
@@ -63,7 +72,7 @@ final class HotKeyCenter {
     let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
     guard status == noErr, let ref else { throw .status(status) }
     unregister(id: id)
-    registrations[id] = Registration(ref: ref, combo: combo, action: action)
+    registrations[id] = Registration(ref: ref, combo: combo, action: action, released: released)
     Self.watch.set(id, combo)
   }
 
@@ -85,7 +94,8 @@ final class HotKeyCenter {
     for (id, registration) in registrations where registration.combo == combo {
       UnregisterEventHotKey(registration.ref)
       registrations[id] = nil
-      asideNow[id] = Aside(combo: combo, action: registration.action, presses: 1)
+      asideNow[id] = Aside(
+        combo: combo, action: registration.action, released: registration.released, presses: 1)
       ids.append(id)
     }
     for (id, aside) in asideNow where aside.combo == combo && !ids.contains(id) {
@@ -107,7 +117,7 @@ final class HotKeyCenter {
         continue
       }
       asideNow[id] = nil
-      do { try register(entry.combo, id: id, action: entry.action) } catch {
+      do { try register(entry.combo, id: id, released: entry.released, action: entry.action) } catch {
         Self.watch.set(id, nil)
         Log.keys.error(
           "shortcut \(entry.combo.display, privacy: .public) could not come back: \(String(describing: error), privacy: .public)"
@@ -133,14 +143,17 @@ final class HotKeyCenter {
     pressMonitor = nil
   }
 
-  fileprivate func fire(_ id: UInt32) {
-    registrations[id]?.action()
+  fileprivate func fire(_ id: UInt32, released: Bool) {
+    if released { registrations[id]?.released() } else { registrations[id]?.action() }
   }
 
   private func installHandlerIfNeeded() throws(Failure) {
     guard handler == nil else { return }
-    var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    let status = InstallEventHandler(GetApplicationEventTarget(), hotKeyCallback, 1, &spec, nil, &handler)
+    let specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+    }
+    let status = InstallEventHandler(
+      GetApplicationEventTarget(), hotKeyCallback, specs.count, specs, nil, &handler)
     guard status == noErr else {
       handler = nil
       throw .status(status)
@@ -160,6 +173,7 @@ nonisolated private func hotKeyCallback(
     MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
   guard status == noErr else { return status }
   let id = hotKeyID.id
-  MainActor.assumeIsolated { HotKeyCenter.shared.fire(id) }
+  let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
+  MainActor.assumeIsolated { HotKeyCenter.shared.fire(id, released: released) }
   return noErr
 }

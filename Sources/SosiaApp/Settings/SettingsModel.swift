@@ -1,6 +1,7 @@
 import AXKit
 import AppKit
 import Brain
+import Hands
 import Observation
 import Overlay
 import Safety
@@ -20,6 +21,7 @@ final class SettingsModel {
   private let shortcut: () -> KeyCombo?
   /// Whether the mute shortcut failed to register at the last wake (plan 44).
   private let muteFailed: () -> Bool
+  private let quietFailed: () -> Set<UInt32>
   /// Told after each saved change to the brain's settings, so the next wake makes the brain they choose.
   private let changed: () -> Void
   /// Shows or hides the transcript box and saves the choice.
@@ -29,6 +31,7 @@ final class SettingsModel {
   /// Hands the new approval choices to the tools at once.
   private let useApprovals: (Approvals) -> Void
   private let useHidden: ([HiddenApp]) -> Void
+  private let useDoors: (Doors) -> Void
   /// "Remember after sleep" or "Sleep when quiet" changed (plans 36 and 37): Talk applies them at once.
   private let useConversation: () -> Void
   /// Another voice was chosen: the talk loop loads it.
@@ -308,6 +311,92 @@ final class SettingsModel {
     }
   }
 
+  /// Ways to do things without clicking (plan 73). Shut, one is shut at once; opened, the model knows from the next wake.
+  var doors = Doors() {
+    didSet {
+      guard doors != oldValue, doors != store.settings.doors else { return }
+      store.settings.doors = doors
+      useDoors(doors)
+      if doors.planner, !oldValue.planner { Task { await Planner.ask() } }
+      if doors.useShortcuts, !oldValue.useShortcuts { readShortcuts() }
+    }
+  }
+
+  /// A connector being added (plan 74).
+  var connectorName = ""
+  var connectorCommand = ""
+  var connectorSecret = ""
+  private(set) var isCheckingConnector = false
+  /// Why the last one wasn't added, or what it can do.
+  private(set) var connectorNote: String?
+  private var connectorCheck: Task<Void, Never>?
+
+  var canAddConnector: Bool {
+    !isCheckingConnector && !connectorName.trimmingCharacters(in: .whitespaces).isEmpty
+      && !connectorCommand.trimmingCharacters(in: .whitespaces).isEmpty
+  }
+
+  /// Runs it once, and keeps it if it answers.
+  func addConnector() {
+    guard canAddConnector else { return }
+    let new = Connector(
+      id: UUID().uuidString, name: Notebook.oneLine(connectorName),
+      command: connectorCommand.trimmingCharacters(in: .whitespacesAndNewlines))
+    let secret = connectorSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !doors.servers.contains(where: { $0.name.lowercased() == new.name.lowercased() }) else {
+      connectorNote = "There is one called \(new.name) already."
+      return
+    }
+    (isCheckingConnector, connectorNote) = (true, nil)
+    connectorCheck = Task {
+      defer { isCheckingConnector = false }
+      do {
+        let client = try ConnectorClient.start(new.command, setting: secret.isEmpty ? nil : secret)
+        let tools: [ConnectorClient.Tool]
+        do { tools = try await client.open() } catch {
+          await client.close()
+          throw error
+        }
+        await client.close()
+        guard !Task.isCancelled else { return }
+        if !secret.isEmpty { try new.secret.save(text: secret) }
+        doors.servers.append(new)
+        (connectorName, connectorCommand, connectorSecret) = ("", "", "")
+        connectorNote = "\(new.name) is added. It can do \(tools.count) thing\(tools.count == 1 ? "" : "s")."
+      } catch ConnectorClient.Failure.failed(let why) {
+        connectorNote = "It wasn't added: \(why)."
+      } catch {
+        connectorNote = "It wasn't added: its secret couldn't be kept in the Keychain."
+      }
+    }
+  }
+
+  func remove(_ connector: Connector) {
+    do { try connector.secret.remove() } catch { message = "Its secret couldn't be taken out of the Keychain." }
+    doors.servers.removeAll { $0.id == connector.id }
+  }
+
+  /// The owner's Shortcuts that Sosia may not run yet.
+  private(set) var otherShortcuts: [Shortcuts.Item] = []
+
+  private func readShortcuts() {
+    Task {
+      let all = await Shortcuts.list()
+      otherShortcuts = all.filter { item in !doors.shortcuts.contains { $0.id == item.id } }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+  }
+
+  func allow(_ item: Shortcuts.Item) {
+    otherShortcuts.removeAll { $0.id == item.id }
+    doors.shortcuts.append(item)
+  }
+
+  func disallow(_ item: Shortcuts.Item) {
+    doors.shortcuts.removeAll { $0.id == item.id }
+    readShortcuts()
+  }
+
   /// Hides the apps at `urls`. One hidden already, or something that isn't an app, changes nothing.
   func hideApps(at urls: [URL]) {
     for app in urls.compactMap(HiddenApp.init(at:)) where !hiddenApps.contains(where: { $0.id == app.id }) {
@@ -366,22 +455,39 @@ final class SettingsModel {
   /// What the owner asked Sosia to remember (plan 68), as last read, and whether it is on.
   private(set) var notebookLines: [Notebook.Line] = []
   private(set) var notebookOn = false
+  private(set) var notebookUnreadable = false
   private let notebook: () -> NotebookSetting?
+  /// Whether each job gets a line in the diary (plan 70), and whether there is a file of them.
+  private(set) var diaryOn = false
+  private(set) var diaryWritten = false
+  private let diary: () -> JobDiary?
+  /// The owner's routines (plan 71).
+  private(set) var routinesOn = false
+  private(set) var routineList: [Routine] = []
+  private let routines: () -> RoutineBook?
+  /// Their standing orders (plan 75).
+  private(set) var ordersOn = false
+  private(set) var orderList: [StandingOrder] = []
+  private let orders: () -> OrderBook?
 
   init(
     store: SettingsStore, keys: @escaping (ConnectionID) -> APIKeyStore = APIKeyStore.store(for:),
     connections: [any Connection] = Connections.all, loginItem: any LoginItem = MainAppLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { Permissions.check($0) },
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
+    quietFailed: @escaping () -> Set<UInt32> = { [] },
     changed: @escaping () -> Void = {}, transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     voice useVoice: @escaping (VoiceChoice) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
     hidden useHidden: @escaping ([HiddenApp]) -> Void = { _ in },
+    doors useDoors: @escaping (Doors) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
-    notebook: @escaping () -> NotebookSetting? = { nil }, catalog: ModelCatalog = ModelCatalog(defaults: nil),
+    notebook: @escaping () -> NotebookSetting? = { nil }, diary: @escaping () -> JobDiary? = { nil },
+    routines: @escaping () -> RoutineBook? = { nil }, orders: @escaping () -> OrderBook? = { nil },
+    catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
     listModels: @escaping AddModelForm.List = ModelCheck.models,
@@ -399,18 +505,24 @@ final class SettingsModel {
     self.listModels = listModels
     self.guides = guides
     self.notebook = notebook
+    self.diary = diary
+    self.routines = routines
+    self.orders = orders
     self.useConversation = useConversation
     self.keys = keys
     self.loginItem = loginItem
     self.checkPermission = checkPermission
     self.shortcut = shortcut
     self.muteFailed = muteFailed
+    self.quietFailed = quietFailed
     self.changed = changed
     self.showTranscript = showTranscript
     self.showColour = showColour
     self.useVoice = useVoice
     self.useApprovals = useApprovals
     self.useHidden = useHidden
+    self.useDoors = useDoors
+    doors = store.settings.doors
     self.useCalling = useCalling
     self.hookOffers = hookOffers
     let settings = store.settings
@@ -428,6 +540,7 @@ final class SettingsModel {
     widgets = settings.widgets
     screenFence = settings.screenFence
     hiddenApps = settings.hiddenApps
+    doors = settings.doors
     nameField = settings.name
     byName = settings.byName
     transcript = settings.transcript
@@ -507,8 +620,15 @@ final class SettingsModel {
         "Mute or unmute, while awake", mute.caps,
         muteFailed() ? "\(mute.display) didn't work; another app may use it" : nil
       ),
+      quiet("Type to Sosia", .controlOptionW, HotKeyCenter.ID.type),
+      quiet("Hold to talk", .controlOptionH, HotKeyCenter.ID.hold),
       ("Stop at once", KeyCombo.escape.caps + KeyCombo.escape.caps, nil),
     ]
+  }
+
+  private func quiet(_ action: String, _ combo: KeyCombo, _ id: UInt32) -> (String, [String], String?) {
+    let failed = quietFailed().contains(id)
+    return (action, combo.caps, failed ? "\(combo.display) didn't work; another app may use it" : nil)
   }
 
   /// The welcome is for the first opening only.
@@ -537,6 +657,8 @@ final class SettingsModel {
     byName = store.settings.byName
     readHooks()
     guideList = guides?.list() ?? []
+    doors = store.settings.doors
+    if doors.useShortcuts { readShortcuts() }
     readNotebook()
     loadModels(force: false)
     checkPlans()
@@ -555,14 +677,70 @@ final class SettingsModel {
   }
 
   private func readNotebook() {
+    routinesOn = store.settings.routines
+    routineList = routines()?.written ?? []
+    ordersOn = store.settings.orders
+    orderList = orders()?.written ?? []
+    diaryOn = store.settings.diary
+    diaryWritten = diary()?.isWritten ?? false
     notebookOn = store.settings.notebook
     notebookLines = notebook()?.written ?? []
+    notebookUnreadable = notebook()?.isUnreadable ?? false
   }
 
   /// Used from the next turn on. Off, its lines stay in the file and nothing reads them.
   func setNotebook(_ on: Bool) {
     store.settings.notebook = on
     notebook()?.set(on)
+    readNotebook()
+  }
+
+  func setRoutines(_ on: Bool) {
+    store.settings.routines = on
+    routines()?.set(on)
+    readNotebook()
+  }
+
+  func setOrders(_ on: Bool) {
+    store.settings.orders = on
+    orders()?.set(on)
+    readNotebook()
+  }
+
+  func pause(_ order: StandingOrder) {
+    do { try orders()?.pause(order.id, !order.isPaused) } catch { message = "The file couldn't be changed." }
+    readNotebook()
+  }
+
+  func delete(_ order: StandingOrder) {
+    do { try orders()?.remove(order.id) } catch { message = "The file couldn't be changed." }
+    readNotebook()
+  }
+
+  func delete(_ routine: Routine) {
+    do { try routines()?.delete(routine) } catch { message = "The routine couldn't be deleted." }
+    readNotebook()
+  }
+
+  func showRoutines() {
+    guard let folder = routines()?.folder else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([folder])
+  }
+
+  /// From the next job on. Off, the file stays, but Sosia no longer reads it.
+  func setDiary(_ on: Bool) {
+    store.settings.diary = on
+    diary()?.keep(on)
+    readNotebook()
+  }
+
+  func showDiary() {
+    guard let file = diary()?.file else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([file])
+  }
+
+  func deleteDiary() {
+    do { try diary()?.deleteAll() } catch { message = "The diary couldn't be deleted." }
     readNotebook()
   }
 

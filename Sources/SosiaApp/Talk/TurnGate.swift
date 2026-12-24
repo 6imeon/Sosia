@@ -26,6 +26,9 @@ nonisolated final class TurnGate: Sendable {
     var speaking = false
     var speechAt = ContinuousClock.now
     var confirmed = false
+    /// The owner is typing to Sosia (plan 69): no step lands under their fingers, however long they take, and
+    /// whichever turn it belongs to.
+    var typing = false
     /// When the turn first did something the user can see, for its timing line.
     var seenAt: ContinuousClock.Instant?
   }
@@ -73,6 +76,11 @@ nonisolated final class TurnGate: Sendable {
     state.withLock { $0.speaking = false }
   }
 
+  /// The field for typing opened, or closed.
+  func typing(_ on: Bool) {
+    state.withLock { $0.typing = on }
+  }
+
   /// Whether the current turn has been confirmed, without waiting.
   var isConfirmed: Bool {
     state.withLock { $0.open && ($0.confirmed || (!$0.speaking && .now >= $0.sentAt + timing.settle)) }
@@ -86,6 +94,7 @@ nonisolated final class TurnGate: Sendable {
     while true {
       let wait = state.withLock { state -> Duration? in
         guard state.open, state.turn == mine else { return .zero }
+        if state.typing { return timing.poll }
         if state.confirmed {
           let held = state.speaking && .now < state.speechAt + timing.hold
           return held ? timing.poll : nil
@@ -103,6 +112,11 @@ nonisolated final class TurnGate: Sendable {
       try? await Task.sleep(for: wait)
       if Task.isCancelled { return false }
     }
+  }
+
+  /// Waits while the field for typing is open.
+  func typingEnds() async {
+    while !Task.isCancelled, state.withLock({ $0.typing }) { try? await Task.sleep(for: timing.poll) }
   }
 
   /// The current turn did something the user can see: a step got past the gate, or a mark went up. Only the

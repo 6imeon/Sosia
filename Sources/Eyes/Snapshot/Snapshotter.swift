@@ -159,7 +159,7 @@ public struct Snapshotter: Sendable {
     service.keep(Array(zip(result.elements, result.nodes)).map { (element: $0.0, node: $0.1) }, app: app)
     return UISnapshot(
       app: app, display: display, scope: scope, nodes: result.nodes, seen: result.seen, partial: result.partial,
-      cut: result.cut, elapsed: .now - start)
+      cut: result.cut, hasUnread: result.hasUnread, elapsed: .now - start)
   }
 
   /// The menu under a path of titles, such as ["File", "Open Recent"]. Case is ignored.

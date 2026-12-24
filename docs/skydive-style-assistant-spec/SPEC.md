@@ -431,7 +431,16 @@ Claude Console.
 | `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` takes `owner_words`, the owner's words that back the text (plan 30); without them Sosia asks the owner first, showing the text's first line (plan 40) |
 | `pace(pace: steady, quick or fastest)` | How fast Sosia acts, when the user asks in their own words; "go faster" and "slow down" said alone are heard by Sosia itself (plan 18) |
 | `replies(mode: spoken or on_screen)` | Whether Sosia's replies are spoken or shown in a note on the screen, when the user asks; saved to the setting (plans 19, 22 and 56) |
+| `finish(did, checks)` | Ends a job of three or more steps: words that must show or be gone, files that must be there or not. Code looks afresh and answers for each: yes, no, or not sure. Also the last part of a `do` (plan 70) |
+| `routine(action, name, …)` | Keeps a checked job as steps, does one again with no model between the steps, or forgets one. Keeping and forgetting always wait for Return. Not a task tool (plan 71) |
+| `history(day?, words?)` | What Sosia did, from its own records. Not a task tool (plan 70) |
 | `remember(text or forget, never?, because)` | Keeps one line in the owner's notebook, or forgets one, when they ask. Always waits for Return. Not a task tool (plan 68) |
+| `planner(action, title?, when?, …)` | Adds a reminder or an event, or reads a day, through EventKit. Never changes or deletes one. Offered only when its switch is on, like the next three; none is a task tool (plan 73) |
+| `find_files(words, kind?, folder?)` | Paths from Spotlight. Reads only |
+| `when(action, say?, at?, repeats?, folder?, file?, each?, because)` | Something to tell the owner later, at a time or when a new file is in a folder. Kept on Return |
+| `connector(action, name, tool?, arguments?, because)` | What a service the owner added can do, or one thing done with it. Off until turned on; each call asks |
+| `shortcut(name, input?)` | Runs one of the Shortcuts the owner added. Always waits for Return |
+| `script(source)` | Runs an AppleScript that the question shows whole. Always waits for Return. Never presses keys, clicks or holds a password |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
 | `diagram(add?, link?, change?, remove?, clear?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20). `clear` takes away only what Sosia drew (plan 39) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
@@ -534,7 +543,9 @@ Where Skydive gets speed from the model, we get it from not waiting:
    (`docs/research/latency.md` §3). No snapshot for a task, an excluded app, a window off the screen Sosia is
    limited to, or without Accessibility (it never asks for it here). The turn waits at most 800 ms for it, then
    goes without. A window that renders as in the last note is said in one line. Its text counts as seen, for the
-   provenance rule.
+   provenance rule. The note also says what the user's pointer is on and gives the text they have selected (plan 72),
+   when that is new or their words point ("this", "here"). Both are data, and neither is read in an excluded app, a
+   password field or a window off that screen. Sosia never presses ⌘C to read a selection.
 14. **Measure where the time goes (plan 33).** Each line of `timings.jsonl` also has the first text from the
    model (`firstTextMs`) and how long Sosia's tools ran (`toolMs`, overlapping tools once; the owner's own step
    is left out, but a wait for Return or a click on a confirm is in it). After each done step the action log has a
@@ -636,6 +647,12 @@ Shared rules, whichever look:
 - **Stop**: a Stop control always visible while awake; Esc twice within a second stops everything.
 - **Mute (plan 44)**: ⌃⌥M while awake mutes and unmutes, as the island's Mute does. Asleep or dozing, the keys
   go to the front app.
+- **Typing (plan 69)**: ⌃⌥W opens a field under the island. It takes the keyboard without making Sosia the active app.
+  A typed turn is answered on screen, and what was pasted into it counts as text from the screen, not as the owner's words.
+  A question that comes up meanwhile gets no key until Return or Esc closes the field. No step goes while it is open, and its
+  keys aren't a takeover.
+- **Hold to talk (plan 69)**: while ⌃⌥H is down everything heard is one turn, however soft, muted or not; letting go
+  ends it. Both keys wake Sosia with the microphone muted.
 - **Confirm**: the question appears next to the thing it's about, with `↩ Send` and `esc Cancel`.
 - **Done**: a command that worked ends with a soft, low knock and no words. Sosia speaks only to answer, to give
   details asked for, to ask for something, or to say what went wrong (`docs/research/quiet-replies.md`).
@@ -669,6 +686,15 @@ This thing can click anything you can. Treat that as the main design problem, no
   whatever the settings let through. A line is kept or forgotten only on Return or a click. The notebook is a file on this
   Mac, off until the owner turns it on; while on, it goes to the model with each conversation, as facts that approve
   nothing.
+- **Without clicking (plan 73).** Shortcuts and scripts are off until the owner turns them on. They then ask every time;
+  Settings → Approvals can't loosen that. What they give back is data. A script can't press keys or click.
+- **Standing orders only tell (plan 75).** One is kept or forgotten only on Return or a click. When its time comes or
+  its file appears, Sosia shows a card and says it. It never acts then.
+- **Connectors (plan 74).** Programs the owner adds, off at first. Every use asks and shows all that is sent;
+  Settings → Approvals can't loosen that. What they say is data, and what they ask of Sosia is refused. A connector's
+  secret stays in the Keychain and goes to that program alone.
+- **A routine carries no approval (plan 71).** Each of its steps takes the ordinary way every time. An address or an amount
+  kept in one asks unless the owner has just said it. One whose file was changed outside Sosia asks at every step.
 - **Never by voice.** See 6.4.
 - **Stop is local.** Esc-Esc and the Stop control cut audio, cancel the request and halt the action queue
   without asking the model.
@@ -738,7 +764,9 @@ This thing can click anything you can. Treat that as the main design problem, no
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
   currency codes to Frankfurter (plan 57), the two ends of a trip and its time, or a stop, to Apple and to TfL or Transitous, and where the
   Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
-  action log unless you turn recording on. API keys live in the Keychain.
+  action log and app guides unless you turn it on: recording; the notebook (plan 68), which goes to the model's maker with
+  each conversation while it is on; routines (plan 71), whose names go with each turn; and the diary (plan 70), one line for each job, which goes to them only when you ask
+  what Sosia did. API keys live in the Keychain.
 
 ## 12. Testing
 

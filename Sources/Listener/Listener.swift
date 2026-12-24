@@ -83,6 +83,8 @@ public final class Listener {
 
   private var assistantSpeaking = false
   private var muted = false
+  /// The hold-to-talk key is down (plan 69; not in Spark).
+  private var held = false
 
   private var turn: Turn?
   // Where the audio for the turn's next words begins; nil between turns, and after words were kept until speech resumes.
@@ -145,6 +147,7 @@ public final class Listener {
   /// After a failed model call: the turn so far is dropped, so nothing waits on a turn that can't end and its audio is
   /// let go.
   private func dropTurn(_ now: Int64) {
+    held = false
     if turn != nil || wordsFrom != nil { emit(.speechIgnored(atMs: Self.msOfAudio(now))) }
     forget(now)
     (early, pauseAt, longEnoughAt) = (nil, nil, nil)
@@ -161,6 +164,7 @@ public final class Listener {
   public func mute(_ muted: Bool) {
     self.muted = muted
     if !muted { return }
+    held = false
     turn = nil
     wordsFrom = nil
     wordsDone = audio.end
@@ -172,8 +176,54 @@ public final class Listener {
     detector.reset()
   }
 
+  /// Hold-to-talk (plan 69; not in Spark). While the key is down everything heard is one turn, however soft and with
+  /// any pauses: neither Silero nor Smart Turn is asked. Letting go ends it at once.
+  public func hold(_ on: Bool) throws {
+    guard on != held, !(on && muted) else { return }
+    held = on
+    let now = audio.end
+    if on {
+      emit(.speechStarted(atMs: Self.msOfAudio(now)))
+      if assistantSpeaking { emit(.interrupted(atMs: Self.msOfAudio(now))) }
+      let turn = turn ?? Turn(start: now, gated: false)
+      (turn.gated, turn.stoppedAt) = (false, nil)
+      self.turn = turn
+      if wordsFrom == nil { wordsFrom = max(max(now - Self.holdPreRoll, wordsDone), audio.start) }
+    } else {
+      do { try holdWords(now) } catch {
+        dropTurn(now)
+        throw error
+      }
+      // A cough or a rustle can come out as a full stop.
+      if let turn, !turn.text.contains(where: { $0.isLetter || $0.isNumber }) { (turn.kept, turn.latest) = ([], "") }
+      endTurn(now, reason: .released)
+    }
+    (early, pauseAt, longEnoughAt, longEnough) = (nil, nil, nil, false)
+    (vad, startCount, stopCount) = (.quiet, 0, 0)
+    detector.reset()
+  }
+
+  /// People often start on the word as they press.
+  private static let holdPreRoll: Int64 = 16_000 * 3 / 10
+  /// Less than this holds no word.
+  private static let shortestHold: Int64 = 16_000 * 3 / 10
+
+  private func holdWords(_ now: Int64) throws {
+    guard let turn, let from = wordsFrom, now - from >= Self.shortestHold else { return }
+    let words = try wordsOf(from: from, to: now)
+    turn.latest = words.text
+    keepWords(now)
+    wordsFrom = now
+    if !turn.text.isEmpty { emit(.words(atMs: Self.msOfAudio(now), text: turn.text, ms: words.ms)) }
+  }
+
   private func step() throws {
     let now = audio.end
+    if held {
+      if let from = wordsFrom, now - from >= Self.maxWords { try holdWords(now) }
+      audio.forgetBefore(max(0, min(wordsFrom ?? now, now - Self.turnPreRoll)))
+      return
+    }
     let confidence = try window.withUnsafeBufferPointer { try detector.confidence($0) }
     if now - sileroSince >= Self.sileroResetEvery {
       detector.reset()

@@ -21,6 +21,13 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 - **Talks and listens.** Turn-taking is tuned so you can pause mid-sentence, interrupt it, or talk over it.
 - **Sees the screen.** It reads the accessibility tree of the front window first, and uses a screen frame
   only when the tree is thin.
+- **Skips the clicking where it can.** Turned on, it adds reminders and events, finds files, runs the Shortcuts you
+  picked and short scripts you've read, and uses services through connectors you add. Shortcuts, scripts and connectors
+  ask every time.
+- **Tells you when.** "When the export finishes, tell me", or "every weekday at nine, tell me to stretch". It shows a
+  card, asleep or awake, and does nothing else. Off until you say yes to the first.
+- **Knows what "this" is.** Hover over a button and ask "what does this do?", or select a paragraph and say "make this
+  shorter".
 - **Acts in any app.** It presses buttons, fills fields, opens apps, types, scrolls and clicks. A ghost
   pointer shows each move.
 - **Shows you.** It can point, draw arrows, circles, ticks and crosses, and write on the screen.
@@ -239,9 +246,9 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Look | The colour of the orb, the edge light and the pointer |
 | Widgets | Which kinds of widget Sosia may show, each with a preview. One that sends anything says what, to whom and what else they see. My location and your FlightAware key are here too |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
-| Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default). The apps it never looks at, besides password managers |
+| Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default). The switches for doing things without clicking, all off at first: reminders and calendar, finding files, scripts, the Shortcuts you add, and connectors. The apps it never looks at, besides password managers |
 | Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hooks, which tell background tasks when Claude Code or Codex waits or is done. Codex's also checks each message sent there for ones Sosia typed; yours go nowhere |
-| Memory | The notebook: a switch, off at first, and each line Sosia was asked to remember. What it has learnt about apps, below it |
+| Memory | The notebook: a switch, off at first, and each line Sosia was asked to remember. Routines, jobs kept to be done again, and a diary of the jobs Sosia did, both off at first. What it has learnt about apps, below them |
 | This Mac | Permissions, the shortcuts, and opening Sosia at login |
 
 ### Using it
@@ -249,6 +256,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 1. Press **⌃Space** and speak, for example "What's on my screen?" or "Open Notes and start a new note".
 2. Interrupt any time by talking.
 3. Press **Esc twice** to stop. Press **⌃⌥M** to mute the microphone, and again to unmute.
+   Where you can't talk, press **⌃⌥W** and type, or hold **⌃⌥H** and speak softly.
 4. When it asks to confirm, press **Return** to go ahead or **Esc** to cancel.
 5. Say "show the transcription" to see captions of what is said, or use **Show Transcript** in the menu.
 6. For long work in another app, ask for it as a background task. Sosia tells you when it's done.

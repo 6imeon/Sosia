@@ -47,26 +47,47 @@ nonisolated enum ReplyMode: String, CaseIterable, Codable, Sendable {
 /// The reply mode now, shared by the conversation (the voice, the note on screen, the note) and the `replies` tool.
 /// The tool's change is saved to the settings; a change in the settings window applies from the next wake.
 nonisolated final class ReplyModeSetting: Sendable {
-  private let mode: Mutex<ReplyMode>
+  private struct State {
+    var mode: ReplyMode
+    /// The owner typed their last words (plan 69): the answer is shown, whatever the mode.
+    var typed = false
+  }
+  private let mode: Mutex<State>
   /// Saves the mode the user asked for (named like `PaceSetting.shown`: what is done with each change).
   private let saved: @Sendable (ReplyMode) -> Void
+  /// Told what is so now, when typing changes it.
+  private let shown: @Sendable (ReplyMode) -> Void
 
-  init(_ mode: ReplyMode = .spoken, saved: @escaping @Sendable (ReplyMode) -> Void = { _ in }) {
-    self.mode = Mutex(mode)
+  init(
+    _ mode: ReplyMode = .spoken, saved: @escaping @Sendable (ReplyMode) -> Void = { _ in },
+    shown: @escaping @Sendable (ReplyMode) -> Void = { _ in }
+  ) {
+    self.mode = Mutex(State(mode: mode))
+    self.shown = shown
     self.saved = saved
   }
 
-  var current: ReplyMode { mode.withLock { $0 } }
+  var current: ReplyMode { mode.withLock { $0.typed ? .onScreen : $0.mode } }
+
+  /// The owner typed this turn, or spoke it: a typed question gets a written answer, and speech goes back to the mode.
+  func answer(typed: Bool) {
+    let now = mode.withLock { state -> ReplyMode? in
+      guard state.typed != typed else { return nil }
+      state.typed = typed
+      return typed ? .onScreen : state.mode
+    }
+    if let now { shown(now) }
+  }
 
   /// The user asked for a mode: it applies from the next words, and is saved even if this session already had it,
   /// since the settings window may have saved another meanwhile.
   func set(_ new: ReplyMode) {
-    mode.withLock { $0 = new }
+    mode.withLock { $0 = State(mode: new) }
     saved(new)
   }
 
   /// Back to the saved mode, on wake, without saving it again.
   func reset(to new: ReplyMode) {
-    mode.withLock { $0 = new }
+    mode.withLock { $0 = State(mode: new) }
   }
 }

@@ -133,16 +133,19 @@ public struct SafetyContext: Sendable, Equatable {
   public var typedJustBefore: Bool
   /// The words of the owner's "never without asking" lines (plan 68), such as Finance.
   public var never: [String]
-  /// The title of the window the step acts in, for those words only.
-  public var window: String?
+  /// What else names what the step touches, for those words only: its window, its document, the rows that are selected,
+  /// and the texts in and around its control.
+  public var around: [String]
+  /// Not all of `around` could be read in time.
+  public var aroundCut = false
 
   public init(
     secureInputOn: Bool = false, excluded: Set<String> = Exclusions.defaults, userWords: String = "",
     screenText: String = "", turnConfirmed: Bool = true, approvals: Approvals = .strict, recentWords: String = "",
-    otherAI: Bool = false, typedJustBefore: Bool = false, never: [String] = [], window: String? = nil
+    otherAI: Bool = false, typedJustBefore: Bool = false, never: [String] = [], around: [String] = []
   ) {
     self.never = never
-    self.window = window
+    self.around = around
     self.otherAI = otherAI
     self.typedJustBefore = typedJustBefore
     self.secureInputOn = secureInputOn

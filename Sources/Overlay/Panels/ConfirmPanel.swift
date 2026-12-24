@@ -39,9 +39,10 @@ final class ConfirmPanel: NSPanel {
   /// Return (true) or Esc, another key, or a click elsewhere (false). Called once.
   var onAnswer: ((Bool) -> Void)?
   private var answered = false
-  private let shownAt = ContinuousClock.now
-  /// Whether it takes the keyboard. Only the debug story shows one that doesn't.
-  private let takesKeys: Bool
+  private var shownAt = ContinuousClock.now
+  /// Whether it takes the keyboard. One that comes up while the owner types to Sosia doesn't yet (plan 69), and the debug
+  /// story's never does.
+  private var takesKeys: Bool
   /// Keys and clicks this soon after the row appears are ignored: a Return meant for the app, already on its way,
   /// mustn't approve a question the user hasn't read.
   static let armDelay: Duration = .milliseconds(400)
@@ -49,6 +50,14 @@ final class ConfirmPanel: NSPanel {
   /// Whether a key or click may answer: the row has been up long enough, and a key isn't a held key repeating.
   static func takes(isRepeat: Bool, shownFor: Duration) -> Bool {
     !isRepeat && shownFor >= armDelay
+  }
+
+  /// Takes the keyboard now. Its wait begins again, so a key already on its way answers nothing.
+  func takeKeys() {
+    guard !takesKeys else { return }
+    takesKeys = true
+    shownAt = .now
+    makeKey()
   }
 
   private func takes(_ event: NSEvent?, isRepeat: Bool = false) -> Bool {
@@ -114,6 +123,9 @@ final class ConfirmPanel: NSPanel {
     answer(false)
   }
 
+  /// The owner moved on: a no.
+  func dismiss() { answer(false) }
+
   private func answer(_ yes: Bool) {
     guard !answered else { return }
     answered = true
@@ -126,10 +138,26 @@ final class ConfirmPanel: NSPanel {
   static let height: CGFloat = 40
 
   static func size(for card: ConfirmCard) -> CGSize {
-    let question = min(IslandMetrics.textWidth(card.summary, questionFont), questionWidth)
+    let question = questionSize(card.summary)
     let keys = keyWidth(KeyCap.Key.returnKey.glyph, card.button) + keyWidth(KeyCap.Key.escape.glyph, "Cancel")
-    return CGSize(width: (11 + question + 8 + keys + 8 + 8 + 2).rounded(.up), height: height)
+    return CGSize(
+      width: (11 + question.width + 8 + keys + 8 + 8 + 2).rounded(.up),
+      height: max(height, (question.height + 20).rounded(.up)))
   }
+
+  /// A long question is shown whole, on as many lines as it takes: Return approves all of it.
+  static func questionSize(_ summary: String) -> CGSize {
+    let line = IslandMetrics.textWidth(summary, questionFont)
+    guard line > questionWidth || summary.contains("\n") else { return CGSize(width: line, height: 16) }
+    let width =
+      line > questionWidth
+      ? max(questionWidth, min(line / 2 + 30, longQuestionWidth)) : max(line, 120)
+    let box = (summary as NSString).boundingRect(
+      with: CGSize(width: width - 2, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
+      attributes: [.font: questionFont])
+    return CGSize(width: width, height: box.height)
+  }
+  static let longQuestionWidth: CGFloat = 320
 
   static let questionFont = NSFont.systemFont(ofSize: 13, weight: .medium)
 
@@ -176,9 +204,8 @@ struct ConfirmTag: View {
       Text(card.summary)
         .font(.system(size: 13, weight: .medium))
         .foregroundStyle(theme.ink.color)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(maxWidth: ConfirmPanel.questionWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: ConfirmPanel.questionSize(card.summary).width + 1, alignment: .leading)
       KeyCap(key: .returnKey, title: card.button, theme: theme) { answer(true) }
       KeyCap(key: .escape, title: "Cancel", theme: theme) { answer(false) }
     }

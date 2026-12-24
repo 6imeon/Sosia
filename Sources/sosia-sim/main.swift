@@ -315,6 +315,7 @@ func run(
           case .smartTurn: "smart_turn"
           case .finishedSentence: "finished_sentence"
           case .silence: "stop_secs"
+          case .released: "released"
           }
         pending = Pending(
           turn: userTurns, due: tEnd + settings.thinkSecs, speechEnd: end, eotBy: eotBy,

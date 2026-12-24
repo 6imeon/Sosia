@@ -79,4 +79,6 @@ public enum Pruning {
     guard text.count > limit else { return text }
     return String(text.prefix(limit)) + "…(+\(text.count - limit))"
   }
+
+  static func isShortened(_ text: String?) -> Bool { text?.contains("…(+") == true }
 }

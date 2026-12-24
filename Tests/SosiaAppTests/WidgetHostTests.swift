@@ -36,12 +36,22 @@ import Testing
     let web: Web
     /// How long each way takes to come.
     var slow: Duration = .zero
+    /// While set, the drive doesn't come.
+    let held = Held()
+    nonisolated final class Held: Sendable {
+      private let on = Mutex(false)
+      func set(_ value: Bool) { on.withLock { $0 = value } }
+      func ends() async throws { while on.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) } }
+    }
     private var maps: Maps {
-      let slow = slow
+      let (slow, held) = (slow, held)
       return Maps(
         find: { words, _ in Place(words, latitude: 40, longitude: words == "A" ? 0 : 0.05) },
         way: { kind, _, _, _ in
-          if kind == .drive { try await Task.sleep(for: slow) }
+          if kind == .drive {
+            try await Task.sleep(for: slow)
+            try await held.ends()
+          }
           return Trip.Way(kind, minutes: 22)
         }, transit: { _, _, _ in 9 }, picture: { _ in throw URLError(.unknown) },
         here: { Place("Here", latitude: 40, longitude: 0, isHere: true) }, town: { _ in ("Town", nil) })
@@ -171,11 +181,12 @@ import Testing
   /// The reply waits for the way asked for, not for the others.
   @Test func aTripAnswersThenFillsIn() async {
     let desk = Desk()
-    desk.slow = .milliseconds(600)
+    desk.held.set(true)
     desk.choices.set(.trip, on: true)
     let answer = await desk.ask(["from": "A", "to": "B", "by": "walk"])
     #expect(answer.isShown && answer.spoken == "It’s about 22 minutes on foot.")
     #expect(ways(desk.cards[1]).last == .some(nil))
+    desk.held.set(false)
     await desk.until("the drive") { self.ways(desk.cards[1]).allSatisfy { $0 != nil } }
     #expect(desk.opens.last == false)
   }

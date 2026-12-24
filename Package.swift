@@ -91,7 +91,8 @@ let package = Package(
     .testTarget(
       name: "SosiaAppTests",
       dependencies: [
-        "SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Safety", "Widgets",
+        "SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Hands", "Safety",
+        "Widgets",
       ],
       swiftSettings: ui),
   ],

@@ -41,18 +41,25 @@ struct NotebookTests {
 
       ## Remember
       * I live in Leeds
-      - Use British spelling [always] (3 Jan 2027)
+      - Use British spelling (kept 3 Jan 2027)
+      2. My visa ends (3 May 2027)
       -
 
       ## Never without asking
       - never open the Tax Returns folder
       - never shout
+      - Finance folder
+      - Never email Priya on Sundays
+
+      ## My own list
+      - milk
       """)
     #expect(
       lines.map(\.text) == [
-        "I live in Leeds", "Use British spelling", "never open the Tax Returns folder", "never shout",
+        "I live in Leeds", "Use British spelling", "My visa ends (3 May 2027)", "never open the Tax Returns folder",
+        "never shout", "Finance folder", "Never email Priya on Sundays",
       ])
-    #expect(lines.map(\.watch) == [nil, "always", "Tax Returns", nil])
+    #expect(lines.map(\.watch) == [nil, nil, nil, "Tax Returns", nil, "Finance", "Priya"])
     #expect(lines[1].kept == "3 Jan 2027")
   }
 
@@ -67,6 +74,37 @@ struct NotebookTests {
     #expect(throws: Notebook.Failure.full) { try book.add(.init(kind: .fact, text: "one line more than fits")) }
     #expect(throws: Notebook.Failure.several) { try book.line(saying: "aaa") }
     #expect(throws: Notebook.Failure.notThere) { try book.line(saying: "bees") }
+  }
+
+  /// Only the line kept or forgotten changes: the rest of the file is the owner's.
+  @Test func theOwnersOwnWritingStays() throws {
+    defer { tidy() }
+    try FileManager.default.createDirectory(
+      at: book.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let mine = "Notes to self.\n\n## Remember\n1. I live in Leeds\n\nMore prose.\n\n## Shopping\n- milk\n"
+    try Data(mine.utf8).write(to: book.file)
+    let new = Notebook.Line(kind: .fact, text: "Priya is my accountant")
+    try book.add(new)
+    try book.add(.init(kind: .never, text: "Never touch Finance", watch: "Finance"))
+    #expect(try book.lines().map(\.text) == ["I live in Leeds", "Priya is my accountant", "Never touch Finance"])
+    // Said again with another word to look for, it changes in place.
+    try book.add(.init(kind: .never, text: "Never touch Finance", watch: "Money"))
+    let never = try #require(try book.lines().last)
+    #expect(never.watch == "Money")
+    try book.remove(new)
+    try book.remove(never)
+    let left = try String(contentsOf: book.file, encoding: .utf8)
+    #expect(left.hasPrefix(mine.trimmingCharacters(in: .newlines)))
+  }
+
+  @Test(arguments: [
+    ("My Wi-Fi password is hunter2", true), ("PIN 4821", true), ("The door code is on the fridge", true),
+    ("API key: abc", true), ("I keep passwords in 1Password", false), ("Never touch the Passwords folder", false),
+    ("I pin my tabs", false), ("hunter2 is my wifi password", true),
+    ("4412 is the door code", true), ("The code for the alarm is 4412", true), ("Sam is my key contact", false),
+    ("My password manager is 1Password", true),
+  ]) func aSecretIsNotKept(text: String, isOne: Bool) {
+    #expect(Notebook.holdsSecret(text) == isOne)
   }
 
   /// A file Sosia can't read isn't written over.
@@ -107,7 +145,7 @@ struct NotebookTests {
     let yes = HostRig(answer: .confirmed, notebook: notebook)
     #expect(await yes.call("remember", line).firstText == "kept in the notebook, from now on")
     #expect(
-      yes.asked.list.withLock { $0.map(\.summary) } == ["Turn on the notebook and remember: Priya is my accountant"])
+      yes.asked.list.withLock { $0.map(\.summary) } == ["Turn on the notebook. Remember: Priya is my accountant"])
     #expect(try book.lines().map(\.text) == ["Priya is my accountant"])
     #expect(notebook.isOn)
     #expect(kept.withLock { $0 } == [true])
@@ -119,6 +157,15 @@ struct NotebookTests {
 
     #expect(await next.call("remember", ["forget": "accountant", "because": "user"]).firstText == "forgotten")
     #expect(try book.lines().isEmpty)
+  }
+
+  /// Turned on by a question, its older lines still reach the model with the next turn.
+  @Test func linesTheModelHasntSeenAreGivenNextTurn() async throws {
+    defer { tidy() }
+    try book.add(.init(kind: .fact, text: "I live in Leeds"))
+    let rig = HostRig(answer: .confirmed, notebook: NotebookSetting(on: false, book: book))
+    _ = await rig.call("remember", ["text": "Priya is my accountant", "because": "user"])
+    #expect(rig.host.notebookNote()?.contains("Leeds") == true)
   }
 
   @Test func whatIsWrongIsSaidWithoutAsking() async throws {
@@ -140,7 +187,7 @@ struct NotebookTests {
     let rig = HostRig(answer: .confirmed, notebook: notebook)
     _ = await rig.call("remember", ["text": "The door is blue", "because": "screen"])
     #expect(try book.lines().first?.fromScreen == true)
-    #expect(rig.asked.list.withLock { $0.first?.summary.hasSuffix("(from the screen)") } == true)
+    #expect(rig.asked.list.withLock { $0.first?.summary.hasPrefix("From the screen, not from you. ") } == true)
   }
 
   /// The owner's edits count at once, and off means off.
@@ -159,6 +206,8 @@ struct NotebookTests {
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSinceNow: 90)], ofItemAtPath: book.file.path)
     #expect(notebook.nevers == ["Tax Returns"])
+    #expect(throws: Notebook.Failure.unreadable) { try notebook.add(.init(kind: .fact, text: "x")) }
+    #expect(notebook.nevers == ["Tax Returns"] && notebook.isUnreadable)
     notebook.set(false)
     #expect(notebook.nevers.isEmpty && notebook.lines.isEmpty)
     #expect(notebook.written.count == 1)

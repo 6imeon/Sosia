@@ -19,6 +19,10 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
   /// ⌃⌥M, the mute shortcut's default (plan 44).
   static let controlOptionM = KeyCombo(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey))
 
+  /// ⌃⌥W (write) and ⌃⌥H (hold), for typing to Sosia and for hold-to-talk (plan 69).
+  static let controlOptionW = KeyCombo(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | optionKey))
+  static let controlOptionH = KeyCombo(keyCode: UInt32(kVK_ANSI_H), modifiers: UInt32(controlKey | optionKey))
+
   /// A key press seen by the input watch (plan 44). Only the four modifiers a hot key uses count; Caps Lock, Fn and
   /// the keypad flag are left out.
   init(keyCode: Int64, flags: CGEventFlags) {

@@ -2,6 +2,8 @@
 nonisolated struct JobNews: Sendable, Equatable {
   enum Kind: Sendable, Equatable {
     case done, failed, needsYou
+    /// A standing order's words, in `title`; `step` is the file that came (plan 75).
+    case order
   }
 
   let id: Int
@@ -13,6 +15,17 @@ nonisolated struct JobNews: Sendable, Equatable {
   let step: String?
   /// What it asks the owner, when it needs them.
   let question: String?
+
+  init(_ order: OrderNews) {
+    let late = order.wasDue.map { ", due \(SosiaToolHost.said(($0, false)))" } ?? ""
+    self.init(
+      id: 0, name: "", title: order.say + late, app: "", kind: .order, step: order.file, question: nil)
+  }
+
+  init(id: Int, name: String, title: String, app: String, kind: Kind, step: String?, question: String?) {
+    (self.id, self.name, self.title, self.app, self.kind) = (id, name, title, app, kind)
+    (self.step, self.question) = (step, question)
+  }
 
   /// The news in one change of the board: a card that became done or failed, or that needs the owner with a new
   /// question.

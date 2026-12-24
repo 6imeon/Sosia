@@ -485,7 +485,7 @@ struct RiskRulesTests {
   // MARK: Never without asking (plan 68)
 
   @Test func whatTheOwnerSaidNeverToTouchAsksWhateverTheSettings() {
-    var context = SafetyContext(approvals: .standard, never: ["Finance", "Tax Returns"], window: "Documents")
+    var context = SafetyContext(approvals: .standard, never: ["Finance", "Tax Returns"], around: ["Documents"])
     func asks(_ action: ProposedAction) -> Bool {
       if case .confirm(_, _, let reason) = RiskRules.evaluate(action, context) {
         reason.contains("never")
@@ -502,9 +502,22 @@ struct RiskRulesTests {
     #expect(!asks(ProposedAction(.type("tax and returns"), target: other, because: .user)))
     #expect(!asks(ProposedAction(.scroll, target: row, because: .user)))
     // Anything in its window.
-    context.window = "Finance"
+    context.around = ["Finance"]
     #expect(asks(ProposedAction(.type("hello"), target: other, because: .user)))
+    context.around = []
     #expect(!asks(ProposedAction(.open(app: "Music", url: nil), because: .user)))
+    // A file always asks; its path is read as people see it.
+    let file = ProposedAction(.open(app: nil, url: "file:///Users/me/Tax%20Returns/2025"), because: .user)
+    #expect(RiskRules.neverTouched(file, context) == "Tax Returns")
+    // Not all of it could be read: it asks.
+    context.aroundCut = true
+    #expect(asks(ProposedAction(.type("hello"), target: other, because: .user)))
+    context.aroundCut = false
+    context.never = ["Whatsapp"]
+    #expect(asks(ProposedAction(.open(app: "WhatsApp", url: nil), because: .user)))
+    context.never = ["Spotify"]
+    let player = TargetFacts(bundleID: "com.spotify.client", appName: "Spotify")
+    #expect(asks(ProposedAction(.media(action: "play"), target: player, because: .user)))
   }
 
   @Test func aNeverDoesntLiftABlock() {

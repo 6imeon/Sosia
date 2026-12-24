@@ -12,14 +12,15 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreThirtyToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreThirtyNineToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
-        "ui_snapshot", "ui_act", "do", "open", "screens", "point", "highlight", "draw", "write", "note", "change_marks",
+        "ui_snapshot", "ui_act", "do", "finish", "open", "screens", "point", "highlight", "draw", "write", "note",
+        "change_marks",
         "clear_marks",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
-        "remember",
+        "remember", "routine", "when", "shortcut", "planner", "find_files", "script", "connector", "history",
         "diagram",
         "ask_confirm",
         "screenshot",
@@ -158,6 +159,7 @@ final class HostRig {
   let broker: ConfirmBroker
   let host: SosiaToolHost
   let asked = Asked()
+  let doors: DoorsSetting
   let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-tools-\(UUID().uuidString)")
 
   let stop = StopController()
@@ -178,11 +180,16 @@ final class HostRig {
     here: CGPoint? = nil, jobs: JobDesk = JobDesk(), role: SosiaToolHost.Role = .conductor,
     sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
     hookOffers: [HookOffer] = [], bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
-    notebook: NotebookSetting? = nil,
+    notebook: NotebookSetting? = nil, diary: JobDiary = JobDiary(), routines: RoutineBook? = nil,
     frontApp: @escaping @Sendable () -> (bundleID: String?, name: String)? = { nil },
-    frontWindow: @escaping @Sendable () -> AppInfo? = { nil }, map: BusyMap? = nil
+    frontWindow: @escaping @Sendable () -> AppInfo? = { nil }, map: BusyMap? = nil,
+    windowAt: @escaping @Sendable (CGPoint) -> (app: AppInfo, frame: CGRect)? = { _ in nil },
+    selection: (@Sendable (AppInfo) async -> String?)? = nil, doors: Doors = Doors(),
+    ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
+    orders: OrderBook? = nil
   ) {
     self.answer = answer
+    self.doors = DoorsSetting(doors)
     let holder = Mutex<ConfirmBroker?>(nil)
     let (asked, seen, stop, shown, ownerTurn) = (asked, seen, stop, shown, ownerTurn)
     let broker = ConfirmBroker(timeout: .seconds(5)) { request in
@@ -245,7 +252,8 @@ final class HostRig {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
-        approvals: ApprovalsSetting(approvals), notebook: notebook,
+        approvals: ApprovalsSetting(approvals), notebook: notebook, diary: diary, routines: routines,
+        doors: self.doors, ways: ways, orders: orders, connectors: connectors,
         recentWords: { recentWords }, notes: notes,
         busyMap: { _ in
           seen.add("map")
@@ -254,7 +262,7 @@ final class HostRig {
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
         sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffers: hookOffers,
         bundleFor: bundleFor, researcher: researcher, frontApp: frontApp,
-        frontWindow: frontWindow))
+        frontWindow: frontWindow, windowAt: windowAt, pointerMoved: { 60 }, selection: selection ?? { _ in nil }))
   }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {

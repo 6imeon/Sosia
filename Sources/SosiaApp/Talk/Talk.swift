@@ -86,12 +86,14 @@ final class Talk {
     let playback = Playback()
     self.overlay = overlay
     // The model's `replies` tool saves its change, as the transcript tool does, and the island follows it (plan 22).
-    let replies = ReplyModeSetting(settings.replies) { mode in
-      Task { @MainActor in
-        store.settings.replies = mode
-        overlay.setQuiet(mode == .onScreen)
-      }
-    }
+    let replies = ReplyModeSetting(
+      settings.replies,
+      saved: { mode in
+        Task { @MainActor in
+          store.settings.replies = mode
+          overlay.setQuiet(mode == .onScreen)
+        }
+      }, shown: { mode in Task { @MainActor in overlay.setQuiet(mode == .onScreen) } })
     // The `call` tool saves its change too (plan 35); the settings window reads it again when it next opens.
     let calling = CallSetting(settings.calling) { new in
       Task { @MainActor in store.settings.calling = new }
@@ -123,11 +125,29 @@ final class Talk {
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, calling: calling, voice: voice,
       approvals: ApprovalsSetting(settings.approvals), hiddenApps: HiddenAppsSetting(settings.hiddenApps),
+      doors: DoorsSetting(settings.doors),
       notebook: NotebookSetting(
         on: settings.notebook,
         saved: { on in
           Task { @MainActor in
             store.settings.notebook = on
+            settingsSaved()
+          }
+        }),
+      diary: JobDiary(kept: settings.diary),
+      routines: RoutineBook(
+        isOn: settings.routines, marks: settings.routineMarks,
+        saved: { on, marks in
+          Task { @MainActor in
+            (store.settings.routines, store.settings.routineMarks) = (on, marks)
+            settingsSaved()
+          }
+        }),
+      orders: OrderBook(
+        isOn: settings.orders,
+        saved: { on in
+          Task { @MainActor in
+            store.settings.orders = on
             settingsSaved()
           }
         }),
@@ -161,17 +181,21 @@ final class Talk {
         settingsSaved()
       }, isStopped: { stop.halted == .stopped }, hasKey: { !$0.needsKey || APIKeyStore.widget($0).hasKey })
     self.widgets = widgets
+    tools.presenter.widgets = widgets
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
       timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
       replies: replies, calling: calling, onCalled: { call in callSink.yield(call) },
-      onTurn: { [host = tools.host] in
+      onTurn: { [host = tools.host] words in
         stop.resume()
-        return [TalkWords.today(.now), await host.newTurn(), await widgets.turnLine()].compactMap { $0 }
+        return [TalkWords.today(.now), await host.newTurn(words), await widgets.turnLine()].compactMap { $0 }
           .joined(separator: "\n")
       },
+      onTurnSent: { [host = tools.host] in host.turnSent() },
+      onSteer: { [host = tools.host] words in await host.steerNote(words) },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() },
+      isPaused: { stop.halted == .userTookOver },
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
@@ -193,10 +217,20 @@ final class Talk {
     Task { [weak self] in
       for await left in tasksLeft { self?.taskLeft(left.id, byItself: left.byItself) }
     }
+    if let orders = tools.orders {
+      Task { [weak self] in await orders.run { [weak self] news in await self?.ordersCame(news) } }
+    }
     // One loop, each batch awaited, so news keeps its order.
     Task { [weak self] in
       for await news in taskNews { await self?.taskNewsArrived(news) }
     }
+  }
+
+  /// What a standing order was waiting for has come (plan 75). Its card shows, awake or asleep; asleep, with a bell.
+  private func ordersCame(_ news: [OrderNews]) async {
+    for one in news { widgets.told(one, rings: !wanted) }
+    guard wanted else { return }
+    await conversation.taskNews(news.map(JobNews.init))
   }
 
   /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next
@@ -461,7 +495,22 @@ final class Talk {
   /// What the owner asked Sosia to remember, for Settings (plan 68).
   var notebook: NotebookSetting? { tools.notebook }
 
+  /// The owner's routines, for Settings (plan 71).
+  var routines: RoutineBook? { tools.routines }
+  /// Their standing orders (plan 75).
+  var orders: OrderBook? { tools.orders }
+
+  /// What Sosia did, for Settings (plan 70).
+  var diary: JobDiary { tools.diary }
+
+  /// Sosia is quitting: no connector outlives it (plan 74).
+  func endConnectors() { tools.host.endConnectors() }
+
   /// The apps Sosia never looks at changed in Settings (plan 65): from the next look on.
+  func setDoors(_ doors: Doors) {
+    tools.doors.set(doors)
+    Task { [host = tools.host] in await host.doorsChanged() }
+  }
   func setHiddenApps(_ apps: [HiddenApp]) { tools.hiddenApps.set(apps) }
 
   /// The owner changed which steps ask first: it applies from the next step, even mid-task.
@@ -503,6 +552,90 @@ final class Talk {
     Task { await conversation.sleepWhenQuiet(after: quiet) }
   }
 
+  // MARK: - Typing, and holding to talk (plan 69)
+
+  /// Woken to be typed to, or by the hold-to-talk key: the room isn't heard until the owner unmutes or holds the key.
+  func wakeQuietly() {
+    guard !wanted else { return }
+    muted = true
+  }
+
+  /// The typed messages, in order. They don't wait for the microphone, which may be asking for its permission.
+  private var typedLast: Task<Void, Never>?
+  /// Set at each wake: the conversation and the tools are ready.
+  private var ready: Task<Void, Never>?
+
+  /// The field opened or closed without a message. The steps wait from this moment, in every session.
+  func typing(_ open: Bool) {
+    holdSteps(open)
+    let conversation = conversation
+    inTypedOrder { await conversation.typing(open) }
+  }
+
+  func typed(_ words: TypedWords) {
+    let (conversation, host) = (conversation, tools.host)
+    inTypedOrder { [self] in
+      if wanted {
+        words.pasted.forEach(host.pasted)
+        await conversation.typed(words)
+      }
+      // Only now: the steps under way must hear the words first. The field may be open again.
+      holdSteps(overlay.isTyping)
+    }
+  }
+
+  private func holdSteps(_ on: Bool) {
+    tools.gate.typing(on)
+    tools.foreground.typing(on)
+  }
+
+  private func inTypedOrder(_ work: @escaping @MainActor () async -> Void) {
+    let (previous, ready) = (typedLast, ready)
+    typedLast = Task { [self] in
+      await previous?.value
+      await ready?.value
+      await toolsLast?.value
+      await work()
+    }
+  }
+
+  /// How long after the key is let go the microphone still counts: sound takes a moment to come through, and people let go
+  /// on the last word.
+  private static let holdTail: Duration = .milliseconds(250)
+
+  /// The hold-to-talk key went down or up. The microphone hears while it is down, muted or not. In the queue with waking,
+  /// so a press that wakes Sosia counts once the microphone is on.
+  func hold(_ down: Bool) {
+    if down {
+      guard wanted, !holdDown else { return }
+      holdDown = true
+      overlay.setMuted(false)
+    } else {
+      guard holdDown else { return }
+      holdDown = false
+    }
+    let conversation = conversation
+    run { [self] in
+      if down {
+        guard wanted, !hushed, listening != nil else { return }
+        held = true
+        await conversation.holdingToTalk()
+        if muted { inputs.yield(.mute(listenerMuted)) }
+        inputs.yield(.hold(true))
+        return
+      }
+      // Let go, whatever came between: a question may have hushed the microphone meanwhile, which ended the hold's turn.
+      if held, listening != nil {
+        try? await Task.sleep(for: Self.holdTail)
+        inputs.yield(.hold(false))
+      }
+      held = false
+      guard wanted else { return }
+      if muted { inputs.yield(.mute(listenerMuted)) }
+      if !holdDown { overlay.setMuted(muted) }
+    }
+  }
+
   /// Mute on the island. Muted, the listener drops what it has heard and hears nothing more.
   func toggleMute() {
     muted.toggle()
@@ -528,8 +661,12 @@ final class Talk {
     if listenerMuted != muted { inputs.yield(.mute(listenerMuted)) }
   }
 
+  /// The hold-to-talk key is down, and the listener has been told so.
+  private var holdDown = false
+  private var held = false
+
   private var listenerMuted: Bool {
-    Self.listenerMuted(muted: muted, hushed: hushed, awake: wanted, byName: calling.current.byName)
+    Self.listenerMuted(muted: muted && !held, hushed: hushed, awake: wanted, byName: calling.current.byName)
   }
 
   /// Whether the listener should hear nothing now.
@@ -588,6 +725,7 @@ final class Talk {
     calledWith = nil
     tools.pace.reset(to: store.settings.pace)
     resetFence()
+    if muted { overlay.setMuted(true) }
     replies.reset(to: store.settings.replies)
     overlay.setQuiet(store.settings.replies == .onScreen)
     run { [self] in
@@ -599,6 +737,10 @@ final class Talk {
       await conversation.wake(tasksAsleep: tasksAsleep)
       guard wanted else { return }
       startTools()
+    }
+    ready = last
+    run { [self] in
+      guard wanted else { return }
       if listenerFailed {
         // Nothing would hear the microphone: leave it off.
         await conversation.notice(Self.modelsMissing)
@@ -637,6 +779,7 @@ final class Talk {
     let wasAwake = wanted
     wanted = false
     muted = false
+    (held, holdDown) = (false, false)
     calledWith = nil
     let why = sleepReason
     sleepReason = .other

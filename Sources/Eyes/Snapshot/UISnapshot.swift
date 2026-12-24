@@ -35,11 +35,13 @@ public struct UISnapshot: Sendable, Equatable {
   public var seen: Int
   public var partial: Bool
   public var cut: Bool
+  /// Some of the window wasn't read (`WalkResult.hasUnread`): words not found may still be there.
+  public var hasUnread: Bool
   public var elapsed: Duration
 
   public init(
     app: AppInfo, display: DisplayInfo, scope: SnapshotScope, nodes: [UINode], seen: Int, partial: Bool = false,
-    cut: Bool = false, elapsed: Duration = .zero
+    cut: Bool = false, hasUnread: Bool = false, elapsed: Duration = .zero
   ) {
     self.app = app
     self.display = display
@@ -48,6 +50,7 @@ public struct UISnapshot: Sendable, Equatable {
     self.seen = seen
     self.partial = partial
     self.cut = cut
+    self.hasUnread = hasUnread
     self.elapsed = elapsed
   }
 

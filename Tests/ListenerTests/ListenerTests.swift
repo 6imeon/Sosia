@@ -214,6 +214,69 @@ import Testing
     #expect(call.started.count == 1)
   }
 
+  // MARK: Hold-to-talk (plan 69; not in Spark)
+
+  @Test func heldSpeechIsOneTurnHoweverSoftAndWhateverThePauses() throws {
+    models.words = ["whispered words, then more"]
+    let call = try call().hear(silence(1))
+    try call.listener.hold(true)
+    // Under the loudness gate, with a pause longer than the 3 s that ends any other turn.
+    try call.hear(Fixtures.join(tone(0.5, amplitude: 0.002), silence(4), tone(0.5, amplitude: 0.002)))
+    #expect(call.types == ["speech_started"])
+    try call.listener.hold(false)
+    #expect(call.types == ["speech_started", "words", "turn_ended"])
+    let ended = try call.onlyEnded()
+    #expect(ended.text == "whispered words, then more")
+    #expect(ended.reason == .released)
+    #expect(models.judged.isEmpty)
+    // It has all of it, and the 0.3 s before the key went down.
+    #expect(abs(models.transcribed[0] - rate * 53 / 10) <= 512)
+    // Afterwards it listens as before.
+    models.words = ["What time is it?"]
+    try call.hear(Fixtures.join(silence(1), tone(1.5), silence(1)))
+    #expect(call.ended.map(\.text) == ["whispered words, then more", "What time is it?"])
+  }
+
+  @Test func aHoldWithNoWordsIsNoTurn() throws {
+    models.words = ["."]
+    let call = try call().hear(silence(1))
+    try call.listener.hold(true)
+    try call.hear(silence(1))
+    try call.listener.hold(false)
+    // A tap of the key: too short to ask Parakeet about.
+    try call.listener.hold(true)
+    try call.listener.hold(false)
+    #expect(call.ended.isEmpty)
+    #expect(call.ignored == 2)
+    #expect(models.transcribed.count == 1)
+  }
+
+  @Test func mutingEndsAHoldAndNothingOfItIsHeard() throws {
+    models.words = ["secret"]
+    let call = try call().hear(silence(1))
+    try call.listener.hold(true)
+    try call.hear(tone(1))
+    call.listener.mute(true)
+    try call.listener.hold(false)
+    // Muted, it doesn't begin either.
+    try call.listener.hold(true)
+    try call.hear(tone(1))
+    try call.listener.hold(false)
+    #expect(call.ended.isEmpty)
+    #expect(models.transcribed.isEmpty)
+  }
+
+  @Test func holdingTheKeyCutsIntoTheAssistantsVoice() throws {
+    models.words = ["stop"]
+    let call = try call().hear(silence(1))
+    call.listener.assistantSpeaking(true)
+    try call.listener.hold(true)
+    #expect(call.interrupted == 1)
+    try call.hear(tone(1))
+    try call.listener.hold(false)
+    #expect(try call.onlyEnded().text == "stop")
+  }
+
   @Test func speechWithNoWordsIsNoTurn() throws {
     let call = try call().hear(Fixtures.join(silence(1), tone(1), silence(4)))
 

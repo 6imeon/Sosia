@@ -6,6 +6,8 @@ import Overlay
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let wakeHotKeyID = HotKeyCenter.ID.wake
   private static let muteHotKeyID = HotKeyCenter.ID.mute
+  /// The shortcuts for typing and for holding to talk that didn't register, most likely because another app has them.
+  private var quietShortcutsFailed: Set<UInt32> = []
   /// The colour orb's size in the menu bar: a little larger than the template disc, as it has no outline.
   private static let menuBarOrbPoints: CGFloat = 16
 
@@ -29,16 +31,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var settingsWindow: SettingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
     muteFailed: { [weak self] in self?.muteShortcutFailed ?? false },
+    quietFailed: { [weak self] in self?.quietShortcutsFailed ?? [] },
     changed: { [weak self] in self?.talk.settingsChanged() },
     transcript: { [weak self] shown in self?.setTranscript(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
     voice: { [weak self] voice in self?.talk.setVoice(voice) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     hidden: { [weak self] apps in self?.talk.setHiddenApps(apps) },
+    doors: { [weak self] doors in self?.talk.setDoors(doors) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
     conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },
     hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard,
-    notebook: { [weak self] in self?.talk.notebook }, catalog: modelCatalog,
+    notebook: { [weak self] in self?.talk.notebook }, diary: { [weak self] in self?.talk.diary },
+    routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
+    catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking })
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
@@ -46,6 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   init(wakeOnLaunch: Bool = false) {
     self.wakeOnLaunch = wakeOnLaunch
+  }
+
+  /// The last job gets its line in the diary (plan 70).
+  func applicationWillTerminate(_ notification: Notification) {
+    talk.diary.closeAll()
+    talk.endConnectors()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -59,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Dozing (plan 37): a click on the orb wakes Sosia; and once no task keeps the island up, it goes.
     overlay.onWake = { [weak self] in self?.session.wake() }
     talk.dozeEnded = { [weak self] in self?.hideIsland() }
+    overlay.onTyping = { [weak self] open in self?.talk.typing(open) }
+    overlay.onTyped = { [weak self] text, pasted in self?.talk.typed(TypedWords(text: text, pasted: pasted)) }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
     overlay.levelSource = talk.levels
     // Asleep with call by name on, the name wakes Sosia (plan 35).
@@ -70,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     session.onChange = { [weak self] state in self?.sessionChanged(state) }
     registerWakeShortcut()
+    registerQuietShortcuts()
     updateWakeTitle()
     talk.warm()
     let updates = talk.conversation.updates
@@ -97,6 +112,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let wake = NSMenuItem(title: "Wake", action: #selector(toggleFromMenu), keyEquivalent: "")
     wake.target = self
     menu.addItem(wake)
+    let type = NSMenuItem(title: "Type to Sosia…", action: #selector(typeToSosia), keyEquivalent: "w")
+    type.keyEquivalentModifierMask = [.control, .option]
+    type.target = self
+    menu.addItem(type)
     let transcript = NSMenuItem(title: "Show Transcript", action: #selector(toggleTranscript), keyEquivalent: "")
     transcript.target = self
     menu.addItem(transcript)
@@ -156,6 +175,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case false?:
       workingShortcut = combo
     }
+  }
+
+  /// ⌃⌥W opens a field to type in, and ⌃⌥H talks while it is held (plan 69). Each wakes Sosia with the microphone muted, so
+  /// they work where talking or being overheard doesn't.
+  private func registerQuietShortcuts() {
+    func register(_ combo: KeyCombo, _ id: UInt32, released: @escaping () -> Void = {}, _ action: @escaping () -> Void)
+    {
+      do { try HotKeyCenter.shared.register(combo, id: id, released: released, action: action) } catch {
+        Log.keys.error(
+          "could not register \(combo.display, privacy: .public): \(String(describing: error), privacy: .public)")
+        quietShortcutsFailed.insert(id)
+      }
+    }
+    register(.controlOptionW, HotKeyCenter.ID.type) { [weak self] in self?.typeToSosia() }
+    register(.controlOptionH, HotKeyCenter.ID.hold, released: { [weak self] in self?.talk.hold(false) }) {
+      [weak self] in
+      guard let self else { return }
+      self.wakeQuietly()
+      self.talk.hold(true)
+    }
+  }
+
+  @objc private func typeToSosia() {
+    wakeQuietly()
+    overlay.toggleTyping()
+  }
+
+  private func wakeQuietly() {
+    guard session.state != .awake else { return }
+    talk.wakeQuietly()
+    session.wake()
   }
 
   /// While awake only, so the front app has the keys the rest of the time.

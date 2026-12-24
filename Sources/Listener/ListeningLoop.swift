@@ -13,6 +13,8 @@ public enum ListenerInput: Sendable {
   case assistantSpeaking(Bool)
   /// Muting drops the turn so far; nothing is heard until unmuted.
   case mute(Bool)
+  /// The hold-to-talk key went down or up (plan 69): while it is down the turn doesn't end, and letting go ends it.
+  case hold(Bool)
 }
 
 /// The listener behind an actor: one ordered stream of inputs in, listen events out. Speaking and mute changes land at
@@ -56,6 +58,7 @@ public actor ListeningLoop {
       case .pcm(let samples): try samples.withUnsafeBufferPointer { try listener.hear($0) }
       case .assistantSpeaking(let speaking): listener.assistantSpeaking(speaking)
       case .mute(let muted): listener.mute(muted)
+      case .hold(let held): try listener.hold(held)
       }
     } catch {
       // The listener has already dropped the turn and heard the rest of the frame. The error names a model, never

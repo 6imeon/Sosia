@@ -69,6 +69,13 @@ public final class Overlay {
   /// Each fading mark's timer, by serial.
   private var fades: [Int: Task<Void, Never>] = [:]
   private var confirmPanel: ConfirmPanel?
+  /// The field for typing to Sosia (plan 69), and the words left in it when it last closed.
+  private var typePanel: TypePanel?
+  private var typeDraft = TypePanel.Draft()
+  /// The field opened, or closed without a message.
+  public var onTyping: ((Bool) -> Void)?
+  /// The owner sent a message: its text, and the parts pasted into it.
+  public var onTyped: ((_ text: String, _ pasted: [String]) -> Void)?
   /// Each note's panel, by its mark's serial (plan 24).
   private var notePanels: [Int: NotePanel] = [:]
   /// A panel made ahead of time for the next note (plan 54).
@@ -87,6 +94,9 @@ public final class Overlay {
   private var pointerIsOurs = false
   /// Whether a click now is for one of Sosia's cards.
   public nonisolated let cardTouch = CardTouch()
+  /// Whether the field for typing has the keyboard (plan 69), for the same thread.
+  public nonisolated let typingTouch = CardTouch()
+  public var isTyping: Bool { typePanel != nil }
   /// The steps of Sosia's own that are using the pointer now (plan 63).
   private var pointerSteps = 0
   /// The note the model is writing in its reply, until it is finished (plan 54).
@@ -219,6 +229,8 @@ public final class Overlay {
     let current = generation
     // Widgets outlive the session, and still need to know when the pointer is on them.
     if widgets.isEmpty { stopWatchingPointer() } else { island?.ignoresMouseEvents = true }
+    typePanel?.end()
+    typeDraft = TypePanel.Draft()
     hideConfirm()
     clearMarks()
     endReply(flyingHome: false)
@@ -244,6 +256,8 @@ public final class Overlay {
   public func doze() {
     guard isAwake else { return }
     generation += 1
+    typePanel?.end()
+    typeDraft = TypePanel.Draft()
     model.dozing = true
     clearMarks()
     endReply(flyingHome: false)
@@ -1102,7 +1116,54 @@ public final class Overlay {
   /// light, and takes Return or Esc (§6.5). `answer` is called once, with true only for the user's own Return or
   /// click. Asleep, it answers no at once.
   public func showConfirm(_ card: ConfirmCard, answer: @escaping (Bool) -> Void) {
-    presentConfirm(card, takesKeys: true, answer: answer)
+    // While the owner types to Sosia, a question doesn't take the keyboard: the Return that sends their words must never
+    // answer it. A click can, and it takes the keyboard once Return or Esc closes the field (SPEC §11).
+    presentConfirm(card, takesKeys: typePanel == nil, answer: answer)
+  }
+
+  // MARK: - Typing (plan 69)
+
+  /// Opens the field under the island, or closes it. Not while a question waits for Return.
+  public func toggleTyping() {
+    if let panel = typePanel {
+      panel.end()
+      return
+    }
+    guard isAwake, confirmPanel == nil, let screen = activeScreen ?? NSScreen.screens.first else { return }
+    layoutIsland()
+    let island = island?.frame ?? CGRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
+    var top = CGPoint(x: island.midX, y: island.minY + IslandView.margin.bottom - 10)
+    if transcriptShown, let transcript = transcriptPanel?.frame {
+      top.y = min(top.y, transcript.minY + TranscriptView.margin.bottom - 10)
+    }
+    let half = TypePanel.width / 2 + 8
+    top.x = min(max(top.x, screen.visibleFrame.minX + half), screen.visibleFrame.maxX - half)
+    let panel = TypePanel(top: top, visible: screen.visibleFrame, draft: typeDraft, theme: model.theme)
+    panel.onSend = { [weak self] text, pasted in
+      self?.typeDraft = TypePanel.Draft()
+      self?.closeTyping(byKey: true)
+      self?.onTyped?(text, pasted)
+    }
+    panel.onClose = { [weak self] draft, byKey in
+      self?.typeDraft = draft
+      self?.closeTyping(byKey: byKey)
+      self?.onTyping?(false)
+    }
+    typePanel = panel
+    typingTouch.set(true)
+    onTyping?(true)
+    panel.orderFrontRegardless()
+    panel.makeKey()
+  }
+
+  /// Closed with a key, the keyboard goes to a question that came meanwhile, which then waits afresh. A click elsewhere is
+  /// a no to it, as it is without the field: the owner has moved on.
+  private func closeTyping(byKey: Bool) {
+    guard let panel = typePanel else { return }
+    typePanel = nil
+    typingTouch.set(false)
+    panel.orderOut(nil)
+    if byKey { confirmPanel?.takeKeys() } else { confirmPanel?.dismiss() }
   }
 
   private func presentConfirm(_ card: ConfirmCard, takesKeys: Bool, answer: @escaping (Bool) -> Void) {
@@ -1119,6 +1180,11 @@ public final class Overlay {
       answer(false)
       return
     }
+    // One that can't be read whole can't be approved.
+    guard ConfirmPanel.size(for: card).height <= screen.visibleFrame.height - 16 else {
+      answer(false)
+      return
+    }
     model.ask = card
     layoutIsland()
     let islandFrame = island?.frame ?? CGRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
@@ -1127,6 +1193,8 @@ public final class Overlay {
     if transcriptShown, let transcript = transcriptPanel?.frame {
       fallback.y = min(fallback.y, transcript.minY + TranscriptView.margin.bottom)
     }
+    // Never over the field the owner is typing in, however tall it grows.
+    if let field = typePanel?.frame { fallback.y = min(fallback.y, field.maxY - TypePanel.tallest) }
     let panel = ConfirmPanel(card: card, theme: model.theme, takesKeys: takesKeys)
     panel.setFrame(
       ConfirmPanel.frame(
@@ -1135,6 +1203,8 @@ public final class Overlay {
       display: false)
     panel.onAnswer = { [weak self] yes in
       self?.hideConfirm()
+      // They answered with a click while typing to Sosia: the step waits for the field, so it goes, its words kept.
+      if yes { self?.typePanel?.end() }
       answer(yes)
     }
     confirmPanel = panel

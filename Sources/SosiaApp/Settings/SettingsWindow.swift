@@ -10,6 +10,7 @@ final class SettingsWindow {
   private let store: SettingsStore
   private let shortcut: () -> KeyCombo?
   private let muteFailed: () -> Bool
+  private let quietFailed: () -> Set<UInt32>
   private let changed: () -> Void
   private let transcript: (Bool) -> Void
   private let colour: (OrbColour) -> Void
@@ -20,11 +21,15 @@ final class SettingsWindow {
   private let conversationChanged: () -> Void
   private let guides: AppGuides?
   private let notebook: () -> NotebookSetting?
+  private let diary: () -> JobDiary?
+  private let routines: () -> RoutineBook?
+  private let orders: () -> OrderBook?
   private let catalog: ModelCatalog
   private let art: OrbArt
   private let hidden: ([HiddenApp]) -> Void
   /// Mutes the listener while a voice sample plays (plan 46).
   private let hush: (Bool) -> Void
+  private let doors: (Doors) -> Void
   /// False while Sosia itself speaks.
   private let maySample: () -> Bool
   private var closing: (any NSObjectProtocol)?
@@ -33,12 +38,16 @@ final class SettingsWindow {
 
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
+    quietFailed: @escaping () -> Set<UInt32> = { [] },
     changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     voice: @escaping (VoiceChoice) -> Void, approvals: @escaping (Approvals) -> Void,
-    hidden: @escaping ([HiddenApp]) -> Void,
+    hidden: @escaping ([HiddenApp]) -> Void, doors: @escaping (Doors) -> Void = { _ in },
     calling: @escaping (Calling) -> Void = { _ in },
     conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
-    guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil }, catalog: ModelCatalog, art: OrbArt,
+    guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil },
+    diary: @escaping () -> JobDiary? = { nil }, routines: @escaping () -> RoutineBook? = { nil },
+    orders: @escaping () -> OrderBook? = { nil },
+    catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
     maySample: @escaping () -> Bool
   ) {
@@ -52,14 +61,19 @@ final class SettingsWindow {
     self.hookOffers = hookOffers
     self.guides = guides
     self.notebook = notebook
+    self.diary = diary
+    self.routines = routines
+    self.orders = orders
     self.shortcut = shortcut
     self.muteFailed = muteFailed
+    self.quietFailed = quietFailed
     self.changed = changed
     self.transcript = transcript
     self.colour = colour
     self.voice = voice
     self.approvals = approvals
     self.hidden = hidden
+    self.doors = doors
   }
 
   /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
@@ -92,11 +106,12 @@ final class SettingsWindow {
 
   private func make() -> NSWindow {
     let model = SettingsModel(
-      store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
-      colour: colour, voice: voice, approvals: approvals, hidden: hidden, calling: calling,
+      store: store, shortcut: shortcut, muteFailed: muteFailed, quietFailed: quietFailed, changed: changed,
+      transcript: transcript,
+      colour: colour, voice: voice, approvals: approvals, hidden: hidden, doors: doors, calling: calling,
       conversationChanged: conversationChanged,
       hookOffers: hookOffers,
-      guides: guides, notebook: notebook, catalog: catalog,
+      guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders, catalog: catalog,
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },

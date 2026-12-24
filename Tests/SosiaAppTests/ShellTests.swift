@@ -438,14 +438,15 @@ struct SettingsTests {
     loginItem: FakeLoginItem = FakeLoginItem(),
     checkPermission: @escaping (PermissionKind) -> PermissionState = { _ in .granted },
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
-    changed: @escaping () -> Void = {},
+    quietFailed: @escaping () -> Set<UInt32> = { [] }, changed: @escaping () -> Void = {},
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }
   ) -> SettingsModel {
     SettingsModel(
       store: SettingsStore(defaults: defaults), keys: { _ in keys }, loginItem: loginItem,
       checkPermission: checkPermission,
-      shortcut: shortcut, muteFailed: muteFailed, changed: changed, catalog: catalog, loadList: loadList)
+      shortcut: shortcut, muteFailed: muteFailed, quietFailed: quietFailed, changed: changed, catalog: catalog,
+      loadList: loadList)
   }
 
   /// Claude Code's list as the CLI gives it, cut short (research model-list.md §1).
@@ -774,12 +775,20 @@ struct SettingsTests {
 
   @Test func theShortcutsSectionListsEachShortcutOrWhyItDoesNotWork() {
     let rows = settingsModel(freshDefaults()).shortcutRows
-    #expect(rows.map(\.action) == ["Wake or sleep", "Mute or unmute, while awake", "Stop at once"])
-    #expect(rows.map(\.caps) == [["⌃", "Space"], ["⌃", "⌥", "M"], ["Esc", "Esc"]])
+    #expect(
+      rows.map(\.action)
+        == ["Wake or sleep", "Mute or unmute, while awake", "Type to Sosia", "Hold to talk", "Stop at once"])
+    #expect(
+      rows.map(\.caps) == [["⌃", "Space"], ["⌃", "⌥", "M"], ["⌃", "⌥", "W"], ["⌃", "⌥", "H"], ["Esc", "Esc"]])
     #expect(rows.allSatisfy { $0.problem == nil })
-    let taken = settingsModel(freshDefaults(), shortcut: { nil }, muteFailed: { true }).shortcutRows
+    let taken = settingsModel(
+      freshDefaults(), shortcut: { nil }, muteFailed: { true }, quietFailed: { [HotKeyCenter.ID.hold] }
+    )
+    .shortcutRows
     #expect(taken[0].problem?.contains("menu bar") == true)
     #expect(taken[1].problem == "⌃⌥M didn't work; another app may use it")
+    #expect(taken[2].problem == nil)
+    #expect(taken[3].problem == "⌃⌥H didn't work; another app may use it")
   }
 
   @Test func theWakeHintNamesTheShortcutThatWorks() {

@@ -10,6 +10,7 @@ nonisolated final class NotebookSetting: Sendable {
     var on: Bool
     /// The file as last read, and its date then: it is read again only when it has changed.
     var read: (date: Date, lines: [Notebook.Line])?
+    var unreadable = false
   }
   private let state: Mutex<State>
   private let saved: @Sendable (Bool) -> Void
@@ -31,6 +32,14 @@ nonisolated final class NotebookSetting: Sendable {
 
   /// What it says, on or off: for the list in Settings.
   var written: [Notebook.Line] { state.withLock { all(&$0) } }
+
+  /// The file is there and can't be read, so what it says may not be held to. For Settings.
+  var isUnreadable: Bool {
+    state.withLock { state in
+      _ = all(&state)
+      return state.unreadable
+    }
+  }
 
   /// The words of the "never" lines, for the safety rules.
   var nevers: [String] { lines.compactMap { $0.kind == .never ? $0.watch : nil } }
@@ -58,21 +67,27 @@ nonisolated final class NotebookSetting: Sendable {
     _ work: (inout State) throws(Notebook.Failure) -> T
   ) throws(Notebook.Failure) -> T {
     try state.withLock { state throws(Notebook.Failure) in
+      let result = try work(&state)
+      // Read afresh, but only once the change went through: a file that can't be read keeps what it last said.
       state.read = nil
-      return try work(&state)
+      return result
     }
   }
 
   /// A file that can't be read just now counts as it last was, so a "never" isn't lost to a bad moment.
   private func all(_ state: inout State) -> [Notebook.Line] {
-    let found = try? FileManager.default.attributesOfItem(atPath: book.file.path)[.modificationDate] as? Date
-    guard let date = found ?? nil else {
-      state.read = nil
+    guard FileManager.default.fileExists(atPath: book.file.path) else {
+      (state.read, state.unreadable) = (nil, false)
       return []
     }
-    if let read = state.read, read.date == date { return read.lines }
-    guard let lines = try? book.lines() else { return state.read?.lines ?? [] }
-    state.read = (date, lines)
+    let found = try? FileManager.default.attributesOfItem(atPath: book.file.path)[.modificationDate] as? Date
+    if let read = state.read, let date = found ?? nil, read.date == date { return read.lines }
+    guard let date = found ?? nil, let lines = try? book.lines() else {
+      if !state.unreadable { Log.app.error("the notebook can't be read") }
+      state.unreadable = true
+      return state.read?.lines ?? []
+    }
+    (state.read, state.unreadable) = ((date, lines), false)
     return lines
   }
 }

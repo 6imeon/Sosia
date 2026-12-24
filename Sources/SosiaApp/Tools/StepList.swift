@@ -225,15 +225,27 @@ nonisolated struct ControlFinder {
     "AXTable", "AXOutline", "AXList", "AXBrowser", "AXWindow", "AXScrollArea", "AXWebArea",
   ]
 
+  /// How deep the smallest container of both is, each given from itself upwards; -1 when it says nothing about them:
+  /// a list, or a group in which each has a row of its own.
+  private func depthShared(_ one: [Int], _ other: [Int]) -> Int {
+    guard let place = one.firstIndex(where: other.contains), let otherPlace = other.firstIndex(of: one[place]) else {
+      return -1
+    }
+    let container = nodes[one[place]]
+    if Self.collections.contains(container.axRole) { return -1 }
+    if container.axRole != "AXRow", place > 1, otherPlace > 1 {
+      let (mine, its) = (nodes[one[place - 1]].axRole, nodes[other[otherPlace - 1]].axRole)
+      if mine == its, mine != "AXCell" { return -1 }
+    }
+    return container.depth
+  }
+
   /// Those sharing the smallest container with `words`. None when that is only the window, a list or a page: the
   /// row with the words may have lost its own control, and another row's isn't it.
   private func nearest(_ found: [Int], to words: String) -> [Int] {
     let said = nodes.indices.filter { !Self.said(words, by: nodes[$0]).isEmpty }
-    let above = said.map { Set([$0] + ancestors(of: $0)) }
-    let shared = found.map { index -> Int in
-      ([index] + ancestors(of: index)).first { container in above.contains { $0.contains(container) } }
-        .map { Self.collections.contains(nodes[$0].axRole) ? -1 : nodes[$0].depth } ?? -1
-    }
+    let above = said.map { [$0] + ancestors(of: $0) }
+    let shared = found.map { index in above.map { depthShared([index] + ancestors(of: index), $0) }.max() ?? -1 }
     guard let deepest = shared.max(), deepest >= 0 else { return [] }
     return zip(found, shared).filter { $0.1 == deepest }.map(\.0)
   }
@@ -263,6 +275,15 @@ nonisolated struct StepRunner {
     case unexpected(after: Int, missing: String, already: Bool)
     /// Stop, a takeover or a new turn.
     case halted(at: Int)
+
+    /// How many of `count` steps went through.
+    func doneCount(of count: Int) -> Int {
+      switch self {
+      case .done: count
+      case .stopped(let at, _, _), .halted(let at): at
+      case .unexpected(let after, _, _): after + 1
+      }
+    }
   }
 
   /// How long a control may take to appear, and how long for a step that is there to wait.
@@ -299,7 +320,11 @@ nonisolated struct StepRunner {
         guard !answer.endsBatch else { return .stopped(at: index, why: "it didn't go through", answer: answer) }
       }
       if step.verb == .open, index + 1 < steps.count || step.then != nil {
-        place = await arrival(of: step.app ?? "", from: shown?.app)
+        place = await arrival(of: step.app ?? "")
+        guard place != nil else {
+          guard await hooks.goesOn() else { return .halted(at: index + 1) }
+          return .stopped(at: index, why: "\(step.app ?? "it") hasn't come to the front", answer: nil)
+        }
       }
       if let then = step.then {
         switch await appears(then, besides: before) {
@@ -348,17 +373,16 @@ nonisolated struct StepRunner {
     }
   }
 
-  /// The app an `open` brought to the front, once it is there. Nil if it can't be told: the next look decides.
-  private func arrival(of name: String, from old: AppInfo?) async -> AppInfo? {
+  /// The app an `open` brought to the front, once it is there. Nil if it doesn't come: some other app in front isn't it.
+  private func arrival(of name: String) async -> AppInfo? {
     let name = ControlFinder.plain(name)
     var waited = Duration.zero
     while true {
       if let app = (try? await hooks.look())?.app {
         let shown = ControlFinder.plain(app.name)
-        if let old, app.pid != old.pid { return app }
         if shown.contains(name) || name.contains(shown) || app.bundleID?.lowercased() == name { return app }
       }
-      guard waited < Self.patience, await hooks.goesOn() else { return nil }
+      guard waited < Self.longPatience, await hooks.goesOn() else { return nil }
       await hooks.sleep(Self.pause)
       waited += Self.pause
     }
@@ -383,13 +407,18 @@ nonisolated struct StepRunner {
   }
 
   /// What the model is told: how far it got, and why no further.
-  static func words(_ end: End, _ steps: [ListedStep]) -> String {
+  /// `isQuiet`: no word of the steps' own, only how many.
+  static func words(_ end: End, _ steps: [ListedStep], isQuiet: Bool = false) -> String {
     func done(_ count: Int) -> String {
       switch count {
       case 0: "None of the steps is done."
       case 1: "Step 1 is done; the rest are not."
       default: "Steps 1 to \(count) are done; the rest are not."
       }
+    }
+    if isQuiet, end != .done {
+      let count = end.doneCount(of: steps.count)
+      return "stopped after \(count) of \(steps.count) steps"
     }
     switch end {
     case .done: return steps.count == 1 ? "did it" : "did all \(steps.count) steps"

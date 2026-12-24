@@ -50,8 +50,18 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var widgets = WidgetChoices()
   /// The apps Sosia never looks at, besides password managers (plan 65).
   var hiddenApps: [HiddenApp] = []
+  /// Ways to do things without clicking (plan 73): all off until the owner turns them on.
+  var doors = Doors()
   /// Sosia keeps what the owner asks it to remember in a file (plan 68). Off until the owner turns it on.
   var notebook = false
+  /// Each job gets a line in a file (plan 70). Off until the owner turns it on.
+  var diary = false
+  /// The owner's routines may be used (plan 71). Off until the owner turns them on.
+  var routines = false
+  /// The owner's standing orders may tell them things (plan 75). Off until the owner turns them on.
+  var orders = false
+  /// What each routine's file was when the owner kept it, so one changed since can be told.
+  var routineMarks: [String: String] = [:]
 
   init() {}
 
@@ -95,7 +105,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, muteShortcut, voice, picks, added, welcomed, transcript, pace, replies, orbColour,
       approvals
-    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps, notebook
+    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps, notebook, diary,
+      routines,
+      routineMarks, orders, doors
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -162,7 +174,13 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     hiddenApps =
       (try? container.decodeIfPresent([Readable<HiddenApp>].self, forKey: .hiddenApps))?.compactMap(\.value)
       ?? defaults.hiddenApps
+    doors = (try? container.decodeIfPresent(Doors.self, forKey: .doors)) ?? defaults.doors
     notebook = (try? container.decodeIfPresent(Bool.self, forKey: .notebook)) ?? defaults.notebook
+    diary = (try? container.decodeIfPresent(Bool.self, forKey: .diary)) ?? defaults.diary
+    orders = (try? container.decodeIfPresent(Bool.self, forKey: .orders)) ?? defaults.orders
+    routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
+    routineMarks =
+      (try? container.decodeIfPresent([String: String].self, forKey: .routineMarks)) ?? defaults.routineMarks
   }
 }
 

@@ -24,6 +24,11 @@ nonisolated final class ShortcutWatch: Sendable {
     state.withLock { $0.combos.values.contains(combo) }
   }
 
+  /// The shortcuts for typing and holding to talk (plan 69): the owner turns to Sosia, not to the app.
+  func isToSosia(_ combo: KeyCombo) -> Bool {
+    state.withLock { $0.combos[HotKeyCenter.ID.type] == combo || $0.combos[HotKeyCenter.ID.hold] == combo }
+  }
+
   /// A press of this key is about to go.
   func expect(_ keyCode: UInt16) {
     _ = state.withLock { $0.waiting.insert(keyCode) }
