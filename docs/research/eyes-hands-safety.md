@@ -315,7 +315,8 @@ source.setLocalEventsFilterDuringSuppressionState(
   for personal use), or macOS forgets the grants on every build (SPEC §11). macOS 26.1 shows only app bundles in
   the Screen Recording list, not bare executables (forum report), which is one more reason.
 - An active (filtering) tap needs Accessibility; a listen-only tap needs only Input Monitoring. Sosia needs only
-  listen-only.
+  listen-only. **Since plan 79:** Accessibility covers listening too (Apple staff,
+  <https://developer.apple.com/forums/thread/828052>), so Sosia no longer asks for Input Monitoring.
 
 ## 5. Input priority (your input wins)
 

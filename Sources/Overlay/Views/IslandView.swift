@@ -380,6 +380,6 @@ struct OwnedView<Owned: NSView>: NSViewRepresentable {
 }
 
 /// Lets the first click on the non-activating island act straight away.
-final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+public final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+  override public func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -94,6 +94,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 75 | `75-standing-orders.md` | "When the export finishes, tell me": a time, or a new file | 59, 68 | Built |
 | 76 | `76-behind-your-windows.md` | A background task works in its app while you type in yours | 30, 34 | Built |
 | 77 | `77-take-it-back.md` | "Undo that": what can be put back is, on Return, and the rest is said | 70 | Built |
+| 79 | `79-permissions-in-one-go.md` | Every permission from one button, with one restart; Input Monitoring no longer needed | 06, 10 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.
@@ -113,6 +114,7 @@ and feel right.
 | 2026-12-20 | The compiled app icon is committed (`scripts/compile-icon.sh`), so a build without Xcode keeps the orb icon | `12-transcript-voice-icon.md` |
 | 2026-12-20 | The README brought up to date with plans 14 to 38 | — |
 | 2026-12-24 | The README brought up to date with plans 57 to 64 | — |
+| 2026-12-24 | The README, Settings → This Mac and the welcome say Sosia is in beta | — |
 
 ## Decisions taken while planning (2026-12-17)
 

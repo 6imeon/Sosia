@@ -7,7 +7,8 @@ import Widgets
 /// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]
 /// [--widgets]`, which plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md), and
 /// `--debug-settings [tab] [--colour name] [--dark | --light] [--welcome] [--widget kind]`, which opens the settings window
-/// with throwaway settings (plan 46). `--debug-behind <file>` tries steps in apps behind the front one (plan 76).
+/// with throwaway settings (plan 46). `--debug-permissions [--given n] [--offer]` shows the card of plan 79 with made-up answers,
+/// asking macOS for nothing. `--debug-behind <file>` tries steps in apps behind the front one (plan 76).
 public enum SosiaApp {
   public static func main() {
     let app = NSApplication.shared
@@ -30,6 +31,12 @@ public enum SosiaApp {
       }
       if arguments.contains("--debug-settings") {
         let debug = SettingsDebugDelegate(arguments)
+        app.delegate = debug
+        app.run()
+        return
+      }
+      if arguments.contains("--debug-permissions") {
+        let debug = PermissionDebugDelegate(arguments)
         app.delegate = debug
         app.run()
         return
@@ -96,6 +103,32 @@ public enum SosiaApp {
       overlay.onStop = { NSApp.terminate(nil) }
       player.start()
       if CommandLine.arguments.contains("--widgets") { player.showWidgets() }
+    }
+  }
+
+  /// The permissions card alone. The next one is given every two seconds unless `--given` says how many are.
+  final class PermissionDebugDelegate: NSObject, NSApplicationDelegate {
+    private let walk: PermissionWalk
+    private let panel = PermissionPanel()
+
+    init(_ arguments: [String]) {
+      let (began, fixed) = (Date.now, SosiaApp.value(after: "--given", in: arguments).flatMap(Int.init))
+      walk = PermissionWalk(
+        check: { kind in
+          if kind == .inputMonitoring { return .granted }
+          let given = fixed ?? Int(Date.now.timeIntervalSince(began) / 2)
+          return PermissionKind.allCases.firstIndex(of: kind).map { $0 < given } == true ? .granted : .notGranted
+        }, ask: { _ in })
+      if arguments.contains("--dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+      if arguments.contains("--light") { NSApp.appearance = NSAppearance(named: .aqua) }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+      walk.onShown = { [weak self] running in
+        guard let self else { return }
+        if running { panel.show(walk, colour: .blue) } else { NSApp.terminate(nil) }
+      }
+      if CommandLine.arguments.contains("--offer") { walk.offer() } else { walk.start() }
     }
   }
 

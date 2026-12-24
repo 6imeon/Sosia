@@ -755,7 +755,8 @@ struct SettingsTests {
   @Test func thePermissionsAreListedWithTheirState() {
     var state = PermissionState.notDetermined
     let model = settingsModel(freshDefaults(), checkPermission: { $0 == .microphone ? state : .granted })
-    #expect(model.permissions.map(\.kind) == PermissionKind.allCases)
+    // Input Monitoring only when macOS wants it (plan 79).
+    #expect(model.permissions.map(\.kind) == [.microphone, .accessibility, .screenRecording])
     #expect(model.permissions.first?.state == .notDetermined)
     state = .granted
     model.refresh()

@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import Synchronization
@@ -26,7 +27,7 @@ public enum SyntheticMarker {
 /// events carry the marker and are ignored. Key and button releases don't count, so the Return that approved an
 /// action can't pause it.
 ///
-/// Needs Input Monitoring. While Secure Event Input is on, keys don't reach the tap; clicks still do.
+/// Needs Accessibility, which lets an app listen too (plan 79). While Secure Event Input is on, keys don't reach the tap; clicks still do.
 public final class InputWatcher: Sendable {
   public enum Kind: Sendable, Equatable {
     case key
@@ -105,11 +106,13 @@ public final class InputWatcher: Sendable {
     self.onInput = onInput
   }
 
-  /// Starts the tap on its own thread. Returns false when Input Monitoring is missing.
+  /// Starts the tap on its own thread. Returns false without Accessibility, or when macOS keeps the keys from it.
   @discardableResult
   public func start() -> Bool {
-    guard CGPreflightListenEventAccess() else { return false }
-    if state.withLock({ $0.alive != nil }) { return isRunning }
+    guard AXIsProcessTrusted() else { return false }
+    if isRunning { return true }
+    // One that macOS ended, say because Accessibility was turned off and on again, makes way for a new one.
+    stop()
     let started = DispatchSemaphore(value: 0)
     let ok = Mutex(false)
     let alive = Alive()
@@ -136,7 +139,9 @@ public final class InputWatcher: Sendable {
   }
 
   /// Whether the tap is installed and listening: without it, Sosia can't tell that the user has taken over.
-  public var isRunning: Bool { state.withLock { $0.port != nil } }
+  public var isRunning: Bool {
+    state.withLock { box in box.port.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
+  }
 
   public func stop() {
     let (alive, runLoop, port) = state.withLock { box -> (Alive?, CFRunLoop?, CFMachPort?) in
@@ -156,18 +161,56 @@ public final class InputWatcher: Sendable {
     }
   }
 
-  private func install() -> CFMachPort? {
+  /// One tap is made at a time, so a new one can be told from the others in the system's list.
+  private static let making = NSLock()
+
+  private static let mask: CGEventMask = {
     let types: [CGEventType] = [
       .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged,
       .rightMouseDragged, .otherMouseDragged,
     ]
-    let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+    return types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+  }()
+
+  /// A tap that hears everything in `mask`, or nil. Without permission macOS may make one but clear the keys from its
+  /// mask (CGEvent.h), and Sosia would never notice the owner typing. So the system's list of taps is read back.
+  private static func makeTap(_ callback: CGEventTapCallBack, _ info: UnsafeMutableRawPointer?) -> CFMachPort? {
+    making.lock()
+    defer { making.unlock() }
+    let before = Set(ownTaps().map(\.eventTapID))
     guard
       let port = CGEvent.tapCreate(
         tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask,
-        callback: inputWatcherCallback, userInfo: Unmanaged.passUnretained(self).toOpaque())
-    else {
-      Self.log.error("the input tap didn't install")
+        callback: callback, userInfo: info)
+    else { return nil }
+    guard ownTaps().contains(where: { !before.contains($0.eventTapID) && $0.eventsOfInterest == mask }) else {
+      CFMachPortInvalidate(port)
+      return nil
+    }
+    return port
+  }
+
+  private static func ownTaps() -> [CGEventTapInformation] {
+    var count: UInt32 = 0
+    guard CGGetEventTapList(0, nil, &count) == .success else { return [] }
+    // Room for taps that other apps add meanwhile.
+    var taps = [CGEventTapInformation](repeating: CGEventTapInformation(), count: Int(count) + 16)
+    guard CGGetEventTapList(UInt32(taps.count), &taps, &count) == .success else { return [] }
+    return taps.prefix(Int(count)).filter { $0.tappingProcess == getpid() }
+  }
+
+  /// Whether macOS keeps the owner's keys from Sosia although it has Accessibility: then it needs Input Monitoring too.
+  /// Hears nothing: the tap it tries is gone before any event reaches it.
+  public static var keysWithheld: Bool {
+    guard AXIsProcessTrusted() else { return false }
+    guard let port = makeTap({ _, _, event, _ in Unmanaged.passUnretained(event) }, nil) else { return true }
+    CFMachPortInvalidate(port)
+    return false
+  }
+
+  private func install() -> CFMachPort? {
+    guard let port = Self.makeTap(inputWatcherCallback, Unmanaged.passUnretained(self).toOpaque()) else {
+      Self.log.error("the input tap didn't install, or macOS keeps the keys from it")
       return nil
     }
     let source = CFMachPortCreateRunLoopSource(nil, port, 0)

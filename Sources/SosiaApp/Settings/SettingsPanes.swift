@@ -686,8 +686,15 @@ private struct MacPane: View {
   var body: some View {
     SettingsGroup(
       look, title: "Permissions",
-      note: "Screen Recording and Input Monitoring show a change after Sosia restarts."
+      note: "Screen Recording shows a change after Sosia restarts."
     ) {
+      if model.canAllowAll {
+        SettingsRow(
+          "Allow everything in one go", look, detail: "Sosia takes you through it, with one restart at the end."
+        ) {
+          Button("Start", action: model.allowAll).buttonStyle(.borderedProminent)
+        }
+      }
       ForEach(model.permissions, id: \.kind) { row in
         SettingsRow(row.kind.title, look, detail: row.kind.reason) { state(row.kind, row.state) }
       }
@@ -709,6 +716,20 @@ private struct MacPane: View {
         }
       }
     }
+    SettingsGroup(look) {
+      SettingsRow(
+        "Sosia is in beta", look,
+        detail: "\(Self.version)It isn't finished. Expect bugs, and things that don't work yet."
+      ) {
+        if let page = URL(string: "https://github.com/6imeon/Sosia/issues") {
+          PageButton("Report a problem", page: page)
+        }
+      }
+    }
+  }
+
+  private static var version: String {
+    (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String).map { "Version \($0). " } ?? ""
   }
 
   @ViewBuilder private func state(_ kind: PermissionKind, _ state: PermissionState) -> some View {
@@ -722,7 +743,7 @@ private struct MacPane: View {
       .font(.system(size: 12.5))
     case .notDetermined:
       // System Settings doesn't list Sosia until it has asked.
-      Text("Asked when first needed").font(.system(size: 12.5)).foregroundStyle(look.ink2)
+      Text("Not asked yet").font(.system(size: 12.5)).foregroundStyle(look.ink2)
     case .denied, .notGranted:
       HStack(spacing: 10) {
         Text("Not allowed").font(.system(size: 12.5, weight: .medium)).foregroundStyle(look.warning)

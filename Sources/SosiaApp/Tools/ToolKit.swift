@@ -332,6 +332,8 @@ final class ToolPresenter {
   var broker: ConfirmBroker?
   var conversation: Conversation?
   weak var widgets: WidgetHost?
+  /// Offers to ask for everything missing in one go (plan 79).
+  var askAll: (() -> Void)?
   private var asked: Set<PermissionKind> = []
 
   init(overlay: Overlay) {
@@ -357,13 +359,15 @@ final class ToolPresenter {
     ask(need == .accessibility ? .accessibility : .screenRecording)
   }
 
-  /// Input Monitoring, for noticing the user's own input, asked on the first wake that needs it.
+  /// Shows why, then asks for all that is missing, once per launch: one restart serves them all (plan 79).
   func ask(_ kind: PermissionKind) {
     guard Permissions.check(kind) != .granted, asked.insert(kind).inserted else { return }
     let conversation = conversation
+    let askAll = askAll
+    if askAll != nil { asked.formUnion(PermissionKind.allCases) }
     Task {
       await conversation?.notice(kind.reason)
-      _ = await Permissions.request(kind)
+      if let askAll { askAll() } else { _ = await Permissions.request(kind) }
     }
   }
 

@@ -762,7 +762,9 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the
-  first time `media` is used), and Location once the owner turns My location on (plan 58), and Calendars once they turn Calendar on (plan 59). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
+  first time `media` is used), and Location once the owner turns My location on (plan 58), and Calendars once they turn Calendar on (plan 59). Settings asks for the first three in
+  one go, with one restart at the end, and so does the first task that lacks one (plan 79). Accessibility also covers noticing
+  the owner's own input, so Input Monitoring is not needed. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
 - **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
   use: Anthropic for Claude, OpenAI for ChatGPT and its API. For a model

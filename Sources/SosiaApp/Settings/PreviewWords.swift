@@ -122,7 +122,8 @@ struct PreviewWords: Equatable {
     let stop = "Press Esc twice to stop it at once."
     if model.welcome {
       return PreviewWords(
-        "Welcome. \(model.wakeHint)", "\(stop) Sosia asks for each permission the first time it needs it.")
+        "Welcome. \(model.wakeHint)",
+        "\(stop) First, press Start to allow what Sosia needs, all in one go. Sosia is in beta, so expect some bugs.")
     }
     let missing = model.missingPermissions.map(\.title)
     guard !missing.isEmpty else { return PreviewWords(model.wakeHint, stop) }

@@ -46,7 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
     catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
-    maySample: { [weak self] in self?.overlay.phase != .speaking })
+    maySample: { [weak self] in self?.overlay.phase != .speaking },
+    allowAll: { [weak self] in self?.permissionWalk.start() })
+  /// Asks for every missing permission in one go, with a card that says where it is (plan 79).
+  private let permissionWalk = PermissionWalk()
+  private let permissionPanel = PermissionPanel()
   /// Debug builds only: wake at launch, so scripts can check the overlay without pressing keys.
   private let wakeOnLaunch: Bool
 
@@ -56,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The last job gets its line in the diary (plan 70).
   func applicationWillTerminate(_ notification: Notification) {
+    // Before the rest: macOS may be quitting Sosia for the restart the walk needs.
+    permissionWalk.willQuit()
     talk.diary.closeAll()
     talk.endConnectors()
   }
@@ -86,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     registerWakeShortcut()
     registerQuietShortcuts()
     updateWakeTitle()
+    preparePermissionWalk()
     talk.warm()
     let updates = talk.conversation.updates
     Task { [weak self] in
@@ -95,9 +102,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     Log.app.info("ready; status item window \(statusWindow, privacy: .public)")
     if wakeOnLaunch {
       session.wake()
+    } else if let record = settingsStore.settings.allowing, record.carriesOn() {
+      // The restart that Screen Recording needs: on with what is left, or show that all is done.
+      permissionWalk.carryOn(record)
     } else if !settingsStore.settings.welcomed {
       // The first launch: say how to begin. The window marks the welcome seen (plan 10).
       settingsWindow.show()
+    }
+  }
+
+  private func preparePermissionWalk() {
+    talk.askPermissions { [weak self] in self?.permissionWalk.offer() }
+    permissionWalk.onRecord = { [weak self] in self?.settingsStore.settings.allowing = $0 }
+    permissionWalk.onShown = { [weak self] shown in
+      guard let self else { return }
+      if shown {
+        permissionPanel.show(permissionWalk, colour: settingsStore.settings.orbColour)
+      } else {
+        permissionPanel.hide()
+        settingsWindow.refresh()
+      }
+    }
+    permissionWalk.onGiven = { [weak self] kind in
+      guard let self else { return }
+      settingsWindow.refresh()
+      if kind == .accessibility, session.state == .awake {
+        // Esc twice keeps the way it has worked since the wake, which needs no permission.
+        talk.accessibilityGiven()
+      }
+    }
+    permissionWalk.onDone = { [weak self] in
+      guard let self, session.state == .asleep else { return }
+      settingsWindow.showPermissions()
     }
   }
 

@@ -435,6 +435,11 @@ final class SettingsModel {
     permissions.filter { $0.state == .denied || $0.state == .notGranted }.map(\.kind)
   }
 
+  /// Something is still to be allowed, asked for or not: Settings offers to do it all in one go (plan 79).
+  var canAllowAll: Bool { permissions.contains { $0.state != .granted } }
+  /// Starts the walk through what is missing.
+  let allowAll: () -> Void
+
   /// Call by name is on, but the microphone was refused: Sosia can't hear its name (plan 35).
   var nameUnheard: Bool { byName && missingPermissions.contains(.microphone) }
 
@@ -492,8 +497,10 @@ final class SettingsModel {
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
     listModels: @escaping AddModelForm.List = ModelCheck.models,
     sample: VoiceSample = VoiceSample(),
-    openPage: @escaping @MainActor @Sendable (URL) -> Void = { NSWorkspace.shared.open($0) }
+    openPage: @escaping @MainActor @Sendable (URL) -> Void = { NSWorkspace.shared.open($0) },
+    allowAll: @escaping () -> Void = {}
   ) {
+    self.allowAll = allowAll
     self.openPage = openPage
     self.store = store
     self.sample = sample
@@ -640,6 +647,7 @@ final class SettingsModel {
   /// mode, the voice and the screens.
   func refresh() {
     permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
+      .filter { $0.kind != .inputMonitoring || $0.state != .granted }
     let details = ScreenDetails()
     details.refresh()
     let names = details.current

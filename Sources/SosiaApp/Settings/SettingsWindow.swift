@@ -32,6 +32,7 @@ final class SettingsWindow {
   private let doors: (Doors) -> Void
   /// False while Sosia itself speaks.
   private let maySample: () -> Bool
+  private let allowAll: () -> Void
   private var closing: (any NSObjectProtocol)?
   private var window: NSWindow?
   private var model: SettingsModel?
@@ -49,8 +50,9 @@ final class SettingsWindow {
     orders: @escaping () -> OrderBook? = { nil },
     catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
-    maySample: @escaping () -> Bool
+    maySample: @escaping () -> Bool, allowAll: @escaping () -> Void = {}
   ) {
+    self.allowAll = allowAll
     self.art = art
     self.hush = hush
     self.maySample = maySample
@@ -93,6 +95,12 @@ final class SettingsWindow {
     if model?.askingWidget != kind { model?.switchWidget(kind, on: true) }
   }
 
+  /// Opens at the permissions, now that they are all given (plan 79).
+  func showPermissions() {
+    show()
+    model?.place = .mac
+  }
+
   func show() {
     if self.window != nil { model?.hideWelcome() }
     let window = self.window ?? make()
@@ -115,7 +123,7 @@ final class SettingsWindow {
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
-      sample: VoiceSample(hush: hush, mayPlay: maySample))
+      sample: VoiceSample(hush: hush, mayPlay: maySample), allowAll: allowAll)
     model.askMac = { kind in
       switch kind {
       case .location: Task { await Whereabouts.shared.ask() }

@@ -13,8 +13,11 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 
 *Sosia* is Latin for a double: someone who stands in for you.
 
-> **Status:** a working prototype, built for personal use. It isn't packaged: you build it from source on your
-> own Mac.
+> **Sosia is in beta.** It isn't a finished product. Expect bugs, and things that don't work yet or don't work on your
+> Mac. It controls your apps, so watch what it does, and press Esc twice to stop it. It was built for personal use and
+> comes with no guarantee. Tell me what breaks in [Issues](https://github.com/6imeon/Sosia/issues).
+>
+> It isn't packaged yet: you build it from source on your own Mac.
 
 ## What it does
 
@@ -224,14 +227,14 @@ it "Sosia Development", and set the type to **Code Signing**.
 
 ### Permissions
 
-On first run, open Settings from the menu-bar icon and allow each one:
+On first run, Settings opens. Press **Start** beside "Allow everything in one go". A card shows what to turn on, Sosia
+goes on by itself after each one, and there is one restart at the end.
 
 | Permission | Why |
 |---|---|
 | Microphone | To hear you |
+| Accessibility | To read windows, act in apps, and notice your own typing and pause |
 | Screen Recording | To see the screen when the accessibility tree isn't enough |
-| Accessibility | To read windows and act in apps |
-| Input Monitoring | To notice your own typing and pause |
 | Calendars (optional) | For the Calendar widget, once you turn it on. Read only |
 | Location (optional) | For questions about "here", once you turn on My location in Settings → Widgets. macOS asks then |
 

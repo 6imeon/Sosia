@@ -911,9 +911,25 @@ final class Talk {
     await brain.startOver()
   }
 
-  /// The frame stream, and the tap that notices the user's own input (asked for on the first wake without it).
+  /// What the tools ask for when a permission is missing: all of them in one go (plan 79).
+  func askPermissions(with ask: @escaping () -> Void) { tools.presenter.askAll = ask }
+
+  /// Accessibility was given while awake: Sosia notices the owner's own input from now, not from the next wake.
+  /// macOS can take a moment to let the watch in.
+  func accessibilityGiven() {
+    Task {
+      for _ in 0..<10 {
+        guard wanted, !tools.watcher.start() else { return }
+        try? await Task.sleep(for: .milliseconds(500))
+      }
+    }
+  }
+
+  /// The frame stream, and the tap that notices the user's own input (what it lacks is asked for on the first wake).
   private func startTools() {
-    if !tools.watcher.start() { tools.presenter.ask(.inputMonitoring) }
+    if !tools.watcher.start() {
+      tools.presenter.ask(Permissions.check(.accessibility) == .granted ? .inputMonitoring : .accessibility)
+    }
     tools.warmer.wake()
     let host = tools.host
     inToolsOrder { await host.wake() }

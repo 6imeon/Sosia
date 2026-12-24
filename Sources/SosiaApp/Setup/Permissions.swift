@@ -2,22 +2,26 @@ import AVFoundation
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import Safety
 
 /// The permissions Sosia needs (SPEC §11). Checks never prompt; `request` asks for one at a time.
 enum PermissionKind: String, Codable, CaseIterable, Sendable {
+  // In the order they are asked for (plan 79): only Screen Recording needs a restart, so it is last.
   case microphone
-  case screenRecording
+  /// Also covers noticing your own mouse and keyboard while Sosia acts (plan 06), as a rule.
   case accessibility
-  /// For the listen-only tap that notices your own mouse and keyboard while Sosia acts (plan 06).
+  /// Only when macOS keeps the keys from Sosia although it has Accessibility; otherwise it counts as given.
   case inputMonitoring
+  case screenRecording
 
   /// One line of why, shown before the system prompt.
   var reason: String {
     switch self {
     case .microphone: "Sosia listens only while it is awake, after you press the shortcut."
     case .screenRecording: "Sosia looks at the screen so it can see what you are asking about."
-    case .accessibility: "Sosia reads and presses buttons in apps for you, and notices Esc twice to stop."
-    case .inputMonitoring: "Sosia notices when you use the mouse or keyboard, so it stops and lets you take over."
+    case .accessibility:
+      "Sosia reads and presses buttons in apps for you, and notices when you use the mouse or keyboard, so it stops."
+    case .inputMonitoring: "macOS keeps your typing from Sosia, so it can't stop when you take over."
     }
   }
 
@@ -55,7 +59,7 @@ enum Permissions {
       }
     case .screenRecording: CGPreflightScreenCaptureAccess() ? .granted : .notGranted
     case .accessibility: AXIsProcessTrusted() ? .granted : .notGranted
-    case .inputMonitoring: CGPreflightListenEventAccess() ? .granted : .notGranted
+    case .inputMonitoring: InputWatcher.keysWithheld ? .notGranted : .granted
     }
   }
 

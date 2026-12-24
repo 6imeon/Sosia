@@ -86,13 +86,13 @@ private func previewModel(
     let model = previewModel(permissions: { kind in
       switch kind {
       case .microphone: .notDetermined
-      case .inputMonitoring: .notGranted
+      case .screenRecording: .notGranted
       default: .granted
       }
     })
     model.place = .mac
-    #expect(model.missingPermissions == [.inputMonitoring])
-    #expect(PreviewWords(model).detail == "Input Monitoring isn't allowed.")
+    #expect(model.missingPermissions == [.screenRecording])
+    #expect(PreviewWords(model).detail == "Screen Recording isn't allowed.")
   }
 
   @Test func theFirstLaunchOpensWithHowToWakeAndStop() {

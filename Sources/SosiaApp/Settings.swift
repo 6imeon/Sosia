@@ -21,6 +21,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   private(set) var added: [AddedModel] = []
   /// The first launch's welcome has been shown (plan 10).
   var welcomed = false
+  /// The walk through the permissions (plan 79) as it last stood, so it carries on after its restart. Nil when none is
+  /// under way.
+  var allowing: PermissionWalk.Record?
   /// The transcript box under the island shows while awake. Off unless the owner asks for it (plan 11).
   var transcript = false
   /// How fast Sosia acts at each wake (plan 18). "Go faster" changes it until Sosia sleeps.
@@ -103,7 +106,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   nonisolated static let offeredEfforts = [Effort.low, .medium, .high]
 
   private enum CodingKeys: String, CodingKey {
-    case wakeShortcut, muteShortcut, voice, picks, added, welcomed, transcript, pace, replies, orbColour,
+    case wakeShortcut, muteShortcut, voice, picks, added, welcomed, allowing, transcript, pace, replies, orbColour,
       approvals
     case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps, notebook, diary,
       routines,
@@ -148,6 +151,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
       (try? container.decodeIfPresent([Readable<AddedModel>].self, forKey: .added))?.compactMap(\.value)
       ?? defaults.added
     welcomed = try container.decodeIfPresent(Bool.self, forKey: .welcomed) ?? defaults.welcomed
+    allowing = try? container.decodeIfPresent(PermissionWalk.Record.self, forKey: .allowing)
     transcript = try container.decodeIfPresent(Bool.self, forKey: .transcript) ?? defaults.transcript
     // A pace this build doesn't know (renamed or from a newer build) falls back to Steady rather than losing every
     // other setting.

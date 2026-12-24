@@ -1444,7 +1444,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
   static let yourTurn = OverlayPhase.yourTurn
   static let cantWatch =
-    "not_available: Sosia can't see the user's clicks (Input Monitoring is off); ask them to say when they're done"
+    "not_available: Sosia can't see the user's clicks yet; ask them to say when they're done"
 
   static let busyWaiting = "busy: already waiting for the user"
   static let excludedClick = "clicked in an app Sosia doesn't look at"
@@ -1609,8 +1609,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     // Without the input tap, Sosia couldn't tell that the user had taken over (SPEC §11).
     guard parts.canWatch() else {
       throw Failure(
-        "unavailable: Sosia can't notice the user's mouse and keyboard (Input Monitoring is off), so it doesn't "
-          + "act; ask the user to do this step, or to turn on Input Monitoring for Sosia")
+        "unavailable: Sosia can't notice the user's mouse and keyboard, so it doesn't act; ask the user to do this "
+          + "step, and to look at the permissions in Settings, This Mac")
     }
     return hands
   }
