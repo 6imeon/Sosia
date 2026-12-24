@@ -181,6 +181,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var research: ResearchRole? = nil
     /// Brings an app to the front, waiting until it is there. Tests give their own.
     var bringForward: @Sendable (AppInfo) async -> Void = { app in await SosiaToolHost.bringForward(app) }
+    /// Gives the owner's app the front back after another took it, without waiting: that one may take it again.
+    var giveBack: @Sendable (AppInfo) async -> Void = { app in await AppLauncher().giveFront(to: app) }
 
     /// Its app, as the foreground knows it (plan 34).
     var foregroundApp: Foreground.TaskApp { Foreground.TaskApp(name: app, bundleID: bundleID) }
@@ -278,6 +280,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var holdingHands = false
     /// Apps where a step behind the owner's changed nothing (plan 76): they are worked in front from then on.
     var onlyInFront: Set<pid_t> = []
+    /// Gives the owner's app the front back, during a step behind it and for a while after (plan 76).
+    var keeper: Task<Void, Never>?
     /// A `do` list is running (plan 67): each step's look waits for the end, or for the next step's own.
     var listing = false
     /// The list's last step, until the screen has settled after it.
@@ -2706,6 +2710,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       return .error("outside: that is in \(app.name), not \(task.app); a task acts only in its own app")
     }
     let asked = ContinuousClock.now
+    // Its app may be in front for a moment, on its way back from the last step.
+    if let app = step.app, state.withLock({ $0.keeper }) != nil {
+      for _ in 0..<10 where !isBehind(app) { try? await Task.sleep(for: .milliseconds(20)) }
+    }
     var result = Self.needsFront
     var place = await whyInFront(step, approved: approved)
     if place == nil {
@@ -2771,9 +2779,26 @@ nonisolated final class SosiaToolHost: ToolHost {
     else { return Self.needsFront }
     var step = step
     step.isBehind = true
+    let stop = parts.stop
+    let keeper = FrontKeeper(
+      front: sharing.front, giveBack: task.giveBack, idle: sharing.idle,
+      isOver: {
+        let holder = sharing.lock.holder
+        return stop.halted == .stopped || holder != nil && holder != .task(task.job)
+      })
     let inFront: @Sendable () -> Void = { self.state.withLock { _ = $0.onlyInFront.insert(app.pid) } }
     let isPress = step.tool == "ui_act"
+    let mayComeForward = step.tool != "type"
     step.run = { () throws(HandsError) in
+      // A press or an open may bring its app forward by itself. Typing never does: there the owner came to it.
+      if mayComeForward, let owners = sharing.front(), owners.pid != app.pid {
+        // An app that only came forward as it opened can still be worked behind.
+        let watch = Task { await keeper.keep(owners, over: app) { if isPress { inFront() } } }
+        self.state.withLock { state in
+          state.keeper?.cancel()
+          state.keeper = watch
+        }
+      }
       do throws(HandsError) {
         let looked = self.state.withLock { $0.latest }.flatMap {
           $0.app.pid == app.pid ? Self.contents($0.render()) : nil
@@ -2797,17 +2822,11 @@ nonisolated final class SosiaToolHost: ToolHost {
       (fresh.waited, fresh.place) = (.now - asked, "behind")
       let result = await self.gate(fresh, approved: false)
       if result.isError, self.state.withLock({ $0.onlyInFront.contains(app.pid) }) { return Self.needsFront }
-      // A press may bring its app forward by itself, a moment later too: the owner's goes back, so that their next key isn't
-      // typed into it. Typing never does: there the owner came to it themselves, and stays.
-      guard step.tool != "type", !result.isError else { return result }
-      for wait in [0, 150] {
-        try? await Task.sleep(for: .milliseconds(wait))
-        // One that has only just been opened has its number now.
-        let opened = step.opens.map(Self.opened) ?? app
-        guard sharing.front()?.pid == opened.pid, self.parts.stop.halted == nil else { continue }
-        inFront()
-        await task.bringForward(front)
-        break
+      if let watch = self.state.withLock({ $0.keeper }) {
+        Task {
+          try? await Task.sleep(for: FrontKeeper.longest)
+          watch.cancel()
+        }
       }
       return result
     }
@@ -2871,7 +2890,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       stop.liftTakeover()
       if let front = Apps.front(), front.pid != app?.pid {
         ownersApp = front
-        if let app { await task.bringForward(app) }
+        if let app {
+          state.withLock { $0.keeper?.cancel() }
+          await task.bringForward(app)
+        }
       }
     }
     let result = await body()

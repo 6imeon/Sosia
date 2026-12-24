@@ -122,7 +122,10 @@
       defer { typing.cancel() }
       for (name, id, link) in [
         ("Calculator", "com.apple.calculator", nil), ("Safari", "com.apple.Safari", "https://example.com"),
+        // Brings itself forward at every link and press, and again later: made by `scripts/measure/pushy.sh`.
+        ("Pushy", "app.sosia.pushy", "https://example.com"),
       ] as [(String, String, String?)] {
+        guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil else { continue }
         guard NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty else {
           lines.append("task, \(name): left alone, it is in use")
           continue
@@ -150,8 +153,25 @@
             try? await Task.sleep(for: .seconds(10))
             if !Task.isCancelled { stop.stop() }
           }
+          // Every change of the app in front, and when: the task's app by name, the owner's as "back".
+          let watch = Task { () -> [String] in
+            var (seen, last) = ([String](), front)
+            while !Task.isCancelled, ContinuousClock.now - start < .seconds(15) {
+              let now = NSWorkspace.shared.frontmostApplication
+              if now?.processIdentifier != last {
+                last = now?.processIdentifier
+                let who = last == front ? "back" : now?.bundleIdentifier == id ? name : "another"
+                seen.append("\(who) at \((ContinuousClock.now - start).wholeMilliseconds)")
+              }
+              try? await Task.sleep(for: .milliseconds(2))
+            }
+            return seen
+          }
           let result = await host.call(ToolCall(id: what, name: tool, arguments: arguments))
           limit.cancel()
+          if name == "Pushy" { try? await Task.sleep(for: .milliseconds(1_500)) }
+          watch.cancel()
+          let changes = await watch.value
           let took = (ContinuousClock.now - start).wholeMilliseconds
           let words = result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(
             separator: "\n")
@@ -159,13 +179,19 @@
           let isDone = !result.isError && !result.endsBatch
           lines.append(
             "task, \(name) \(what): \(isDone ? "done" : "NOT DONE, " + words.prefix(80)), \(took) ms, "
-              + (stayed ? "stayed behind" : "CAME FORWARD") + ", looks at its own app: \(words.contains(name))")
+              + (stayed ? "stayed behind" : "CAME FORWARD")
+              + ", looks at its own app: \(words.contains(name)), in front: \(changes)")
           return words
         }
         _ = await call(
           "open", "open",
-          link.map { ["app": .string(name), "url": .string($0), "because": "user"] }
+          link.map { ["app": .string(id), "url": .string($0), "because": "user"] }
             ?? ["app": .string(name), "because": "user"])
+        if name == "Pushy" {
+          for turn in 1...2 {
+            _ = await call("press \(turn)", "do", ["because": "user", "steps": [["do": "press", "on": "Push"]]])
+          }
+        }
         if link == nil {
           _ = await call(
             "press by label", "do",

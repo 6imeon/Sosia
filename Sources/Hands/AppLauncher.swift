@@ -50,6 +50,12 @@ public final class AppLauncher: Sendable {
     return info
   }
 
+  /// Puts a running app in front and doesn't wait to see it there (plan 76).
+  public func giveFront(to app: AppInfo) async {
+    guard let url = NSRunningApplication(processIdentifier: app.pid)?.bundleURL else { return }
+    _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+  }
+
   /// Opens a link, in `app` if given; `behind` the owner's app, which stays in front.
   public func open(url: URL, with app: URL?, behind: Bool = false) async throws {
     let configuration = NSWorkspace.OpenConfiguration()

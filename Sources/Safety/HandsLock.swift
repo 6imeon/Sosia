@@ -94,11 +94,19 @@ public final class HandsLock: Sendable {
 /// while. Fed by the input watcher's callback, which may run on the event tap's thread.
 public final class OwnerIdle: Sendable {
   private let last = Mutex<ContinuousClock.Instant?>(nil)
+  private let lastReach = Mutex<ContinuousClock.Instant?>(nil)
 
   public init() {}
 
-  public func input(at now: ContinuousClock.Instant = .now) {
+  /// `mayReachAnApp`: a click, Return or an app-switching shortcut, which can bring another app forward (plan 76).
+  public func input(mayReachAnApp: Bool = false, at now: ContinuousClock.Instant = .now) {
     last.withLock { $0 = now }
+    if mayReachAnApp { lastReach.withLock { $0 = now } }
+  }
+
+  /// Whether the owner did something within `time` that could have brought another app forward.
+  public func reached(within time: Duration, now: ContinuousClock.Instant = .now) -> Bool {
+    lastReach.withLock { $0 }.map { now - $0 <= time } ?? false
   }
 
   /// Whether the owner has used nothing for `quiet`. True if they haven't used anything since Sosia started.

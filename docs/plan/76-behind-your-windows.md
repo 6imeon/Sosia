@@ -55,6 +55,8 @@ The owner typed while a task looked something up in Chrome. It worked, but took 
 | The third time, it waited 31 seconds. `open` was still on the list of tools that take the hands before anything else, and the tests began after that point | It is off the list. The tests now go through the call itself, and `--debug-behind` runs a real task's tools while a pretend owner never stops typing: Calculator opens in 1.2 s; before, never |
 | The same probe: after one press, the next waited for the front. Calculator doesn't say when it changes, and that was taken for "nothing happened" | What the window shows decides. Three presses take 2.7 s |
 | "… is done", and never the answer | A task's report has `tell`, the words Sosia says: the answer itself, or why it failed. An address in it still asks |
+| The fourth time it worked, but Chrome came to the front and went back. It brings itself forward at every link, 17 ms after, though asked to stay behind. The front went back only once the page had settled, 541 ms later, and keys typed meanwhile went to Chrome | `FrontKeeper` watches from the start of any step to 3 s after it, whatever the app, and gives the front back at once. `scripts/measure/pushy.sh` makes an app that pushes itself forward at each link and press, and again later: it is in front for 18 to 39 ms each time |
+| An app that came forward was marked as working only in front, so each later step in it waited for the owner to stop | Only a press that brings it forward marks it, as a key typed in that moment would land there at each press. Opening a page doesn't |
 
 ## Check by hand
 
@@ -75,7 +77,8 @@ One reviewer read this plan and plan 75.
 - [x] What a step acts on was read before a wait for its turn. It is read again after it
 - [x] Buttons that open a menu are worked in front: a menu takes the keyboard
 - [x] Giving the front back to the owner's app could undo the owner's own switch. It is done only after a press, and only
-  while the task still has its turn
+  while the task still has its turn. (Since the fourth hand test: after an opening too, and not when the owner has just
+  clicked, pressed Return or switched apps)
 
 ### Not fixing
 

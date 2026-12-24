@@ -714,7 +714,8 @@ This thing can click anything you can. Treat that as the main design problem, no
   app, and puts the owner's app back. The owner's input pauses it at once, even while its app comes forward.
   Behind the owner's app (plan 76), a task may press, choose, set a value or type a line in its own app while the owner
   works in theirs: only a step that needs no question, the pointer or the front. Their input doesn't pause it unless they
-  come to that app; Stop ends it. Foreground first (plan 34): a step that brings a task's app forward also waits until 10 s after the conductor's
+  come to that app; Stop ends it. An app that brings itself forward all the same goes back behind theirs at once.
+  Foreground first (plan 34): a step that brings a task's app forward also waits until 10 s after the conductor's
   last turn, and until no other task has had a turn in the app in front for 10 s. A task looks without the hands
   and without switching: its pictures show only the looked-at app's windows, where they are. A
   question is asked only by the session holding the hands. A task's text built on

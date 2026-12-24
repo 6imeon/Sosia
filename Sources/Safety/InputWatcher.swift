@@ -45,11 +45,17 @@ public final class InputWatcher: Sendable {
     public var isShortcut: Bool
     /// A key typed to Sosia itself, or the shortcut to begin (plan 69): between steps it isn't a takeover.
     public var isToSosia: Bool
+    /// ⌘Tab or ⌘`, which can bring another app forward (plan 76).
+    public var isSwitch: Bool
+
+    /// A click, Return (as in Spotlight) or a switch: any may have brought another app forward.
+    public var mayReachAnApp: Bool { kind == .click || isReturn || isSwitch }
 
     public init(
       _ kind: Kind, at location: CGPoint = .zero, isReturn: Bool = false, isShortcut: Bool = false,
-      isToSosia: Bool = false
+      isToSosia: Bool = false, isSwitch: Bool = false
     ) {
+      self.isSwitch = isSwitch
       self.isToSosia = isToSosia
       self.kind = kind
       self.location = location
@@ -60,6 +66,9 @@ public final class InputWatcher: Sendable {
 
   /// Return, and the keypad's Enter.
   static let returnKeys: Set<Int64> = [Int64(KeyCodes.returnKey), Int64(KeyCodes.keypadEnter)]
+
+  /// Tab and `, which switch apps and windows with ⌘.
+  static let switchKeys: Set<Int64> = [48, 50]
 
   /// Pure, so the rule can be tested: whether an event of `type` from this source is the user's.
   public static func classify(
@@ -195,8 +204,11 @@ public final class InputWatcher: Sendable {
     let isReturn = kind == .key && Self.returnKeys.contains(code)
     let isShortcut = kind == .key && self.isShortcut(code, event.flags)
     let isToSosia = kind == .key && self.isToSosia(code, event.flags)
+    let isSwitch = kind == .key && Self.switchKeys.contains(code) && event.flags.contains(.maskCommand)
     onInput(
-      Input(kind, at: event.location, isReturn: isReturn, isShortcut: isShortcut, isToSosia: isToSosia))
+      Input(
+        kind, at: event.location, isReturn: isReturn, isShortcut: isShortcut, isToSosia: isToSosia,
+        isSwitch: isSwitch))
   }
 }
 

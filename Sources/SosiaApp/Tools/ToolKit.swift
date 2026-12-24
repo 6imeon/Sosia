@@ -130,7 +130,7 @@ struct ToolKit {
       isToSosia: { code, flags in typing.isOn || watch.isToSosia(KeyCombo(keyCode: code, flags: flags)) }
     ) { input in
       // The idle clock hears every input, even an answer to a question: a task waits until the owner is quiet.
-      pauses.idle.input()
+      pauses.idle.input(mayReachAnApp: input.mayReachAnApp)
       guard !broker.isAnswering else { return }
       pauses.input()
       // Words typed to Sosia (plan 69) steer the turn, and aren't the step it showed. A step that is acting still
