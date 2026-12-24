@@ -98,10 +98,10 @@ itself, as `scripts/fetch-phonon.sh` replaces that folder whole.
 
 ## Outcome
 
-Route A, on 22 December 2026. Two voices designed in ElevenLabs (`eleven_ttv_v4`) were cloned with Gradium and
-converted: "Deep calm man" and "Low calm woman". A voice file is made for one model: a new Phonon model needs the
-conversion run again, from the file Gradium returned. Those
-files and the ElevenLabs clips are in `docs/design/voices/` on the owner's Mac only; git ignores them.
+The voices, "Deep calm man" and "Low calm woman", were made in ElevenLabs, and the clones were made on Gradium.
+
+A voice file is made for one model: a new Phonon model needs the conversion run again, from the file Gradium returned.
+Those files and the ElevenLabs clips are in `docs/design/voices/` on the owner's Mac only; git ignores them.
 
 ## Words Phonon says wrongly
 
