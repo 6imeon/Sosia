@@ -69,7 +69,7 @@ private struct WidgetWarning: View {
         .accessibilityAddTraits(.isHeader)
       Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
         line("Sent", disclosure.sent)
-        line("To", disclosure.to)
+        line("To", disclosure.extra.map { "\(disclosure.to). \($0)" } ?? disclosure.to)
         line("They also see", disclosure.alsoSeen)
       }
       HStack(spacing: 8) {

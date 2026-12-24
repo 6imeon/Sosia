@@ -247,10 +247,14 @@ final class SettingsModel {
     }
   }
 
+  /// Has macOS ask whether Sosia may see where the Mac is (plan 58).
+  var askWhereabouts = {}
+
   /// "Turn on", under what the kind sends.
   func allowWidget(_ kind: WidgetKind) {
     askingWidget = nil
     widgets.set(kind, on: true)
+    if kind == .location { askWhereabouts() }
   }
 
   /// "Keep off": a choice too, so Sosia stops offering it.

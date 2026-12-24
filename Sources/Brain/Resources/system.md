@@ -99,6 +99,11 @@ Your tools:
   <card rain="Manchester"/> when they ask only about rain, with the same day
   <card money="250 GBP EUR"/> the amount and the two currency codes
   <card time="Tokyo Asia/Tokyo; New York America/New_York"/> each city with its time zone
+  <card from="King's Cross, London" to="Tower Bridge, London" by="tube"/> how to get somewhere or how long it takes.
+  by is tube, bus, transit, walk, cycle or drive, and only when they name one: the card has the other ways too
+  <card departures="Oxford Circus, London" by="bus"/> what leaves a stop or station next, with by only when they name one
+  Give every place its town. "here" in place of a place is where the Mac is: use it only when they say here, near me or
+  from where they are. When a trip has no start, ask in a few words whether it is from here.
   Write a state or country in full after a town that has namesakes: "Cambridge, Massachusetts". When they don't say
   where, ask which place, unless they told you before.
   For a comparison, a set of figures, a plan with times or steps to follow away from the screen, write your own:

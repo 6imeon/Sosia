@@ -8,10 +8,14 @@ public struct WidgetCard: Sendable, Equatable {
   public var buttons: [Button]
   /// Who the facts came from, as their terms ask.
   public var source: String?
+  /// Where the source asks to be credited, opened by a click.
+  public var sourcePage: URL?
   /// One short line said aloud when replies are spoken.
   public var spoken: String?
   /// What it shows, for the model's next turn.
   public var summary: String
+  /// Its title for the model, when the one on the card says where the Mac is.
+  public var toldTitle: String?
 
   public init(
     _ title: String, blocks: [Block] = [], buttons: [Button] = [], source: String? = nil, spoken: String? = nil,
@@ -20,6 +24,13 @@ public struct WidgetCard: Sendable, Equatable {
     (self.title, self.blocks, self.buttons) = (title, blocks, buttons)
     (self.source, self.spoken, self.summary) = (source, spoken, summary)
   }
+
+  public var trip: Trip? {
+    if case .trip(let trip)? = blocks.first { trip } else { nil }
+  }
+
+  /// Every button on it now, the ones of the way in view too.
+  public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
 
   public enum Block: Sendable, Equatable {
     case figure(String, words: String, symbol: Symbol?)
@@ -36,6 +47,8 @@ public struct WidgetCard: Sendable, Equatable {
     case times([Fact])
     case cities([City])
     case exchange(Exchange)
+    case trip(Trip)
+    case departures([Departure])
     case words(String)
   }
 
@@ -135,14 +148,17 @@ public struct WidgetCard: Sendable, Equatable {
   public static func offer(_ kind: WidgetKind) -> WidgetCard? {
     guard let disclosure = kind.disclosure else { return nil }
     return WidgetCard(
-      "Turn on the \(kind.title) widget?",
+      kind == .location ? "Use My location?" : "Turn on the \(kind.title) widget?",
       blocks: [
         .words(
           "It sends \(disclosure.brief). They also see "
-            + disclosure.alsoSeen.prefix(1).lowercased() + disclosure.alsoSeen.dropFirst() + ".")
+            + disclosure.alsoSeen.prefix(1).lowercased() + disclosure.alsoSeen.dropFirst() + "."
+            + (disclosure.extra.map { " \($0)." } ?? ""))
       ],
       buttons: [Button("Turn on", .turnOn(kind), isMain: true), Button("Not now", .notNow(kind))],
-      spoken: "The \(kind.title.lowercased()) widget is off. You can turn it on here.",
+      spoken: kind == .location
+        ? "I can’t see where you are yet. You can turn that on here."
+        : "The \(kind.title.lowercased()) widget is off. You can turn it on here.",
       summary: "an offer to turn on the \(kind.title) widget, waiting for the user's click")
   }
 }

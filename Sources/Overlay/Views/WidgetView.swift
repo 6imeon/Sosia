@@ -11,6 +11,11 @@ final class WidgetModel {
   var reduceMotion = false
   /// The amount the slider is on, once moved.
   var amount: Double?
+  /// The way to travel the owner clicked.
+  var way: Trip.Way.Kind?
+  /// The most steps of a trip that show. Fewer on a small screen.
+  var mostLegs = legs
+  static let legs = 7
 
   init(_ widget: WidgetCard = WidgetCard("")) { self.widget = widget }
 }
@@ -33,6 +38,8 @@ struct WidgetView: View {
   let model: WidgetModel
   var act: (WidgetCard.Button.Action) -> Void = { _ in }
   var close: (() -> Void)?
+  /// The owner changed something that changes the card's height.
+  var refit: () -> Void = {}
 
   private typealias Look = Tokens.Widget
 
@@ -47,12 +54,10 @@ struct WidgetView: View {
           .accessibilityAddTraits(.isHeader)
       }
       ForEach(Array(widget.blocks.enumerated()), id: \.offset) { _, block in
-        BlockView(block: block, model: model).transition(.opacity)
+        BlockView(block: block, model: model, act: act, refit: refit).transition(.opacity)
       }
-      if !widget.buttons.isEmpty { buttons(widget.buttons) }
-      if let source = widget.source {
-        Text(source).font(.system(size: 11.5)).foregroundStyle(Look.faint.color)
-      }
+      if !widget.buttons.isEmpty { WidgetButtons(buttons: widget.buttons, act: act) }
+      if let source = widget.source { SourceView(source: source, page: widget.sourcePage, act: act) }
     }
     .font(.system(size: 14))
     .foregroundStyle(Look.ink.color)
@@ -88,7 +93,41 @@ struct WidgetView: View {
     }
   }
 
-  private func buttons(_ buttons: [WidgetCard.Button]) -> some View {
+}
+
+/// Who the facts came from. A click opens their page, when they ask for one.
+struct SourceView: View {
+  let source: String
+  let page: URL?
+  let act: (WidgetCard.Button.Action) -> Void
+
+  var body: some View {
+    if let page {
+      Button {
+        act(.open(page))
+      } label: {
+        Text(source).underline()
+      }
+      .buttonStyle(.plain).modifier(Small())
+    } else {
+      Text(source).modifier(Small())
+    }
+  }
+
+  private struct Small: ViewModifier {
+    func body(content: Content) -> some View {
+      content.font(.system(size: 11.5)).foregroundStyle(Tokens.Widget.faint.color)
+    }
+  }
+}
+
+struct WidgetButtons: View {
+  let buttons: [WidgetCard.Button]
+  let act: (WidgetCard.Button.Action) -> Void
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
     HStack(spacing: 8) {
       ForEach(buttons) { button in
         Button {
@@ -112,6 +151,8 @@ struct WidgetView: View {
 private struct BlockView: View {
   let block: WidgetCard.Block
   let model: WidgetModel
+  let act: (WidgetCard.Button.Action) -> Void
+  let refit: () -> Void
 
   private typealias Look = Tokens.Widget
 
@@ -154,6 +195,8 @@ private struct BlockView: View {
     case .times(let times): self.times(times)
     case .cities(let cities): CitiesView(cities: cities)
     case .exchange(let exchange): ExchangeView(exchange: exchange, model: model)
+    case .trip(let trip): TripView(trip: trip, model: model, act: act, refit: refit)
+    case .departures(let departures): DeparturesView(departures: departures)
     case .words(let words): Text(words).foregroundStyle(Look.soft.color)
     }
   }

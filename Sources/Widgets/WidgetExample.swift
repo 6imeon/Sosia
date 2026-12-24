@@ -20,6 +20,16 @@ extension WidgetCard {
       WidgetCard(
         "Pounds to euros", blocks: [.exchange(Exchange(amount: 250, from: "GBP", to: "EUR", rate: 1.1952))],
         source: "Daily rate by Frankfurter")
+    case .trip:
+      WidgetCard("King’s Cross to Tower Bridge", blocks: [.trip(.example)])
+    case .location:
+      WidgetCard(
+        "Yes, from about 3pm",
+        blocks: [
+          .chances([
+            Point("12pm", 10), Point("1pm", 15), Point("2pm", 30), Point("3pm", 60), Point("4pm", 80), Point("5pm", 70),
+          ])
+        ], source: "Chance of rain here. Weather by Open-Meteo")
     case .written:
       WidgetCard(
         "Tent or van?",
@@ -40,5 +50,23 @@ extension WidgetCard {
           ])
         ])
     }
+  }
+}
+
+extension Trip {
+  /// Made up, and with no map: drawing one would ask Apple.
+  static var example: Trip {
+    var tube = Way(.tube, minutes: 31)
+    tube.details = ["23:15 to 23:46", "£3.00"]
+    tube.legs = [
+      Leg(name: "Walk", minutes: 6, words: "to King’s Cross St. Pancras"),
+      Leg(name: "Circle line", minutes: 14, words: "6 stops, to Tower Hill", colour: 0xFFD300),
+      Leg(name: "Walk", minutes: 11, words: "to Tower Bridge"),
+    ]
+    tube.source = TfL.source
+    let place = Place("King’s Cross", latitude: 0, longitude: 0)
+    return Trip(
+      from: place, to: Place("Tower Bridge", latitude: 0, longitude: 0),
+      ways: [tube, Way(.bus, minutes: 45), Way(.cycle, minutes: 22), Way(.walk, minutes: 81)], chosen: .tube)
   }
 }

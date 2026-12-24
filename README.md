@@ -30,6 +30,7 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   beside what they're about, each with an ×, and clear when they go stale. Callouts draw a line to their control.
   Ask for any colour, installed font, size, bold or italic.
 - **Shows widgets.** Ask about the weather, a price in euros or the time in Tokyo and a small card opens with the answer.
+  Ask how to get somewhere and it shows each way to travel with its own map, or what leaves a stop next.
   It also draws tables, charts and step-by-step plans. Settings → Widgets turns each kind on or off, and one that sends
   anything says what and to whom before it turns on.
 - **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.
@@ -212,6 +213,7 @@ On first run, open Settings from the menu-bar icon and allow each one:
 | Screen Recording | To see the screen when the accessibility tree isn't enough |
 | Accessibility | To read windows and act in apps |
 | Input Monitoring | To notice your own typing and pause |
+| Location (optional) | For questions about "here", once you turn on My location in Settings → Widgets. macOS asks then |
 
 If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the **+** button. If it says
 "Not allowed" after a rebuild, remove the old entry with **–** and add it again.

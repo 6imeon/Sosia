@@ -2,7 +2,7 @@ import Foundation
 
 /// The kinds of widget the owner can turn on and off (plan 57), in the order Settings lists them.
 public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
-  case weather, money
+  case weather, money, trip, location
   case written, time
 
   public var id: Self { self }
@@ -11,6 +11,8 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     switch self {
     case .weather: "Weather"
     case .money: "Currency"
+    case .trip: "Directions and departures"
+    case .location: "My location"
     case .written: "Tables, charts and steps"
     case .time: "World time"
     }
@@ -21,6 +23,8 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     switch self {
     case .weather: "The forecast, and whether it will rain"
     case .money: "Between two currencies, at the day’s rate"
+    case .trip: "How to get somewhere, and what leaves next"
+    case .location: "For questions about here"
     case .written: "Drawn from what your model writes"
     case .time: "From this Mac’s clock"
     }
@@ -38,6 +42,21 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
         brief: "the two currencies to Frankfurter",
         sent: "The two currencies, such as pounds and euros. The sum is worked out here",
         to: "Frankfurter, a free service for daily rates")
+    case .trip:
+      Disclosure(
+        brief: "the trip to Apple, TfL and Transitous", sent: "Where the trip starts and ends, or the stop",
+        to: "Apple Maps for finding places, maps, walking, cycling and driving. TfL for public transport in London. "
+          + "Transitous, run by volunteers, for public transport elsewhere",
+        extra:
+          "All of the ways are asked for at once. Transitous also gets Sosia’s version, and its GitHub page as the contact"
+      )
+    case .location:
+      Disclosure(
+        brief: "where you are, when you ask about “here”, to Apple and the services of widgets you use",
+        sent:
+          "Where this Mac is, only for a question about “here”, such as “from here”. Weather gets it to the nearest kilometre",
+        to: "The services of the widgets you have turned on, and Apple to name the town. macOS asks you once",
+        extra: "Your model isn’t told the place, only what the answer is")
     case .written, .time: nil
     }
   }
@@ -50,6 +69,8 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     switch self {
     case .weather: "cloud"
     case .money: "sterlingsign.circle"
+    case .trip: "point.topleft.down.to.point.bottomright.curvepath"
+    case .location: "location"
     case .written: "tablecells"
     case .time: "globe"
     }
@@ -61,10 +82,14 @@ public struct Disclosure: Sendable, Equatable {
   /// What and to whom, in a few words: "the place to Open-Meteo".
   public let brief: String
   public let sent: String
+  /// Anything more one of them gets, said on the offer too.
+  public let extra: String?
   public let to: String
   public let alsoSeen = "This Mac’s internet address, and that Sosia is asking"
 
-  init(brief: String, sent: String, to: String) { (self.brief, self.sent, self.to) = (brief, sent, to) }
+  init(brief: String, sent: String, to: String, extra: String? = nil) {
+    (self.brief, self.sent, self.to, self.extra) = (brief, sent, to, extra)
+  }
 }
 
 /// The owner's choice for each kind. One never chosen can be offered; one turned off can't.

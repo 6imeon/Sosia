@@ -36,6 +36,10 @@
 	<string>NSApplication</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Sosia plays, pauses and skips music in Spotify or Music when you ask it to.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Sosia uses where this Mac is only when you ask about here, such as the weather here or the way from here.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Sosia uses where this Mac is only when you ask about here, such as the weather here or the way from here.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sosia listens while it is awake, after you press the shortcut. Speech is recognised on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

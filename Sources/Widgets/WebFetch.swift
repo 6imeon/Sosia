@@ -15,7 +15,7 @@ public enum WebFetch {
   /// The largest answer any of the services sends is well under this.
   static let sizeLimit = 2_000_000
 
-  /// No cookies, nothing kept on disk, nothing that says who the owner is: only that Sosia asks, and
+  /// No cookies, nothing kept on disk, nothing that says who the owner is: only that Sosia asks (Transitous also gets the version and Sosia's page), and
   /// always in English, as macOS would otherwise add the owner's languages. One session, so the next question to the same
   /// service finds the connection open.
   private static let session: URLSession = {
@@ -34,7 +34,10 @@ public enum WebFetch {
 
   public static let live: Fetch = { url in
     guard url.scheme == "https" else { throw URLError(.unsupportedURL) }
-    let (data, response) = try await session.data(from: url)
+    var request = URLRequest(url: url)
+    // Its rules ask each app to say how to reach its maker (plan 58). The owner is told so before turning it on.
+    if url.host() == Transitous.host { request.setValue(Transitous.agent, forHTTPHeaderField: "User-Agent") }
+    let (data, response) = try await session.data(for: request)
     guard let response = response as? HTTPURLResponse, data.count < sizeLimit else {
       throw URLError(.badServerResponse)
     }
@@ -52,9 +55,10 @@ public enum WebFetch {
     ) { completionHandler(nil) }
   }
 
-  static func url(_ base: StaticString, _ items: [(String, String)]) throws -> URL {
-    var parts = URLComponents(string: "\(base)")
-    parts?.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
+  /// `base` is always written in the code; `path` may hold numbers and ids.
+  static func url(_ base: StaticString, path: String = "", _ items: [(String, String)] = []) throws -> URL {
+    var parts = URLComponents(string: "\(base)" + path)
+    if !items.isEmpty { parts?.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) } }
     guard let url = parts?.url else { throw URLError(.badURL) }
     return url
   }

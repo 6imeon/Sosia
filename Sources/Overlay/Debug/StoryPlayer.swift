@@ -25,7 +25,7 @@
 
     /// Shows example widgets over the story (plan 57), the written one a line at a time.
     public func showWidgets() {
-      for kind in [WidgetKind.weather, .money] { overlay.showWidget(overlay.startWidget(), .example(kind)) }
+      for kind in [WidgetKind.weather, .trip] { overlay.showWidget(overlay.startWidget(), .example(kind)) }
       let id = overlay.startWidget()
       var card = WidgetCard.example(.written)
       let blocks = card.blocks

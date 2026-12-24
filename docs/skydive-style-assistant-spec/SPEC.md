@@ -415,7 +415,7 @@ Claude Console.
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, font?, bold?, italic?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`). A colour is a name or any hex code; written words take any installed font and any size that fits on the screen (plan 27) |
 | `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
 | `<note at? name? size? display? sticky?>words</note>` in the reply | Not a tool: how the model writes any note that needs no colour, font, exact size or `rect` (plan 54). Sosia takes it out of what is said and shows it as it is written. A line starting `# ` is a title, one starting `- ` an item. Its id comes with the next tool result, or the next turn's note |
-| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
+| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`, `from` and `to`, `departures`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
 | `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
@@ -584,10 +584,16 @@ Shared rules, whichever look:
   model's reply shows from its first whole word. Its words are never spoken. A reply that is stopped or cut takes
   its unfinished note with it. With Reduce Motion the words only fade in, and there is no light.
 - **Widgets (plan 57)**: small dark cards Sosia draws when a picture answers better than words: weather, rain,
-  currency, world time, and tables, charts and steps the model writes. Native, with no web view. They open where there
+  currency, world time, how to get somewhere, what leaves a stop next (plan 58), and tables, charts and steps the model writes. Native, with no web view. They open where there
   is room, three at most, stay for a minute and a half (longer under the pointer) and outlive Sosia's sleep. Stop takes
   them away. They take clicks as notes do. With spoken replies Sosia says one line of the facts. The next turn's note
   says what each one shows, as data.
+- **Directions (plan 58)**: every way to travel is asked for at once. The card opens with the first answer and fills in,
+  one tab for each way, with its steps, its own map and buttons that open the same trip in Google Maps or Apple Maps.
+  London's public transport comes from TfL, the rest from Transitous, and everything else from Apple's maps.
+- **"Here" (plan 58)**: the Mac's place is read only for a question about "here", once the owner has turned My location
+  on and macOS has asked. It is kept for five minutes in memory and never logged. Weather sends it to the nearest
+  kilometre. The model is told the answer, never the town, the stops or the steps.
 - **Settings → Widgets (plan 57)**: a switch for each kind. One that sends anything is off until the owner turns it on
   by a click, in Settings or on the card that offers it, after seeing what is sent, to whom, and what else they see.
   Nothing is fetched for a kind that is off.
@@ -697,13 +703,14 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the
-  first time `media` is used). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
+  first time `media` is used), and Location once the owner turns My location on (plan 58). Onboarding asks for each when first needed and explains why. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
 - **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
   use: Anthropic for Claude, OpenAI for ChatGPT and its API. For a model
   the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
-  currency codes to Frankfurter (plan 57). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
+  currency codes to Frankfurter (plan 57), the two ends of a trip or a stop to Apple and to TfL or Transitous, and where the
+  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log unless you turn recording on. API keys live in the Keychain.
 
 ## 12. Testing

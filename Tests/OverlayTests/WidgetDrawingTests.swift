@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 import Testing
-import Widgets
 
 @testable import Overlay
+@testable import Widgets
 
 @MainActor
 @Suite struct WidgetDrawingTests {
@@ -44,8 +44,37 @@ import Widgets
         + "Merdeka 118 679 | Shanghai Tower 632 | Makkah Clock Tower 601\n| | Swift | Rust\n| Best for | Apple apps | "
         + "Systems, servers\n| Packages | Swift Package Manager | Cargo\n- Pick Swift for Mac apps\n- 0:00 | Hardest "
         + "topic first\n- 0:25 | Break: stand up, get some water and look out of the window", isWhole: true),
-    WidgetCard.offer(.weather),
+    WidgetCard.offer(.weather), WidgetCard.offer(.trip),
+    trip(),
+    WidgetCard(
+      "King’s Cross",
+      blocks: [
+        .departures([
+          departure("63", "Honor Oak", 3, 0xED382E), departure("Circle", "Edgware Road (Circle Line)", 7, 0xFFD300),
+          departure("Hammersmith & City", "Barking", 12, 0xF3A9BB), departure("RE1", "Magdeburg Hauptbahnhof", -2, nil),
+        ])
+      ], source: "Powered by TfL Open Data"),
   ].compactMap { $0 }
+
+  private static func departure(_ line: String, _ to: String, _ minutes: Double, _ colour: UInt32?) -> Departure {
+    Departure(
+      line: line, to: to, platform: "King’s Cross Station, stop D", at: .now.addingTimeInterval(minutes * 60 + 5),
+      colour: colour)
+  }
+
+  /// A trip with its map: SOSIA_WIDGET_MAP=<png> to see a real one.
+  private static func trip() -> WidgetCard {
+    let card = WidgetCard.example(.trip)
+    guard case .trip(var trip) = card.blocks.first else { return card }
+    let picture = ProcessInfo.processInfo.environment["SOSIA_WIDGET_MAP"].flatMap { NSImage(contentsOfFile: $0) }
+    trip.ways[0].legs[0].line = [.init(latitude: 0, longitude: 0), .init(latitude: 1, longitude: 1)]
+    trip.ways[0].map = picture?.cgImage(forProposedRect: nil, context: nil, hints: nil).map(MapPicture.init)
+    trip.ways[0].notice = "Circle line: minor delays while we fix a signal at Edgware Road."
+    trip.ways[0].buttons = [
+      .init("Google Maps", .open(URL(filePath: "/")), isMain: true), .init("Apple Maps", .open(URL(filePath: "/"))),
+    ]
+    return WidgetCard(card.title, blocks: [.trip(trip)])
+  }
 
   /// Every block takes room, and none is wider than the card.
   @Test func everyBlockDraws() {

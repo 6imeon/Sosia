@@ -1,9 +1,9 @@
 import AppKit
 import Safety
 import Testing
-import Widgets
 
 @testable import Overlay
+@testable import Widgets
 
 /// A widget on the real screen (plan 57): its place, its life, and what takes it away. Panels show for a moment.
 @MainActor
@@ -55,6 +55,51 @@ import Widgets
     let then = try #require(widget.box)
     #expect(then.maxY == first.maxY && then.minX == first.minX && then.height > first.height)
     #expect(widget.panel.sharingType == .none && widget.panel.ignoresMouseEvents)
+  }
+
+  /// Another way to travel has other steps, so the card fits itself to it and keeps its top.
+  @Test func pickingAnotherWayFitsTheCard() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer {
+      overlay.clearWidgets()
+      overlay.sleep()
+    }
+    let id = overlay.startWidget()
+    let widget = try #require(overlay.widgets.last)
+    widget.isLooked = true
+    overlay.showWidget(id, .example(.trip))
+    let tube = try #require(widget.box)
+    widget.model.way = .walk
+    overlay.refitWidget(id)
+    let walk = try #require(widget.box)
+    #expect(walk.height < tube.height - 40 && walk.minX == tube.minX)
+    // The rest of the trip arriving keeps the owner's choice.
+    overlay.showWidget(id, .example(.trip))
+    #expect(widget.box == walk)
+  }
+
+  /// "Google Maps" can come a second after the card: a click already on its way must not open it.
+  @Test func newButtonsNeedTheirOwnTimeToBeSeen() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer {
+      overlay.clearWidgets()
+      overlay.sleep()
+    }
+    let id = overlay.startWidget()
+    let widget = try #require(overlay.widgets.last)
+    widget.isLooked = true
+    var card = WidgetCard.example(.trip)
+    guard case .trip(var trip) = card.blocks[0] else { return }
+    overlay.showWidget(id, card)
+    let first = widget.shownAt
+    overlay.showWidget(id, card)
+    #expect(widget.shownAt == first)
+    trip.ways[0].buttons = [.init("Google Maps", .open(URL(filePath: "/")))]
+    card.blocks = [.trip(trip)]
+    overlay.showWidget(id, card)
+    #expect(widget.shownAt > first)
   }
 
   @Test func oneWaitsForTheScreenNoLongerThanItMust() async throws {

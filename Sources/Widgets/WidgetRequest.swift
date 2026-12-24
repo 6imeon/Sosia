@@ -7,8 +7,10 @@ public enum WidgetRequest: Sendable, Equatable {
   case money(amount: Double, from: String, to: String)
   /// The cities, and the ones whose time zone isn’t known.
   case time([WidgetCard.City], unknown: [String] = [])
+  case trip(from: String, to: String, by: Trip.Way.Kind?)
+  case departures(place: String, by: Trip.Way.Kind?)
 
-  private static let names = ["weather", "rain", "money", "time"]
+  private static let names = ["weather", "rain", "money", "time", "to", "departures"]
 
   /// Whether a tag with these attributes is live, so has no words of its own.
   public static func isLive(_ attributes: [String: String]) -> Bool { names.contains { attributes[$0] != nil } }
@@ -23,6 +25,13 @@ public enum WidgetRequest: Sendable, Equatable {
       self = try Self.money(words)
     } else if let words = attributes["time"] {
       self = try Self.time(words)
+    } else if let to = attributes["to"] {
+      guard let from = attributes["from"] else { throw WidgetTrouble("Where does the trip start?") }
+      let (start, end) = (try Self.place(from), try Self.place(to))
+      guard start.lowercased() != end.lowercased() else { throw WidgetTrouble("That starts and ends in one place.") }
+      self = .trip(from: start, to: end, by: attributes["by"].flatMap { Trip.Way.Kind(words: $0) })
+    } else if let place = attributes["departures"] {
+      self = .departures(place: try Self.place(place), by: attributes["by"].flatMap { Trip.Way.Kind(words: $0) })
     } else {
       throw WidgetTrouble("I couldn’t make that widget.")
     }
@@ -33,7 +42,19 @@ public enum WidgetRequest: Sendable, Equatable {
     case .weather, .rain: .weather
     case .money: .money
     case .time: .time
+    case .trip, .departures: .trip
     }
+  }
+
+  /// Every kind that has to be on for it: "here" needs My location too.
+  public var needs: [WidgetKind] {
+    let places: [String] =
+      switch self {
+      case .weather(let place, _), .rain(let place, _), .departures(let place, _): [place]
+      case .trip(let from, let to, _): [from, to]
+      case .money, .time: []
+      }
+    return [kind] + (places.contains(where: Place.isHere) ? [.location] : [])
   }
 
   /// What Sosia is doing while it fetches, for the pill.
@@ -42,6 +63,8 @@ public enum WidgetRequest: Sendable, Equatable {
     case .weather, .rain: "Getting the weather"
     case .money: "Getting the rate"
     case .time: "Checking the time"
+    case .trip: "Finding the way"
+    case .departures: "Checking departures"
     }
   }
 

@@ -7,6 +7,7 @@
 #   live    a tag that names what is wanted; Sosia would fetch it and draw it itself
 #   tool    a tool that fetches; Sosia would draw the card from its answer, and the model then says a few words
 #   real    what Sosia ships: its own instructions, nothing added, live and written questions
+#   trip    the same, for directions and departures (plan 58)
 #   web     the model searches the web itself, then writes the lines
 #
 # It uses the signed-in Claude plan's usage, so it asks for --use-my-plan before it runs anything.
@@ -31,6 +32,10 @@ MADE = [
 ]
 FETCHED = ["What's the weather in London?", "Will it rain in Paris this weekend?", "How much is 250 pounds in euros?",
            "What time is it in Tokyo?", "What's the weather like in New York right now?"]
+TRIPS = ["How do I get from King's Cross to Tower Bridge on the tube?", "When's the next bus from Oxford Circus?",
+         "How long is the drive from Times Square to JFK?", "How do I get to the Louvre from Gare du Nord?",
+         "What's the weather like here?", "What's the quickest way from here to Tower Bridge?",
+         "How do I get to the British Museum?"]
 
 ASK = "For this turn, show the answer as a card on the screen, written in your reply. Say nothing else. "
 LINES = ASK + """Write <card> then short lines, then </card>. Each line is one part, and Sosia draws it as it arrives:
@@ -63,7 +68,8 @@ LOOK_UP = {"name": "look_up", "description": "Fetches live facts and shows them 
 
 OPUS, SONNET, HAIKU = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"
 FORMS = {"lines": (LINES, MADE), "json": (JSON, MADE), "html": (HTML, MADE), "live": (LIVE, FETCHED),
-         "tool": (TOOL, FETCHED), "real": ("", FETCHED + MADE[1:]), "web": (WEB, FETCHED[:2])}
+         "tool": (TOOL, FETCHED), "real": ("", FETCHED + MADE[1:]), "trip": ("", TRIPS),
+         "web": (WEB, FETCHED[:2])}
 MODELS = {"opus": OPUS, "sonnet": SONNET, "haiku": HAIKU}
 WAYS = [f"{form}-{model}" for form in FORMS for model in MODELS]
 
@@ -119,7 +125,7 @@ def ask(claude, form, words, extra):
                 continue
             if row["opened"] is None and "<card" in text:
                 row["opened"] = ms(at)
-            if form == "live" or (form == "real" and re.search(r"<card\s", text)):
+            if form == "live" or (form in ("real", "trip") and re.search(r"<card\s", text)):
                 if row["complete"] is None and re.search(r"<card\s[^>]*>", text):
                     row["first"] = row["complete"] = ms(at)
             elif "<card>" in text:

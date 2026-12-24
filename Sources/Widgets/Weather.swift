@@ -404,6 +404,25 @@ public struct HourWords: Sendable, Equatable {
   }
 }
 
+extension HourWords {
+  /// "23:46" or "11:46pm", from a time written as 2026-12-23T23:46:00.
+  func time(in stamp: String) -> String? {
+    let parts = stamp.split(separator: "T").last?.split(separator: ":").prefix(2).compactMap { Int($0) } ?? []
+    return parts.count == 2 && stamp.contains("T") ? words(parts[0], parts[1]) : nil
+  }
+
+  func time(_ date: Date, in zone: TimeZone) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    return words(calendar.component(.hour, from: date), calendar.component(.minute, from: date))
+  }
+
+  private func words(_ hour: Int, _ minute: Int) -> String {
+    if is24 { return String(format: "%02d:%02d", hour, minute) }
+    return String(format: "%d:%02d%@", hour % 12 == 0 ? 12 : hour % 12, minute, hour < 12 ? "am" : "pm")
+  }
+}
+
 extension String {
   var capitalisedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

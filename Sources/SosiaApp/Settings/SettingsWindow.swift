@@ -3,6 +3,7 @@ import Overlay
 import Safety
 import Speaker
 import SwiftUI
+import Widgets
 
 /// The settings window, made on first use and kept.
 final class SettingsWindow {
@@ -86,6 +87,7 @@ final class SettingsWindow {
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
       sample: VoiceSample(hush: hush, mayPlay: maySample))
+    model.askWhereabouts = { Task { await Whereabouts.shared.ask() } }
     self.model = model
     let window = Self.window(SettingsView(model: model, art: art))
     closing = NotificationCenter.default.addObserver(

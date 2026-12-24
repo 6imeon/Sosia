@@ -13,7 +13,9 @@ final class WidgetPanel {
   private(set) var corner: CGPoint?
   private(set) var size = CGSize.zero
   /// When it came, so a click already on its way to the app beneath isn't taken for an answer.
-  private(set) var shownAt = ContinuousClock.now
+  fileprivate(set) var shownAt = ContinuousClock.now
+  /// What VoiceOver was last told of it.
+  fileprivate var announced = ""
   /// Takes it away once its time is up.
   var ending: Task<Void, Never>?
   /// Where the screen is quiet, once looked at.
@@ -38,10 +40,12 @@ final class WidgetPanel {
   }
 
   /// `act` and `close` come from the owner's clicks.
-  func connect(act: @escaping (WidgetCard.Button.Action) -> Void, close: @escaping () -> Void) {
+  func connect(
+    act: @escaping (WidgetCard.Button.Action) -> Void, close: @escaping () -> Void, refit: @escaping () -> Void
+  ) {
     let margin = Tokens.Widget.margin
     host.rootView = AnyView(
-      WidgetView(model: model, act: act, close: close)
+      WidgetView(model: model, act: act, close: close, refit: refit)
         .frame(width: Tokens.Widget.width)
         .shadow(color: .black.opacity(0.28), radius: 17, y: 12)
         .padding(margin))
@@ -115,13 +119,20 @@ extension Overlay {
       close: { [weak self] in
         guard Self.ownersClick(), self?.isSeen(id) == true else { return }
         self?.closeWidget(id)
-      })
+      },
+      refit: { [weak self] in self?.refitWidget(id) })
     widgets.append(widget)
     Task { [weak self] in
       let map = await self?.quietMap()
       self?.looked(id, map)
     }
     return id
+  }
+
+  /// What it shows changed height by the owner's click.
+  func refitWidget(_ id: Int) {
+    guard let widget = widgets.first(where: { $0.id == id }), widget.corner != nil else { return }
+    place(widget)
   }
 
   private func isSeen(_ id: Int) -> Bool {
@@ -153,6 +164,8 @@ extension Overlay {
       closeWidget(id)
       return false
     }
+    // New buttons are a new question: they need their own time to be seen.
+    if widget.model.widget.shownButtons != card.shownButtons { widget.shownAt = .now }
     widget.model.widget = card
     widget.model.isOpen = isOpen
     applyDisplay(to: widget)
@@ -165,7 +178,11 @@ extension Overlay {
         self?.looked(id, nil)
       }
     }
-    if !isOpen { announce([card.title, card.spoken].compactMap { $0 }.joined(separator: ". ")) }
+    let words = [card.title, card.spoken].compactMap { $0 }.joined(separator: ". ")
+    if !isOpen, words != widget.announced {
+      widget.announced = words
+      announce(words)
+    }
     return true
   }
 
@@ -196,7 +213,13 @@ extension Overlay {
   /// Its size, after leaving off the last parts of one taller than the screen.
   private func fitted(_ widget: WidgetPanel) -> CGSize {
     let most = (NSScreen.screens.first { $0.frame == activeScreenFrame }?.visibleFrame.height ?? 800) - 80
+    widget.model.mostLegs = WidgetModel.legs
     var size = widget.measured()
+    // A long trip gives up steps before a whole part goes.
+    while size.height > most, widget.model.mostLegs > 2, widget.model.widget.trip != nil {
+      widget.model.mostLegs -= 1
+      size = widget.measured()
+    }
     while size.height > most, widget.model.widget.blocks.count > 1 {
       widget.model.widget.blocks.removeLast()
       size = widget.measured()

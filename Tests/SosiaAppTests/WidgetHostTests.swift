@@ -3,9 +3,9 @@ import Foundation
 import Speaker
 import Synchronization
 import Testing
-import Widgets
 
 @testable import SosiaApp
+@testable import Widgets
 
 /// Sosia's side of a widget (plan 57): what is asked before anything is fetched, and what the owner's clicks do.
 @Suite struct WidgetHostTests {
@@ -33,6 +33,18 @@ import Widgets
     var isAwake = true
     var last = 0
     let web: Web
+    /// How long each way takes to come.
+    var slow: Duration = .zero
+    private var maps: Maps {
+      let slow = slow
+      return Maps(
+        find: { words, _ in Place(words, latitude: 40, longitude: words == "A" ? 0 : 0.05) },
+        way: { kind, _, _ in
+          if kind == .drive { try await Task.sleep(for: slow) }
+          return Trip.Way(kind, minutes: 22)
+        }, transit: { _, _ in 9 }, picture: { _ in throw URLError(.unknown) },
+        here: { Place("Here", latitude: 40, longitude: 0, isHere: true) }, town: { _ in ("Town", nil) })
+    }
     private(set) lazy var host: WidgetHost = WidgetHost(
       screen: WidgetHost.Screen(
         start: {
@@ -50,7 +62,7 @@ import Widgets
           self.closed.append(id)
           self.host.closed(id)
         }, open: { self.pages.append($0) }),
-      maker: WidgetMaker(fetch: web.fetch), choices: { self.choices }, save: { self.choices = $0 },
+      maker: WidgetMaker(fetch: web.fetch, maps: maps), choices: { self.choices }, save: { self.choices = $0 },
       isStopped: { self.stopped })
 
     init(web: Web = Web()) {
@@ -147,6 +159,62 @@ import Widgets
     desk.host.closed(1)
     try? await Task.sleep(for: .milliseconds(120))
     #expect(desk.cards.isEmpty)
+  }
+
+  // MARK: A trip
+
+  private func ways(_ card: WidgetCard?) -> [Int?] {
+    if case .trip(let trip)? = card?.blocks.first { trip.ways.map(\.minutes) } else { [] }
+  }
+
+  /// The reply waits for the way asked for, not for the others.
+  @Test func aTripAnswersThenFillsIn() async {
+    let desk = Desk()
+    desk.slow = .milliseconds(150)
+    desk.choices.set(.trip, on: true)
+    let answer = await desk.ask(["from": "A", "to": "B", "by": "walk"])
+    #expect(answer.isShown && answer.spoken == "It’s about 22 minutes on foot.")
+    #expect(ways(desk.cards[1]).last == .some(nil))
+    await desk.until("the drive") { self.ways(desk.cards[1]).allSatisfy { $0 != nil } }
+    #expect(desk.opens.last == false)
+  }
+
+  @Test func closingATripEndsTheRestOfIt() async {
+    let desk = Desk()
+    desk.slow = .milliseconds(80)
+    desk.choices.set(.trip, on: true)
+    _ = await desk.ask(["from": "A", "to": "B", "by": "walk"])
+    let shown = desk.opens.count
+    desk.closed.append(1)
+    desk.host.closed(1)
+    try? await Task.sleep(for: .milliseconds(160))
+    #expect(desk.opens.count == shown)
+  }
+
+  /// "From here" sends two things, so it asks twice, one after the other on the same card.
+  @Test func hereAsksForMyLocationToo() async {
+    let desk = Desk()
+    let trip = ["from": "here", "to": "B", "by": "walk"]
+    _ = await desk.ask(trip)
+    #expect(desk.cards[1]?.buttons.first?.action == .turnOn(.trip))
+    desk.host.clicked(1, .turnOn(.trip))
+    #expect(desk.cards[1]?.buttons.first?.action == .turnOn(.location) && desk.web.count == 0)
+    desk.host.clicked(1, .turnOn(.location))
+    await desk.until("the trip") { desk.cards[1]?.title == "To B" }
+    // With the place refused, a trip from there says so and asks nobody.
+    desk.choices.set(.location, on: false)
+    let sent = desk.web.count
+    #expect(await desk.ask(trip).trouble?.contains("My location") == true && desk.web.count == sent)
+  }
+
+  @Test func twoTripsFromHereAskForMyLocationOnce() async {
+    let desk = Desk()
+    _ = await desk.ask(["from": "here", "to": "B", "by": "walk"])
+    _ = await desk.ask(["from": "here", "to": "C", "by": "walk"])
+    desk.host.clicked(1, .turnOn(.trip))
+    #expect(desk.cards.values.filter { $0.buttons.first?.action == .turnOn(.location) }.count == 1)
+    desk.host.clicked(1, .turnOn(.location))
+    await desk.until("both trips") { Set(desk.cards.values.map(\.title)) == ["To B", "To C"] }
   }
 
   @Test func aWrittenOneGrowsByWholeLines() async {
