@@ -94,6 +94,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 75 | `75-standing-orders.md` | "When the export finishes, tell me": a time, or a new file | 59, 68 | Built |
 | 76 | `76-behind-your-windows.md` | A background task works in its app while you type in yours | 30, 34 | Built |
 | 77 | `77-take-it-back.md` | "Undo that": what can be put back is, on Return, and the rest is said | 70 | Built |
+| 78 | `78-a-download-anyone-can-open.md` | A disk image, and Sosia downloads its own speech models | 03, 04, 10 | Built |
 | 79 | `79-permissions-in-one-go.md` | Every permission from one button, with one restart; Input Monitoring no longer needed | 06, 10 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
@@ -104,7 +105,8 @@ and feel right.
   (`docs/research/next-level.md`).
 - Onboarding polish, beyond plan 10's first-run welcome. (Launch at login came with plan 10.)
 - Music that sounds right while Sosia is awake (plan 15, `quiet-replies.md` §3.5).
-- Developer ID signing, if Sosia is ever handed to others.
+- Developer ID signing, so macOS doesn't block the first opening (plan 78 does without).
+- Updates by itself.
 
 **Changes outside the plans:**
 

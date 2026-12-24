@@ -57,9 +57,14 @@ if otool -l "$app/Contents/MacOS/Sosia" | grep -q "path @loader_path "; then
   install_name_tool -delete_rpath @loader_path "$app/Contents/MacOS/Sosia"
 fi
 
+# The table for debuggers names every source file by its path on this Mac: not for a copy that is given out (plan 78).
+if [ -n "${SOSIA_STRIP:-}" ]; then strip -S "$app/Contents/MacOS/Sosia"; fi
+
 # Licences and credits for what the app carries (plan 03).
 mkdir -p "$app/Contents/Resources/Licences"
 cp Resources/app/ThirdPartyNotices.md "$app/Contents/Resources/Licences/"
+cp LICENSE "$app/Contents/Resources/Licences/Sosia.txt"
+cp Resources/app/Licences/*.txt "$app/Contents/Resources/Licences/"
 if [ -d Vendor/onnxruntime-licences ]; then
   cp Vendor/onnxruntime-licences/* "$app/Contents/Resources/Licences/"
 fi

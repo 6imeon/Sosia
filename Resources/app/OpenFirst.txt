@@ -1,0 +1,22 @@
+SOSIA IS IN BETA. Expect bugs, and things that don't work yet.
+
+TO INSTALL
+1. Drag Sosia onto the Applications folder in this window.
+2. Open Sosia from your Applications folder.
+
+IF MACOS SAYS IT CAN'T CHECK SOSIA
+macOS says this about every app that isn't registered with Apple, and Sosia isn't yet.
+1. Press Done, not Move to Bin.
+2. Open System Settings, then Privacy & Security, and scroll down to Security.
+3. Beside "Sosia was blocked", press Open Anyway, and give your password.
+You do this once.
+
+Only do it if you downloaded Sosia from https://github.com/6imeon/Sosia/releases
+
+THEN
+Sosia lives in the menu bar, at the top right. There is no Dock icon. Its window opens by itself and says what to do.
+
+YOU NEED
+- A Mac with Apple silicon, on macOS 26 or later
+- About 1.5 GB free
+- Claude Code signed in, or the ChatGPT app signed in, or an API key

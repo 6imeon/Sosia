@@ -3,7 +3,7 @@ import Foundation
 
 /// Where the speech model files are, and whether they are the files `Models/manifest.json` pins. Silero and Smart Turn
 /// ship inside the app; Parakeet (about 670 MB) lives in `~/Library/Application Support/Sosia/Models/`.
-/// `scripts/fetch-models.sh` puts them there.
+/// Sosia downloads it there itself (plan 78), and so does `scripts/fetch-models.sh`.
 public struct ModelStore: Sendable {
   public let bundleFolder: URL
   public let supportFolder: URL
@@ -19,6 +19,8 @@ public struct ModelStore: Sendable {
     public let place: Place
     public let bytes: Int
     public let sha256: String
+    /// Where it is downloaded from; nil only in a test's manifest.
+    public let url: URL?
   }
 
   public enum Problem: Error, Equatable, CustomStringConvertible {
@@ -83,28 +85,60 @@ public struct ModelStore: Sendable {
   /// Checks every file's size, and its SHA-256 the first time it is seen: a file whose size and modification date match
   /// the stamp from an earlier check isn't hashed again. Hashing all of them takes about a second.
   public func verifyOnce() throws {
-    struct Seen: Codable, Equatable {
-      let bytes: Int
-      let modified: Double
-      let sha256: String
-    }
-    let earlier = (try? JSONDecoder().decode([String: Seen].self, from: Data(contentsOf: stamp))) ?? [:]
+    let earlier = stamped()
     var seen: [String: Seen] = [:]
-    for entry in try entries() {
-      let url = url(for: entry)
-      guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else {
-        throw Problem.missing(entry.path)
-      }
-      guard (attributes[.size] as? Int) == entry.bytes else { throw Problem.wrongSize(entry.path) }
-      let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-      let now = Seen(bytes: entry.bytes, modified: modified, sha256: entry.sha256)
-      if earlier[entry.path] != now, try Self.sha256(of: url) != entry.sha256 { throw Problem.wrongHash(entry.path) }
-      seen[entry.path] = now
+    for entry in try entries() { seen[entry.path] = try check(entry, against: earlier) }
+    if seen != earlier { try remember(seen) }
+  }
+
+  private func remember(_ seen: [String: Seen]) throws {
+    try FileManager.default.createDirectory(at: supportFolder, withIntermediateDirectories: true)
+    try JSONEncoder().encode(seen).write(to: stamp, options: .atomic)
+  }
+
+  private struct Seen: Codable, Equatable {
+    let bytes: Int
+    let modified: Double
+    let sha256: String
+  }
+
+  private func stamped() -> [String: Seen] {
+    (try? JSONDecoder().decode([String: Seen].self, from: Data(contentsOf: stamp))) ?? [:]
+  }
+
+  /// One file's size, and its hash if it isn't the one checked earlier.
+  private func check(_ entry: Entry, against earlier: [String: Seen]) throws -> Seen {
+    let url = url(for: entry)
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+      throw Problem.missing(entry.path)
     }
-    if seen != earlier {
-      try FileManager.default.createDirectory(at: supportFolder, withIntermediateDirectories: true)
-      try JSONEncoder().encode(seen).write(to: stamp, options: .atomic)
+    guard (attributes[.size] as? Int) == entry.bytes else { throw Problem.wrongSize(entry.path) }
+    let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+    let now = Seen(bytes: entry.bytes, modified: modified, sha256: entry.sha256)
+    if earlier[entry.path] != now, try Self.sha256(of: url) != entry.sha256 { throw Problem.wrongHash(entry.path) }
+    return now
+  }
+
+  /// The files outside the app that aren't there, or aren't the pinned ones: what is left to download. The right ones are
+  /// remembered, so looking again is quick while others are still to come.
+  public func toDownload() throws -> [Entry] {
+    let earlier = stamped()
+    var seen = earlier
+    var left: [Entry] = []
+    for entry in try entries() where entry.place == .support {
+      if let now = try? check(entry, against: earlier) { seen[entry.path] = now } else { left.append(entry) }
     }
+    // Not remembered, they are only hashed again.
+    if seen != earlier { try? remember(seen) }
+    return left
+  }
+
+  /// Moves a downloaded file, already checked, to its place.
+  public func install(_ file: URL, as entry: Entry) throws {
+    let target = url(for: entry)
+    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+    try FileManager.default.moveItem(at: file, to: target)
   }
 
   static func sha256(of url: URL) throws -> String {

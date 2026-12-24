@@ -684,6 +684,9 @@ private struct MacPane: View {
   let look: WindowLook
 
   var body: some View {
+    if let speech = model.speech, model.needsSetup || model.welcome {
+      SetupGroup(model: model, speech: speech, look: look)
+    }
     SettingsGroup(
       look, title: "Permissions",
       note: "Screen Recording shows a change after Sosia restarts."

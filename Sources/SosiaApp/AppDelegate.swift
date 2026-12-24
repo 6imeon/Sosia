@@ -47,7 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking },
-    allowAll: { [weak self] in self?.permissionWalk.start() })
+    allowAll: { [weak self] in self?.permissionWalk.start() }, speech: speechSetup)
+  /// Downloads what hearing and the voice need (plan 78).
+  private let speechSetup = SpeechSetup()
   /// Asks for every missing permission in one go, with a card that says where it is (plan 79).
   private let permissionWalk = PermissionWalk()
   private let permissionPanel = PermissionPanel()
@@ -94,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     registerQuietShortcuts()
     updateWakeTitle()
     preparePermissionWalk()
+    prepareSpeechSetup()
     talk.warm()
     let updates = talk.conversation.updates
     Task { [weak self] in
@@ -110,6 +113,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // The first launch: say how to begin. The window marks the welcome seen (plan 10).
       settingsWindow.show()
     }
+  }
+
+  private func prepareSpeechSetup() {
+    speechSetup.onFetching = { [weak self] in self?.settingsStore.settings.fetchingSpeech = $0 }
+    speechSetup.onHearing = { [weak self] in self?.talk.hearingArrived() }
+    speechSetup.onVoice = { [weak self] in self?.talk.voiceArrived() }
+    // Quit half way, say by the restart Screen Recording needs: the owner has already said yes to it.
+    if settingsStore.settings.fetchingSpeech { speechSetup.start() } else { Task { await speechSetup.look() } }
   }
 
   private func preparePermissionWalk() {

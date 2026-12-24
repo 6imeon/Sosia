@@ -33,6 +33,7 @@ final class SettingsWindow {
   /// False while Sosia itself speaks.
   private let maySample: () -> Bool
   private let allowAll: () -> Void
+  private let speech: SpeechSetup?
   private var closing: (any NSObjectProtocol)?
   private var window: NSWindow?
   private var model: SettingsModel?
@@ -50,8 +51,10 @@ final class SettingsWindow {
     orders: @escaping () -> OrderBook? = { nil },
     catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
-    maySample: @escaping () -> Bool, allowAll: @escaping () -> Void = {}
+    maySample: @escaping () -> Bool, allowAll: @escaping () -> Void = {},
+    speech: SpeechSetup? = nil
   ) {
+    self.speech = speech
     self.allowAll = allowAll
     self.art = art
     self.hush = hush
@@ -123,7 +126,8 @@ final class SettingsWindow {
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
-      sample: VoiceSample(hush: hush, mayPlay: maySample), allowAll: allowAll)
+      sample: VoiceSample(hush: hush, mayPlay: maySample), allowAll: allowAll,
+      speech: speech)
     model.askMac = { kind in
       switch kind {
       case .location: Task { await Whereabouts.shared.ask() }

@@ -437,6 +437,16 @@ final class SettingsModel {
 
   /// Something is still to be allowed, asked for or not: Settings offers to do it all in one go (plan 79).
   var canAllowAll: Bool { permissions.contains { $0.state != .granted } }
+  /// What hearing and the voice still need (plan 78), and whether Sosia is somewhere it can stay.
+  let speech: SpeechSetup?
+  let isAtHome: Bool
+  /// The chosen way to reach a model, and how it stands.
+  var chosenRow: ConnectionRow? { rows.first { $0.id == connection } }
+  /// Something is left to do before Sosia can hear, speak and think.
+  var needsSetup: Bool {
+    guard let speech else { return false }
+    return !isAtHome || [.needed, .fetching].contains(speech.stage) || chosenRow?.isReady == false
+  }
   /// Starts the walk through what is missing.
   let allowAll: () -> Void
 
@@ -498,8 +508,10 @@ final class SettingsModel {
     listModels: @escaping AddModelForm.List = ModelCheck.models,
     sample: VoiceSample = VoiceSample(),
     openPage: @escaping @MainActor @Sendable (URL) -> Void = { NSWorkspace.shared.open($0) },
-    allowAll: @escaping () -> Void = {}
+    allowAll: @escaping () -> Void = {}, speech: SpeechSetup? = nil, isAtHome: Bool = HomeFolder.isLasting
   ) {
+    self.speech = speech
+    self.isAtHome = isAtHome
     self.allowAll = allowAll
     self.openPage = openPage
     self.store = store
@@ -646,6 +658,7 @@ final class SettingsModel {
   /// Reads again what can change outside the window: the permissions, the login item, the transcript, the reply
   /// mode, the voice and the screens.
   func refresh() {
+    if let speech { Task { await speech.look() } }
     permissions = PermissionKind.allCases.map { (kind: $0, state: checkPermission($0)) }
       .filter { $0.kind != .inputMonitoring || $0.state != .granted }
     let details = ScreenDetails()

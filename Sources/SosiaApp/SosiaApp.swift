@@ -6,7 +6,8 @@ import Widgets
 /// (use that when launching with `open --args`, which has no stdout). Debug builds also take `--wake`, which wakes at
 /// launch for the overlay checks in `scripts/measure/overlay/`, and `--debug-story [--at ms] [--pause] [--quiet] [--dark]
 /// [--widgets]`, which plays the Edge mockup's story on the overlay alone (docs/plan/07-edge-look.md), and
-/// `--debug-settings [tab] [--colour name] [--dark | --light] [--welcome] [--widget kind]`, which opens the settings window
+/// `--debug-settings [tab] [--colour name] [--dark | --light] [--welcome] [--widget kind]
+/// [--setup [--fetching]] [--wrong-folder]`, which opens the settings window
 /// with throwaway settings (plan 46). `--debug-permissions [--given n] [--offer]` shows the card of plan 79 with made-up answers,
 /// asking macOS for nothing. `--debug-behind <file>` tries steps in apps behind the front one (plan 76).
 public enum SosiaApp {
@@ -190,7 +191,10 @@ public enum SosiaApp {
       let model = SettingsModel(
         store: store, keys: { APIKeyStore(service: "\(suite).\($0.rawValue)") }, loginItem: NoLoginItem(),
         hookOffers: { hooks }, guides: guides, catalog: catalog, checkModel: { _, _ in .works(.after) },
-        listModels: { _, _ in (1...40).map { ModelInfo(value: "maker/sample-\($0)", label: "Sample \($0)") } })
+        listModels: { _, _ in (1...40).map { ModelInfo(value: "maker/sample-\($0)", label: "Sample \($0)") } },
+        speech: arguments.contains("--setup") ? Self.madeUpSpeech() : nil,
+        isAtHome: !arguments.contains("--wrong-folder"))
+      if arguments.contains("--fetching") { model.speech?.start() }
       // `--add Mistral` opens the form there, and `--added Mistral` adds a made-up model from it.
       for flag in ["--add", "--added"] {
         guard let choice = SosiaApp.value(after: flag, in: arguments) else { continue }
@@ -222,6 +226,19 @@ public enum SosiaApp {
       window.makeFirstResponder(nil)
       print("window \(window.windowNumber)")
       fflush(stdout)
+    }
+
+    /// Nothing is downloaded: it stops a third of the way.
+    private static func madeUpSpeech() -> SpeechSetup {
+      let piece = URL(string: "https://example.com/model").map { url in
+        SpeechSetup.Piece(file: .init(url: url, bytes: 764_920_555, sha256: "made-up"), isVoice: false) { _ in }
+      }
+      return SpeechSetup(
+        missing: { [piece].compactMap { $0 } },
+        fetch: { _, _, progress in
+          progress(251_000_000)
+          try await Task.sleep(for: .seconds(600))
+        }, parts: FileManager.default.temporaryDirectory.appending(path: "sosia-debug-parts"))
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

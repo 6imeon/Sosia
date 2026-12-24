@@ -676,6 +676,23 @@ final class Talk {
     hushed || (awake ? muted : !byName)
   }
 
+  /// The last wake left the microphone off, with no speech models to hear it.
+  private var leftOff = false
+
+  /// The speech models have just been downloaded (plan 78): Sosia hears from now, without a restart.
+  func hearingArrived() {
+    guard listening == nil else { return }
+    Task {
+      listenerFailed = false
+      await loadListener()
+      guard !listenerFailed, leftOff else { return }
+      run { [self] in await hear(nil) }
+    }
+  }
+
+  /// The voice has: it is loaded in place of Apple's, from the next reply.
+  func voiceArrived() { setVoice(voice.current) }
+
   /// Starts the brain, readies the voice and loads the speech models, each in the background.
   func warm() {
     inputs.yield(.mute(true))
@@ -741,33 +758,38 @@ final class Talk {
       startTools()
     }
     ready = last
-    run { [self] in
-      guard wanted else { return }
-      if listenerFailed {
-        // Nothing would hear the microphone: leave it off.
-        await conversation.notice(Self.modelsMissing)
-        return
-      }
-      if listening == nil { await conversation.notice(Self.gettingReady) }
-      guard await microphoneAllowed(), wanted else { return }
-      do {
-        let conversation = conversation
-        let muted = listenerMuted
-        try await microphone.start(muted: muted) { running in await conversation.audio(running: running) }
-        muteAgain(after: muted)
-      } catch {
-        Self.log.error("Audio didn't start: \(String(describing: error), privacy: .private)")
-        await conversation.notice(TalkWords.audioStopped)
-      }
-      // Listening for the name asleep, the microphone switched mode: a turn it had begun is gone (plan 35).
-      await conversation.listeningRestarted()
-      // Woken by name (plan 35): what came with it is the first turn, once the tools are awake; the name alone
-      // frees the next turn at once.
-      guard let first else { return }
-      if first.request != nil { await toolsLast?.value }
-      guard wanted else { return }
-      await conversation.called(first)
+    run { [self] in await hear(first) }
+  }
+
+  /// Turns the microphone on, unless Sosia went back to sleep. `first` is what woke it by name.
+  private func hear(_ first: NameCall?) async {
+    leftOff = false
+    guard wanted else { return }
+    if listenerFailed {
+      // Nothing would hear the microphone: leave it off.
+      leftOff = true
+      await conversation.notice(Self.modelsMissing)
+      return
     }
+    if listening == nil { await conversation.notice(Self.gettingReady) }
+    guard await microphoneAllowed(), wanted else { return }
+    do {
+      let conversation = conversation
+      let muted = listenerMuted
+      try await microphone.start(muted: muted) { running in await conversation.audio(running: running) }
+      muteAgain(after: muted)
+    } catch {
+      Self.log.error("Audio didn't start: \(String(describing: error), privacy: .private)")
+      await conversation.notice(TalkWords.audioStopped)
+    }
+    // Listening for the name asleep, the microphone switched mode: a turn it had begun is gone (plan 35).
+    await conversation.listeningRestarted()
+    // Woken by name (plan 35): what came with it is the first turn, once the tools are awake; the name alone
+    // frees the next turn at once.
+    guard let first else { return }
+    if first.request != nil { await toolsLast?.value }
+    guard wanted else { return }
+    await conversation.called(first)
   }
 
   /// Stops speech and the brain at once, without waiting for a wake still under way (it may be asking for the
@@ -966,6 +988,7 @@ final class Talk {
     }
   }
 
-  static let modelsMissing = "Sosia's speech models aren't installed. Run scripts/fetch-models.sh, then try again."
+  static let modelsMissing =
+    "Sosia can't hear yet. Settings, This Mac, downloads what it needs. You can type to it now."
   static let gettingReady = "Getting ready to listen…"
 }

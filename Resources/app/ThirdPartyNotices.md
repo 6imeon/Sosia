@@ -1,6 +1,7 @@
 # Third-party notices
 
-Sosia ships or downloads these parts made by others.
+Sosia ships or downloads these parts made by others. The full licence texts are in this folder; those of the packages
+inside the voice library are in `Voice library parts.txt`.
 
 | Part | Version | Licence | Credit |
 |---|---|---|---|

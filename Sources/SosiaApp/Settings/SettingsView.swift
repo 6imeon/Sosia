@@ -85,7 +85,8 @@ private struct SettingsTabs: View {
 
   private func needsOwner(_ place: SettingsPlace) -> Bool {
     // Not during the welcome, when nothing has been asked for yet.
-    place == .mac && !model.welcome && (!model.missingPermissions.isEmpty || model.loginState == .needsApproval)
+    place == .mac && !model.welcome
+      && (!model.missingPermissions.isEmpty || model.loginState == .needsApproval || model.needsSetup)
   }
 }
 

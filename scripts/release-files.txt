@@ -1,0 +1,31 @@
+# Every file in the app that is given out (scripts/release.sh), sorted. A change here is a change to what people download.
+Contents/Frameworks/libonnxruntime.dylib
+Contents/Info.plist
+Contents/MacOS/Sosia
+Contents/Resources/AppIcon.icns
+Contents/Resources/Assets.car
+Contents/Resources/Licences/LICENSE
+Contents/Resources/Licences/Parakeet (CC BY 4.0).txt
+Contents/Resources/Licences/Phonon (Apache 2.0).txt
+Contents/Resources/Licences/Silero VAD.txt
+Contents/Resources/Licences/Smart Turn.txt
+Contents/Resources/Licences/Sosia.txt
+Contents/Resources/Licences/ThirdPartyNotices.md
+Contents/Resources/Licences/ThirdPartyNotices.txt
+Contents/Resources/Licences/Voice library parts.txt
+Contents/Resources/Licences/xn-ptts (MIT).txt
+Contents/Resources/Sosia_Brain.bundle/Contents/Info.plist
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/fares.md
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/research-api.md
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/research.md
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/system-api.md
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/system.md
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/task-api.md
+Contents/Resources/Sosia_Brain.bundle/Contents/Resources/task.md
+Contents/Resources/Sosia_Speaker.bundle/Contents/Info.plist
+Contents/Resources/Sosia_Speaker.bundle/Contents/Resources/Voices/DeepCalmMan.safetensors
+Contents/Resources/Sosia_Speaker.bundle/Contents/Resources/Voices/LowCalmWoman.safetensors
+Contents/Resources/Sosia_SpeechModels.bundle/Contents/Info.plist
+Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/manifest.json
+Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/silero_vad.onnx
+Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/smart-turn-v3.2-cpu.onnx

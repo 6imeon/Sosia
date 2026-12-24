@@ -65,6 +65,31 @@ import Testing
     #expect(throws: ModelStore.Problem.wrongHash("folder/big.onnx")) { try store.verifyOnce() }
   }
 
+  /// Plan 78: what is left to download, and putting it in place.
+  @Test func onlyWhatIsMissingOrWrongIsLeftToDownload() throws {
+    #expect(try store.toDownload().isEmpty)
+    try Data(repeating: 0x41, count: big.count).write(to: file("folder/big.onnx"))
+    let left = try store.toDownload()
+    #expect(left.map(\.path) == ["folder/big.onnx"])
+    let came = root.appendingPathComponent("came.part")
+    try big.write(to: came)
+    try store.install(came, as: try #require(left.first))
+    #expect(try store.toDownload().isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: came.path))
+  }
+
+  /// With one file still to come, the ones here aren't hashed at every look.
+  @Test func aFileHereIsRememberedWhileAnotherIsToCome() throws {
+    try FileManager.default.removeItem(at: file("folder/big.onnx"))
+    #expect(try store.toDownload().map(\.path) == ["folder/big.onnx"])
+    try big.write(to: file("folder/big.onnx"))
+    #expect(try store.toDownload().isEmpty)
+    let first = try Data(contentsOf: store.stamp)
+    #expect(String(decoding: first, as: UTF8.self).contains("big.onnx"))
+    try FileManager.default.removeItem(at: file("folder/big.onnx"))
+    #expect(try store.toDownload().count == 1)
+  }
+
   @Test func aCheckedFileIsHashedAgainOnlyWhenItChanges() throws {
     try store.verifyOnce()
     #expect(FileManager.default.fileExists(atPath: store.stamp.path))

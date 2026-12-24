@@ -92,7 +92,7 @@ let package = Package(
       name: "SosiaAppTests",
       dependencies: [
         "SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Hands", "Safety",
-        "Widgets",
+        "Widgets", "SpeechModels",
       ],
       swiftSettings: ui),
   ],

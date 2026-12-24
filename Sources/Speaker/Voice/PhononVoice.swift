@@ -2,8 +2,8 @@ import Foundation
 import PhononTTS
 
 /// Gradium's Phonon 31m, run inside Sosia on the Neural Engine through Gradium's `ptts` Swift package
-/// (docs/research/speaking-and-audio.md §4). No server and no container: the Core ML model is fetched once by
-/// `scripts/fetch-phonon.sh`, and speech stays on the Mac.
+/// (docs/research/speaking-and-audio.md §4). No server and no container: the Core ML model is fetched once, by Sosia
+/// (plan 78) or `scripts/fetch-phonon.sh`, and speech stays on the Mac.
 public final class PhononVoice: TextToSpeech {
   public enum Failure: Error, Equatable {
     /// The model folder isn't there: run `scripts/fetch-phonon.sh`.

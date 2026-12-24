@@ -16,8 +16,6 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 > **Sosia is in beta.** It isn't a finished product. Expect bugs, and things that don't work yet or don't work on your
 > Mac. It controls your apps, so watch what it does, and press Esc twice to stop it. It was built for personal use and
 > comes with no guarantee. Tell me what breaks in [Issues](https://github.com/6imeon/Sosia/issues).
->
-> It isn't packaged yet: you build it from source on your own Mac.
 
 ## What it does
 
@@ -187,15 +185,25 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 ## Requirements
 
 - An Apple silicon Mac on macOS 26 or later.
-- Xcode 27 or later, or just the Command Line Tools with Swift 6.4. The app icon comes compiled; after changing
+- To build it yourself: Xcode 27 or later, or just the Command Line Tools with Swift 6.4. The app icon comes compiled; after changing
   `Resources/app/AppIcon.icon`, run `scripts/compile-icon.sh` on a Mac with Xcode and commit the result.
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
 - For ChatGPT: the [ChatGPT app](https://chatgpt.com/download), signed in, or the `codex` CLI.
 - For Path B: a Claude API key. For OpenAI's API: an OpenAI key.
-- About 930 MB of disk: 82 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Without
-  Phonon, Sosia uses Apple's voice.
+- About 930 MB of disk: 85 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Setting up needs about
+  1.5 GB free. Without Phonon, Sosia uses Apple's voice.
 
-## Getting started
+## Install
+
+1. Download the `.dmg` from [Releases](https://github.com/6imeon/Sosia/releases) and open it.
+2. Drag Sosia onto Applications, then open it from there.
+3. macOS says it can't check Sosia, because it isn't registered with Apple. Press **Done**. Open System Settings → Privacy
+   & Security, scroll down, and press **Open Anyway** beside Sosia. You do this once.
+4. Sosia's window opens. Press **Download** for its hearing and voice (765 MB, once), and **Start** for its permissions.
+
+There are no updates by themselves yet: for a new version, download it again and replace the old one.
+
+## Build it yourself
 
 ```sh
 git clone https://github.com/6imeon/Sosia.git
@@ -209,7 +217,8 @@ scripts/fetch-phonon.sh         # the Phonon voice (Apple's voice is used withou
 scripts/run.sh                  # builds, signs and opens build/Sosia.app
 ```
 
-Silero VAD and Smart Turn are built into the app. Parakeet and Phonon go in
+Silero VAD and Smart Turn are built into the app. Without the last two scripts, Sosia offers to download Parakeet and
+Phonon itself. They go in
 `~/Library/Application Support/Sosia/Models/`.
 
 ### Signing
@@ -278,6 +287,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | `scripts/build-app.sh` | Builds and signs `build/Sosia.app` (`SOSIA_CONFIG=debug` for a debug build) |
 | `scripts/run.sh [--no-build]` | Builds, quits the old copy and opens the new one |
 | `scripts/quit.sh` | Quits Sosia |
+| `scripts/release.sh` | Makes the disk image to give out, in `build/release/`. It uploads nothing |
 | `scripts/check-staged.sh` | Refuses staged secrets, model files and large binaries (run by the pre-commit hook) |
 | `scripts/fetch-models.sh --verify` | Checks the speech models' hashes without fetching |
 | `scripts/compile-icon.sh` | Recompiles the app icon after `Resources/app/AppIcon.icon` changes (needs Xcode); commit the result |
@@ -307,7 +317,8 @@ Logs use `os.Logger` with the subsystem `app.sosia`. They never record what you 
 Sosia's code is under the [MIT licence](LICENSE).
 
 
-The speech models, ONNX Runtime and Phonon are fetched by script, never committed, and keep their own licences:
+The speech models, ONNX Runtime and Phonon are downloaded, never committed, and keep their own licences. The full texts
+are inside the app; `Resources/app/Licences/` has all but ONNX Runtime's, which come with it:
 
 | Component | Licence |
 |---|---|
