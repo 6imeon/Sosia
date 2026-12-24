@@ -3,6 +3,7 @@
 #   scripts/build-app.sh            release build
 #   SOSIA_CONFIG=debug scripts/build-app.sh
 #   SOSIA_SIGN_IDENTITY="name" scripts/build-app.sh
+#   SOSIA_APP_FOLDER=name scripts/build-app.sh    into build/name/Sosia.app
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +14,8 @@ echo "==> swift build -c $config"
 swift build -c "$config" --product Sosia
 bin="$(swift build -c "$config" --show-bin-path)"
 
-app="$root/build/Sosia.app"
+# The scorecard's copy goes beside the real one (plan 66).
+app="$root/build/${SOSIA_APP_FOLDER:+$SOSIA_APP_FOLDER/}Sosia.app"
 echo "==> assembling $app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"

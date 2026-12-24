@@ -34,6 +34,12 @@ public enum SosiaApp {
         app.run()
         return
       }
+      if arguments.contains("--scorecard") {
+        let card = Scorecard(arguments)
+        app.delegate = card
+        app.run()
+        return
+      }
       let delegate = AppDelegate(wakeOnLaunch: arguments.contains("--wake"))
     #else
       let delegate = AppDelegate()
