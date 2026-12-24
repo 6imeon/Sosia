@@ -588,7 +588,8 @@ Shared rules, whichever look:
 - **Widgets (plan 57)**: small dark cards Sosia draws when a picture answers better than words: weather, rain,
   currency, world time, how to get somewhere, what leaves a stop next (plan 58), and tables, charts and steps the model writes. Native, with no web view. They open where there
   is room, three at most, stay for a minute and a half (longer under the pointer) and outlive Sosia's sleep. Stop takes
-  them away. They take clicks as notes do. With spoken replies Sosia says one line of the facts. The next turn's note
+  them away. They take clicks as notes do. The owner can drag one anywhere, on any screen; it then stays there until it is
+  closed or Stop, and new ones keep clear of it (plan 61). With spoken replies Sosia says one line of the facts. The next turn's note
   says what each one shows, as data.
 - **Directions (plan 58)**: every way to travel is asked for at once. The card opens with the first answer and fills in,
   one tab for each way, with its steps, its own map and buttons that open the same trip in Google Maps or Apple Maps.

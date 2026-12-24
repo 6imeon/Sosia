@@ -27,10 +27,11 @@ public final class Overlay {
   public var onWidgetAction: ((Int, WidgetCard.Button.Action) -> Void)?
   /// A widget went: closed, replaced, or its time was up.
   public var onWidgetClosed: ((Int) -> Void)?
-  /// The last one went.
+  /// The last of those `hasWidgets` counts went, or was kept.
   public var onWidgetsGone: (() -> Void)?
-  /// Any that Stop would take away: a timer is the owner's own.
-  public var hasWidgets: Bool { widgets.contains { $0.model.widget.stay != .own } }
+  /// Any that would go by itself soon. Asleep, the stop keys wait for these alone: a list or a card the owner placed can stay
+  /// for hours, and has its ×.
+  public var hasWidgets: Bool { widgets.contains { $0.model.widget.stay == .glance && !$0.isMoved } }
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 

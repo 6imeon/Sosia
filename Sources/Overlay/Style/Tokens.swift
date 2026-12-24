@@ -264,6 +264,8 @@ nonisolated enum Tokens {
     /// A part that arrives while the model writes fades in over this, in seconds.
     static let partFade = 0.18
     static let closeSize: CGFloat = 22
+    /// How far the pointer goes, held down, before the card goes with it.
+    static let dragStart: CGFloat = 3
   }
 
   /// Task icons beside the island and their cards (plan 29, docs/design/task-icons.html design 1).

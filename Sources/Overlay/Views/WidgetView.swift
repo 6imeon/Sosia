@@ -42,6 +42,8 @@ struct WidgetView: View {
   var close: (() -> Void)?
   /// The owner changed something that changes the card's height.
   var refit: () -> Void = {}
+  /// The owner drags the card, by any part of it that isn't a control: where the press began, and true once they let go.
+  var drag: (_ start: CGPoint, _ isOver: Bool) -> Void = { _, _ in }
 
   private typealias Look = Tokens.Widget
 
@@ -75,6 +77,12 @@ struct WidgetView: View {
       shape.strokeBorder(
         model.increaseContrast ? Look.soft.color : Look.hairline.color, lineWidth: model.increaseContrast ? 1 : 0.5)
     }
+    .contentShape(shape)
+    // The panel moves under the pointer, so only the pointer's place on the screen counts, not the gesture's.
+    .gesture(
+      DragGesture(minimumDistance: Look.dragStart, coordinateSpace: .global)
+        .onChanged { drag($0.startLocation, false) }.onEnded { drag($0.startLocation, true) }
+    )
     .overlay(alignment: .topTrailing) { closeButton }
     .environment(\.colorScheme, .dark)
   }
