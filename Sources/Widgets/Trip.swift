@@ -80,6 +80,8 @@ public struct Trip: Sendable, Equatable {
     public var map: MapPicture?
 
     public var id: Kind { kind }
+    /// There is a line to draw on a map.
+    public var hasLine: Bool { legs.contains { $0.line.count > 1 } }
 
     public init(_ kind: Kind, minutes: Int? = nil) { (self.kind, self.minutes, title) = (kind, minutes, kind.title) }
   }
@@ -94,7 +96,7 @@ public struct Trip: Sendable, Equatable {
 
     public var isWalk: Bool { colour == nil }
     /// For a line with no colour of its own.
-    static let plainColour: UInt32 = 0xC8CCD4
+    static let plainColour: UInt32 = 0x6B7486
   }
 
   public struct Spot: Sendable, Equatable {
@@ -111,8 +113,10 @@ public struct Trip: Sendable, Equatable {
 /// A drawn map. The same picture is the same map.
 public struct MapPicture: Sendable, Equatable {
   public let image: CGImage
-  /// In points; the picture has twice as many dots each way.
-  public static let size = CGSize(width: 324, height: 190)
+  /// In points: the card's width. The picture has twice as many dots each way.
+  public static let size = CGSize(width: 360, height: 212)
+  /// The share of it at the top that the card's title is over, kept clear of the way.
+  static let titled = 0.24
   public static func == (one: MapPicture, other: MapPicture) -> Bool { one.image === other.image }
 }
 

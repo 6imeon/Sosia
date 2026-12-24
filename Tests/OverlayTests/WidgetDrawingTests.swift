@@ -9,25 +9,7 @@ import Testing
 @Suite struct WidgetDrawingTests {
   /// One of each block, with example facts.
   static let examples: [WidgetCard] = [
-    WidgetCard(
-      "London",
-      blocks: [
-        .figure("12°", words: "Overcast\nFeels like 9°", symbol: .cloud),
-        .facts([.init("Wind", "12 mph"), .init("Rain", "40%"), .init("Low tonight", "6°")]),
-        .line([.init("9am", 7), .init("12pm", 10), .init("3pm", 12), .init("6pm", 11), .init("9pm", 9)], unit: "°"),
-        .days([
-          .init("Thu", .rain, high: 13, low: 10), .init("Fri", .cloud, high: 14, low: 12),
-          .init("Sat", .partly, high: 12, low: 6), .init("Sun", .sun, high: 8, low: 5),
-        ]),
-      ], buttons: [.init("Open Weather", .open(URL(filePath: "/")))], source: "Weather by Open-Meteo"),
-    WidgetCard(
-      "Yes, from about 3pm",
-      blocks: [
-        .chances([
-          .init("12pm", 10), .init("2pm", 15), .init("4pm", 60), .init("6pm", 80), .init("8pm", 70),
-          .init("10pm", 35), .init("12am", 0),
-        ])
-      ], source: "Chance of rain in Manchester. Weather by Open-Meteo"),
+    sky(.example(.weather), .cloud), sky(.example(.location), .rain),
     WidgetCard(
       "Pounds to euros", blocks: [.exchange(.init(amount: 250, from: "GBP", to: "EUR", rate: 1.1952))],
       source: "1 GBP is 1.1952 EUR. Daily rate by Frankfurter"),
@@ -52,11 +34,41 @@ import Testing
       "King’s Cross",
       blocks: [
         .departures([
-          departure("63", "Honor Oak", 3, 0xED382E), departure("Circle", "Edgware Road (Circle Line)", 7, 0xFFD300),
+          departure("63", "Honor Oak", 3, 0xDC241F), departure("Northern", "Morden", 4, 0x000000),
+          departure("Circle", "Edgware Road (Circle Line)", 7, 0xFFD300),
           departure("Hammersmith & City", "Barking", 12, 0xF3A9BB), departure("RE1", "Magdeburg Hauptbahnhof", -2, nil),
         ])
       ], source: "Powered by TfL Open Data"),
   ].compactMap { $0 }
+
+  /// With a button, as a real one has, under another sky.
+  static func sky(_ card: WidgetCard, _ symbol: WidgetCard.Symbol, isDay: Bool = true) -> WidgetCard {
+    var card = card
+    card.subject = .sky(symbol, isDay: isDay)
+    card.buttons = [.init("Open Weather", .open(URL(filePath: "/")))]
+    return card
+  }
+
+  /// The shortest calendar card.
+  static let emptyDay: WidgetCard = {
+    var card = WidgetCard.example(.day)
+    card.blocks = [.words("Nothing in your calendar.")]
+    return card
+  }()
+
+  /// One that has rung, with a long name.
+  static let rung: WidgetCard = {
+    var timer = Countdown("Take the sourdough out of the big oven", 60)
+    timer.pause()
+    timer.pausedLeft = 0
+    return timer.card()
+  }()
+
+  /// The other skies, to look at.
+  static let skies: [WidgetCard] = [
+    (WidgetCard.Symbol.sun, true), (.moon, false), (.partly, true), (.partly, false), (.cloud, false), (.fog, true),
+    (.rain, false), (.snow, true), (.snow, false), (.storm, true), (.fog, false),
+  ].map { sky(.example(.weather), $0, isDay: $1) }
 
   private static func departure(_ line: String, _ to: String, _ minutes: Double, _ colour: UInt32?) -> Departure {
     Departure(
@@ -69,8 +81,9 @@ import Testing
     let card = WidgetCard.example(.trip)
     guard case .trip(var trip) = card.blocks.first else { return card }
     let picture = ProcessInfo.processInfo.environment["SOSIA_WIDGET_MAP"].flatMap { NSImage(contentsOfFile: $0) }
-    trip.ways[0].legs[0].line = [.init(latitude: 0, longitude: 0), .init(latitude: 1, longitude: 1)]
-    trip.ways[0].map = picture?.cgImage(forProposedRect: nil, context: nil, hints: nil).map(MapPicture.init)
+    if let real = picture?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+      trip.ways[0].map = MapPicture(image: real)
+    }
     trip.ways[0].notice = "Circle line: minor delays while we fix a signal at Edgware Road."
     trip.ways[0].buttons = [
       .init("Google Maps", .open(URL(filePath: "/")), isMain: true), .init("Apple Maps", .open(URL(filePath: "/"))),
@@ -80,7 +93,7 @@ import Testing
 
   /// Every block takes room, and none is wider than the card.
   @Test func everyBlockDraws() {
-    for widget in Self.examples {
+    for widget in Self.examples + Self.skies {
       let host = NSHostingView(rootView: WidgetPicture(widget))
       #expect(host.fittingSize.width == Tokens.Widget.width)
       #expect((90...700).contains(host.fittingSize.height), "\(widget.title): \(host.fittingSize)")
@@ -95,8 +108,17 @@ import Testing
   @Test(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_WIDGET_PICTURES"] != nil))
   func pictures() throws {
     let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["SOSIA_WIDGET_PICTURES"]))
-    for (index, widget) in Self.examples.enumerated() {
-      let host = NSHostingView(rootView: WidgetPicture(widget).padding(16).background(Color(white: 0.45)))
+    let plain = (Self.examples + Self.skies).map { AnyView(WidgetPicture($0)) }
+    // As on the screen, with their ×, and then with more contrast.
+    let real = [false, true].flatMap { isContrasty in
+      [Self.trip(), Self.emptyDay, Self.rung, .example(.list), .example(.timer), .example(.weather)].map { card in
+        let model = WidgetModel(card)
+        model.increaseContrast = isContrasty
+        return AnyView(WidgetView(model: model, close: {}).frame(width: Tokens.Widget.width))
+      }
+    }
+    for (index, view) in (plain + real).enumerated() {
+      let host = NSHostingView(rootView: view.padding(16).background(Color(white: 0.45)))
       host.frame = CGRect(origin: .zero, size: host.fittingSize)
       host.layoutSubtreeIfNeeded()
       let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))

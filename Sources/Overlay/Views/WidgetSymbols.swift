@@ -44,23 +44,26 @@ extension WidgetCard.Symbol {
   }
 
   /// Its colours, front to back.
-  private var colours: (Color, Color) {
-    let (yellow, cloud, blue) = (RGBA(0xFFC861).color, RGBA(0xC9D3E6).color, Tokens.Widget.blue.color)
+  private func colours(_ inks: WidgetInks) -> (Color, Color) {
+    let (yellow, cloud, blue) = (inks.sun.color, inks.cloud.color, inks.mark.color)
     return switch self {
     case .sun, .star, .idea, .medal: (yellow, yellow)
-    case .moon: (RGBA(0xB9C6EE).color, RGBA(0xB9C6EE).color)
+    case .moon: (inks.moon.color, inks.moon.color)
     case .partly: (cloud, yellow)
     case .cloud, .fog, .wind: (cloud, cloud)
     case .drizzle, .rain, .snow, .storm: (cloud, blue)
-    case .warning: (RGBA(0xFFB86B).color, RGBA(0xFFB86B).color)
+    case .warning: (inks.amber.color, inks.amber.color)
     default: (blue, blue)
     }
   }
 
-  func picture(size: CGFloat) -> some View {
-    Image(systemName: name)
+  func picture(size: CGFloat, _ inks: WidgetInks) -> some View {
+    let colours = colours(inks)
+    return Image(systemName: name)
       .symbolRenderingMode(.palette)
       .foregroundStyle(colours.0, colours.1)
+      // A white cloud on a pale sky needs an edge.
+      .shadow(color: inks == .sky ? inks.ink.opacity(0.45).color : .clear, radius: 1, y: 0.5)
       .font(.system(size: size))
       .accessibilityHidden(true)
   }

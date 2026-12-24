@@ -27,7 +27,7 @@ public struct Maps: Sendable {
 }
 
 @MainActor
-private enum AppleMaps {
+enum AppleMaps {
   static let source = "Apple Maps"
 
   /// Towns and places found already. Never one looked for near "here".
@@ -127,7 +127,7 @@ private enum AppleMaps {
     let line = points.map { Trip.Spot(latitude: $0.latitude, longitude: $0.longitude) }
     way.legs = [
       Trip.Leg(
-        name: kind.title, minutes: way.minutes ?? 0, words: "to \(to.name)", colour: kind == .walk ? nil : 0x8FB8FF,
+        name: kind.title, minutes: way.minutes ?? 0, words: "to \(to.name)", colour: kind == .walk ? nil : 0x1A66E0,
         line: line)
     ]
     way.source = source
@@ -141,9 +141,9 @@ private enum AppleMaps {
 
   // MARK: - The picture
 
-  private static let size = MapPicture.size
+  nonisolated private static let size = MapPicture.size
 
-  /// The map round the whole way, with the way drawn on it. Dark, as the card is.
+  /// The map round the whole way, with the way drawn on it. Light, as the card is (plan 64).
   static func picture(_ way: Trip.Way) async throws -> MapPicture {
     let lines = way.legs.filter { $0.line.count > 1 && $0.line.allSatisfy(\.isReal) }
     var area = MKMapRect.null
@@ -152,10 +152,14 @@ private enum AppleMaps {
     let options = MKMapSnapshotter.Options()
     // Room round it for the ends, and never closer than a few streets.
     let least = 300 * MKMapPointsPerMeterAtLatitude(lines[0].line[0].latitude)
-    options.mapRect = area.insetBy(
+    var rect = area.insetBy(
       dx: -max(area.width * 0.12, (least - area.width) / 2), dy: -max(area.height * 0.18, (least - area.height) / 2))
+    // A map's y goes down from the north, so this is room at the top.
+    let title = rect.height * MapPicture.titled / (1 - MapPicture.titled)
+    rect = MKMapRect(x: rect.minX, y: rect.minY - title, width: rect.width, height: rect.height + title)
+    options.mapRect = rect
     options.size = size
-    options.appearance = NSAppearance(named: .darkAqua)
+    options.appearance = NSAppearance(named: .aqua)
     options.pointOfInterestFilter = .excludingAll
     let map = try await MKMapSnapshotter(options: options).start()
     guard let image = map.image.cgImage(forProposedRect: nil, context: nil, hints: nil), let canvas = canvas() else {
@@ -166,16 +170,44 @@ private enum AppleMaps {
     let place = { (spot: Trip.Spot) in map.point(for: spot.spot) }
     for leg in lines { stroke(leg, leg.line.map(place), on: canvas) }
     if let start = lines.first?.line.first, let end = lines.last?.line.last {
-      for spot in [start, end].map(place) {
-        dot(spot, 6, 0xFFFFFF, on: canvas)
-        dot(spot, 3.5, 0x2E61B5, on: canvas)
-      }
+      for spot in [start, end].map(place) { pin(spot, on: canvas) }
     }
     guard let drawn = canvas.makeImage() else { throw MKError(.unknown) }
     return MapPicture(image: drawn)
   }
 
-  private static func canvas() -> CGContext? {
+  /// A made-up map with this way on it, for an example: it asks nobody. `points` are in the picture's own points, from
+  /// the bottom left, a list for each leg.
+  nonisolated static func sketch(_ legs: [(leg: Trip.Leg, points: [CGPoint])]) -> MapPicture? {
+    guard let canvas = canvas() else { return nil }
+    let (wide, high) = (size.width, size.height)
+    canvas.setFillColor(UInt32(0xF3F1EA).cgColour)
+    canvas.fill(CGRect(origin: .zero, size: size))
+    canvas.setFillColor(UInt32(0xCFE5C4).cgColour)
+    canvas.fill([CGRect(x: 8, y: 104, width: 66, height: 52), CGRect(x: 248, y: 128, width: 58, height: 38)])
+    let white = UInt32(0xFFFFFF).cgColour
+    for step in -4..<12 {
+      let along = CGFloat(step) * 36
+      line([CGPoint(x: along, y: high), CGPoint(x: along + 120, y: 0)], step % 4 == 0 ? 6 : 2.5, white, on: canvas)
+      line([CGPoint(x: 0, y: along), CGPoint(x: wide, y: along + 60)], step % 4 == 0 ? 6 : 2.5, white, on: canvas)
+    }
+    let river = [(0.0, 26.0), (90, 40), (180, 22), (270, 34), (360, 24)].map { CGPoint(x: $0.0, y: $0.1) }
+    line(river, 20, UInt32(0xA9D3EA).cgColour, on: canvas)
+    for (leg, points) in legs { stroke(leg, points, on: canvas) }
+    for spot in [legs.first?.points.first, legs.last?.points.last].compactMap({ $0 }) { pin(spot, on: canvas) }
+    return canvas.makeImage().map(MapPicture.init)
+  }
+
+  /// A walk's dots, and round the ends.
+  nonisolated private static let ink: UInt32 = 0x3B4554
+
+  nonisolated private static func pin(_ spot: CGPoint, on canvas: CGContext) {
+    dot(spot, 7, ink, on: canvas)
+    dot(spot, 6, 0xFFFFFF, on: canvas)
+    dot(spot, 3.5, 0x2E61B5, on: canvas)
+  }
+
+  nonisolated private static func canvas() -> CGContext? {
     let scale = 2.0
     let canvas = CGContext(
       data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
@@ -187,10 +219,11 @@ private enum AppleMaps {
     return canvas
   }
 
-  private static func stroke(_ leg: Trip.Leg, _ points: [CGPoint], on canvas: CGContext) {
+  nonisolated private static func stroke(_ leg: Trip.Leg, _ points: [CGPoint], on canvas: CGContext) {
     guard let colour = leg.colour else {
       canvas.setLineDash(phase: 0, lengths: [0.1, 7])
-      line(points, 4, CGColor(red: 1, green: 1, blue: 1, alpha: 1), on: canvas)
+      line(points, 6.5, CGColor(red: 1, green: 1, blue: 1, alpha: 1), on: canvas)
+      line(points, 4, ink.cgColour, on: canvas)
       canvas.setLineDash(phase: 0, lengths: [])
       return
     }
@@ -198,14 +231,14 @@ private enum AppleMaps {
     line(points, 4.5, colour.cgColour, on: canvas)
   }
 
-  private static func line(_ points: [CGPoint], _ width: CGFloat, _ colour: CGColor, on canvas: CGContext) {
+  nonisolated private static func line(_ points: [CGPoint], _ width: CGFloat, _ colour: CGColor, on canvas: CGContext) {
     canvas.addLines(between: points)
     canvas.setLineWidth(width)
     canvas.setStrokeColor(colour)
     canvas.strokePath()
   }
 
-  private static func dot(_ centre: CGPoint, _ radius: CGFloat, _ colour: UInt32, on canvas: CGContext) {
+  nonisolated private static func dot(_ centre: CGPoint, _ radius: CGFloat, _ colour: UInt32, on canvas: CGContext) {
     canvas.setFillColor(colour.cgColour)
     canvas.fillEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius))
   }

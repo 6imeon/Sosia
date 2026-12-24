@@ -30,7 +30,7 @@ Ask how to get somewhere, and a card shows the ways side by side: how long each 
 | Finding a place | MapKit: the town first, then the name inside it. Asked whole, "Brandenburg Gate, Berlin" found a street in another town. The card shows the name it found, so a wrong one is plain |
 | Which service | Both ends inside TfL's area: TfL. Otherwise Transitous: any public transport, or only buses or trains when the owner asks for one. Walk, cycle and drive: MapKit |
 | The order | Every way is asked for at once. The card opens with the first answer, and the others fill their places |
-| Maps | MapKit's picture, dark, with the line on it. The way in view first, then the others, so another tab has its map at once |
+| Maps | MapKit's picture, light since plan 64, with the line on it. The way in view first, then the others, so another tab has its map at once |
 | Settings | Two new kinds, both off until turned on: Directions and departures, and My location |
 | Location | macOS asks once, on the owner's click. Read only when the owner says "here". A trip with no start is asked about: "From here?". Weather gets it to the nearest kilometre. The model hears the answer, but not the town, the stops or the steps |
 | Two questions | A trip from here needs both kinds, so the card asks about one, then the other. A new question needs 0.4 s on screen before a click counts, so a double click answers only the first |

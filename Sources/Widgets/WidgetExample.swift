@@ -3,6 +3,17 @@ import Foundation
 extension WidgetCard {
   /// A widget of this kind with made-up facts, for Settings.
   public static func example(_ kind: WidgetKind) -> WidgetCard {
+    var card = parts(kind)
+    switch kind {
+    case .weather: card.subject = .sky(.cloud, isDay: true)
+    case .location: card.subject = .sky(.rain, isDay: true)
+    case .day: card.subject = .day(24)
+    default: break
+    }
+    return card
+  }
+
+  private static func parts(_ kind: WidgetKind) -> WidgetCard {
     switch kind {
     case .weather:
       WidgetCard(
@@ -114,7 +125,7 @@ extension WidgetCard {
 }
 
 extension Trip {
-  /// Made up, and with no map: drawing one would ask Apple.
+  /// Made up, and its map too: a real one would ask Apple.
   static var example: Trip {
     var tube = Way(.tube, minutes: 31)
     tube.details = ["23:15 to 23:46", "£3.00"]
@@ -123,6 +134,16 @@ extension Trip {
       Leg(name: "Circle line", minutes: 14, words: "6 stops, to Tower Hill", colour: 0xFFD300),
       Leg(name: "Walk", minutes: 11, words: "to Tower Bridge"),
     ]
+    let points = [
+      [CGPoint(x: 96, y: 146), CGPoint(x: 106, y: 142)],
+      [(106, 142), (150, 98), (176, 88), (214, 84), (244, 72), (256, 54)].map { CGPoint(x: $0.0, y: $0.1) },
+      [CGPoint(x: 256, y: 54), CGPoint(x: 262, y: 24)],
+    ]
+    // Only so that it has lines: the picture is drawn from the points.
+    for index in tube.legs.indices {
+      tube.legs[index].line = Array(repeating: Spot(latitude: 0, longitude: 0), count: 2)
+    }
+    tube.map = AppleMaps.sketch(zip(tube.legs, points).map { (leg: $0, points: $1) })
     tube.source = TfL.source
     let place = Place("King’s Cross", latitude: 0, longitude: 0)
     return Trip(

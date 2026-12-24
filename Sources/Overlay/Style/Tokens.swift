@@ -237,7 +237,7 @@ nonisolated enum Tokens {
     static let closeIcon: CGFloat = 9
   }
 
-  /// A widget (plan 57, docs/design/widgets-all.html). Dark by day and by night, as the pill is.
+  /// A widget (plan 57, docs/design/widgets-all.html). What it is drawn on, and its colours, are in `WidgetScene` (plan 64).
   enum Widget {
     static let width: CGFloat = 360
     static let radius: CGFloat = 18
@@ -245,16 +245,6 @@ nonisolated enum Tokens {
     static let gap: CGFloat = 13
     /// Room round the card in its panel, for its shadow.
     static let margin: CGFloat = 40
-    static let fill = RGBA(0x13151C)
-    static let ink = RGBA(0xF2F4F8)
-    static let soft = RGBA(0xB1B8C6)
-    static let faint = RGBA(0x8D95A6)
-    static let hairline = RGBA(0xFFFFFF, alpha: 0.12)
-    static let blue = RGBA(0x8FB8FF)
-    static let onBlue = RGBA(0x10131A)
-    /// Late, or gone wrong.
-    static let amber = RGBA(0xFFB86B)
-    static let button = RGBA(0xFFFFFF, alpha: 0.13)
     /// How long one stays: long enough to read and to come back to.
     static let life: Duration = .seconds(90)
     /// With the pointer on it at the end of its life, it stays this much longer.

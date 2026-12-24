@@ -56,6 +56,11 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 37 | `37-tasks-through-sleep.md` | Background tasks run on while Sosia sleeps, on a small island with Stop; "Sleep when quiet" with an always-on choice | 30, 36 | Done |
 | 38 | `38-task-news.md` | Sosia says when a background task finishes, fails or needs you, and tells the model; a render watched by pictures wakes its task once | 30, 37 | Done |
 | 39 | `39-diagrams-hold-together.md` | Diagrams drawn a piece at a time from one call, as Skydive does; a drawing taken away is forgotten, so arrows never start on nothing; `clear` | 20, 21 | Done |
+| 40 | `40-ask-dont-refuse.md` | A step that raises a flag asks the owner instead of being refused | 23 | Built |
+| 41 | `41-own-shortcuts.md` | Pressing its own shortcut in an app no longer stops Sosia | 01, 06 | Built |
+| 42 | `42-models-from-the-account.md` | The model list comes from the owner's account, not from the code | 02, 09 | Built |
+| 43 | `43-full-model-list.md` | Every model the plan offers, each with its version | 42 | Built |
+| 44 | `44-mute-shortcut.md` | ⌃⌥M mutes and unmutes the microphone | 01 | Built |
 | 45 | `45-own-voices.md` | Two voices made for Sosia, built into the app, Deep calm man the standard; "read" said as "reed" or "red" from the sentence | 04 | Done |
 | 46 | `46-settings-live-preview.md` | The settings window redone: a live preview beside seven tabs, and voices heard before they are chosen | 10, 45 | Done; owner checks pending |
 | 47 | `47-any-model.md` | Sosia stops assuming Claude: each way to reach a model is one connection, and Settings lists them | 42, 46 | Built |
@@ -67,6 +72,15 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 53 | `53-saying-words-right.md` | Keys, initials, file names and about 500 words said as a person would | 45 | Built |
 | 54 | `54-notes-write-themselves.md` | Notes show from their first word, on a card with a light round it | 24, 27 | Built |
 | 55 | `55-research-side-by-side.md` | Several apps researched at once; more wait their turn and start by themselves | 30, 32 | Built |
+| 56 | `56-replies-where-theres-room.md` | Replies on screen open as a note where there's room; one bar with the sound wave | 54 | Built |
+| 57 | `57-widgets.md` | Cards for weather, rain, currency, world time, tables, charts and steps; a Widgets tab that says what each sends | 54 | Built |
+| 58 | `58-directions.md` | Each way to travel with its own map, and what leaves a stop next | 57 | Built |
+| 59 | `59-timers-calendar-flights.md` | Timers, lists, the calendar, this Mac and flight status | 57 | Built; flight status not tried with a key |
+| 60 | `60-flight-prices.md` | Flight prices, from the owner's own model on the web | 59 | Built |
+| 61 | `61-moving-widgets.md` | Cards can be dragged anywhere, on any screen | 57 | Built |
+| 62 | `62-trains-and-times.md` | By train means trains, for any day and time | 58 | Built |
+| 63 | `63-cards-while-talking.md` | Cards can be moved and closed while anyone talks | 61 | Built |
+| 64 | `64-card-scenes.md` | Each card is drawn on a picture of what it is about | 57 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.
@@ -83,6 +97,7 @@ and feel right.
 | 2026-12-20 | `fetch-onnxruntime.sh` writes the xcframework itself instead of calling `xcodebuild`, so a Mac with only the Command Line Tools can set up | `03-listening.md` |
 | 2026-12-20 | The compiled app icon is committed (`scripts/compile-icon.sh`), so a build without Xcode keeps the orb icon | `12-transcript-voice-icon.md` |
 | 2026-12-20 | The README brought up to date with plans 14 to 38 | — |
+| 2026-12-24 | The README brought up to date with plans 57 to 64 | — |
 
 ## Decisions taken while planning (2026-12-17)
 

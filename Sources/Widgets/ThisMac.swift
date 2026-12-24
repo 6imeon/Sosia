@@ -71,6 +71,7 @@ struct ThisMac: Sendable, Equatable {
     if let free { facts.append(.init("Free space", Self.space(free))) }
     facts.append(.init("Awake for", Self.time(awake)))
     var card = WidgetCard("This Mac", blocks: [.facts(facts)])
+    card.subject = .mac
     if apps.count > 1 {
       card.blocks.append(.words("Using the most memory"))
       card.blocks.append(

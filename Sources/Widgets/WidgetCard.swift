@@ -17,6 +17,8 @@ public struct WidgetCard: Sendable, Equatable {
   /// Its title for the model, when the one on the card says where the Mac is.
   public var toldTitle: String?
   public var stay = Stay.glance
+  /// What it is about, where its parts don't say.
+  public var subject: Subject?
 
   public init(
     _ title: String, blocks: [Block] = [], buttons: [Button] = [], source: String? = nil, spoken: String? = nil,
@@ -30,8 +32,20 @@ public struct WidgetCard: Sendable, Equatable {
     if case .trip(let trip)? = blocks.first { trip } else { nil }
   }
 
+  public var timer: Countdown? {
+    if case .timer(let timer)? = blocks.first { timer } else { nil }
+  }
+
   /// Every button on it now, the ones of the way in view too.
   public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
+
+  public enum Subject: Sendable, Equatable {
+    /// The weather it tells of.
+    case sky(Symbol, isDay: Bool)
+    /// The day of the month.
+    case day(Int)
+    case mac
+  }
 
   /// How long it stays.
   public enum Stay: Sendable {

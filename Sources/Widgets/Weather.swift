@@ -256,12 +256,14 @@ struct Forecast: Decodable, Equatable {
     ]
     if points.count > 1 { blocks.append(.line(points, unit: "°")) }
     if !ahead.isEmpty { blocks.append(.days(ahead)) }
-    return WidgetCard(
+    var card = WidgetCard(
       name, blocks: blocks, buttons: Self.buttons, source: Self.source,
       spoken: "It’s \(now) degrees and \(sky.words.lowercased()) in \(name).",
       summary: "weather in \(fullName(place)) now: \(now)°, feels like \(feels)°, \(sky.words.lowercased()), "
         + facts.map { "\($0.name.lowercased()) \($0.value)" }.joined(separator: ", ")
         + ". Next days: " + ahead.map(Self.words).joined(separator: "; "))
+    card.subject = .sky(sky.scene, isDay: current.isDay == 1)
+    return card
   }
 
   private func later(_ place: WeatherPlace, _ day: Int, _ hour: HourWords) -> WidgetCard {
@@ -286,12 +288,14 @@ struct Forecast: Decodable, Equatable {
     ]
     if points.count > 1 { blocks.append(.line(points, unit: "°")) }
     let said = high.map { "\($0) degrees and " } ?? ""
-    return WidgetCard(
+    var card = WidgetCard(
       "\(name), \(day == 1 ? "tomorrow" : Self.weekday(date, wide: true))", blocks: blocks, buttons: Self.buttons,
       source: Self.source, spoken: "\(said)\(sky.words.lowercased()) in \(name) \(when).".capitalisedFirst,
       summary: "weather in \(fullName(place)) \(when): high \(high.map(String.init) ?? "unknown"), "
         + "\(sky.words.lowercased()), "
         + facts.map { "\($0.name.lowercased()) \($0.value)" }.joined(separator: ", "))
+    card.subject = .sky(sky.scene, isDay: true)
+    return card
   }
 
   /// Whether to take an umbrella: a plain answer first.
@@ -323,12 +327,22 @@ struct Forecast: Decodable, Equatable {
       return WidgetCard.Point(hour.words(asked[start].clock), pair.map(\.rain).max() ?? 0)
     }
     let when = tonight ? " tonight" : day == 0 ? "" : " " + when(day)
-    return WidgetCard(
+    var card = WidgetCard(
       answer, blocks: [.chances(bars)],
       source: "Chance of rain in \(place.title ?? plain(place.name))\(when). \(Self.source)",
       spoken: answer + ".",
       summary: "chance of rain in \(fullName(place))\(when): "
         + bars.map { "\($0.label) \(whole($0.value))%" }.joined(separator: ", "))
+    card.subject = .sky(
+      Self.sky(wettest.rain, Sky(code: day == 0 ? current.code : value(daily.code, day) ?? 3, isDay: true).scene),
+      isDay: day == 0 ? !tonight && current.isDay == 1 : true)
+    return card
+  }
+
+  /// The sky for a chance of rain: wet when rain is likely, whatever it is like now, and dry when it isn't.
+  private static func sky(_ chance: Double, _ symbol: WidgetCard.Symbol) -> WidgetCard.Symbol {
+    let isWet = [.drizzle, .rain, .snow, .storm].contains(symbol)
+    return chance >= 50 ? (isWet ? symbol : .rain) : isWet || chance >= 30 ? .cloud : symbol
   }
 
   private static var buttons: [WidgetCard.Button] {
@@ -364,6 +378,8 @@ struct Forecast: Decodable, Equatable {
 struct Sky: Equatable {
   let words: String
   let symbol: WidgetCard.Symbol
+  /// For the card's scene. A small picture has no moon behind a cloud, but a scene has.
+  let scene: WidgetCard.Symbol
 
   init(code: Int, isDay: Bool) {
     (words, symbol) =
@@ -384,6 +400,7 @@ struct Sky: Equatable {
       case 95...99: ("Thunderstorms", .storm)
       default: ("Cloudy", .cloud)
       }
+    scene = code == 2 ? .partly : symbol
   }
 }
 

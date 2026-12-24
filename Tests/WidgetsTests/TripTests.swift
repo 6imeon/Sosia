@@ -321,9 +321,9 @@ private func trip(_ card: WidgetCard) throws -> Trip {
     #expect(TfL.spots("[[51.5,-0.1],[1],[51.6,-0.2]]").count == 2 && TfL.spots("nonsense").isEmpty)
   }
 
-  @Test func darkColoursAreLifted() {
+  @Test func linesKeepTheirOwnColours() {
     #expect(Transitous.colour("FFCD00") == 0xFFCD00 && Transitous.colour("003CA6") == 0x003CA6)
-    #expect(Transitous.colour("000000") == 0xA0A0A0 && Transitous.colour(nil) == 0xC8CCD4)
+    #expect(Transitous.colour("000000") == 0 && Transitous.colour(nil) == Trip.Leg.plainColour)
   }
 
   @Test func transitousIsToldWhoAsks() {

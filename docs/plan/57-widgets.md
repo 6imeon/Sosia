@@ -13,7 +13,7 @@ Mac, the calendar and flights.
 
 ## Goal
 
-Ask something a picture answers better than words, and a small dark card opens where there is room. Sosia draws it
+Ask something a picture answers better than words, and a small card opens where there is room. Sosia draws it
 itself: no web view, no package.
 
 **Done means:**

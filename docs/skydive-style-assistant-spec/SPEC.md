@@ -585,12 +585,17 @@ Shared rules, whichever look:
   while a light in the orb's colours runs round its edge; the light goes when the note is done. A note in the
   model's reply shows from its first whole word. Its words are never spoken. A reply that is stopped or cut takes
   its unfinished note with it. With Reduce Motion the words only fade in, and there is no light.
-- **Widgets (plan 57)**: small dark cards Sosia draws when a picture answers better than words: weather, rain,
+- **Widgets (plan 57)**: small cards Sosia draws when a picture answers better than words: weather, rain,
   currency, world time, how to get somewhere, what leaves a stop next (plan 58), and tables, charts and steps the model writes. Native, with no web view. They open where there
   is room, three at most, stay for a minute and a half (longer under the pointer) and outlive Sosia's sleep. Stop takes
   them away. They take clicks as notes do. The owner can drag one anywhere, on any screen; it then stays there until it is
   closed or Stop, and new ones keep clear of it (plan 61). With spoken replies Sosia says one line of the facts. The next turn's note
   says what each one shows, as data.
+- **A card's scene (plan 64)**: each is drawn on a picture of what it is about: the sky it tells of, by day or
+  night, a light map, a clock face, a banknote, a calendar's leaf, a station board, graph paper. The scene comes from the
+  card's facts, never from the model. It is drawn from shapes, with no picture files, and Increase Contrast takes the
+  drawing away. Its smallest words keep a contrast of 4.5 to 1, but for what is dimmed because it
+  is over.
 - **Directions (plan 58)**: every way to travel is asked for at once. The card opens with the first answer and fills in,
   one tab for each way, with its steps, its own map and buttons that open the same trip in Google Maps or Apple Maps.
   London's public transport comes from TfL, the rest from Transitous, and everything else from Apple's maps. A trip can be for a day and

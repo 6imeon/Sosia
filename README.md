@@ -8,7 +8,7 @@
 A voice assistant for the Mac that sees your screen and operates your apps while you watch.
 
 Press ⌃Space and speak. Sosia answers out loud, points at things on screen, and clicks and types for you. It
-stops and waits for you before anything that can't be undone. There is no window and no Dock icon: just a
+stops and waits for you before anything that can't be undone. There is no main window and no Dock icon: just a
 menu-bar item, a small presence at the top of the screen, a second pointer and a voice.
 
 *Sosia* is Latin for a double: someone who stands in for you.
@@ -30,11 +30,16 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   beside what they're about, each with an ×, and clear when they go stale. Callouts draw a line to their control.
   Ask for any colour, installed font, size, bold or italic.
 - **Shows widgets.** Ask about the weather, a price in euros or the time in Tokyo and a small card opens with the answer.
-  Ask how to get somewhere and it shows each way to travel with its own map, or what leaves a stop next.
-  It runs timers, even asleep, makes lists you can tick, shows the day's events, how the Mac is doing, and whether a
-  flight is on time. It can also look for flight prices, with your own model's web search.
-  It also draws tables, charts and step-by-step plans. Settings → Widgets turns each kind on or off, and one that sends
-  anything says what and to whom before it turns on.
+  - **Getting there:** each way to travel with its own map, for now or for a day and time, such as "by train to York
+    tomorrow at nine". Also what leaves a stop next.
+  - **Your day:** timers that run even while Sosia sleeps, lists you can tick, your calendar and how the Mac is doing.
+  - **Flights:** whether one is on time, with your own FlightAware key, and prices found by your own model's web
+    search.
+  - **Anything else:** tables, charts and step-by-step plans.
+
+  Each card is drawn on a picture of what it is about: the sky as it is there, a map, a clock face, a banknote. Drag one
+  anywhere, on any screen, and it stays. You can move or close cards while either of you talks. Settings → Widgets turns
+  each kind on or off, and one that sends anything says what and to whom before it turns on.
 - **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.
 - **Draws diagrams as you explain.** In Excalidraw, draw.io or on the screen, changing one box at a time.
 - **Takes a steer.** Talk while it works and it changes course instead of starting again. A checklist on the
@@ -46,6 +51,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   learns as an app guide.
 - **Replies out loud or on screen.** Say "just show me" for replies in a note where there's room, and "talk
   to me again" to hear them.
+- **Changes voice when asked.** Say "use the low calm woman" or pick one in Settings. The next reply is in the new
+  voice, with no restart.
 - **Answers to a name.** Give it a name, and choose to have it answer only when called by it. With that on,
   saying the name also wakes it.
 - **Sleeps, and remembers.** After a quiet spell it sleeps (or never, if you choose always on). It keeps the
@@ -57,8 +64,9 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   changing settings wait for Return or a click. Voice can never approve them. Settings → Approvals lets some
   kinds through; money, installs and anything the screen suggested always ask.
 - **Stops at once.** Press Esc twice, or use the Stop control. Moving your own mouse or typing pauses it.
-- **Keeps speech on the Mac.** Speech recognition and the voice both run on the Mac. Only the text of the
-  conversation goes to the model you choose, with pictures of the screen when it looks.
+- **Keeps speech on the Mac.** Speech recognition and the voice both run on the Mac. The text of the conversation
+  goes to the model you choose, with pictures of the screen when it looks. A widget you turned on sends its question to
+  its own service, such as a town to the weather service.
 
 ## How it works
 
@@ -73,7 +81,7 @@ Sosia is one Swift process:
                                                   │ └─ tool calls ─► Safety gate ─► Hands ─► your apps
   screen ─► Eyes (frames + accessibility tree) ───┘                       │
                                                                           ▼
-                                                  Overlay (island, edge light, ghost pointer)
+                                                  Overlay (island, edge light, pointer, notes, widgets)
 ```
 
 | Module | Does |
@@ -87,8 +95,8 @@ Sosia is one Swift process:
 | `Eyes` | ScreenCaptureKit frames and accessibility snapshots |
 | `Hands` | Accessibility actions and synthetic input |
 | `Safety` | Risk rules, the confirm gate, Stop, input priority and the action log |
-| `Widgets` | What a widget shows, the model's lines for one, and fetching the live ones |
-| `Overlay` | The island at the top of the screen, the edge light, the ghost pointer and the confirm row |
+| `Widgets` | What a widget shows, the model's lines for one, and fetching the live ones. `Overlay` draws them |
+| `Overlay` | The island at the top of the screen, the edge light, the ghost pointer, notes, widgets and the confirm row |
 | `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake and mute shortcuts, permissions, settings, and the API key in the Keychain |
 
 Each module is its own SwiftPM target, so each can be built and tested alone. Dependencies run one way.
@@ -172,7 +180,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
 - For ChatGPT: the [ChatGPT app](https://chatgpt.com/download), signed in, or the `codex` CLI.
 - For Path B: a Claude API key. For OpenAI's API: an OpenAI key.
-- About 920 MB of disk: 76 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Without
+- About 930 MB of disk: 82 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Without
   Phonon, Sosia uses Apple's voice.
 
 ## Getting started
@@ -229,7 +237,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 |---|---|
 | Voice | Deep calm man (the default), Low calm woman, Maeve or Apple: press play to hear one. Sosia's name, and whether it answers only to it. Replies spoken or on screen, and captions |
 | Look | The colour of the orb, the edge light and the pointer |
-| Widgets | Which kinds of widget Sosia may show. One that sends anything says what, to whom and what else they see |
+| Widgets | Which kinds of widget Sosia may show, each with a preview. One that sends anything says what, to whom and what else they see. My location and your FlightAware key are here too |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
 | Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default) |
 | Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hooks, which tell background tasks when Claude Code or Codex waits or is done. Codex's also checks each message sent there for ones Sosia typed; yours go nowhere |
@@ -275,6 +283,7 @@ Development tools, never bundled into the app:
 
 - `docs/skydive-style-assistant-spec/SPEC.md` is the product spec. Read it before changing behaviour.
 - `docs/research/` holds the research behind each part.
+- `docs/design/` holds the mockups, as pages to open in a browser, and the logo.
 - `docs/plan/` holds the plans, in order, each ending with a checklist and its code review.
   `00-roadmap.md` is the index.
 

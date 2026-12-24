@@ -75,6 +75,7 @@ public struct Diary: Sendable {
       spoken: "You have \(count) \(title).",
       summary: "the user's calendar \(title): \(count), which only the card names")
     card.stay = .glance
+    card.subject = .day(Calendar.current.component(.day, from: day.start))
     return card
   }
 

@@ -90,7 +90,7 @@ import Testing
     #expect(
       events.map(\.title) == ["Birthday", "Catch-up", "Dentist"] && events.map(\.time) == ["All day", "09:00", "15:00"])
     #expect(events.map(\.isPast) == [false, true, false] && events[1].detail == "30 min")
-    #expect(card.spoken == "You have 3 things today.")
+    #expect(card.spoken == "You have 3 things today." && card.subject == .day(23))
     for title in entries.map(\.title) {
       #expect(!card.summary.contains(title) && card.spoken?.contains(title) == false)
     }

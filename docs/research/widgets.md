@@ -109,7 +109,7 @@ Tried on public places, King's Cross to Tower Bridge, from a program signed as S
 | Walking and driving, anywhere | Apple's maps (MapKit) | Full routes, 0.18 to 0.26 s |
 | Public transport outside London | MapKit | **Only the total time** (0.4 to 0.7 s). Apple keeps the steps to its own Maps app |
 | Finding a place by name | MapKit | 0.3 to 0.5 s |
-| The map's picture, dark, with the line drawn on it | MapKit | 0.3 s; 1.5 s the first time |
+| The map's picture, light since plan 64, with the line drawn on it | MapKit | 0.3 s; 1.5 s the first time |
 | Open in Google Maps, for the same trip | A plain link | Google says it needs no key |
 
 - **Buses, trains and bikes** (same trip, or King's Cross to Oxford):

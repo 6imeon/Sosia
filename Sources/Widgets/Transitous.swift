@@ -119,13 +119,10 @@ enum Transitous {
     }
   }
 
-  /// A colour too dark for a dark card is lifted.
+  /// A line's own colour, when the timetable gives one.
   static func colour(_ hex: String?) -> UInt32 {
     guard let hex, hex.count == 6, let value = UInt32(hex, radix: 16) else { return Trip.Leg.plainColour }
-    let parts = [value >> 16 & 0xFF, value >> 8 & 0xFF, value & 0xFF]
-    guard let most = parts.max(), most < 0xA0 else { return value }
-    let lift = 0xA0 - most
-    return parts.reduce(0) { $0 << 8 | min(0xFF, $1 + lift) }
+    return value
   }
 
   static func date(_ words: String) -> Date? {

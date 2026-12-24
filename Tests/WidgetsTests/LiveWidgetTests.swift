@@ -5,7 +5,7 @@ import Testing
 @testable import Widgets
 
 /// A forecast that starts at 14:00 on Wednesday 23 December 2026, with rain where `rain` says.
-func forecastJSON(now: Int = 14, rain: [Int: Double] = [:], code: Int = 3) -> Data {
+func forecastJSON(now: Int = 14, rain: [Int: Double] = [:], code: Int = 3, isDay: Bool = true) -> Data {
   let days = (23...30).map { "2026-12-\($0)" }
   let times = days.flatMap { day in (0..<24).map { "\"\(day)T\(String(format: "%02d", $0)):00\"" } }
   let temps = (0..<times.count).map { String(8 + ($0 % 24) / 4) }
@@ -15,7 +15,7 @@ func forecastJSON(now: Int = 14, rain: [Int: Double] = [:], code: Int = 3) -> Da
   return Data(
     """
     {"current":{"time":"2026-12-23T\(now):15","temperature_2m":12.4,"apparent_temperature":9.1,"weather_code":\(code),
-    "wind_speed_10m":18.6,"is_day":1},
+    "wind_speed_10m":18.6,"is_day":\(isDay ? 1 : 0)},
     "hourly":{"time":\(list(times)),"temperature_2m":\(list(temps)),"precipitation_probability":\(list(wet))},
     "daily":{"time":\(list(days.map { "\"\($0)\"" })),"weather_code":\(each("61")),"temperature_2m_max":\(each("13.2")),
     "temperature_2m_min":\(each("6.4")),"precipitation_probability_max":\(each("80")),"wind_speed_10m_max":\(each("22"))}}
@@ -203,6 +203,27 @@ final class FakeWeb: Sendable {
       return
     }
     #expect(bars.count == 7 && bars[0].label == "2pm")
+  }
+
+  /// The sky a card is drawn on (plan 64): what is asked about, not only what it is like now.
+  @Test func aCardKnowsItsSky() async throws {
+    let subject = { (code: Int, rain: [Int: Double], request: WidgetRequest) in
+      try await maker(FakeWeb(forecast: forecastJSON(rain: rain, code: code))).make(request).subject
+    }
+    let now = WidgetRequest.weather(place: "London", day: nil)
+    #expect(try await subject(0, [:], now) == .sky(.sun, isDay: true))
+    #expect(try await subject(95, [:], now) == .sky(.storm, isDay: true))
+    // Clouds with stars between them, though the small picture is only a cloud.
+    let night = try await maker(FakeWeb(forecast: forecastJSON(code: 2, isDay: false))).make(now)
+    #expect(night.subject == .sky(.partly, isDay: false))
+    // Tomorrow's own weather: code 61, rain.
+    #expect(try await subject(0, [:], .weather(place: "London", day: "tomorrow")) == .sky(.rain, isDay: true))
+    let umbrella = WidgetRequest.rain(place: "London", day: nil)
+    #expect(try await subject(0, [15: 60], umbrella) == .sky(.rain, isDay: true))
+    #expect(try await subject(71, [15: 60], umbrella) == .sky(.snow, isDay: true))
+    #expect(try await subject(0, [18: 40], umbrella) == .sky(.cloud, isDay: true))
+    #expect(try await subject(0, [:], umbrella) == .sky(.sun, isDay: true))
+    #expect(try await subject(0, [22: 60], .rain(place: "London", day: "tonight")) == .sky(.rain, isDay: false))
   }
 
   @Test func rainOnAnotherDayLooksAtItsDaytime() async throws {

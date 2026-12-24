@@ -116,25 +116,25 @@ enum TfL {
     }
   }
 
-  /// Each line's own colour, lighter where the real one is lost on a dark card.
+  /// Each line's own colour, as on TfL's map.
   static func colour(_ line: String, _ mode: String) -> UInt32 {
     switch mode {
-    case "bus": 0xED382E
-    case "dlr": 0x00AFAD
-    case "elizabeth-line": 0x9364CC
+    case "bus": 0xDC241F
+    case "dlr": 0x00A4A7
+    case "elizabeth-line": 0x6950A1
     case "overground": 0xEE7C0E
     case "tram": 0x5FB526
     default:
       switch line.lowercased() {
-      case "bakerloo": 0xC46A2C
+      case "bakerloo": 0xB36305
       case "central": 0xE32017
       case "circle": 0xFFD300
-      case "district": 0x1F9A47
+      case "district": 0x00782A
       case "hammersmith & city": 0xF3A9BB
       case "jubilee": 0xA0A5A9
-      case "metropolitan": 0xC0307F
-      case "northern": 0xD5D8DE
-      case "piccadilly": 0x4A74E8
+      case "metropolitan": 0x9B0056
+      case "northern": 0x000000
+      case "piccadilly": 0x003688
       case "victoria": 0x0098D4
       case "waterloo & city": 0x95CDBA
       default: Trip.Leg.plainColour
