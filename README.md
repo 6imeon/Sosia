@@ -195,6 +195,8 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 
 ## Install
 
+**[See every step, with pictures](https://simeonvalchev.com/#/project/sosia/install)**, or in short:
+
 1. Download the `.dmg` from [Releases](https://github.com/6imeon/Sosia/releases) and open it.
 2. Drag Sosia onto Applications, then open it from there.
 3. macOS says it can't check Sosia, because it isn't registered with Apple. Press **Done**. Open System Settings → Privacy
