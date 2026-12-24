@@ -29,8 +29,8 @@
 - [x] Scores and the table
 - [x] `scripts/scorecard.sh`
 - [x] Tests: no task passes untouched; each file task passes when done by hand; the sums
-- [x] A dry run on the real apps: everything opens, is read and is closed
-- [x] Review, tests twice
+- [ ] A dry run on the real apps: everything opens, is read and is closed
+- [ ] Review, tests twice
 
 ## Check by hand
 
