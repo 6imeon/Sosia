@@ -293,8 +293,6 @@ Logs use `os.Logger` with the subsystem `app.sosia`. They never record what you 
 
 Sosia's code is under the [MIT licence](LICENSE).
 
-The two voices in `Sources/Speaker/Voices/` are not under that licence. They were designed with ElevenLabs and made
-into Phonon voices on Gradium's free plan, which doesn't cover commercial use.
 
 The speech models, ONNX Runtime and Phonon are fetched by script, never committed, and keep their own licences:
 
