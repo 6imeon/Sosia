@@ -1,6 +1,7 @@
 import Brain
 import Foundation
 import Security
+import Widgets
 import os
 
 /// A connection's API key, in the Keychain (docs/research/claude-api-brain.md §9). A generic password, read
@@ -14,6 +15,11 @@ nonisolated struct APIKeyStore: Sendable {
   /// gives the name of one the owner added, which isn't known here.
   static func store(for id: ConnectionID) -> APIKeyStore {
     APIKeyStore(service: "app.sosia.\(id.rawValue)", label: "Sosia: API key")
+  }
+
+  /// The owner's own key for a kind of widget (plan 59).
+  static func widget(_ kind: WidgetKind) -> APIKeyStore {
+    APIKeyStore(service: "app.sosia.widget.\(kind.rawValue)", label: "Sosia: \(kind.title) key")
   }
 
   func labelled(_ name: String) -> APIKeyStore {

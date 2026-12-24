@@ -51,6 +51,7 @@ final class SettingsModel {
       sample.stop()
       sample.forget()
       askingWidget = nil
+      widgetKey = ""
     }
   }
 
@@ -241,24 +242,53 @@ final class SettingsModel {
     shownWidget = kind
     if on, kind.disclosure != nil {
       askingWidget = askingWidget == kind ? nil : kind
+      widgetKey = ""
     } else {
       askingWidget = nil
       widgets.set(kind, on: on)
+      if on { askMac(kind) }
     }
   }
 
-  /// Has macOS ask whether Sosia may see where the Mac is (plan 58).
-  var askWhereabouts = {}
+  /// Has macOS ask the owner, for a kind that needs its leave (plans 58 and 59).
+  var askMac: (WidgetKind) -> Void = { _ in }
+
+  /// The owner's own key for a kind, as typed (plan 59).
+  var widgetKey = ""
+  /// Counts saves and removals, as the Keychain can't be watched.
+  private var widgetKeyChanges = 0
+
+  func hasWidgetKey(_ kind: WidgetKind) -> Bool {
+    _ = widgetKeyChanges
+    return APIKeyStore.widget(kind).hasKey
+  }
+
+  func removeWidgetKey(_ kind: WidgetKind) {
+    // Off first, so nothing is asked with it even if it can't be removed.
+    widgets.set(kind, on: false)
+    do { try APIKeyStore.widget(kind).remove() } catch { message = "That key couldn’t be removed." }
+    widgetKeyChanges += 1
+  }
 
   /// "Turn on", under what the kind sends.
   func allowWidget(_ kind: WidgetKind) {
+    if kind.needsKey, !widgetKey.isEmpty {
+      do { try APIKeyStore.widget(kind).save(widgetKey) } catch {
+        message = "That key couldn’t be saved."
+        return
+      }
+      widgetKey = ""
+      widgetKeyChanges += 1
+    }
+    guard !kind.needsKey || hasWidgetKey(kind) else { return }
     askingWidget = nil
     widgets.set(kind, on: true)
-    if kind == .location { askWhereabouts() }
+    askMac(kind)
   }
 
   /// "Keep off": a choice too, so Sosia stops offering it.
   func keepWidgetOff(_ kind: WidgetKind) {
+    widgetKey = ""
     askingWidget = nil
     widgets.set(kind, on: false)
   }

@@ -242,7 +242,8 @@ final class FakeWeb: Sendable {
   @Test func whatSendsStartsOffAndWhatStaysStartsOn() throws {
     var choices = WidgetChoices()
     for kind in WidgetKind.allCases {
-      #expect(choices.isOn(kind) == (kind.disclosure == nil) && choices.isOpen(kind) == (kind.disclosure != nil))
+      let staysHere = kind.disclosure == nil && kind != .day
+      #expect(choices.isOn(kind) == staysHere && choices.isOpen(kind) == !staysHere)
     }
     #expect(choices.off.isEmpty)
     choices.set(.weather, on: false)
@@ -274,7 +275,7 @@ struct LiveServicesTests {
       ("weather, another place", .weather(place: "Paris", day: "tomorrow")),
       ("rain", .rain(place: "Manchester", day: nil)), ("currency, first", .money(amount: 250, from: "GBP", to: "EUR")),
       ("currency, another", .money(amount: 40, from: "USD", to: "JPY")),
-      ("time", try WidgetRequest(["time": "Tokyo; New York"])),
+      ("time", try WidgetRequest(["time": "Tokyo; New York"])), ("this Mac", .mac), ("this Mac, again", .mac),
     ]
     let maker = WidgetMaker()
     for (name, request) in requests {

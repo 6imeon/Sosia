@@ -29,7 +29,8 @@ public final class Overlay {
   public var onWidgetClosed: ((Int) -> Void)?
   /// The last one went.
   public var onWidgetsGone: (() -> Void)?
-  public var hasWidgets: Bool { !widgets.isEmpty }
+  /// Any that Stop would take away: a timer is the owner's own.
+  public var hasWidgets: Bool { widgets.contains { $0.model.widget.stay != .own } }
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 
@@ -1379,7 +1380,7 @@ public final class Overlay {
   /// and watches for clicks elsewhere, which close a task card. A panel that takes
   /// mouse events takes them over its whole frame, transparent or not, so it switches as the pointer comes and goes
   /// (plan 22's review). The handlers run on the main thread.
-  private func watchPointer() {
+  func watchPointer() {
     guard pointerMonitors.isEmpty else { return }
     let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
     if let global = NSEvent.addGlobalMonitorForEvents(
@@ -1453,6 +1454,10 @@ public final class Overlay {
   private func screensChanged() {
     dropLostWidgets()
     guard isAwake else {
+      // A timer can ring before the next wake, so its card needs a screen that is there.
+      if !NSScreen.screens.contains(where: { $0.frame == activeScreenFrame }), let screen = Self.screenUnderMouse() {
+        activeScreenFrame = screen.frame
+      }
       stages.forEach { $0.panel.orderOut(nil) }
       stages = []
       pointerStage = nil

@@ -2,8 +2,8 @@ import Foundation
 
 /// The kinds of widget the owner can turn on and off (plan 57), in the order Settings lists them.
 public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
-  case weather, money, trip, location
-  case written, time
+  case weather, money, trip, flight, location
+  case written, timer, list, time, mac, day
 
   public var id: Self { self }
 
@@ -15,6 +15,11 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     case .location: "My location"
     case .written: "Tables, charts and steps"
     case .time: "World time"
+    case .flight: "Flight status"
+    case .timer: "Timers"
+    case .list: "Lists"
+    case .mac: "This Mac"
+    case .day: "Calendar"
     }
   }
 
@@ -27,6 +32,11 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     case .location: "For questions about here"
     case .written: "Drawn from what your model writes"
     case .time: "From this Mac’s clock"
+    case .flight: "Whether it is on time"
+    case .timer: "Run on this Mac, even with Sosia asleep"
+    case .list: "Tick things off"
+    case .mac: "Battery, storage and memory"
+    case .day: "macOS asks you once"
     }
   }
 
@@ -57,12 +67,29 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
           "Where this Mac is, only for a question about “here”, such as “from here”. Weather gets it to the nearest kilometre",
         to: "The services of the widgets you have turned on, and Apple to name the town. macOS asks you once",
         extra: "Your model isn’t told the place, only what the answer is")
-    case .written, .time: nil
+    case .flight:
+      Disclosure(
+        brief: "the flight number to FlightAware", sent: "The flight number and your key", to: "FlightAware",
+        alsoSeen: "Which account is asking, from your key, this Mac’s internet address, and that Sosia is asking")
+    case .written, .timer, .list, .time, .mac, .day: nil
     }
   }
 
-  /// On until the owner says otherwise. One that sends anything never is.
-  public var startsOn: Bool { disclosure == nil }
+  /// What the owner's model hears of one that stays on the Mac, when it isn't what the model wrote itself.
+  public var told: String? {
+    switch self {
+    case .day: "Your model hears only how many events there are"
+    case .mac: "Your model hears the figures, but not which apps are open"
+    case .timer: "Your model hears each timer’s name and what is left"
+    default: nil
+    }
+  }
+
+  /// On until the owner says otherwise. One that sends anything never is, nor one that macOS asks about.
+  public var startsOn: Bool { disclosure == nil && self != .day }
+
+  /// It needs a key of the owner's.
+  public var needsKey: Bool { self == .flight }
 
   /// The SF Symbol beside it in Settings.
   public var symbol: String {
@@ -73,6 +100,11 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
     case .location: "location"
     case .written: "tablecells"
     case .time: "globe"
+    case .flight: "airplane"
+    case .timer: "timer"
+    case .list: "checklist"
+    case .mac: "laptopcomputer"
+    case .day: "calendar"
     }
   }
 }
@@ -85,10 +117,13 @@ public struct Disclosure: Sendable, Equatable {
   /// Anything more one of them gets, said on the offer too.
   public let extra: String?
   public let to: String
-  public let alsoSeen = "This Mac’s internet address, and that Sosia is asking"
+  public let alsoSeen: String
 
-  init(brief: String, sent: String, to: String, extra: String? = nil) {
-    (self.brief, self.sent, self.to, self.extra) = (brief, sent, to, extra)
+  init(
+    brief: String, sent: String, to: String, extra: String? = nil,
+    alsoSeen: String = "This Mac’s internet address, and that Sosia is asking"
+  ) {
+    (self.brief, self.sent, self.to, self.extra, self.alsoSeen) = (brief, sent, to, extra, alsoSeen)
   }
 }
 

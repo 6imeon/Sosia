@@ -44,7 +44,8 @@ import Testing
         + "Merdeka 118 679 | Shanghai Tower 632 | Makkah Clock Tower 601\n| | Swift | Rust\n| Best for | Apple apps | "
         + "Systems, servers\n| Packages | Swift Package Manager | Cargo\n- Pick Swift for Mac apps\n- 0:00 | Hardest "
         + "topic first\n- 0:25 | Break: stand up, get some water and look out of the window", isWhole: true),
-    WidgetCard.offer(.weather), WidgetCard.offer(.trip),
+    WidgetCard.offer(.weather), WidgetCard.offer(.trip), .example(.timer), .example(.list), .example(.mac),
+    .example(.day), .example(.flight), WidgetCard.offer(.flight, hasKey: false), WidgetCard.offer(.day),
     trip(),
     WidgetCard(
       "King’s Cross",

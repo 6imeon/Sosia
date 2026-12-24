@@ -16,6 +16,7 @@ public struct WidgetCard: Sendable, Equatable {
   public var summary: String
   /// Its title for the model, when the one on the card says where the Mac is.
   public var toldTitle: String?
+  public var stay = Stay.glance
 
   public init(
     _ title: String, blocks: [Block] = [], buttons: [Button] = [], source: String? = nil, spoken: String? = nil,
@@ -31,6 +32,45 @@ public struct WidgetCard: Sendable, Equatable {
 
   /// Every button on it now, the ones of the way in view too.
   public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
+
+  /// How long it stays.
+  public enum Stay: Sendable {
+    /// A minute and a half: enough to read.
+    case glance
+    /// Until it is closed, or Sosia is stopped.
+    case untilClosed
+    /// The owner's own, such as a timer: only their × or it being done takes it away.
+    case own
+  }
+
+  public struct Tick: Sendable, Equatable {
+    /// Its place among the card's things to tick, as two can have the same words.
+    public var id = 0
+    public var words: String
+    public var isDone: Bool
+  }
+
+  public struct Event: Sendable, Equatable {
+    public var time: String
+    public var title: String
+    public var detail: String?
+    /// Its calendar's, as 0xRRGGBB.
+    public var colour: UInt32
+    public var isPast: Bool
+  }
+
+  public struct Flight: Sendable, Equatable {
+    public struct End: Sendable, Equatable {
+      public var code: String
+      public var time: String
+      /// The time it should have been.
+      public var was: String?
+    }
+    public var status: String
+    public var isTrouble: Bool
+    public var from: End
+    public var to: End
+  }
 
   public enum Block: Sendable, Equatable {
     case figure(String, words: String, symbol: Symbol?)
@@ -48,6 +88,11 @@ public struct WidgetCard: Sendable, Equatable {
     case cities([City])
     case exchange(Exchange)
     case trip(Trip)
+    case timer(Countdown)
+    /// Things to tick off, and whether each is.
+    case ticks([Tick])
+    case events([Event])
+    case flight(Flight)
     case departures([Departure])
     case words(String)
   }
@@ -112,6 +157,9 @@ public struct WidgetCard: Sendable, Equatable {
       case open(URL)
       case turnOn(WidgetKind)
       case notNow(WidgetKind)
+      /// Opens Settings at this kind, for one that needs more than a yes.
+      case settings(WidgetKind)
+      case timer(Countdown.Ask)
     }
 
     public var title: String
@@ -145,20 +193,40 @@ public struct WidgetCard: Sendable, Equatable {
   }
 
   /// The card that offers a kind the owner hasn't chosen yet: what would be sent, and two buttons.
-  public static func offer(_ kind: WidgetKind) -> WidgetCard? {
+  /// `hasKey`: the owner's key for it is saved, when it needs one.
+  public static func offer(_ kind: WidgetKind, hasKey: Bool = true) -> WidgetCard? {
+    if kind == .day {
+      return WidgetCard(
+        "Show your calendar here?",
+        blocks: [
+          .words(
+            "It is read and drawn on this Mac. Your model hears only how many events there are. macOS asks you once.")
+        ],
+        buttons: [Button("Turn on", .turnOn(kind), isMain: true), Button("Not now", .notNow(kind))],
+        spoken: "I can’t see your calendar yet. You can turn that on here.",
+        summary: "an offer to show the calendar, waiting for the user's click")
+    }
     guard let disclosure = kind.disclosure else { return nil }
+    let needsKey = kind.needsKey && !hasKey
     return WidgetCard(
       kind == .location ? "Use My location?" : "Turn on the \(kind.title) widget?",
       blocks: [
         .words(
           "It sends \(disclosure.brief). They also see "
             + disclosure.alsoSeen.prefix(1).lowercased() + disclosure.alsoSeen.dropFirst() + "."
-            + (disclosure.extra.map { " \($0)." } ?? ""))
+            + (disclosure.extra.map { " \($0)." } ?? "")
+            + (needsKey ? " It needs a key of your own, which is free for a few questions a day." : ""))
       ],
-      buttons: [Button("Turn on", .turnOn(kind), isMain: true), Button("Not now", .notNow(kind))],
+      buttons: [
+        needsKey
+          ? Button("Open Settings", .settings(kind), isMain: true) : Button("Turn on", .turnOn(kind), isMain: true),
+        Button("Not now", .notNow(kind)),
+      ],
       spoken: kind == .location
         ? "I can’t see where you are yet. You can turn that on here."
-        : "The \(kind.title.lowercased()) widget is off. You can turn it on here.",
+        : needsKey
+          ? "\(kind.title) needs a key of your own. You can add it in Settings."
+          : "The \(kind.title.lowercased()) widget is off. You can turn it on here.",
       summary: "an offer to turn on the \(kind.title) widget, waiting for the user's click")
   }
 }

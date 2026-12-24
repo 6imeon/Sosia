@@ -9,6 +9,9 @@
 	     through their own commands (plan 14). macOS still asks the user once for each app. -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
+	<!-- The hardened runtime blocks the calendar without this: only read, for the Calendar widget (plan 59). -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
 	<!-- The hardened runtime blocks location without this: read only for a question about "here" (plan 58). -->
 	<key>com.apple.security.personal-information.location</key>
 	<true/>

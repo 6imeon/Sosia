@@ -30,6 +30,50 @@ extension WidgetCard {
             Point("12pm", 10), Point("1pm", 15), Point("2pm", 30), Point("3pm", 60), Point("4pm", 80), Point("5pm", 70),
           ])
         ], source: "Chance of rain here. Weather by Open-Meteo")
+    case .flight:
+      WidgetCard(
+        "SO 204 to New York",
+        blocks: [
+          .flight(
+            .init(
+              status: "35 minutes late", isTrouble: true, from: .init(code: "LHR", time: "15:40", was: "15:05"),
+              to: .init(code: "JFK", time: "18:45", was: "18:10"))),
+          .facts([Fact("Terminal", "5"), Fact("Gate", "B36"), Fact("Lands in", "4 h 20")]),
+        ], source: FlightAware.source)
+    case .timer:
+      {
+        var timer = Countdown("Pasta", 540)
+        timer.pause()
+        timer.pausedLeft = 402
+        var card = timer.card()
+        card.buttons[0] = .init("Pause", .timer(.pause))
+        return card
+      }()
+    case .list:
+      WidgetCard(
+        "Packing for two nights",
+        blocks: [
+          .ticks([
+            Tick(id: 0, words: "Passport", isDone: true), Tick(id: 1, words: "Charger and adaptor", isDone: true),
+            Tick(id: 2, words: "Two shirts", isDone: false), Tick(id: 3, words: "Rain jacket", isDone: false),
+            Tick(id: 4, words: "Headphones", isDone: false),
+          ])
+        ])
+    case .mac:
+      ThisMac(
+        battery: 81, free: 212_000_000_000, awake: 6 * 86400,
+        apps: [("Chrome", 6_549_825_126), ("Code", 3_435_973_837), ("Spotify", 858_993_459)]
+      ).card
+    case .day:
+      WidgetCard(
+        "Today",
+        blocks: [
+          .events([
+            Event(time: "09:30", title: "Team catch-up", detail: "30 min", colour: 0x8FB8FF, isPast: true),
+            Event(time: "13:00", title: "Lunch with Sam", detail: "Borough Market", colour: 0x7FDDA0, isPast: false),
+            Event(time: "15:30", title: "Dentist", detail: "1 h", colour: 0xFFB86B, isPast: false),
+          ])
+        ], buttons: [.init("Open Calendar", .open(URL(filePath: "/System/Applications/Calendar.app")))])
     case .written:
       WidgetCard(
         "Tent or van?",

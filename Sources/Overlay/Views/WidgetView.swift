@@ -15,6 +15,8 @@ final class WidgetModel {
   var way: Trip.Way.Kind?
   /// The most steps of a trip that show. Fewer on a small screen.
   var mostLegs = legs
+  /// The things on a list the owner has turned over, by their words.
+  var ticked: Set<Int> = []
   static let legs = 7
 
   init(_ widget: WidgetCard = WidgetCard("")) { self.widget = widget }
@@ -89,7 +91,7 @@ struct WidgetView: View {
       }
       .buttonStyle(.plain)
       .padding(12)
-      .accessibilityLabel("Close")
+      .accessibilityLabel(model.widget.stay == .own ? "Stop" : "Close")
     }
   }
 
@@ -196,6 +198,10 @@ private struct BlockView: View {
     case .cities(let cities): CitiesView(cities: cities)
     case .exchange(let exchange): ExchangeView(exchange: exchange, model: model)
     case .trip(let trip): TripView(trip: trip, model: model, act: act, refit: refit)
+    case .timer(let timer): TimerView(timer: timer)
+    case .ticks(let ticks): TicksView(ticks: ticks, model: model)
+    case .events(let events): EventsView(events: events)
+    case .flight(let flight): FlightView(flight: flight)
     case .departures(let departures): DeparturesView(departures: departures)
     case .words(let words): Text(words).foregroundStyle(Look.soft.color)
     }

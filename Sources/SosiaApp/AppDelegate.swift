@@ -24,7 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var talk: Talk = Talk(
     store: settingsStore, overlay: overlay, catalog: modelCatalog,
     transcript: { [weak self] shown in self?.setTranscript(shown) },
-    settingsSaved: { [weak self] in self?.settingsWindow.refresh() })
+    settingsSaved: { [weak self] in self?.settingsWindow.refresh() },
+    showSettings: { [weak self] kind in self?.settingsWindow.show(kind) })
   private lazy var settingsWindow: SettingsWindow = SettingsWindow(
     store: settingsStore, shortcut: { [weak self] in self?.workingShortcut },
     muteFailed: { [weak self] in self?.muteShortcutFailed ?? false },

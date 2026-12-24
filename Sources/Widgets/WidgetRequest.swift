@@ -9,8 +9,16 @@ public enum WidgetRequest: Sendable, Equatable {
   case time([WidgetCard.City], unknown: [String] = [])
   case trip(from: String, to: String, by: Trip.Way.Kind?)
   case departures(place: String, by: Trip.Way.Kind?)
+  case timer(Countdown.Ask, name: String?)
+  case mac
+  /// "today", "tomorrow", a weekday or a date.
+  case calendar(day: String)
+  /// `BA117`, and the date it leaves as 2027-02-10.
+  case flight(String, day: String?)
 
-  private static let names = ["weather", "rain", "money", "time", "to", "departures"]
+  private static let names = [
+    "weather", "rain", "money", "time", "to", "departures", "timer", "mac", "calendar", "flight",
+  ]
 
   /// Whether a tag with these attributes is live, so has no words of its own.
   public static func isLive(_ attributes: [String: String]) -> Bool { names.contains { attributes[$0] != nil } }
@@ -25,6 +33,19 @@ public enum WidgetRequest: Sendable, Equatable {
       self = try Self.money(words)
     } else if let words = attributes["time"] {
       self = try Self.time(words)
+    } else if let words = attributes["timer"] {
+      guard let ask = Countdown.Ask(words: words) else { throw WidgetTrouble("How long should the timer be?") }
+      self = .timer(ask, name: attributes["name"].map { plain($0, limit: 40) }.flatMap { $0.isEmpty ? nil : $0 })
+    } else if attributes["mac"] != nil {
+      self = .mac
+    } else if let when = attributes["calendar"] {
+      self = .calendar(day: plain(when).isEmpty ? "today" : plain(when))
+    } else if let flight = attributes["flight"] {
+      let code = flight.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.uppercased()
+      guard (3...8).contains(code.count), code.contains(where: \.isNumber), code.contains(where: \.isLetter) else {
+        throw WidgetTrouble("Which flight do you mean?")
+      }
+      self = .flight(code, day: day)
     } else if let to = attributes["to"] {
       guard let from = attributes["from"] else { throw WidgetTrouble("Where does the trip start?") }
       let (start, end) = (try Self.place(from), try Self.place(to))
@@ -43,6 +64,10 @@ public enum WidgetRequest: Sendable, Equatable {
     case .money: .money
     case .time: .time
     case .trip, .departures: .trip
+    case .timer: .timer
+    case .mac: .mac
+    case .calendar: .day
+    case .flight: .flight
     }
   }
 
@@ -52,7 +77,7 @@ public enum WidgetRequest: Sendable, Equatable {
       switch self {
       case .weather(let place, _), .rain(let place, _), .departures(let place, _): [place]
       case .trip(let from, let to, _): [from, to]
-      case .money, .time: []
+      case .money, .time, .timer, .mac, .calendar, .flight: []
       }
     return [kind] + (places.contains(where: Place.isHere) ? [.location] : [])
   }
@@ -65,6 +90,10 @@ public enum WidgetRequest: Sendable, Equatable {
     case .time: "Checking the time"
     case .trip: "Finding the way"
     case .departures: "Checking departures"
+    case .timer: "Setting the timer"
+    case .mac: "Checking this Mac"
+    case .calendar: "Reading your calendar"
+    case .flight: "Checking the flight"
     }
   }
 

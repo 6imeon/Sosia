@@ -10,6 +10,7 @@ public enum WidgetLines {
   static let wordLimit = 160
   static let rowLimit = 12
   static let columnLimit = 6
+  static let tickLimit = 20
   static let pointLimit = 12
 
   /// `isWhole`: no more words are coming, so the last line counts even without its line break.
@@ -64,6 +65,17 @@ public enum WidgetLines {
         widget.blocks.append(.table(header: row, rows: []))
       }
     case "-", "•", "*":
+      if var tick = tick(line) {
+        guard !tick.words.isEmpty else { return }
+        tick.id = widget.blocks.reduce(0) { if case .ticks(let ticks) = $1 { $0 + ticks.count } else { $0 } }
+        if case .ticks(let ticks) = widget.blocks.last {
+          if ticks.count < tickLimit { widget.blocks[widget.blocks.count - 1] = .ticks(ticks + [tick]) }
+        } else {
+          widget.blocks.append(.ticks([tick]))
+        }
+        widget.stay = .untilClosed
+        return
+      }
       let cells = cells(line)
       guard let first = cells.first, !first.isEmpty else { return }
       if cells.count > 1 {
@@ -80,6 +92,14 @@ public enum WidgetLines {
       }
     default: widget.blocks.append(.words(clean(line)))
     }
+  }
+
+  /// `- [ ] Passport`, or `- [x] Charger`.
+  private static func tick(_ line: String) -> WidgetCard.Tick? {
+    let rest = line.dropFirst().trimmingCharacters(in: .whitespaces)
+    guard let mark = ["[ ]", "[x]", "[X]", "[]"].first(where: rest.hasPrefix) else { return nil }
+    return WidgetCard.Tick(
+      words: clean(String(rest.dropFirst(mark.count))), isDone: mark.lowercased() == "[x]")
   }
 
   /// Some models start every row with an empty cell.

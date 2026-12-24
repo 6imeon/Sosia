@@ -31,6 +31,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   Ask for any colour, installed font, size, bold or italic.
 - **Shows widgets.** Ask about the weather, a price in euros or the time in Tokyo and a small card opens with the answer.
   Ask how to get somewhere and it shows each way to travel with its own map, or what leaves a stop next.
+  It runs timers, even asleep, makes lists you can tick, shows the day's events, how the Mac is doing, and whether a
+  flight is on time.
   It also draws tables, charts and step-by-step plans. Settings → Widgets turns each kind on or off, and one that sends
   anything says what and to whom before it turns on.
 - **Teaches.** For a tutorial it shows one step, waits for your click, checks it, and moves on.
@@ -213,6 +215,7 @@ On first run, open Settings from the menu-bar icon and allow each one:
 | Screen Recording | To see the screen when the accessibility tree isn't enough |
 | Accessibility | To read windows and act in apps |
 | Input Monitoring | To notice your own typing and pause |
+| Calendars (optional) | For the Calendar widget, once you turn it on. Read only |
 | Location (optional) | For questions about "here", once you turn on My location in Settings → Widgets. macOS asks then |
 
 If Sosia isn't listed in a System Settings pane, add `build/Sosia.app` with the **+** button. If it says

@@ -28,6 +28,7 @@ import Testing
     var opens: [Bool] = []
     var closed: [Int] = []
     var pages: [URL] = []
+    var settings: [WidgetKind] = []
     var told: [String] = []
     var stopped = false
     var isAwake = true
@@ -61,9 +62,9 @@ import Testing
           self.cards[id] = nil
           self.closed.append(id)
           self.host.closed(id)
-        }, open: { self.pages.append($0) }),
+        }, open: { self.pages.append($0) }, settings: { self.settings.append($0) }),
       maker: WidgetMaker(fetch: web.fetch, maps: maps), choices: { self.choices }, save: { self.choices = $0 },
-      isStopped: { self.stopped })
+      isStopped: { self.stopped }, hasKey: { _ in false }, ring: {})
 
     init(web: Web = Web()) {
       self.web = web
@@ -170,7 +171,7 @@ import Testing
   /// The reply waits for the way asked for, not for the others.
   @Test func aTripAnswersThenFillsIn() async {
     let desk = Desk()
-    desk.slow = .milliseconds(150)
+    desk.slow = .milliseconds(600)
     desk.choices.set(.trip, on: true)
     let answer = await desk.ask(["from": "A", "to": "B", "by": "walk"])
     #expect(answer.isShown && answer.spoken == "It’s about 22 minutes on foot.")
@@ -215,6 +216,36 @@ import Testing
     #expect(desk.cards.values.filter { $0.buttons.first?.action == .turnOn(.location) }.count == 1)
     desk.host.clicked(1, .turnOn(.location))
     await desk.until("both trips") { Set(desk.cards.values.map(\.title)) == ["To B", "To C"] }
+  }
+
+  // MARK: Timers, lists and keys
+
+  @Test func aTimerIsSetAndChangedInOnePlace() async {
+    let desk = Desk()
+    #expect(await desk.ask(["timer": "9 min", "name": "Pasta"]).spoken == "Pasta is set for 9 minutes.")
+    #expect(await desk.ask(["timer": "+1 min"]).spoken == "Pasta is set for 10 minutes.")
+    #expect(desk.cards.count == 1 && desk.web.count == 0)
+    #expect(desk.host.turnLine()?.contains("a timer with") == true)
+    #expect(await desk.ask(["timer": "pause", "name": "Rice"]).trouble == "I don’t see that timer. There is Pasta.")
+    desk.host.clicked(1, .timer(.stop))
+    #expect(desk.cards.isEmpty)
+    #expect(await desk.ask(["timer": "stop"]).trouble == "There’s no timer running.")
+  }
+
+  @Test func withListsOffThingsToTickArePlain() async {
+    let desk = Desk()
+    desk.choices.set(.list, on: false)
+    _ = await desk.host.take(.open([:]))
+    _ = await desk.host.take(.words("# Packing\n- [ ] Passport\n"))
+    _ = await desk.host.take(.close)
+    #expect(desk.cards[1]?.blocks == [.items(["Passport"])] && desk.cards[1]?.stay == .glance)
+  }
+
+  @Test func aKindThatNeedsAKeySendsTheOwnerToSettings() async {
+    let desk = Desk()
+    #expect(await desk.ask(["flight": "BA117"]).isShown)
+    desk.host.clicked(1, .settings(.flight))
+    #expect(desk.settings == [.flight] && desk.cards.isEmpty && !desk.choices.isOn(.flight))
   }
 
   @Test func aWrittenOneGrowsByWholeLines() async {

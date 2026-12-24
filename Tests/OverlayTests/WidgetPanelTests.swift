@@ -102,6 +102,35 @@ import Testing
     #expect(widget.shownAt > first)
   }
 
+  /// A timer is the owner's: only their × ends it, and it can ring while Sosia sleeps.
+  @Test func aTimerStaysThroughStopAndSleep() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    let timer = overlay.startWidget()
+    overlay.widgets.last?.isLooked = true
+    #expect(overlay.showWidget(timer, .example(.timer)))
+    let list = overlay.startWidget()
+    overlay.widgets.last?.isLooked = true
+    let packing = try #require(WidgetLines.read("# Packing\n- [ ] Passport", isWhole: true))
+    #expect(overlay.showWidget(list, packing))
+    for _ in 0...Tokens.Widget.cap {
+      let id = overlay.startWidget()
+      overlay.widgets.last?.isLooked = true
+      overlay.showWidget(id, card)
+    }
+    // Nor does a half-ticked list give way to newer cards. Stop takes it.
+    #expect(overlay.widgets.contains { $0.id == timer } && overlay.widgets.contains { $0.id == list })
+    overlay.clearWidgets()
+    #expect(overlay.widgets.map(\.id) == [timer] && !overlay.hasWidgets)
+    overlay.sleep()
+    #expect(overlay.widgets.count == 1)
+    let late = overlay.startWidget()
+    #expect(overlay.showWidget(late, .example(.timer)) && overlay.widgets.last?.corner != nil)
+    overlay.closeWidget(timer)
+    overlay.closeWidget(late)
+    #expect(overlay.widgets.isEmpty)
+  }
+
   @Test func oneWaitsForTheScreenNoLongerThanItMust() async throws {
     let overlay = Overlay()
     try #require(overlay.wake())

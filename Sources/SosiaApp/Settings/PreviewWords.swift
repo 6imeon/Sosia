@@ -46,7 +46,9 @@ struct PreviewWords: Equatable {
   static func widget(_ kind: WidgetKind, isOn: Bool) -> PreviewWords {
     let title = "\(kind.title): \(isOn ? "on" : "off")"
     guard let sent = kind.disclosure?.sent else {
-      return PreviewWords(title, isOn ? "Nothing extra leaves this Mac." : "Sosia answers in words instead.")
+      return PreviewWords(
+        title, isOn ? kind.told.map { "\($0)." } ?? "Nothing extra leaves this Mac." : "Sosia answers in words instead."
+      )
     }
     guard isOn else { return PreviewWords(title, "Nothing is sent until you turn it on.") }
     return PreviewWords(title, "Sent: \(sent.prefix(1).lowercased() + sent.dropFirst()).")

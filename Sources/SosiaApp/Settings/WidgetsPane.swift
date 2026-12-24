@@ -11,10 +11,14 @@ struct WidgetsPane: View {
   var body: some View {
     group(
       "Use the internet", WidgetKind.allCases.filter { $0.disclosure != nil },
-      note: "None of these services gets your screen or your voice, and none is told who you are.")
+      note:
+        "None of these services gets your screen or your voice. None is told who you are, but FlightAware knows whose key "
+        + "is asking.")
     group(
       "Stay on this Mac", WidgetKind.allCases.filter { $0.disclosure == nil },
-      note: "Nothing extra is sent. Your question goes to your model, as always.")
+      note:
+        "No other service gets anything. Your question goes to your model, as always, and so does the short answer, such as "
+        + "how much battery is left or how many events there are.")
   }
 
   private func group(_ title: String, _ kinds: [WidgetKind], note: String) -> some View {
@@ -24,6 +28,8 @@ struct WidgetsPane: View {
           WidgetKindRow(model: model, kind: kind, look: look)
           if model.askingWidget == kind, let disclosure = kind.disclosure {
             WidgetWarning(model: model, kind: kind, disclosure: disclosure, look: look)
+          } else if kind.needsKey, model.shownWidget == kind, model.widgets.isOn(kind) {
+            WidgetKeyRow(model: model, kind: kind).padding(.leading, 52).padding(.bottom, 12)
           }
         }
         .background(model.shownWidget == kind ? look.hover : .clear)
@@ -50,7 +56,10 @@ private struct WidgetKindRow: View {
         .accessibilityHidden(true)
       SettingsSwitch(
         kind.title, look,
-        detail: kind.disclosure.map { (isOn ? "Sends " : "Would send ") + $0.brief } ?? kind.detail,
+        detail: kind.disclosure.map {
+          (isOn ? "Sends " : "Would send ") + $0.brief + (kind.needsKey && !isOn ? ". Needs your free key" : "")
+        }
+          ?? kind.detail,
         isOn: Binding(get: { isOn }, set: { model.switchWidget(kind, on: $0) }))
     }
   }
@@ -58,7 +67,7 @@ private struct WidgetKindRow: View {
 
 /// What a kind sends, to whom, and what else they see, with the choice under it.
 private struct WidgetWarning: View {
-  let model: SettingsModel
+  @Bindable var model: SettingsModel
   let kind: WidgetKind
   let disclosure: Disclosure
   let look: WindowLook
@@ -72,8 +81,10 @@ private struct WidgetWarning: View {
         line("To", disclosure.extra.map { "\(disclosure.to). \($0)" } ?? disclosure.to)
         line("They also see", disclosure.alsoSeen)
       }
+      if kind.needsKey { key }
       HStack(spacing: 8) {
         Button("Turn on") { model.allowWidget(kind) }.buttonStyle(.borderedProminent)
+          .disabled(kind.needsKey && model.widgetKey.isEmpty && !model.hasWidgetKey(kind))
         Button("Keep off") { model.keepWidgetOff(kind) }
       }
       .padding(.top, 2)
@@ -87,6 +98,20 @@ private struct WidgetWarning: View {
     .accessibilityElement(children: .contain)
   }
 
+  @ViewBuilder private var key: some View {
+    if model.hasWidgetKey(kind) {
+      WidgetKeyRow(model: model, kind: kind)
+    } else {
+      SecureField("Your FlightAware key", text: $model.widgetKey)
+        .modifier(SettingsFieldStyle(look: look, width: 260))
+        .onSubmit { model.allowWidget(kind) }
+      if let page = URL(string: "https://www.flightaware.com/commercial/aeroapi/") {
+        Link("Get a key: the Personal plan is free up to $5 of questions a month", destination: page)
+          .font(.system(size: 12)).underline()
+      }
+    }
+  }
+
   private func line(_ name: String, _ words: String) -> some View {
     GridRow {
       Text(name).foregroundStyle(look.ink2)
@@ -94,6 +119,20 @@ private struct WidgetWarning: View {
     }
     .font(.system(size: 12))
     .accessibilityElement(children: .combine)
+  }
+}
+
+/// A key that is saved, and the way to take it out: that turns the kind off, and another can be typed.
+private struct WidgetKeyRow: View {
+  let model: SettingsModel
+  let kind: WidgetKind
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text("Your key is in the Keychain.").font(.system(size: 12))
+      Button("Remove key") { model.removeWidgetKey(kind) }.controlSize(.small)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 

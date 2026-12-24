@@ -1,0 +1,131 @@
+import SwiftUI
+import Widgets
+
+/// The widgets about the owner's own day (plan 59): a timer, a list to tick, events and a flight.
+
+/// A ring that empties, and what is left.
+struct TimerView: View {
+  let timer: Countdown
+
+  private typealias Look = Tokens.Widget
+  private static let size: CGFloat = 74
+
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 0.5, paused: timer.isPaused)) { context in
+      let left = timer.left(context.date)
+      HStack(spacing: 18) {
+        ZStack {
+          Circle().stroke(Look.hairline.color, lineWidth: 6)
+          Circle().trim(from: 0, to: timer.total > 0 ? left / timer.total : 0)
+            .stroke(Look.blue.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+        }
+        .frame(width: Self.size - 6, height: Self.size - 6)
+        .frame(width: Self.size, height: Self.size)
+        Text(left > 0 ? Countdown.clock(left) : "Time’s up")
+          .font(.system(size: 36, weight: .semibold)).tracking(-0.7).monospacedDigit()
+          .lineLimit(1).minimumScaleFactor(0.6)
+          .foregroundStyle(timer.isPaused ? Look.soft.color : Look.ink.color)
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(
+        left > 0 ? "\(Countdown.clock(left)) left" + (timer.isPaused ? ", paused" : "") : "Time’s up")
+    }
+  }
+}
+
+struct TicksView: View {
+  let ticks: [WidgetCard.Tick]
+  let model: WidgetModel
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(ticks.enumerated()), id: \.offset) { index, tick in
+        // The owner's clicks turn over what the model wrote.
+        let isDone = tick.isDone != model.ticked.contains(tick.id)
+        Button {
+          model.ticked.formSymmetricDifference([tick.id])
+        } label: {
+          HStack(alignment: .firstTextBaseline, spacing: 11) {
+            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+              .font(.system(size: 16))
+              .foregroundStyle(isDone ? Look.onBlue.color : Look.faint.color, Look.blue.color)
+            Text(tick.words)
+              .strikethrough(isDone)
+              .foregroundStyle(isDone ? Look.faint.color : Look.ink.color)
+              .multilineTextAlignment(.leading)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .padding(.vertical, 6)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tick.words)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(isDone ? "Ticked" : "Not ticked")
+      }
+    }
+  }
+}
+
+struct EventsView: View {
+  let events: [WidgetCard.Event]
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
+    Grid(alignment: .topLeading, horizontalSpacing: 11, verticalSpacing: 12) {
+      ForEach(Array(events.enumerated()), id: \.offset) { _, event in
+        GridRow {
+          Text(event.time).foregroundStyle(Look.soft.color).monospacedDigit().fixedSize()
+          HStack(spacing: 11) {
+            Capsule().fill(RGBA(event.colour).color).frame(width: 4)
+            VStack(alignment: .leading, spacing: 0) {
+              Text(event.title).fontWeight(.semibold).lineLimit(2)
+              if let detail = event.detail {
+                Text(detail).font(.system(size: 12)).foregroundStyle(Look.faint.color).lineLimit(1)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .opacity(event.isPast ? 0.6 : 1)
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+}
+
+struct FlightView: View {
+  let flight: WidgetCard.Flight
+
+  private typealias Look = Tokens.Widget
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Look.gap) {
+      Text(flight.status).fontWeight(.semibold).foregroundStyle(flight.isTrouble ? Look.amber.color : Look.soft.color)
+      HStack(spacing: 14) {
+        end(flight.from, "Leaves")
+        ZStack {
+          Capsule().fill(Look.hairline.color).frame(height: 2)
+          Image(systemName: "airplane").font(.system(size: 16)).padding(.horizontal, 6).background(Look.fill.color)
+        }
+        .accessibilityHidden(true)
+        end(flight.to, "Lands")
+      }
+    }
+  }
+
+  private func end(_ end: WidgetCard.Flight.End, _ name: String) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(end.time).font(.system(size: 27, weight: .semibold)).monospacedDigit()
+      Text(end.code + (end.was.map { ", was \($0)" } ?? "")).font(.system(size: 12)).foregroundStyle(Look.faint.color)
+    }
+    .fixedSize()
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(name) \(end.code) at \(end.time)" + (end.was.map { ", was \($0)" } ?? ""))
+  }
+}

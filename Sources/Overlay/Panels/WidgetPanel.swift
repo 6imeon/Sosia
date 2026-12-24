@@ -117,13 +117,16 @@ extension Overlay {
         self?.onWidgetAction?(id, action)
       },
       close: { [weak self] in
-        guard Self.ownersClick(), self?.isSeen(id) == true else { return }
-        self?.closeWidget(id)
+        guard let self, Self.ownersClick(), isSeen(id) else { return }
+        // The × on a timer ends it. Nothing else that closes a card does.
+        if widgets.first(where: { $0.id == id })?.model.widget.stay == .own { onWidgetAction?(id, .timer(.stop)) }
+        closeWidget(id)
       },
       refit: { [weak self] in self?.refitWidget(id) })
     widgets.append(widget)
     Task { [weak self] in
-      let map = await self?.quietMap()
+      // Asleep, Sosia doesn't look at the screen.
+      let map = self?.isAwake == true ? await self?.quietMap() : nil
       self?.looked(id, map)
     }
     return id
@@ -160,7 +163,7 @@ extension Overlay {
   @discardableResult
   public func showWidget(_ id: Int, _ card: WidgetCard, isOpen: Bool = false) -> Bool {
     guard let widget = widgets.first(where: { $0.id == id }) else { return false }
-    guard isAwake || widget.corner != nil else {
+    guard isAwake || widget.corner != nil || card.stay == .own else {
       closeWidget(id)
       return false
     }
@@ -169,7 +172,8 @@ extension Overlay {
     widget.model.widget = card
     widget.model.isOpen = isOpen
     applyDisplay(to: widget)
-    if widget.isLooked || widget.corner != nil {
+    // Asleep, there is no look at the screen to wait for.
+    if widget.isLooked || widget.corner != nil || !isAwake {
       place(widget)
     } else if !widget.isWaiting {
       widget.isWaiting = true
@@ -194,7 +198,7 @@ extension Overlay {
   private func place(_ widget: WidgetPanel) {
     widget.isWaiting = false
     if widget.corner == nil {
-      let shown = widgets.filter { $0.corner != nil }
+      let shown = widgets.filter { $0.corner != nil && $0.model.widget.stay == .glance }
       for old in shown.prefix(max(0, shown.count - Tokens.Widget.cap + 1)) { closeWidget(old.id) }
     }
     let size = fitted(widget)
@@ -206,6 +210,8 @@ extension Overlay {
       leavingWidget: widget.id)
     widget.show(at: ScreenSpace.appKit(fromAX: spot.frame.origin, primaryHeight: primaryHeight), size: size)
     CATransaction.flush()
+    // A timer can ring while Sosia sleeps, with nobody watching the pointer.
+    if !isAwake { watchPointer() }
     pointerMoved()
     startLife(of: widget)
   }
@@ -229,7 +235,7 @@ extension Overlay {
 
   private func startLife(of widget: WidgetPanel) {
     widget.ending?.cancel()
-    guard !widget.model.isOpen else { return }
+    guard !widget.model.isOpen, widget.model.widget.stay == .glance else { return }
     let id = widget.id
     widget.ending = Task { [weak self] in
       var wait = Tokens.Widget.life
@@ -245,12 +251,13 @@ extension Overlay {
     guard let index = widgets.firstIndex(where: { $0.id == id }) else { return }
     widgets.remove(at: index).close()
     onWidgetClosed?(id)
-    if widgets.isEmpty { onWidgetsGone?() }
+    if !hasWidgets { onWidgetsGone?() }
     if !isAwake, !model.dozing, widgets.isEmpty { stopWatchingPointer() }
   }
 
+  /// Takes away what Sosia put up. A timer is the owner's own, so it stays.
   public func clearWidgets() {
-    for widget in widgets { closeWidget(widget.id) }
+    for widget in widgets where widget.model.widget.stay != .own { closeWidget(widget.id) }
   }
 
   /// A widget on a screen that has gone can't be seen or closed.

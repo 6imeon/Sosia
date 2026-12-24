@@ -252,6 +252,8 @@ nonisolated enum Tokens {
     static let hairline = RGBA(0xFFFFFF, alpha: 0.12)
     static let blue = RGBA(0x8FB8FF)
     static let onBlue = RGBA(0x10131A)
+    /// Late, or gone wrong.
+    static let amber = RGBA(0xFFB86B)
     static let button = RGBA(0xFFFFFF, alpha: 0.13)
     /// How long one stays: long enough to read and to come back to.
     static let life: Duration = .seconds(90)

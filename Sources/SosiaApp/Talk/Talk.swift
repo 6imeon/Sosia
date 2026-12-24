@@ -78,7 +78,8 @@ final class Talk {
   init(
     store: SettingsStore, overlay: Overlay, catalog: ModelCatalog = ModelCatalog(defaults: nil),
     transcript: @escaping @MainActor @Sendable (Bool) -> Void,
-    settingsSaved: @escaping @MainActor @Sendable () -> Void = {}
+    settingsSaved: @escaping @MainActor @Sendable () -> Void = {},
+    showSettings: @escaping @MainActor @Sendable (WidgetKind) -> Void = { _ in }
   ) {
     let settings = store.settings
     self.store = store
@@ -141,12 +142,14 @@ final class Talk {
     let widgets = WidgetHost(
       screen: WidgetHost.Screen(
         start: { overlay.startWidget() }, show: { id, card, isOpen in overlay.showWidget(id, card, isOpen: isOpen) },
-        close: { overlay.closeWidget($0) }, open: { NSWorkspace.shared.open($0) }),
+        close: { overlay.closeWidget($0) }, open: { NSWorkspace.shared.open($0) },
+        settings: { kind in showSettings(kind) }),
+      maker: WidgetMaker(flights: WidgetMaker.flightAware { APIKeyStore.widget(.flight).read() }),
       choices: { store.settings.widgets },
       save: { choices in
         store.settings.widgets = choices
         settingsSaved()
-      }, isStopped: { stop.halted == .stopped })
+      }, isStopped: { stop.halted == .stopped }, hasKey: { !$0.needsKey || APIKeyStore.widget($0).hasKey })
     self.widgets = widgets
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,

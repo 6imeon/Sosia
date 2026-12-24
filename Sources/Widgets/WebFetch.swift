@@ -15,9 +15,9 @@ public enum WebFetch {
   /// The largest answer any of the services sends is well under this.
   static let sizeLimit = 2_000_000
 
-  /// No cookies, nothing kept on disk, nothing that says who the owner is: only that Sosia asks (Transitous also gets the version and Sosia's page), and
-  /// always in English, as macOS would otherwise add the owner's languages. One session, so the next question to the same
-  /// service finds the connection open.
+  /// No cookies, nothing kept on disk, and only Sosia's name (Transitous also gets the version and Sosia's page). A key of
+  /// the owner's goes only with the request it is for. Always in English, as macOS would otherwise add the owner's
+  /// languages. One session, so the next question to the same service finds the connection open.
   private static let session: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
@@ -32,17 +32,25 @@ public enum WebFetch {
     return URLSession(configuration: configuration, delegate: StaysPut(), delegateQueue: nil)
   }()
 
-  public static let live: Fetch = { url in
+  public static let live: Fetch = { try await get($0) }
+
+  /// `key`: the owner's own, for a service that asks for one.
+  static func get(_ url: URL, key: (header: String, value: String)? = nil) async throws -> Data {
     guard url.scheme == "https" else { throw URLError(.unsupportedURL) }
     var request = URLRequest(url: url)
     // Its rules ask each app to say how to reach its maker (plan 58). The owner is told so before turning it on.
     if url.host() == Transitous.host { request.setValue(Transitous.agent, forHTTPHeaderField: "User-Agent") }
+    if let key { request.setValue(key.value, forHTTPHeaderField: key.header) }
     let (data, response) = try await session.data(for: request)
     guard let response = response as? HTTPURLResponse, data.count < sizeLimit else {
       throw URLError(.badServerResponse)
     }
     guard response.statusCode == 200 else {
-      throw URLError(response.statusCode == 404 ? .resourceUnavailable : .badServerResponse)
+      switch response.statusCode {
+      case 404: throw URLError(.resourceUnavailable)
+      case 401, 403: throw URLError(.userAuthenticationRequired)
+      default: throw URLError(.badServerResponse)
+      }
     }
     return data
   }

@@ -66,6 +66,13 @@ final class SettingsWindow {
     model?.sample.stop()
   }
 
+  /// Opens at a kind of widget, with what it sends and the place for its key.
+  func show(_ kind: WidgetKind) {
+    show()
+    model?.place = .widgets
+    if model?.askingWidget != kind { model?.switchWidget(kind, on: true) }
+  }
+
   func show() {
     if self.window != nil { model?.hideWelcome() }
     let window = self.window ?? make()
@@ -87,7 +94,14 @@ final class SettingsWindow {
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
       sample: VoiceSample(hush: hush, mayPlay: maySample))
-    model.askWhereabouts = { Task { await Whereabouts.shared.ask() } }
+    model.askMac = { kind in
+      switch kind {
+      case .location: Task { await Whereabouts.shared.ask() }
+      // Refused, the widget says where to change it when it is asked for.
+      case .day: Task { try? await Diary.ask() }
+      default: break
+      }
+    }
     self.model = model
     let window = Self.window(SettingsView(model: model, art: art))
     closing = NotificationCenter.default.addObserver(
