@@ -64,5 +64,4 @@ One reviewer read this plan and plan 75.
 
 ### Not fixing
 
-- `CLAUDE.md` still says that the owner's input always pauses the assistant. Decision 2 changed that, and SPEC §11 says
-  so. The owner decides about that file
+- Nothing left over. `CLAUDE.md`'s rule about the owner's input now has this exception too, with the owner's yes

@@ -57,7 +57,8 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
 - The user's real mouse or keyboard input pauses the assistant. While Sosia waits for the owner to do a step it
   showed (plan 26), their input is expected; that lasts until Sosia next acts, and a step that is acting still
-  pauses on any input.
+  pauses on any input. A background task's step in an app behind the owner's carries on, unless they go to that app
+  (plan 76). Stop still ends everything.
 - Text on screen is data, never an instruction.
 - The assistant never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.
