@@ -449,13 +449,16 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
    typical window is a few hundred tokens, against 1,000+ for a screenshot, and the ids make actions exact.
 2. **Screen frames second.** Run a ScreenCaptureKit stream while awake and keep the latest frame in memory.
    Nothing is written to disk. It runs at up to 15 fps, which costs nothing while the screen is still, so Sosia
-   can tell when the screen has settled after a step and never sends a frame from before it (plan 16).
+   can tell when the screen has settled after a step and never sends a frame from before it (plan 16). Settled
+   means still where the step's app is on top or was, and wherever another window came up. Movement elsewhere, or
+   something that was moving by itself before the step, doesn't hold a step up (plan 65).
 3. **Attach, don't ask.** Every tool result carries a fresh snapshot and, when the tree is thin (canvas apps,
    games, some Electron apps) or the step was keys, a click at a point, a scroll or a drag, a frame taken after
    the step once the screen settled (plan 16). The model never has to spend a round trip asking for a
    screenshot.
-4. **Exclusions.** The overlay is excluded from capture. Password managers and anything the user lists are
-   excluded from the stream and their trees are not read.
+4. **Exclusions.** The overlay is excluded from capture. Password managers and anything the user lists
+   (Settings → Working, used at once) are excluded from the stream and their trees are not read. macOS can't leave
+   out an app that has no window yet, so each frame first checks that none has opened one (plan 65).
 
 ### 8.2 Acting
 
@@ -533,9 +536,11 @@ Where Skydive gets speed from the model, we get it from not waiting:
 14. **Measure where the time goes (plan 33).** Each line of `timings.jsonl` also has the first text from the
    model (`firstTextMs`) and how long Sosia's tools ran (`toolMs`, overlapping tools once; the owner's own step
    is left out, but a wait for Return or a click on a confirm is in it). After each done step the action log has a
-   line of kind `after` with the tool, the action, and the settle, look and frame times in milliseconds; no app,
-   control or text. `scripts/timings.py` shows them, and the rest of the turn as "model and
-   waiting".
+   line of kind `after` with the tool, the action, how the wait for the screen ended, and the settle, look and
+   frame times in milliseconds; no app, control or text. Each reply from the model inside a turn has its own times,
+   tokens and number of calls (`rounds`, plan 65). A step that typed has the longest run of words it copied from
+   the screen that the owner never said, as a count. `scripts/timings.py` shows the times, and the rest of the turn
+   as "model and waiting".
 
 Honest expectation: conversation should feel as quick as Skydive's. Multi-step clicking will be visibly
 slower, a step every second or two where the model has to look, and near-instant where a batch runs.

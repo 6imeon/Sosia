@@ -1,3 +1,4 @@
+import Brain
 import Foundation
 import Testing
 
@@ -106,5 +107,35 @@ struct TurnTimingTests {
     let new = try String(contentsOf: folder.appending(path: "timings.jsonl"), encoding: .utf8)
     #expect(old.split(separator: "\n").count == 1)
     #expect(new.split(separator: "\n").count == 1)
+  }
+
+  @Test func eachRoundIsTimedFromWhenTheModelWasAsked() throws {
+    let start = ContinuousClock.now
+    var timing = TurnTiming(speechEnd: start)
+    timing.mark(.sent, at: start + .milliseconds(100))
+    timing.round(
+      ModelRound(
+        began: start + .milliseconds(900), acted: start + .milliseconds(1_200), ended: start + .milliseconds(1_500),
+        input: 9_000, cached: 8_000, output: 60, calls: 1))
+    timing.toolStarted("a", at: start + .milliseconds(1_400))
+    timing.toolFinished("a", at: start + .milliseconds(2_000))
+    timing.round(ModelRound(began: start + .milliseconds(2_600), ended: start + .milliseconds(3_000)))
+    let rounds = try #require(timing.line(at: .now, session: 0).rounds)
+    #expect(
+      rounds == [
+        .init(
+          askedMs: 100, beganMs: 900, actedMs: 1_200, endedMs: 1_500, inputTokens: 9_000, cachedTokens: 8_000,
+          outputTokens: 60, calls: 1),
+        .init(askedMs: 2_000, beganMs: 2_600, endedMs: 3_000, calls: 0),
+      ])
+  }
+
+  @Test func aRoundAfterTheOwnersOwnStepWaitedFromItsEnd() {
+    let start = ContinuousClock.now
+    var timing = TurnTiming(speechEnd: start)
+    timing.mark(.sent, at: start)
+    timing.ownerFinished(at: start + .seconds(30))
+    timing.round(ModelRound(began: start + .seconds(31), ended: start + .seconds(32)))
+    #expect(timing.rounds.first?.askedMs == 30_000)
   }
 }

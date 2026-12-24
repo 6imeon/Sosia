@@ -168,7 +168,7 @@ private enum Events {
     let said = Events.event("response.refusal.delta", ["item_id": "m", "output_index": 0, "delta": "I can't."])
     for lines in [said + Events.completed(), Events.incomplete("content_filter")] {
       let events = await collect(brain(FakeAPI([.ok(lines)])).send(TurnInput(text: "Go")))
-      #expect(events == [.done(.refused)])
+      #expect(unrounded(events) == [.done(.refused)])
     }
     let policy = FakeAPI([.status(400, body: #"{"error":{"type":"invalid_request_error","code":"bio_policy"}}"#)])
     #expect(await collect(brain(policy).send(TurnInput(text: "Go"))).last == .done(.refused))
@@ -235,7 +235,7 @@ private enum Events {
       .ok(Events.item(0, Events.reasoning(0)) + Events.incomplete("max_output_tokens")), .ok(Events.reply("Fine.")),
     ])
     let brain = brain(transport)
-    #expect(await collect(brain.send(TurnInput(text: "Go"))) == [.done(.failed(APINotes.cutShort))])
+    #expect(unrounded(await collect(brain.send(TurnInput(text: "Go")))) == [.done(.failed(APINotes.cutShort))])
     #expect(await collect(brain.send(TurnInput(text: "Again"))).last == .done(.completed))
     #expect(!input(transport, 1).contains { $0["type"] == "reasoning" })
   }

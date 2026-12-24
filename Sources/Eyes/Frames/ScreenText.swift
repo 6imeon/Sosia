@@ -27,16 +27,9 @@ extension ScreenCapture {
     guard !area.isNull, area.width >= 8, area.height >= 8 else { throw .failed("the region is off the display") }
     let zoom = min(2, Self.readLongEdge / max(area.width, area.height))
     let size = CGSize(width: (area.width * zoom).rounded(), height: (area.height * zoom).rounded())
-    let (filter, configuration) = try await setup(display: display, size: size)
-    configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
     // The pointer would hide part of a label.
-    configuration.showsCursor = false
-    let image: CGImage
-    do {
-      image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-    } catch {
-      throw .failed(String(describing: error))
-    }
+    let image = try await shot(
+      display, size: size, source: area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY), cursor: false)
     let lines: [RecognizedTextObservation]
     do {
       var request = RecognizeTextRequest()

@@ -150,8 +150,37 @@ public enum BrainEvent: Sendable, Equatable {
   case usage(PlanUsage)
   /// The model's API failed for a moment and is being tried again (`attempt` from 1).
   case retrying(attempt: Int)
+  /// The model finished one reply of the turn, its tool calls included: numbers, for the timing file (plan 65).
+  case round(ModelRound)
   /// Always the last event of a turn.
   case done(TurnEnd)
+}
+
+/// One reply from the model inside a turn, with when it came and what it used. A number its maker doesn't give is nil.
+public struct ModelRound: Sendable, Equatable {
+  /// The reply began to arrive.
+  public var began: ContinuousClock.Instant?
+  /// Its first word or tool call came: before that it was thinking.
+  public var acted: ContinuousClock.Instant?
+  public var ended: ContinuousClock.Instant
+  /// Everything the model read, cached or not.
+  public var input: Int?
+  public var cached: Int?
+  public var output: Int?
+  public var calls: Int
+
+  public init(
+    began: ContinuousClock.Instant? = nil, acted: ContinuousClock.Instant? = nil,
+    ended: ContinuousClock.Instant = .now, input: Int? = nil, cached: Int? = nil, output: Int? = nil, calls: Int = 0
+  ) {
+    self.began = began
+    self.acted = acted
+    self.ended = ended
+    self.input = input
+    self.cached = cached
+    self.output = output
+    self.calls = calls
+  }
 }
 
 public protocol Brain: AnyObject, Sendable {

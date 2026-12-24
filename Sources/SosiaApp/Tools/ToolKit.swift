@@ -19,6 +19,7 @@ struct ToolKit {
   let warmer: AppWarmer
   let pace: PaceSetting
   let approvals: ApprovalsSetting
+  let hiddenApps: HiddenAppsSetting
   /// "Use this screen only" (plan 28), and the screens' names it is shown with.
   let fence: ScreenFenceSetting
   let screenDetails: ScreenDetails
@@ -48,7 +49,7 @@ struct ToolKit {
     overlay: Overlay, transcript: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
     voice: VoiceSetting = VoiceSetting(),
-    approvals: ApprovalsSetting = ApprovalsSetting(),
+    approvals: ApprovalsSetting = ApprovalsSetting(), hiddenApps: HiddenAppsSetting = HiddenAppsSetting(),
     makeTaskBrain:
       @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> (brain: any Brain, lentBy: String?) =
       {
@@ -85,8 +86,7 @@ struct ToolKit {
       }, news: taskNews)
     let ax = AXService()
     let stop = StopController()
-    let excludedApps = Exclusions.all(adding: [])
-    let excluded: @Sendable () -> Set<String> = { excludedApps }
+    let excluded: @Sendable () -> Set<String> = { hiddenApps.current }
     let makeSnapshotter: @Sendable (AXService) -> Snapshotter = { ax in
       Snapshotter(
         ax: ax,
@@ -204,9 +204,9 @@ struct ToolKit {
         foreground: foreground, ended: ended)
       pauses.add(spec.id, taskStop)
       let conversation = conversations.begin(spec.id)
-      // `task start` refuses an app Sosia never looks at, so the watcher may look at this one.
+      // `task start` refuses an app Sosia never looks at; one hidden since is as good as gone.
       let watching = await JobWatcher(
-        find: { SosiaToolHost.runningApp(role)?.pid },
+        find: { SosiaToolHost.runningApp(role).flatMap { excluded().contains($0.bundleID ?? "") ? nil : $0.pid } },
         settled: {
           Task {
             // The owner's own conversations in Codex change its window too (plan 52).
@@ -227,7 +227,12 @@ struct ToolKit {
       for await (id, notice) in notices { await runner.heard(id, notice) }
     }
     let desk = HookDesk(
-      tasks: { runner.hookTasks }, deliver: { id, notice in noticeFeed.yield((id: id, notice: notice)) },
+      tasks: { runner.hookTasks },
+      titles: { pid in
+        // Not even the titles of an app the owner hid while a task worked in it.
+        let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        return app.map(excluded().contains) == true ? [] : HookDesk.windowTitles(pid)
+      }, deliver: { id, notice in noticeFeed.yield((id: id, notice: notice)) },
       conversations: conversations)
     // A first notice says that the program runs the hook: the offer keeps that (plan 50).
     let (cameFrom, cameFeed) = AsyncStream.makeStream(of: CodingTool.self)
@@ -279,6 +284,7 @@ struct ToolKit {
     self.gate = gate
     self.pace = pace
     self.approvals = approvals
+    self.hiddenApps = hiddenApps
     self.fence = fence
     self.screenDetails = screenDetails
     self.jobs = jobs

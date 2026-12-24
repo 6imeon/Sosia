@@ -81,12 +81,13 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 62 | `62-trains-and-times.md` | By train means trains, for any day and time | 58 | Built |
 | 63 | `63-cards-while-talking.md` | Cards can be moved and closed while anyone talks | 61 | Built |
 | 64 | `64-card-scenes.md` | Each card is drawn on a picture of what it is about | 57 | Built |
+| 65 | `65-small-faults.md` | Hidden apps stay hidden, steps wait for their own app, and the logs see each model round | 16, 33 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.
 
 **Later, not yet planned:**
-- What would take Sosia past Skydive: ten ideas in order, with the small faults to fix first
+- What would take Sosia past Skydive: ten ideas in order. The small faults it found are plan 65
   (`docs/research/next-level.md`).
 - Onboarding polish, beyond plan 10's first-run welcome. (Launch at login came with plan 10.)
 - Music that sounds right while Sosia is awake (plan 15, `quiet-replies.md` §3.5).

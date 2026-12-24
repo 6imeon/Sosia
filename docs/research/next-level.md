@@ -34,7 +34,7 @@ put it back. That is the gap: **it learns your jobs, checks its work and can und
 
 Before any of them, §4 lists small faults the research found. They are cheap, and several ideas rest on them.
 
-**Three decisions are yours** (§6.2): writing memory to disk, background work while you type, and scripts and connectors.
+**Three decisions were the owner's** (§6.2): writing memory to disk, background work while they type, and scripts and connectors.
 
 ## 2. Where Sosia stands
 
@@ -111,11 +111,11 @@ none was run.
 
 | Fault or question | Evidence | What to do | Size |
 |---|---|---|---|
-| **Almost every step waits its full time limit.** After a step, Sosia waits for the screen to go still, up to a cap. It hit the cap in 782 of 906 steps, and in all 66 since 22 December | [measured] Cause not found. Suspects: Sosia's own moving overlay, or the pointer, making new frames | Log how each wait ended. Try with the overlay hidden, then with the pointer left out of the stream (`showsCursor` in `ScreenCapture.swift`). Alone it saves 4–5% of a long job, but it takes grouped steps from about 72 to about 175 a minute | S |
+| **Almost every step waits its full time limit.** After a step, Sosia waits for the screen to go still, up to a cap. It hit the cap in 782 of 906 steps, and in all 66 since 22 December | [measured] Found and fixed in plan 65: anything moving anywhere on the display counted. The suspects had been: Sosia's own moving overlay, or the pointer, making new frames | Log how each wait ended. Try with the overlay hidden, then with the pointer left out of the stream (`showsCursor` in `ScreenCapture.swift`). Alone it saves 4–5% of a long job, but it takes grouped steps from about 72 to about 175 a minute | S |
 | **The logs can't see a model round** | [measured] | Record first word, thinking, tokens and tool calls for each round in `timings.jsonl`. Every estimate below depends on it | S |
 | **Does Sosia obey other voices?** Nothing checks who is speaking | [measured] in the code; not tried | Ten minutes: play a recorded command from the Mac's own speakers, then from a phone. Apple's echo cancelling may already stop the first. If not, ignore speech that also came out of the Mac | S to test |
 | **The name list is never filled.** `Vocabulary` puts names right after recognition, but the app starts the listener without any (`Talk.swift:548`) | [measured] | First put the names on screen in the turn note and let the model correct. Then feed the listener | S |
-| **You can't add an app Sosia must never look at.** Password managers are built in; there is no list of your own | [measured] | A list in Settings, feeding `Exclusions` | S |
+| **You can't add an app Sosia must never look at** (plan 65 adds this). Password managers are built in; there is no list of your own | [measured] | A list in Settings, feeding `Exclusions` | S |
 | **`because: user` is the model's own word.** The code's own check covers only addresses, links, phone numbers and amounts | [measured] | Count first how often longer text copied from the screen is typed. Asking every time would add prompts people learn to wave through | S–M |
 | **macOS 27.3 changes the permission Sosia lives on.** Apps that control others move to a new, separate permission, people are guided to allow only certain apps, and an indicator shows. Permissions already given stay | [read, Apple's notes] The owner's Mac is on 26.6.2 | Test on a 27.3 Mac or virtual machine before updating. Say clearly when an app wasn't allowed, and fall back to guided steps | S |
 
@@ -359,13 +359,13 @@ is catching up with those three and passing Skydive.
 6. **8, "This"**, then **6, Doors**, Shortcuts first.
 7. **9**, **10** and **7**.
 
-### 6.2 Decisions only you can make
+### 6.2 The owner's decisions (24 December 2026)
 
-| Decision | Why it is needed | Suggestion |
+| Question | Why it was needed | Decided |
 |---|---|---|
-| **May Sosia keep more on disk?** | SPEC §11: "Nothing is stored locally beyond the action log unless you turn recording on". The notebook, routines, standing orders and a saved receipt all go past that | Yes, each off until you turn it on, in files you can read and delete. Recalled lines go to the model you chose, and Settings says so |
-| **May a background task act while you type?** | "Your own input pauses Sosia" is a safety rule | Your input pauses any step in the app you're using, and any step with the pointer. Stop still stops everything |
-| **May Sosia run scripts and connectors?** | Today it is shut off from both on purpose | Shortcuts and the calendar first. Decide on scripts and connectors after living with those |
+| May Sosia keep more on disk? | SPEC §11: "Nothing is stored locally beyond the action log unless you turn recording on". The notebook, routines, standing orders and a saved receipt all go past that | **Yes.** Each is off until turned on, in files the owner can read and delete. Recalled lines go to the chosen model, and Settings says so |
+| May a background task act while the owner types? | "Your own input pauses Sosia" is a safety rule | **Yes.** Their input pauses any step in the app they're using, and any step with the pointer. Stop still stops everything |
+| May Sosia run scripts and connectors? | Today it is shut off from both on purpose | **A switch for each in Settings**, off at first. Turning one on doesn't loosen its approvals: they still always ask |
 
 ## 7. Considered and left out
 

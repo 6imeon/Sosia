@@ -50,6 +50,33 @@ struct ClaudeAPIBrainTests {
     #expect(second[1]["content"]?.array?.first == ["type": "thinking", "thinking": "", "signature": "sig"])
   }
 
+  @Test func aReplyThatOnlyCallsAToolStillSaysWhenItActed() throws {
+    var (claude, openAI, chat) = (ResponseReader(), ResponsesReader(), ChatReader())
+    let thinks = #"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#
+    _ = try claude.read(ServerSentEvent(data: thinks))
+    #expect(!claude.acted)
+    let calls = #"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"a","name":"b"}}"#
+    _ = try claude.read(ServerSentEvent(data: calls))
+    #expect(claude.acted)
+    _ = try openAI.read(ServerSentEvent(data: #"{"type":"response.output_item.added","item":{"type":"reasoning"}}"#))
+    #expect(!openAI.acted)
+    _ = try openAI.read(
+      ServerSentEvent(data: #"{"type":"response.output_item.added","item":{"type":"function_call"}}"#))
+    #expect(openAI.acted)
+    let delta = #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"b"}}]}}]}"#
+    _ = try chat.read(ServerSentEvent(data: delta))
+    #expect(chat.acted)
+  }
+
+  @Test func eachReplySaysWhatItUsed() async throws {
+    let transport = FakeAPI([.ok(SSE.start() + SSE.text(0, ["Hi."]) + SSE.end("end_turn"))])
+    let events = await collect(brain(transport).send(TurnInput(text: "Hello")))
+    let round = try #require(rounds(events).first)
+    #expect(rounds(events).count == 1)
+    #expect((round.input, round.cached, round.output, round.calls) == (15, 5, 7, 0))
+    #expect(try #require(round.began) <= #require(round.acted))
+  }
+
   // MARK: - Tools
 
   @Test func aToolRoundTripAnswersEveryCallInOrderAndAddsAScreenshot() async throws {

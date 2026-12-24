@@ -71,6 +71,7 @@ for try await line in FileHandle.standardInput.bytes.lines {
       if !ok { say("  [step failed]") }
     case .usage(let usage):
       if usage.status != .allowed { say("\n  [plan: \(usage.status.rawValue), \(usage.windowWords)]") }
+    case .round: break
     case .retrying(let attempt):
       say("\n  [retrying, attempt \(attempt)]")
     case .done(let end):

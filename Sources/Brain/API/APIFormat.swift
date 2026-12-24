@@ -33,6 +33,7 @@ struct APIErrorType: Error, Equatable, Sendable {
 
 /// Token counts, for the log. Numbers only.
 struct APIUsage: Sendable, Equatable {
+  /// What the model read that wasn't in a cache or written to one.
   var input = 0
   var cacheRead = 0
   var cacheWrite = 0
@@ -66,6 +67,8 @@ protocol APIReader: Sendable {
   mutating func read(_ event: ServerSentEvent) throws(APIErrorType) -> [String]
   /// The whole reply came.
   var finished: Bool { get }
+  /// Words or a tool call began, rather than thinking: for the timing file (plan 65).
+  var acted: Bool { get }
   /// Words were said in this reply.
   var spoke: Bool { get }
   var usage: APIUsage { get }

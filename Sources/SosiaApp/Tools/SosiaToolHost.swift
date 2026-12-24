@@ -2577,6 +2577,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .error(refusal)
       }
     }
+    let before = await parts.capture.before()
     let start = ContinuousClock.now
     let result: StepResult
     let end: ContinuousClock.Instant
@@ -2606,8 +2607,13 @@ nonisolated final class SosiaToolHost: ToolHost {
       if step.tool == "open" { try? await Task.sleep(for: .milliseconds(400)) }
       let shown = step.aim.flatMap { aim in Displays.current().first { $0.frame.contains(aim) } } ?? (try? display(0))
       if let shown {
+        // A step's result shows in its own app. An app that is slow to open isn't in front yet, so for one the whole
+        // display is watched until it is.
+        let app =
+          step.tool == "open" ? Apps.front().flatMap { $0.pid == before.front ? nil : $0 } : step.app ?? Apps.front()
         after.settle = await parts.capture.settle(
-          after: end, on: shown, rule: SettleRule(cap: parts.pace.current.settleCap))
+          after: end, on: shown, app: app?.pid, since: before,
+          rule: SettleRule(cap: parts.pace.current.settleCap))
         // From the step's end: an open's 400 ms wait is part of it.
         settled = ContinuousClock.now - end
       }
@@ -2615,7 +2621,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     let (reported, look, frame) = await timedReport(result.words, app: step.app, after: after)
     // On a line of their own, so `scripts/timings.py` can say where a step's result waited (plan 33). Not waited
     // for: the result goes back to the model at once.
-    let entry = Self.afterEntry(tool: step.tool, action: step.action, settled: settled, look: look, frame: frame)
+    let entry = Self.afterEntry(
+      tool: step.tool, action: step.action, settled: settled, how: after.settle, look: look, frame: frame)
     Task { [log = parts.log] in await log.write(entry) }
     return reported
   }
@@ -2623,12 +2630,14 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// The action log's line for what a done step's result waited for: the tool, the action and the times; no app,
   /// control or text (plan 33).
   static func afterEntry(
-    tool: String, action: String?, settled: Duration?, look: Duration?, frame: Duration?
+    tool: String, action: String?, settled: Duration?, how: SettleRule.Outcome? = nil, look: Duration?,
+    frame: Duration?
   ) -> ActionLogEntry {
     ActionLogEntry(
       kind: "after", tool: tool, action: action, result: "ok",
       after: ActionLogEntry.After(
-        settleMs: settled?.wholeMilliseconds, lookMs: look?.wholeMilliseconds, frameMs: frame?.wholeMilliseconds))
+        settleMs: settled?.wholeMilliseconds, settle: how?.rawValue, lookMs: look?.wholeMilliseconds,
+        frameMs: frame?.wholeMilliseconds))
   }
 
   /// The halt since `mark`, logged, as the model's tool result; nil if the step may go on.
@@ -2946,7 +2955,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     await parts.log.write(
       ActionLogEntry(
         kind: kind, tool: step.tool, action: step.action, app: step.facts.bundleID ?? step.app?.bundleID,
-        target: target, typed: step.typed, via: via, because: step.because.rawValue, risk: verdict.name,
+        target: target, typed: step.typed, copied: step.typed.map { Provenance.copiedRun($0, safetyContext()) },
+        via: via, because: step.because.rawValue, risk: verdict.name,
         confirm: confirm, result: result, ms: ms))
   }
 

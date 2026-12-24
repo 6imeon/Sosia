@@ -239,7 +239,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Look | The colour of the orb, the edge light and the pointer |
 | Widgets | Which kinds of widget Sosia may show, each with a preview. One that sends anything says what, to whom and what else they see. My location and your FlightAware key are here too |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
-| Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default) |
+| Working | How fast Sosia moves and types, and which screens it may use. Sleep when quiet (30 seconds by default, or never), and how long to remember after sleep (1 hour by default). The apps it never looks at, besides password managers |
 | Model | How Sosia reaches its model: each connection with its model, effort, plan usage, key and fast mode. Sosia's hooks, which tell background tasks when Claude Code or Codex waits or is done. Codex's also checks each message sent there for ones Sosia typed; yours go nowhere |
 | Guides | What Sosia has learnt about apps; show or delete each one |
 | This Mac | Permissions, the shortcuts, and opening Sosia at login |

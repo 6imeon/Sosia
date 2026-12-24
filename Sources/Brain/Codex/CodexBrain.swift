@@ -349,6 +349,7 @@ actor CodexBrain: Brain {
     // A notice about an earlier turn, or one of another conversation, isn't this turn's.
     if let session, let thread = params["threadId"]?.string, thread != session.thread { return }
     if let id = params["turnId"]?.string, let current = turn?.id, id != current { return }
+    note(round: method, params)
     switch method {
     case "turn/started":
       if let id = params["turn"]?["id"]?.string, let sequence = turn?.sequence { began(id, sequence: sequence) }
@@ -369,6 +370,37 @@ actor CodexBrain: Brain {
     default: break
     }
   }
+
+  /// Codex's notices as one reply of the model's, for the timing file (plan 65): it begins with its first item, and
+  /// ends when the tokens are counted.
+  private func note(round method: String, _ params: JSONValue) {
+    switch method {
+    case "item/started":
+      let kind = params["item"]?["type"]?.string
+      guard kind != "userMessage", kind != "functionCallOutput" else { return }
+      if round == nil { round = ModelRound(began: .now) }
+      guard kind == "agentMessage" || kind == "dynamicToolCall" else { return }
+      if round?.acted == nil { round?.acted = .now }
+      if kind == "dynamicToolCall" {
+        round?.calls += 1
+        round?.ended = .now
+      }
+    case "thread/tokenUsage/updated":
+      guard var ended = round else { return }
+      let used = params["tokenUsage"]?["last"]
+      // The tokens come after the calls are answered: a reply with calls ended with its last one.
+      if ended.calls == 0 { ended.ended = .now }
+      ended.input = used?["inputTokens"]?.number.map { Int($0) }
+      ended.cached = used?["cachedInputTokens"]?.number.map { Int($0) }
+      ended.output = used?["outputTokens"]?.number.map { Int($0) }
+      round = nil
+      emit(.round(ended))
+    case "turn/started", "turn/completed": round = nil
+    default: break
+    }
+  }
+
+  private var round: ModelRound?
 
   /// Two messages with no tool between them would run together when spoken: "Done.It's open".
   private func said(_ words: String, message: String?) {

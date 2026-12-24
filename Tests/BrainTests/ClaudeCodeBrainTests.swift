@@ -43,6 +43,31 @@ struct ClaudeCodeBrainTests {
     #expect(frame["message"]?["content"]?.string == "[Voice conversation.]\n\nHi")
   }
 
+  @Test func aReplySaysWhenItCameAndWhatItUsed() async throws {
+    @Sendable func stream(_ event: JSONValue) -> JSONValue { ["type": "stream_event", "event": event] }
+    let launches = Launches { frame, fake in
+      if FakeClaude.answersInitialize(frame, fake) { return }
+      guard FakeClaude.isUserFrame(frame) else { return }
+      fake.emit(
+        stream([
+          "type": "message_start",
+          "message": [
+            "usage": [
+              "input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 30, "output_tokens": 1,
+            ]
+          ],
+        ]))
+      fake.emit(stream(["type": "content_block_start", "index": 0, "content_block": ["type": "thinking"]]))
+      fake.emit(stream(["type": "content_block_start", "index": 1, "content_block": ["type": "tool_use"]]))
+      fake.emit(stream(["type": "message_delta", "usage": ["output_tokens": 40]]))
+      fake.emit(stream(["type": "message_stop"]))
+      fake.emit(FakeClaude.result())
+    }
+    let round = try #require(rounds(await collect(launches.brain().send(TurnInput(text: "Hi")))).first)
+    #expect((round.input, round.cached, round.output, round.calls) == (132, 100, 40, 1))
+    #expect(round.acted != nil)
+  }
+
   @Test func toolTurnCallsTheHostAndReturnsTheImage() async throws {
     let launches = Launches { frame, fake in
       if FakeClaude.answersInitialize(frame, fake) { return }

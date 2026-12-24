@@ -102,6 +102,25 @@ def main():
     row("tools running", [t["toolMs"] for t in timed])
     row("model and waiting", [t["doneMs"] - t["sentMs"] - t["toolMs"] for t in timed])
 
+    # Each reply from the model inside a turn (plan 65).
+    rounds = [r for t in turns for r in t.get("rounds") or []]
+    if rounds:
+        def gap(start, end):
+            return [r[end] - r[start] for r in rounds if number(r.get(start)) and number(r.get(end))]
+
+        print()
+        print(f"{'each model round':<22}{'rounds':>7}{'median':>9}{'p90':>8}")
+        row("asked to begins", gap("askedMs", "beganMs"))
+        row("thinking", gap("beganMs", "actedMs"))
+        row("writing", gap("actedMs", "endedMs"))
+        row("asked to ended", gap("askedMs", "endedMs"))
+        for key, name in (("inputTokens", "tokens read"), ("outputTokens", "tokens written"), ("calls", "tool calls")):
+            row(name, [r[key] for r in rounds if number(r.get(key))])
+        fresh = [r["inputTokens"] - r["cachedTokens"] for r in rounds
+                 if number(r.get("inputTokens")) and number(r.get("cachedTokens"))]
+        row("read, not cached", fresh)
+        row("rounds in a turn", [len(t["rounds"]) for t in turns if t.get("rounds")])
+
     since = None
     if args.last > 0 and number(turns[0].get("at")):
         # A line is written as its turn ends: the turn began its doneMs before that, and the speech before it.
@@ -113,6 +132,9 @@ def main():
         print()
         print(f"{'after each step':<22}{'steps':>7}{'median':>9}{'p90':>8}")
         row("screen settling", [s["settleMs"] for s in steps if number(s.get("settleMs"))])
+        hows = Counter(s["settle"] for s in steps if s.get("settle"))
+        if hows:
+            print("  the wait ended: " + ", ".join(f"{how} {count}" for how, count in hows.most_common()))
         row("fresh look", [s["lookMs"] for s in steps if number(s.get("lookMs"))])
         row("frame", [s["frameMs"] for s in steps if number(s.get("frameMs"))])
 

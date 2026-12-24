@@ -1,8 +1,7 @@
 /// When the screen counts as settled after a step (plan 16; docs/research/see-in-time-and-games.md §4.1). Pure: it
-/// is told how long ago the step ended and when the newest complete frame arrived, and says whether to wait.
+/// is told how long ago the step ended and when the screen last changed, and says whether to wait.
 ///
-/// ScreenCaptureKit sends a complete frame only when something on screen changed, so "no new frame for `quiet`"
-/// means the screen is still.
+/// The caller says what counts as a change: the parts of the screen where the step's app is on top (plan 65).
 public struct SettleRule: Sendable, Equatable {
   /// The app must see the event before it can draw.
   public var minimum: Duration
@@ -23,7 +22,7 @@ public struct SettleRule: Sendable, Equatable {
     self.cap = cap
   }
 
-  public enum Outcome: Sendable, Equatable {
+  public enum Outcome: String, Sendable, Equatable {
     /// It changed after the step and then stood still.
     case settled
     /// Nothing changed after the step.
@@ -40,7 +39,7 @@ public struct SettleRule: Sendable, Equatable {
     case done(Outcome)
   }
 
-  /// `lastFrame`: when the newest complete frame arrived, relative to the step's end (negative is before it), or nil
+  /// `lastFrame`: when the last change arrived, relative to the step's end (negative is before it), or nil
   /// if there is none. `sinceStep`: the time since the step ended.
   ///
   /// Quiet counts from the later of the last frame and `minimum`: a frame in the first moments after a step (a

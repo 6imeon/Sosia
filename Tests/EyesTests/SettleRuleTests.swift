@@ -55,7 +55,7 @@ struct SettleRuleTests {
   @Test func theCaptionSaysHowTheFrameWasTaken() {
     #expect(ScreenFrame.words(.settled).contains("settled"))
     #expect(ScreenFrame.words(.stillChanging).contains("still changing"))
-    #expect(ScreenFrame.words(.unchanged).contains("didn't change"))
+    #expect(ScreenFrame.words(.unchanged).contains("nothing changed"))
   }
   @Test func aFrameOfOneAppSaysWhatIsLeftOut() {
     let display = DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))

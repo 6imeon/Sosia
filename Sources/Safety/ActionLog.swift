@@ -21,17 +21,22 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
 
   public struct TextInfo: Codable, Sendable, Equatable {
     public var len: Int
+    /// The longest run of its words that was on the screen and that the owner never said, as a count (plan 65).
+    public var copied: Int?
   }
 
   /// What a step's result waited for after the step itself (plan 33), in milliseconds: the screen settling, the
   /// fresh look, and the frame. Nil: not done.
   public struct After: Codable, Sendable, Equatable {
     public var settleMs: Int?
+    /// How the wait for the screen ended, as `SettleRule.Outcome` names it (plan 65).
+    public var settle: String?
     public var lookMs: Int?
     public var frameMs: Int?
 
-    public init(settleMs: Int? = nil, lookMs: Int? = nil, frameMs: Int? = nil) {
+    public init(settleMs: Int? = nil, settle: String? = nil, lookMs: Int? = nil, frameMs: Int? = nil) {
       self.settleMs = settleMs
+      self.settle = settle
       self.lookMs = lookMs
       self.frameMs = frameMs
     }
@@ -57,7 +62,8 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
 
   public init(
     kind: String = "tool", tool: String? = nil, action: String? = nil, app: String? = nil, target: Target? = nil,
-    typed: String? = nil, via: String? = nil, because: String? = nil, risk: String? = nil, confirm: String? = nil,
+    typed: String? = nil, copied: Int? = nil, via: String? = nil, because: String? = nil, risk: String? = nil,
+    confirm: String? = nil,
     result: String, ms: Int? = nil, after: After? = nil
   ) {
     self.kind = kind
@@ -65,7 +71,7 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
     self.action = action
     self.app = app
     self.target = target
-    self.text = typed.map { TextInfo(len: $0.count) }
+    self.text = typed.map { TextInfo(len: $0.count, copied: copied) }
     self.via = via
     self.because = because
     self.risk = risk

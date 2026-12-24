@@ -28,6 +28,7 @@ final class SettingsModel {
   private let showColour: (OrbColour) -> Void
   /// Hands the new approval choices to the tools at once.
   private let useApprovals: (Approvals) -> Void
+  private let useHidden: ([HiddenApp]) -> Void
   /// "Remember after sleep" or "Sleep when quiet" changed (plans 36 and 37): Talk applies them at once.
   private let useConversation: () -> Void
   /// Another voice was chosen: the talk loop loads it.
@@ -298,6 +299,24 @@ final class SettingsModel {
     didSet { if screenFence != oldValue { store.settings.screenFence = screenFence } }
   }
 
+  /// The apps Sosia never looks at, besides password managers, in the order added (plan 65). Used at once.
+  private(set) var hiddenApps: [HiddenApp] {
+    didSet {
+      guard hiddenApps != oldValue else { return }
+      store.settings.hiddenApps = hiddenApps
+      useHidden(hiddenApps)
+    }
+  }
+
+  /// Hides the apps at `urls`. One hidden already, or something that isn't an app, changes nothing.
+  func hideApps(at urls: [URL]) {
+    for app in urls.compactMap(HiddenApp.init(at:)) where !hiddenApps.contains(where: { $0.id == app.id }) {
+      hiddenApps.append(app)
+    }
+  }
+
+  func showAgain(_ app: HiddenApp) { hiddenApps.removeAll { $0.id == app.id } }
+
   /// The screens connected when the window last refreshed.
   private(set) var connectedScreens: [ScreenFence] = []
 
@@ -354,6 +373,7 @@ final class SettingsModel {
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     voice useVoice: @escaping (VoiceChoice) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
+    hidden useHidden: @escaping ([HiddenApp]) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
@@ -385,6 +405,7 @@ final class SettingsModel {
     self.showColour = showColour
     self.useVoice = useVoice
     self.useApprovals = useApprovals
+    self.useHidden = useHidden
     self.useCalling = useCalling
     self.hookOffers = hookOffers
     let settings = store.settings
@@ -401,6 +422,7 @@ final class SettingsModel {
     approvals = settings.approvals
     widgets = settings.widgets
     screenFence = settings.screenFence
+    hiddenApps = settings.hiddenApps
     nameField = settings.name
     byName = settings.byName
     transcript = settings.transcript

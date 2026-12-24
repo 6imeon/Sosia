@@ -37,6 +37,7 @@ struct ResponseReader: APIReader {
   private var blocks: [Int: Building] = [:]
   /// `message_stop` came: the response is whole.
   private(set) var finished = false
+  var acted: Bool { blocks.values.contains { $0.type != "thinking" && $0.type != "redacted_thinking" } }
   /// Words were said in this response.
   private(set) var spoke = false
   private var lastWordsEndInSpace: Bool

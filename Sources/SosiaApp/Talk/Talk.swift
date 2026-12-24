@@ -122,7 +122,7 @@ final class Talk {
     // session's has the research prompt and web tools (plan 32).
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, calling: calling, voice: voice,
-      approvals: ApprovalsSetting(settings.approvals),
+      approvals: ApprovalsSetting(settings.approvals), hiddenApps: HiddenAppsSetting(settings.hiddenApps),
       makeTaskBrain: { host, purpose in
         guard purpose == .research else {
           return (try await Self.makeBrain(store, catalog, host: host, purpose: purpose), nil)
@@ -449,6 +449,9 @@ final class Talk {
 
   /// The coding programs' hooks, for Settings (plan 31).
   var hookOffers: [HookOffer] { tools.hookOffers }
+
+  /// The apps Sosia never looks at changed in Settings (plan 65): from the next look on.
+  func setHiddenApps(_ apps: [HiddenApp]) { tools.hiddenApps.set(apps) }
 
   /// The owner changed which steps ask first: it applies from the next step, even mid-task.
   func setApprovals(_ approvals: Approvals) {

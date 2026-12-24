@@ -563,6 +563,44 @@ extension Provenance {
     return nil
   }
 
+  /// How many words in a row of `text` are on the screen in the same order, and not in the user's words: the longest
+  /// such run, `longestRun` at most. Only counted (plan 65), to learn how often a step types what it read. Capitals
+  /// and punctuation don't matter. Long or repetitive text is looked at in part, so a step never waits for it.
+  public static func copiedRun(_ text: String, _ context: SafetyContext) -> Int {
+    let typed = Array(words(text).prefix(400))
+    let (screen, said) = (places(words(context.screenText)), places(words(context.userWords)))
+    var longest = 0
+    for start in typed.indices where typed.count - start > longest && longest < longestRun {
+      let run = run(from: start, of: typed, in: screen)
+      // What the owner said as well is theirs, up to where their words stop.
+      if run > longest, run > self.run(from: start, of: typed, in: said) { longest = run }
+    }
+    return longest
+  }
+
+  private static let longestRun = 40
+
+  private static func words(_ text: String) -> [Substring] {
+    text.lowercased().split { !$0.isLetter && !$0.isNumber }
+  }
+
+  private static func places(_ words: [Substring]) -> (words: [Substring], places: [Substring: [Int]]) {
+    (words, Dictionary(grouping: words.indices, by: { words[$0] }))
+  }
+
+  /// How far `typed` from `start` runs on, word for word, in `other`: at any of the last places its first word is.
+  private static func run(
+    from start: Int, of typed: [Substring], in other: (words: [Substring], places: [Substring: [Int]])
+  ) -> Int {
+    (other.places[typed[start]] ?? []).suffix(200).reduce(0) { longest, place in
+      var length = 1
+      while length < longestRun, start + length < typed.count, place + length < other.words.count,
+        typed[start + length] == other.words[place + length]
+      { length += 1 }
+      return max(longest, length)
+    }
+  }
+
   /// Addresses, links, phone numbers and amounts.
   static func candidates(in text: String) -> [String] {
     let patterns = [

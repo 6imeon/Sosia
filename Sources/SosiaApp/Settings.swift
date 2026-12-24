@@ -48,6 +48,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var quietSleep: QuietSleep = .thirtySeconds
   /// Which kinds of widget Sosia may show (plan 57). Those that send anything are off until the owner turns them on.
   var widgets = WidgetChoices()
+  /// The apps Sosia never looks at, besides password managers (plan 65).
+  var hiddenApps: [HiddenApp] = []
 
   init() {}
 
@@ -91,7 +93,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case wakeShortcut, muteShortcut, voice, picks, added, welcomed, transcript, pace, replies, orbColour,
       approvals
-    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets
+    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -154,6 +156,10 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
     // Choices that won't read are forgotten, so nothing is sent until the owner chooses again.
     widgets = (try? container.decodeIfPresent(WidgetChoices.self, forKey: .widgets)) ?? defaults.widgets
+    // One that won't read doesn't take the others with it: they must stay hidden.
+    hiddenApps =
+      (try? container.decodeIfPresent([Readable<HiddenApp>].self, forKey: .hiddenApps))?.compactMap(\.value)
+      ?? defaults.hiddenApps
   }
 }
 

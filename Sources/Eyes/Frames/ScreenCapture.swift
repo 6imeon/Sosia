@@ -45,8 +45,8 @@ public struct ScreenFrame: Sendable, Equatable {
 
   static func words(_ settle: SettleRule.Outcome) -> String {
     switch settle {
-    case .settled: "taken after the step, once the screen settled"
-    case .unchanged: "taken after the step; the screen didn't change"
+    case .settled: "taken after the step, once its app settled"
+    case .unchanged: "taken after the step; nothing changed where its app shows"
     case .stillChanging: "taken after the step while the screen was still changing; look again if it matters"
     case .unwatched: "taken after the step"
     }
@@ -75,8 +75,11 @@ public actor ScreenCapture {
   private let excluded: @Sendable () -> Set<String>
   private var stream: SCStream?
   private var streamDisplay: DisplayInfo?
-  /// The excluded apps running when the stream's filter was made. An excluded app launched since isn't in it.
+  /// The apps the stream's filter leaves out. macOS lists only apps that have a window, so an excluded app without
+  /// one, or launched since, isn't among them.
   private var filteredApps: Set<pid_t> = []
+  /// The bundle ids to leave out as that filter was made. The owner can change them at any time (plan 65).
+  private var filteredFor: Set<String> = []
   /// The stream is restarted once per wake after it stops with an error; after that, frames are one-off captures.
   private var restartsLeft = 0
   private let sink = FrameSink()
@@ -106,8 +109,9 @@ public actor ScreenCapture {
     guard Self.allowed else { throw .notAllowed }
     if stream != nil, streamDisplay?.id == display.id { return }
     await stop()
-    filteredApps = excludedRunning()
-    let (filter, configuration) = try await setup(display: display, size: display.modelSize)
+    let leaving = excluded()
+    let (filter, configuration, left) = try await setup(display: display, size: display.modelSize)
+    (filteredApps, filteredFor) = (left, leaving)
     configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.framesPerSecond)
     configuration.queueDepth = 3
     let stream = SCStream(filter: filter, configuration: configuration, delegate: sink)
@@ -131,12 +135,20 @@ public actor ScreenCapture {
     try? await stream.stopCapture()
   }
 
-  /// Waits until `display` settles after a step that ended at `stepEnd` (plan 16). When the stream isn't watching
-  /// that display, waits `rule.firstChange` and says so. A cancelled wait ends at once.
+  /// What is on the screen now, for a step about to act.
+  public func before() -> ScreenBefore { sink.before(ListedWindow.onScreen()) }
+
+  /// Waits until `display` settles after a step that ended at `stepEnd` (plan 16). With `app`, only where that app is
+  /// on top, and what came up since `before`, have to be still (plan 65): another window's video doesn't hold the step
+  /// up, nor does a spinner that was turning already.
+  /// When the stream isn't watching that display, waits `rule.firstChange` and says so. A cancelled wait ends at once.
   public func settle(
-    after stepEnd: ContinuousClock.Instant, on display: DisplayInfo, rule: SettleRule = SettleRule()
+    after stepEnd: ContinuousClock.Instant, on display: DisplayInfo, app: pid_t? = nil,
+    since before: ScreenBefore? = nil, rule: SettleRule = SettleRule()
   ) async -> SettleRule.Outcome {
     let watching = sink.generation
+    let before = before ?? self.before()
+    let area = app.map { SettleArea(pid: $0, before: before) }
     while true {
       let sinceStep = ContinuousClock.now - stepEnd
       // A restarted stream drops its frames, so its silence says nothing about this step.
@@ -145,7 +157,8 @@ public actor ScreenCapture {
         if sinceStep < rule.firstChange { try? await Task.sleep(until: stepEnd + rule.firstChange) }
         return .unwatched
       }
-      switch rule.verdict(lastFrame: sink.lastArrival.map { $0 - stepEnd }, sinceStep: sinceStep) {
+      let last = sink.lastChange(in: area, on: display, since: before)
+      switch rule.verdict(lastFrame: last.map { $0 - stepEnd }, sinceStep: sinceStep) {
       case .done(let outcome): return outcome
       case .wait(let until):
         do { try await Task.sleep(until: stepEnd + until) } catch { return .unwatched }
@@ -165,8 +178,9 @@ public actor ScreenCapture {
         try? await begin(on: running)
       }
     }
-    if stream != nil, excludedRunning() != filteredApps {
-      // An excluded app opened or quit since the filter was made: refilter, and don't trust frames until then.
+    if stream != nil, filteredFor != excluded() || hasUnfiltered(filteredApps) {
+      // The owner changed the list, or an excluded app the filter doesn't leave out has a window up: refilter, and
+      // don't trust frames until then.
       await refilter()
       return try await capture(display: display, region: nil)
     }
@@ -200,14 +214,7 @@ public actor ScreenCapture {
       let zoom = min(2, Geometry.modelLongEdge / max(points.width, points.height))
       size = CGSize(width: (points.width * zoom).rounded(), height: (points.height * zoom).rounded())
     }
-    let (filter, configuration) = try await setup(display: display, size: size, only: only)
-    if let source { configuration.sourceRect = source }
-    let image: CGImage
-    do {
-      image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-    } catch {
-      throw .failed(String(describing: error))
-    }
+    let image = try await shot(display, size: size, only: only, source: source)
     guard let jpeg = ImageEncoder.jpeg(image) else { throw .failed("JPEG encoding failed") }
     return ScreenFrame(
       jpeg: jpeg, size: CGSize(width: image.width, height: image.height), display: display, region: region,
@@ -228,39 +235,75 @@ public actor ScreenCapture {
 
   // MARK: -
 
-  /// The process ids of the excluded apps running now.
-  private func excludedRunning() -> Set<pid_t> {
-    let excluded = excluded()
-    return Set(
-      NSWorkspace.shared.runningApplications.filter { excluded.contains($0.bundleIdentifier ?? "") }
-        .map(\.processIdentifier))
+  /// The apps running that must stay out of frames and that a filter which left out `left` doesn't know of: launched
+  /// since, or without a window as it was made.
+  private func missed(by left: Set<pid_t>) -> Set<pid_t> {
+    let (excluded, own) = (excluded(), ProcessInfo.processInfo.processIdentifier)
+    let running = NSWorkspace.shared.runningApplications.filter {
+      $0.processIdentifier == own || excluded.contains($0.bundleIdentifier ?? "")
+    }
+    return Set(running.map(\.processIdentifier)).subtracting(left)
+  }
+
+  /// One of those has a window on screen. The windows are listed only when there is such an app.
+  private func hasUnfiltered(_ left: Set<pid_t>) -> Bool {
+    let missed = missed(by: left)
+    return !missed.isEmpty && CaptureFilter.shows(missed, in: ListedWindow.onScreen(withOwn: true))
+  }
+
+  /// One picture of `display`. An app that must stay out may open its first window between the filter and the picture:
+  /// the picture is then thrown away, and taken again once.
+  func shot(
+    _ display: DisplayInfo, size: CGSize, only: AppInfo? = nil, source: CGRect? = nil, cursor: Bool = true
+  ) async throws(CaptureError) -> CGImage {
+    for _ in 0..<2 {
+      let (filter, configuration, left) = try await setup(display: display, size: size, only: only)
+      if let source { configuration.sourceRect = source }
+      configuration.showsCursor = cursor
+      let image: CGImage
+      do {
+        image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+      } catch {
+        throw .failed(String(describing: error))
+      }
+      // A picture of one app has no other in it.
+      if only != nil || !hasUnfiltered(left) { return image }
+    }
+    throw .failed("an app Sosia doesn't look at was opening")
   }
 
   /// Rebuilds the running stream's filter for the apps running now.
   private func refilter() async {
     guard let stream, let display = streamDisplay else { return }
-    filteredApps = excludedRunning()
     sink.reset(display: display)
+    let leaving = excluded()
     do {
-      let (filter, _) = try await setup(display: display, size: display.modelSize)
+      let (filter, _, left) = try await setup(display: display, size: display.modelSize)
       try await stream.updateContentFilter(filter)
+      (filteredApps, filteredFor) = (left, leaving)
+      // Frames made with the old filter may have come while the new one was set, or be on their way.
+      sink.reset(display: display, notBefore: CMClockGetTime(CMClockGetHostTimeClock()))
     } catch {
       Self.log.error("the frame filter wasn't updated; stopping the stream")
       await stop()
     }
   }
 
+  /// The filter, the configuration, and the apps the filter leaves out.
   func setup(display: DisplayInfo, size: CGSize, only: AppInfo? = nil) async throws(CaptureError) -> (
-    SCContentFilter, SCStreamConfiguration
+    SCContentFilter, SCStreamConfiguration, Set<pid_t>
   ) {
     let content: SCShareableContent
     do {
-      content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+      // Windows off screen too: an app hidden now may show its window later, and the stream's filter is made only
+      // once (plan 65).
+      content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     } catch {
       throw CGPreflightScreenCaptureAccess() ? .failed(String(describing: error)) : .notAllowed
     }
     guard let scDisplay = content.displays.first(where: { $0.displayID == display.id }) else { throw .noDisplay }
     let filter: SCContentFilter
+    let left = CaptureFilter.leftOut(content.applications, excluded: excluded())
     if let only {
       guard let app = CaptureFilter.app(only.pid, in: content.applications, excluded: excluded()),
         content.windows.contains(where: {
@@ -272,7 +315,7 @@ public actor ScreenCapture {
       }
       filter = SCContentFilter(display: scDisplay, including: [app], exceptingWindows: [])
     } else {
-      filter = CaptureFilter.make(display: scDisplay, apps: content.applications, excluded: excluded())
+      filter = SCContentFilter(display: scDisplay, excludingApplications: left, exceptingWindows: [])
     }
     let configuration = SCStreamConfiguration()
     configuration.width = Int(size.width)
@@ -281,7 +324,7 @@ public actor ScreenCapture {
     configuration.showsCursor = true
     configuration.capturesAudio = false
     configuration.colorSpaceName = CGColorSpace.sRGB
-    return (filter, configuration)
+    return (filter, configuration, Set(left.map(\.processID)))
   }
 
   private func encode(_ buffer: CVPixelBuffer, display: DisplayInfo, at: ContinuousClock.Instant) -> ScreenFrame? {
@@ -293,11 +336,15 @@ public actor ScreenCapture {
 
 /// What the capture leaves out.
 public enum CaptureFilter {
-  /// The display without Sosia's own app (matched by process id) and the excluded apps (by bundle id).
-  public static func make(display: SCDisplay, apps: [SCRunningApplication], excluded: Set<String>) -> SCContentFilter {
+  /// What a display's frames leave out: Sosia's own app (matched by process id) and the excluded apps (by bundle id).
+  static func leftOut(_ apps: [SCRunningApplication], excluded: Set<String>) -> [SCRunningApplication] {
     let own = Int32(ProcessInfo.processInfo.processIdentifier)
-    let left = apps.filter { $0.processID == own || excluded.contains($0.bundleIdentifier) }
-    return SCContentFilter(display: display, excludingApplications: left, exceptingWindows: [])
+    return apps.filter { $0.processID == own || excluded.contains($0.bundleIdentifier) }
+  }
+
+  /// One of `apps` has a window on screen.
+  static func shows(_ apps: Set<pid_t>, in windows: [ListedWindow]) -> Bool {
+    windows.contains { apps.contains($0.pid) }
   }
 
   /// The one app a frame of only that app shows: never Sosia, never an excluded app.
@@ -324,13 +371,18 @@ private final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, Senda
     var stoppedWithError = false
     /// Counts resets, so a wait can tell that the stream was restarted under it.
     var generation = 0
+    var tiles: ScreenTiles?
+    /// Frames made before this, on the host's clock, are from an old filter.
+    var notBefore = CMTime.zero
   }
 
   private let state = Mutex(State())
 
-  func reset(display: DisplayInfo?) {
+  func reset(display: DisplayInfo?, notBefore: CMTime = .zero) {
     state.withLock {
-      $0 = State(latest: nil, display: display?.id, stoppedWithError: false, generation: $0.generation + 1)
+      $0 = State(
+        latest: nil, display: display?.id, stoppedWithError: false, generation: $0.generation + 1,
+        notBefore: notBefore)
     }
   }
 
@@ -343,17 +395,49 @@ private final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, Senda
 
   var stoppedWithError: Bool { state.withLock { $0.stoppedWithError } }
 
-  /// When the newest complete frame arrived from the display the stream watches.
-  var lastArrival: ContinuousClock.Instant? { state.withLock { $0.latest?.at } }
+  /// When the watched display last changed inside `area`, or anywhere without one or when its app shows nowhere.
+  /// What was moving by itself before the step doesn't count, unless there is nothing else.
+  func lastChange(
+    in area: SettleArea?, on display: DisplayInfo, since before: ScreenBefore
+  ) -> ContinuousClock.Instant? {
+    let (grid, generation) = state.withLock { ($0.tiles, $0.generation) }
+    guard let tiles = grid else { return nil }
+    var watched = Set(tiles.changed.indices)
+    if let area {
+      let shown = area.tiles(
+        ListedWindow.onScreen(), columns: tiles.columns, rows: tiles.rows, display: display.frame, scale: display.scale)
+      if !shown.isEmpty { watched = shown }
+    }
+    let calm = generation == before.generation ? watched.subtracting(before.restless) : watched
+    return tiles.lastChange(in: calm.isEmpty ? watched : calm)
+  }
+
+  func before(_ windows: [ListedWindow]) -> ScreenBefore {
+    state.withLock {
+      ScreenBefore(windows: windows, restless: $0.tiles?.restless(at: .now) ?? [], generation: $0.generation)
+    }
+  }
 
   var generation: Int { state.withLock { $0.generation } }
 
   func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
     guard type == .screen, Self.isComplete(sampleBuffer), let buffer = CMSampleBufferGetImageBuffer(sampleBuffer)
     else { return }
+    let now = ContinuousClock.now
+    let generation = generation
+    let grid = ScreenTiles.prints(of: buffer)
     state.withLock { state in
-      guard let display = state.display else { return }
-      state.latest = Latest(buffer: buffer, at: .now, display: display)
+      // The stream may have been given another filter while the tiles were read.
+      guard let display = state.display, state.generation == generation,
+        CMSampleBufferGetPresentationTimeStamp(sampleBuffer) >= state.notBefore
+      else { return }
+      state.latest = Latest(buffer: buffer, at: now, display: display)
+      guard let grid else { return }
+      if state.tiles == nil {
+        state.tiles = ScreenTiles(columns: grid.columns, rows: grid.rows, prints: grid.prints, at: now)
+      } else {
+        state.tiles?.take(columns: grid.columns, rows: grid.rows, prints: grid.prints, at: now)
+      }
     }
   }
 

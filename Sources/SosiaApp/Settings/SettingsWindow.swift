@@ -21,6 +21,7 @@ final class SettingsWindow {
   private let guides: AppGuides?
   private let catalog: ModelCatalog
   private let art: OrbArt
+  private let hidden: ([HiddenApp]) -> Void
   /// Mutes the listener while a voice sample plays (plan 46).
   private let hush: (Bool) -> Void
   /// False while Sosia itself speaks.
@@ -33,6 +34,7 @@ final class SettingsWindow {
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
     changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     voice: @escaping (VoiceChoice) -> Void, approvals: @escaping (Approvals) -> Void,
+    hidden: @escaping ([HiddenApp]) -> Void,
     calling: @escaping (Calling) -> Void = { _ in },
     conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, catalog: ModelCatalog, art: OrbArt, hush: @escaping (Bool) -> Void,
@@ -54,6 +56,7 @@ final class SettingsWindow {
     self.colour = colour
     self.voice = voice
     self.approvals = approvals
+    self.hidden = hidden
   }
 
   /// Reads the settings again if the window has been made, so a switch changed elsewhere shows it.
@@ -87,7 +90,8 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, muteFailed: muteFailed, changed: changed, transcript: transcript,
-      colour: colour, voice: voice, approvals: approvals, calling: calling, conversationChanged: conversationChanged,
+      colour: colour, voice: voice, approvals: approvals, hidden: hidden, calling: calling,
+      conversationChanged: conversationChanged,
       hookOffers: hookOffers,
       guides: guides, catalog: catalog,
       loadList: { [catalog] id, force in

@@ -209,3 +209,13 @@ func collect(_ stream: AsyncStream<BrainEvent>) async -> [BrainEvent] {
 func words(_ events: [BrainEvent]) -> String {
   events.compactMap { if case .words(let text) = $0 { text } else { nil } }.joined()
 }
+
+/// The numbers on each of the model's replies (plan 65).
+func rounds(_ events: [BrainEvent]) -> [ModelRound] {
+  events.compactMap { if case .round(let round) = $0 { round } else { nil } }
+}
+
+/// The events without those numbers.
+func unrounded(_ events: [BrainEvent]) -> [BrainEvent] {
+  events.filter { if case .round = $0 { false } else { true } }
+}

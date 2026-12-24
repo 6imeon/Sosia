@@ -3,6 +3,7 @@ import Foundation
 /// One streamed Chat Completions reply (plan 51). Words are said as they come. The message goes back as it was sent,
 /// with every field Sosia doesn't know: some providers refuse a tool call without the sign they put on it.
 struct ChatReader: APIReader {
+  var acted: Bool { spoke || !calls.isEmpty }
   private(set) var spoke = false
   private(set) var usage = APIUsage()
   /// The reply gave its reason for ending.
@@ -137,8 +138,9 @@ struct ChatReader: APIReader {
   private mutating func readUsage(_ counts: JSONValue?) {
     guard let counts, counts != .null else { return }
     func count(_ value: JSONValue?) -> Int { value?.whole ?? 0 }
-    usage.input = count(counts["prompt_tokens"])
     usage.cacheRead = count(counts["prompt_tokens_details"]?["cached_tokens"])
+    // The prompt's count has the cached ones in it.
+    usage.input = max(0, count(counts["prompt_tokens"]) - usage.cacheRead)
     usage.output = count(counts["completion_tokens"])
   }
 

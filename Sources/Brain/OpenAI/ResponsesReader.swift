@@ -4,6 +4,7 @@ import Foundation
 /// Everything else is read from the finished items, which go back into the conversation as they are.
 struct ResponsesReader: APIReader {
   private(set) var finished = false
+  private(set) var acted = false
   private(set) var spoke = false
   private(set) var usage = APIUsage()
 
@@ -21,7 +22,11 @@ struct ResponsesReader: APIReader {
   mutating func read(_ event: ServerSentEvent) throws(APIErrorType) -> [String] {
     guard let data = JSONValue.parse(event.data) else { return [] }
     switch data["type"]?.string ?? event.name {
+    case "response.output_item.added":
+      let kind = data["item"]?["type"]?.string
+      if kind == "message" || kind == "function_call" { acted = true }
     case "response.output_text.delta":
+      acted = true
       return say(data["delta"]?.string ?? "", message: data["item_id"]?.string)
     case "response.refusal.delta":
       refused = true
@@ -60,9 +65,10 @@ struct ResponsesReader: APIReader {
     }
     let counts = response?["usage"]
     func count(_ value: JSONValue?) -> Int { value?.number.map { Int($0) } ?? 0 }
-    usage.input = count(counts?["input_tokens"])
     usage.cacheRead = count(counts?["input_tokens_details"]?["cached_tokens"])
     usage.cacheWrite = count(counts?["input_tokens_details"]?["cache_write_tokens"])
+    // OpenAI's count has the cached ones in it.
+    usage.input = max(0, count(counts?["input_tokens"]) - usage.cacheRead - usage.cacheWrite)
     usage.output = count(counts?["output_tokens"])
   }
 

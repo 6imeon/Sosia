@@ -981,7 +981,7 @@ actor Conversation {
   private static func answered(_ event: BrainEvent) -> Bool {
     switch event {
     case .words, .toolStarted, .toolFinished, .done(.completed), .done(.refused): true
-    case .usage, .retrying, .done(.interrupted), .done(.failed): false
+    case .usage, .retrying, .round, .done(.interrupted), .done(.failed): false
     }
   }
 
@@ -1031,6 +1031,7 @@ actor Conversation {
       runningTools[id] = nil
       turnTiming?.toolFinished(id)
       if ownersTurn.remove(id) != nil {
+        turnTiming?.ownerFinished()
         publish()
         // The words that went with the wait have been acted on: from now they have their reading time.
         holdMessage()
@@ -1041,6 +1042,7 @@ actor Conversation {
       guard usage.status == .warning else { return }
       let window = "\(usage.window ?? "")@\(usage.resetsAt?.timeIntervalSince1970 ?? 0)"
       if warnedWindows.insert(window).inserted { showNotice(TalkWords.usageWarning(usage, brain.maker)) }
+    case .round(let round): turnTiming?.round(round)
     case .retrying:
       guard !retrying else { return }
       retrying = true

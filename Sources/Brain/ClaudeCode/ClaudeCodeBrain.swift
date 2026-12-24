@@ -332,6 +332,9 @@ public actor ClaudeCodeBrain: Brain {
     }
   }
 
+  /// The reply arriving now, for the timing file (plan 65).
+  private var round: ModelRound?
+
   private func emit(_ event: BrainEvent) {
     turn?.continuation.yield(event)
   }
@@ -364,8 +367,23 @@ public actor ClaudeCodeBrain: Brain {
       if let call = entry.call { emit(.toolFinished(id: call.id, ok: false)) }
     case .words(let text):
       emit(.words(text))
-    case .responseStarted:
+    case .responseStarted(let used):
       batchFailed = false
+      round = ModelRound(began: .now, input: used.input, cached: used.cached, output: used.output)
+    case .partStarted(let call):
+      if round?.acted == nil { round?.acted = .now }
+      if call { round?.calls += 1 }
+    case .responseUsage(let used):
+      // The last count of each stands.
+      if let output = used.output { round?.output = output }
+      if let input = used.input { round?.input = input }
+      if let cached = used.cached { round?.cached = cached }
+    case .responseEnded:
+      if var ended = round {
+        ended.ended = .now
+        emit(.round(ended))
+      }
+      round = nil
     case .usage(let usage):
       lastUsage = usage
       configuration.onUsage?(usage)

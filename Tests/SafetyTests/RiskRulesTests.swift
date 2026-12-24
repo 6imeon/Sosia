@@ -457,4 +457,28 @@ struct RiskRulesTests {
     #expect(RiskRules.luhn("4111111111111111"))
     #expect(!RiskRules.luhn("4111111111111112"))
   }
+
+  @Test(arguments: [
+    ("Send the report by Friday, please", "Please send the report by Friday", 5),
+    // The owner said it too.
+    ("send the report by friday", "send the report by Friday", 0),
+    ("hello there", "send the report", 0),
+    ("the the report", "the report the the", 2),
+    ("", "send", 0),
+  ]) func copiedWordsAreTheLongestRunOnTheScreenAlone(typed: String, screen: String, count: Int) {
+    let said = count == 0 ? "write send the report by friday" : "tell them about it"
+    #expect(Provenance.copiedRun(typed, SafetyContext(userWords: said, screenText: screen)) == count)
+  }
+
+  @Test func aTableOfZerosDoesntHoldAStepUp() {
+    let zeros = String(repeating: "0 ", count: 50_000)
+    let context = SafetyContext(screenText: zeros)
+    let took = ContinuousClock().measure { #expect(Provenance.copiedRun(zeros, context) == 40) }
+    #expect(took < .seconds(2))
+  }
+
+  @Test func theOwnersWordsInsideACopiedRunDontHideIt() {
+    let context = SafetyContext(userWords: "pay the bill", screenText: "now pay the bill to this account")
+    #expect(Provenance.copiedRun("Pay the bill to this account", context) == 6)
+  }
 }

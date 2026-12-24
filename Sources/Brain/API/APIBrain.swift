@@ -257,6 +257,7 @@ actor APIBrain<Format: APIFormat>: Brain {
       let body = format.body()
       var reader = format.reader(wordsNeedSpace: wordsNeedSpace)
       var retryAfter: Duration?
+      var round = ModelRound()
       let verdict: APIVerdict<Format.Fit>
       do {
         let reply = try await transport.post(body, key: key)
@@ -265,7 +266,9 @@ actor APIBrain<Format: APIFormat>: Brain {
           var parser = ServerSentEventParser()
           for try await line in reply.lines {
             guard let event = parser.add(line) else { continue }
+            if round.began == nil { round.began = .now }
             try readEvent(event, into: &reader, sequence: sequence)
+            if round.acted == nil, reader.acted { round.acted = .now }
           }
           if let event = parser.finish() { try readEvent(event, into: &reader, sequence: sequence) }
           guard isCurrent(sequence) else { return .failed(APINotes.interrupted) }
@@ -278,6 +281,10 @@ actor APIBrain<Format: APIFormat>: Brain {
             log.info(
               "response \(String(describing: reply.stop), privacy: .public): in \(usage.input) cached \(usage.cacheRead) written \(usage.cacheWrite) out \(usage.output)"
             )
+            round.ended = .now
+            round.input = usage.input + usage.cacheRead + usage.cacheWrite
+            (round.cached, round.output, round.calls) = (usage.cacheRead, usage.output, reply.calls.count)
+            emit(.round(round))
             return .reply(reply)
           }
           log.error("the stream ended early")

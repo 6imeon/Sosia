@@ -4,6 +4,7 @@ import Overlay
 import Safety
 import Speaker
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The settings of the tab on show (plan 46).
 struct SettingsPane: View {
@@ -247,6 +248,29 @@ private struct WorkingPane: View {
           choices: RememberAfterSleep.allCases.map { ($0, $0.name) })
       }
     }
+    SettingsGroup(
+      look, title: "Apps Sosia never looks at",
+      note:
+        "Sosia doesn't read them, leaves them out of every picture of the screen and does nothing in them, from now "
+        + "on. Password managers are always left out."
+    ) {
+      ForEach(model.hiddenApps) { app in
+        SettingsRow(app.name, look) { Button("Remove") { model.showAgain(app) } }
+      }
+      SettingsRow(model.hiddenApps.isEmpty ? "None added" : "Another app", look) {
+        Button("Add…") { chooseApps() }
+      }
+    }
+  }
+
+  private func chooseApps() {
+    let panel = NSOpenPanel()
+    panel.directoryURL = URL(filePath: "/Applications", directoryHint: .isDirectory)
+    panel.allowedContentTypes = [.application]
+    panel.allowsMultipleSelection = true
+    panel.prompt = "Never look at"
+    guard panel.runModal() == .OK else { return }
+    model.hideApps(at: panel.urls)
   }
 }
 

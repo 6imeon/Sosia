@@ -60,6 +60,23 @@ private func ends(_ events: [BrainEvent]) -> TurnEnd? {
     #expect(launches.fakes.allSatisfy { $0.sent("turn/start").isEmpty })
   }
 
+  @Test func aReplySaysWhatItUsed() async throws {
+    let launches = CodexLaunches { message, fake in
+      if let turn = fake.begins(message) { fake.toolCall("9", "get_time", turn: turn) }
+      if message["method"] == nil {
+        fake.notice(
+          "thread/tokenUsage/updated",
+          [
+            "turnId": "turn-1",
+            "tokenUsage": ["last": ["inputTokens": 20, "cachedInputTokens": 12, "outputTokens": 3]],
+          ])
+        fake.ends("turn-1")
+      }
+    }
+    let round = try #require(rounds(await collect(launches.brain().send(TurnInput(text: "Time?")))).first)
+    #expect((round.input, round.cached, round.output, round.calls) == (20, 12, 3, 1))
+  }
+
   @Test func aToolsPictureGoesBackToTheModel() async throws {
     let launches = CodexLaunches { message, fake in
       if let turn = fake.begins(message) { fake.toolCall("9", "screenshot", turn: turn) }

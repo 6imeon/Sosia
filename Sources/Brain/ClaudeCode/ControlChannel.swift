@@ -14,7 +14,12 @@ enum ControlChannel {
     /// Reply text, from a `text_delta`.
     case words(String)
     /// The model began a new response (`message_start`): the tool calls from here on are a new batch.
-    case responseStarted
+    case responseStarted(RoundUsage)
+    /// A part of the response began that isn't thinking: words, or a tool call.
+    case partStarted(call: Bool)
+    /// What the response has used so far, near its end.
+    case responseUsage(RoundUsage)
+    case responseEnded
     /// The plan's usage, from a `rate_limit_event`.
     case usage(PlanUsage)
     /// A `system/api_retry`: the API failed for a moment and the CLI is trying again.
@@ -41,6 +46,26 @@ enum ControlChannel {
     var consumed: [String]?
   }
 
+  /// The tokens an event names. `input` is all the model read: new, cached and written to the cache.
+  struct RoundUsage: Equatable, Sendable {
+    var input: Int?
+    var cached: Int?
+    var output: Int?
+
+    init(input: Int? = nil, cached: Int? = nil, output: Int? = nil) {
+      self.input = input
+      self.cached = cached
+      self.output = output
+    }
+
+    init(_ json: JSONValue?) {
+      func count(_ name: String) -> Int? { json?[name]?.number.map { Int($0) } }
+      cached = count("cache_read_input_tokens")
+      input = count("input_tokens").map { $0 + (cached ?? 0) + (count("cache_creation_input_tokens") ?? 0) }
+      output = count("output_tokens")
+    }
+  }
+
   static func classify(_ line: String) -> Incoming? {
     guard let json = JSONValue.parse(line), let type = json["type"]?.string else { return nil }
     switch type {
@@ -57,7 +82,15 @@ enum ControlChannel {
       return .cancel(requestID: id)
     case "stream_event":
       let event = json["event"]
-      if event?["type"]?.string == "message_start" { return .responseStarted }
+      switch event?["type"]?.string {
+      case "message_start": return .responseStarted(RoundUsage(event?["message"]?["usage"]))
+      case "message_delta": return .responseUsage(RoundUsage(event?["usage"]))
+      case "message_stop": return .responseEnded
+      case "content_block_start":
+        let kind = event?["content_block"]?["type"]?.string
+        return kind == "text" || kind == "tool_use" ? .partStarted(call: kind == "tool_use") : .other
+      default: break
+      }
       guard event?["type"]?.string == "content_block_delta", let delta = event?["delta"],
         delta["type"]?.string == "text_delta", let text = delta["text"]?.string
       else { return .other }

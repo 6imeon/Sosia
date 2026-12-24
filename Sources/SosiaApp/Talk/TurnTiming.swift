@@ -70,6 +70,10 @@ nonisolated struct TurnTiming: Sendable, Equatable {
   private(set) var toolTime: Duration = .zero
   private var running: Set<String> = []
   private var busySince: ContinuousClock.Instant?
+  /// When the tools of each batch were all done: what the next round waited from.
+  private var batchEnds: [ContinuousClock.Instant] = []
+  /// Each reply from the model in the turn (plan 65).
+  private(set) var rounds: [Round] = []
   var end: End?
   /// The pace as the turn ended (plan 18).
   var pace: Pace?
@@ -108,6 +112,34 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     guard running.remove(id) != nil, running.isEmpty, let since = busySince else { return }
     toolTime += time - since
     busySince = nil
+    batchEnds.append(time)
+  }
+
+  /// The owner's own step is done (plan 26): the next round waited from here, though the time isn't Sosia's tools'.
+  mutating func ownerFinished(at time: ContinuousClock.Instant = .now) { batchEnds.append(time) }
+
+  /// The model finished one reply. It was asked when the turn went, or when the last tools before it were done.
+  mutating func round(_ round: ModelRound) {
+    let began = round.began ?? round.ended
+    let asked = batchEnds.last { $0 <= began } ?? marks[.sent].map { speechEnd + $0 }
+    func ms(_ time: ContinuousClock.Instant?) -> Int? { time.map { ($0 - speechEnd).wholeMilliseconds } }
+    rounds.append(
+      Round(
+        askedMs: ms(asked), beganMs: ms(round.began), actedMs: ms(round.acted), endedMs: ms(round.ended) ?? 0,
+        inputTokens: round.input, cachedTokens: round.cached, outputTokens: round.output, calls: round.calls))
+  }
+
+  /// One reply from the model: when it was asked, began, first said or did something, and ended, in milliseconds
+  /// from the user's last word, with its tokens and tool calls.
+  struct Round: Codable, Equatable, Sendable {
+    var askedMs: Int?
+    var beganMs: Int?
+    var actedMs: Int?
+    var endedMs: Int
+    var inputTokens: Int?
+    var cachedTokens: Int?
+    var outputTokens: Int?
+    var calls: Int
   }
 
   /// A turn superseded before any of its audio played cost plan usage for nothing.
@@ -133,6 +165,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     var end: String
     var wasted: Bool
     var pace: String?
+    var rounds: [Round]?
   }
 
   func line(at date: Date, session: Int) -> Line {
@@ -143,7 +176,7 @@ nonisolated struct TurnTiming: Sendable, Equatable {
       firstAudioMs: ms(.firstAudio), firstToolMs: ms(.firstTool), firstActionMs: ms(.firstAction),
       firstWidgetMs: ms(.firstWidget), doneMs: ms(.done), tools: tools, toolMs: toolTime.wholeMilliseconds,
       end: (end ?? .completed).rawValue,
-      wasted: wasted, pace: pace?.rawValue)
+      wasted: wasted, pace: pace?.rawValue, rounds: rounds.isEmpty ? nil : rounds)
   }
 }
 
