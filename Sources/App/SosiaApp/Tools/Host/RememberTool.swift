@@ -4,8 +4,6 @@ import Safety
 
 /// The notebook: the `remember` tool (plan 68).
 nonisolated extension SosiaToolHost {
-  // MARK: - The notebook (plan 68)
-
   /// Keeps or forgets one line of the owner's notebook. It lasts and steers later turns, so the owner always answers
   /// a question first, whatever the settings let through; with the notebook off, the same question turns it on.
   func remember(_ args: ToolArgs) async throws -> ToolResult {

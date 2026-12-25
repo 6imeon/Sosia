@@ -2,7 +2,7 @@
 // (plan 05; docs/research/talk-loop-harness.md). Ported from speechy (the owner's own project):
 // sim/src/speechy_sim/run_scenario.py (`build_segments`, `wait_reply`, `Call.turns`) and mixer.py (`EchoLayer`,
 // `Mix.describe`), with the same rules and output fields. Writes speechy's `result.json` and `events.jsonl` per scenario, for
-// speechy's own scorer. Development only, never bundled. Run it through tools/sim/run.sh.
+// speechy's own scorer. Development only, never bundled. Run it through scripts/sim/run.sh.
 //   swift run -c release sosia-sim --plan plan.json --out DIR [--id ID] [--think-ms 1191] [--echo-path-ms 180]
 //     [--voice maeve|deepCalmMan|lowCalmWoman|apple]
 // The voice is Maeve unless told otherwise, as in speechy, so runs compare with those recorded in plan 05.

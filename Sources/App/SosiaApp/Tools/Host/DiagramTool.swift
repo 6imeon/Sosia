@@ -9,8 +9,6 @@ import Safety
 
 /// Diagrams, on a whiteboard or on the overlay (plans 20 and 21).
 nonisolated extension SosiaToolHost {
-  // MARK: - Diagrams
-
   /// Draws or changes a diagram, box by box and by name (plan 20): in the whiteboard app in front when Sosia knows
   /// how to draw in it, else on the overlay over whatever is in front.
   func diagram(_ args: ToolArgs) async throws -> ToolResult {

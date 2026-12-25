@@ -2,8 +2,6 @@ import Brain
 
 /// The checklist: the `plan` tool (plan 17).
 nonisolated extension SosiaToolHost {
-  // MARK: - The checklist
-
   /// Sets, changes or clears the checklist, all or nothing, and shows it (plan 17).
   func plan(_ args: ToolArgs) async throws -> ToolResult {
     let set = try args.strings("set")

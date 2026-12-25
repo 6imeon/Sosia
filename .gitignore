@@ -37,7 +37,7 @@ __pycache__/
 *.part
 # The scorer's environment and sosia-sim's runs (plan 05)
 .venv/
-/tools/sim/runs/
+/scripts/sim/runs/
 
 # ElevenLabs API key (advert voice-over and music)
 elevenlabs.txt

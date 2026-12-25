@@ -29,7 +29,7 @@ nonisolated struct ResearchAsk: Sendable, Equatable {
 }
 
 /// What a session asks of its tool host.
-nonisolated protocol TaskTools: AnyObject, Sendable {
+nonisolated protocol SessionHost: AnyObject, Sendable {
   /// The guide a research session was started for is written.
   var hasSavedGuide: Bool { get }
   func halt()
@@ -42,7 +42,7 @@ nonisolated protocol TaskTools: AnyObject, Sendable {
 /// Its words are the owner's and the model's: never logged.
 actor JobSession {
   let spec: JobSpec
-  let host: any TaskTools
+  let host: any SessionHost
   let stop: StopController
   let record: OwnerRecord
   private let brain: any Brain
@@ -78,7 +78,7 @@ actor JobSession {
   private static let log = Logger(subsystem: "app.sosia", category: "tasks")
 
   init(
-    spec: JobSpec, brain: any Brain, host: any TaskTools, stop: StopController, record: OwnerRecord, desk: JobDesk,
+    spec: JobSpec, brain: any Brain, host: any SessionHost, stop: StopController, record: OwnerRecord, desk: JobDesk,
     usage: @escaping @Sendable (PlanUsage, _ maker: String) -> Void = { _, _ in }, foreground: Foreground? = nil,
     laterDelay: Duration = .seconds(300), ended: @escaping @Sendable (JobSession) -> Void = { _ in }
   ) {

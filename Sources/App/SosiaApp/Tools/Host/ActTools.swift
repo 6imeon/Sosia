@@ -7,8 +7,6 @@ import Safety
 
 /// Acting in an app: what each acting tool would do. Nothing here acts: that is the gate's, in `Gate.swift`.
 nonisolated extension SosiaToolHost {
-  // MARK: - Acting
-
   /// One acting step, with everything the gate and the log need to know about it.
   struct Step: Sendable {
     var tool: String

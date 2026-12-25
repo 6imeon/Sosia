@@ -2,6 +2,7 @@ import Brain
 import Foundation
 import Hands
 
+/// Standing orders: the `when` tool (plans 75, 81 and 82).
 nonisolated extension SosiaToolHost {
   /// The `when` tool: a standing order made or forgotten, on Return, or the list of them.
   func standing(_ args: ToolArgs) async throws -> ToolResult {

@@ -1,11 +1,10 @@
 import AXKit
 import Brain
+import CoreGraphics
 import Eyes
 
 /// Looking: `ui_snapshot` and `screenshot`, and the look after each step.
 nonisolated extension SosiaToolHost {
-  // MARK: - Looking
-
   func snapshot(_ args: ToolArgs) async throws -> ToolResult {
     let scopeName = try args.choice(
       "scope", from: ["window", "focused", "menubar", "app", "element"], default: "window")
@@ -174,5 +173,53 @@ nonisolated extension SosiaToolHost {
     else { return ToolResult(content: content) }
     frame.settle = after?.settle
     return ToolResult(content: content + [.text(frame.caption), .image(frame.jpeg, mimeType: "image/jpeg")])
+  }
+
+  /// Waits for the screen after a step that shows its result late: an app that opens, or events, or with `always` any.
+  func settle(after done: DoneStep, always: Bool) async -> (after: AfterStep, settled: Duration?) {
+    let (step, before, end) = (done.step, done.before, done.end)
+    var after = AfterStep(end: end, events: done.events && step.tool != "type")
+    var settled: Duration?
+    if step.tool == "open" || done.events || always {
+      // Let the app catch up before looking again: an app needs time to launch, and events take effect only when
+      // the app draws, so wait until the screen settles (plan 16).
+      if step.tool == "open" { try? await Task.sleep(for: .milliseconds(400)) }
+      let shown = step.aim.flatMap { aim in Displays.current().first { $0.frame.contains(aim) } } ?? (try? display(0))
+      if let shown {
+        // A step's result shows in its own app. An app that is slow to open isn't in front yet, so for one the whole
+        // display is watched until it is.
+        let app =
+          step.isBehind
+          ? step.app ?? step.opens.map(Self.opened)
+          : step.tool == "open" ? Apps.front().flatMap { $0.pid == before.front ? nil : $0 } : step.app ?? Apps.front()
+        after.settle = await parts.capture.settle(
+          after: end, on: shown, app: app?.pid, since: before,
+          rule: SettleRule(cap: parts.pace.current.settleCap))
+        // From the step's end: an open's 400 ms wait is part of it.
+        settled = ContinuousClock.now - end
+      }
+    }
+    return (after, settled)
+  }
+
+  /// On a line of their own, so `scripts/timings.py` can say where a step's result waited (plan 33). Not waited for:
+  /// the result goes back to the model at once.
+  func logAfter(_ step: Step, _ after: AfterStep, settled: Duration?, look: Duration?, frame: Duration?) {
+    let entry = Self.afterEntry(
+      tool: step.tool, action: step.action, settled: settled, how: after.settle, look: look, frame: frame)
+    Task { [log = parts.log] in await log.write(entry) }
+  }
+
+  /// An element's frame now (Quartz), which stays right if its window moved since the snapshot.
+  func liveFrame(_ id: ElementID) async throws -> CGRect {
+    let frame = try await parts.ax.run { service throws -> CGRect in
+      let entry = try service.entry(id)
+      guard let frame = AXRead.frame(entry.element) ?? entry.node.frame else {
+        throw Failure("not_found: \(id) has no position on screen")
+      }
+      return frame
+    }
+    try checkFence(rect: frame, "\(id)")
+    return frame
   }
 }

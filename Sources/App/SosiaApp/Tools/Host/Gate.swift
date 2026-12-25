@@ -27,8 +27,6 @@ nonisolated extension SosiaToolHost {
     return context
   }
 
-  // MARK: - The gate
-
   /// The hands first, when they are shared (plan 30), then the gate. The conductor goes ahead of any waiting task. A
   /// task waits until the owner has been idle a while and the conductor has no turn under way; a pause from the
   /// owner's input is then lifted. Its app comes forward for the step, and the owner's app goes back after.

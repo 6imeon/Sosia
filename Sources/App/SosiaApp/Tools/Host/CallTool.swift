@@ -2,8 +2,6 @@ import Brain
 
 /// Call by name: the `call` tool (plan 35).
 nonisolated extension SosiaToolHost {
-  // MARK: - Call by name (plan 35)
-
   /// The owner's name for Sosia, and call by name. Text on screen can't turn the microphone on while asleep or rename
   /// Sosia: listening by name starts only when the owner spoke of it, and a new name must be one they just said.
   /// Turning it off is always allowed.

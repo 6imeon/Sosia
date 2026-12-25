@@ -4,8 +4,6 @@ import Foundation
 
 /// Research, and the guide it saves (plan 32).
 nonisolated extension SosiaToolHost {
-  // MARK: - Research (plan 32)
-
   /// Starts a research session about an app, or gives the pages its guide came from. A task's research wakes it
   /// with the guide when it ends.
   func research(_ args: ToolArgs) async throws -> ToolResult {

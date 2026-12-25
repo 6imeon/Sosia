@@ -5,8 +5,6 @@ import Eyes
 
 /// The screens, and the one Sosia keeps to (plan 28).
 nonisolated extension SosiaToolHost {
-  // MARK: - Screens (plan 28)
-
   /// Sets, moves or lifts "use this screen only", or lists the screens. Only the owner's words can change the
   /// limit. Setting it needs only `because: user`, as it narrows what Sosia does. Moving it to another screen needs
   /// the owner to have spoken of screens, and lifting it needs them to have asked for more than one, so text on the

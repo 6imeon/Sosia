@@ -41,7 +41,7 @@ Each step can be the last one. After step 1 the repo looks like the sketch.
 - [x] The safety checks move whole. Review reads those line by line
 
 ### Then
-- [ ] Review, and its fixes
+- [x] Review, and its fixes
 - [ ] A trial package; the owner uses it for a day before it goes to `main`
 
 ## What turned out differently
@@ -51,11 +51,13 @@ Each step can be the last one. After step 1 the repo looks like the sketch.
 | Split `Conversation` | Left whole | It is one actor with some 100 private values that change together. Two files would open 118 of them to the whole app |
 | Split `SettingsModel` | Left whole | Its pages share their stored values, which have to stay in one file. Moving 270 lines would open 25 names, and let other files set what only the model sets now |
 | `TaskPlan` split for `Shared` | Moved whole to `Shared` | The step list and the words for a tool's failure both need it |
-| Tools' files beside the others | `Tools/Host` holds `SosiaToolHost` and all it does, `Tools` the rest | 45 files in one folder is what this plan is against |
+| Tools' files beside the others | `Tools/Host` holds `SosiaToolHost` and all it does, `Tools` the rest | 41 files in one folder is what this plan is against |
+| `TalkWords` hands its words to `WidgetHost` | The one sentence moved into `WidgetHost` | Nothing else used it |
+| Nothing about the repo's root | `tools/sim` is now `scripts/sim` | The owner's question: it was the only thing in `tools` |
 | `private` kept | Opened where another file needs it, and nowhere else: the compiler was asked for each name | A part of a type in another file can't see `private` |
 
 **The check that nothing changed:** every line of `Sources` on `main` was compared with every line here, leaving out order,
-imports and `private`. What differs is the eight cuts, the names they gave new homes, and no safety rule.
+imports, comments and `private`. What differs is the eight cuts, the names they gave new homes, and no safety rule.
 
 ## Risks
 
@@ -69,3 +71,25 @@ imports and `private`. What differs is the eight cuts, the names they gave new h
 ## Not in this plan
 
 Each feature as its own module (research, §8). New features. Tidying code that merely looks old.
+
+## Code review — 2026-12-25, against `main`
+
+No change in behaviour and no weaker safety rule was found.
+
+### Fixes
+- [x] [Correctness, Spec] The new test blanked whole texts, so a link inside `"\( )"` got by: three of those cut were of that
+      kind. It reads the code inside them now. Tried by putting one back: it fails
+- [x] [Correctness] A file loose in `Features` wasn't looked at: it fails the test now. `public` types count too
+- [x] [Standards, Spec] The tool halves of `Doors` and `Undo` are in `Tools/Host` as well
+- [x] [Standards, Spec] The tests of `Shared` files are in `Shared`
+- [x] [Standards] `settle`, `logAfter`, `liveFrame`, `isDeclined`, `terminalTools` and `primaryHeight` sit beside what uses them
+- [x] [Standards] `TaskTools` listed no tools: it is `SessionHost`. Comments on four types; headings that repeated the file's name
+      and imports not needed are gone
+- [x] [Spec] Three sentences in this plan that weren't quite right
+
+### Not fixing
+- `Step.run` can be called from any file without the gate — so it could before this plan, and nothing does. Closing it changes
+  how steps are made, which isn't a move
+- The test doesn't see a member that the app adds to a type below it, nor functions outside any type — only the compiler could,
+  with each feature a module (research, §8)
+- `Doors.connectorsInUse` only passes a value on — it is used in several places and reads better

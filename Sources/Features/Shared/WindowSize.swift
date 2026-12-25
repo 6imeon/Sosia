@@ -1,5 +1,6 @@
 import CoreGraphics
 
+/// How big Sosia's own windows open.
 nonisolated enum WindowSize {
   /// The size to open a window at: the ideal one, or what the screen has room for.
   static func fitting(_ screen: CGSize?, least: CGSize, ideal: CGSize) -> CGSize {

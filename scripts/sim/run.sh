@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs speechy's scenario suite through sosia-sim and scores it with speechy's scorer (plan 05).
-#   tools/sim/run.sh [--id ID] [sosia-sim options]
+#   scripts/sim/run.sh [--id ID] [sosia-sim options]
 # SCENARIOS (default ~/Downloads/speechy/scenarios), SUITE (core-v1) and PROFILE (speechy's fast.yaml, for its
-# vocabulary) can be set in the environment. Runs go to tools/sim/runs/<time>/, which git ignores. The scorer writes
+# vocabulary) can be set in the environment. Runs go to scripts/sim/runs/<time>/, which git ignores. The scorer writes
 # score.json into each run folder, so it never scores inside speechy.
 set -eu
 

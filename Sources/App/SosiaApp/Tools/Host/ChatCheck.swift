@@ -5,8 +5,6 @@ import Safety
 
 /// The chat a message goes into: looked at again before it is sent (plan 80).
 nonisolated extension SosiaToolHost {
-  // MARK: - The chat a message goes into (plan 80)
-
   /// The chat a message's step sends into, as it is now; nil when its window can't be read.
   private func readChat(for step: Step) async -> ChatView? {
     await window(of: step.app).map { ChatView($0, target: step.facts, at: step.frame) }
@@ -134,40 +132,5 @@ nonisolated extension SosiaToolHost {
     let words = ChatView.quote(change.new)
     pasted(words)
     return ". The chat changed while they decided; new in it: \(words)"
-  }
-
-  /// Waits for the screen after a step that shows its result late: an app that opens, or events, or with `always` any.
-  func settle(after done: DoneStep, always: Bool) async -> (after: AfterStep, settled: Duration?) {
-    let (step, before, end) = (done.step, done.before, done.end)
-    var after = AfterStep(end: end, events: done.events && step.tool != "type")
-    var settled: Duration?
-    if step.tool == "open" || done.events || always {
-      // Let the app catch up before looking again: an app needs time to launch, and events take effect only when
-      // the app draws, so wait until the screen settles (plan 16).
-      if step.tool == "open" { try? await Task.sleep(for: .milliseconds(400)) }
-      let shown = step.aim.flatMap { aim in Displays.current().first { $0.frame.contains(aim) } } ?? (try? display(0))
-      if let shown {
-        // A step's result shows in its own app. An app that is slow to open isn't in front yet, so for one the whole
-        // display is watched until it is.
-        let app =
-          step.isBehind
-          ? step.app ?? step.opens.map(Self.opened)
-          : step.tool == "open" ? Apps.front().flatMap { $0.pid == before.front ? nil : $0 } : step.app ?? Apps.front()
-        after.settle = await parts.capture.settle(
-          after: end, on: shown, app: app?.pid, since: before,
-          rule: SettleRule(cap: parts.pace.current.settleCap))
-        // From the step's end: an open's 400 ms wait is part of it.
-        settled = ContinuousClock.now - end
-      }
-    }
-    return (after, settled)
-  }
-
-  /// On a line of their own, so `scripts/timings.py` can say where a step's result waited (plan 33). Not waited for:
-  /// the result goes back to the model at once.
-  func logAfter(_ step: Step, _ after: AfterStep, settled: Duration?, look: Duration?, frame: Duration?) {
-    let entry = Self.afterEntry(
-      tool: step.tool, action: step.action, settled: settled, how: after.settle, look: look, frame: frame)
-    Task { [log = parts.log] in await log.write(entry) }
   }
 }

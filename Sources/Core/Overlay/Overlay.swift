@@ -626,6 +626,7 @@ public final class Overlay {
     stages.map(\.panel) + [island].compactMap { $0 } + (transcriptShown ? [transcriptPanel].compactMap { $0 } : [])
   }
 
+  var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
   var activeScreen: NSScreen? { NSScreen.screens.first { $0.frame == activeScreenFrame } }
   var activeStage: StagePanel? { stages.first { $0.frame == activeScreenFrame } }
 

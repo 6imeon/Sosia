@@ -235,6 +235,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", "finish",
     "history", waitTool,
   ]
+  /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
+  /// which are never the last thing a turn does, and the wait for the owner, whose turn goes on. Lookups such as
+  /// `screens` may end a turn silently too, as in the benchmark (docs/research/latency.md §4b).
+  static func terminalTools(_ names: [String]) -> [String] {
+    names.filter { !looks.contains($0) && $0 != waitTool }
+  }
+
   static let superseded = "superseded: the user kept talking, so this wasn't done; wait for what they say next"
 
   /// A step that went through, for the wait and the look after it.
@@ -748,7 +755,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 }
 
-nonisolated extension SosiaToolHost: TaskTools {
+nonisolated extension SosiaToolHost: SessionHost {
   var hasSavedGuide: Bool { task?.research?.saved == true }
   func end() async { await sleep() }
 }

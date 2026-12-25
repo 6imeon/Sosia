@@ -1,5 +1,6 @@
 import Foundation
 
+/// A day in words.
 nonisolated enum DayWords {
   /// "Fri 25 Dec 2026", with the time when there is one.
   static func said(_ when: (date: Date, isDay: Bool)) -> String {

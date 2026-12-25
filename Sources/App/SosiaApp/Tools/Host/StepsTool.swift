@@ -4,8 +4,6 @@ import Safety
 
 /// Several steps in one go: the `do` tool (plan 67).
 nonisolated extension SosiaToolHost {
-  // MARK: - Several steps in one go (plan 67)
-
   /// The `do` tool: a short list of steps, each found on a fresh look and sent through the same gate as any other.
   func doSteps(_ args: ToolArgs) async throws -> ToolResult {
     let because = try args.because()

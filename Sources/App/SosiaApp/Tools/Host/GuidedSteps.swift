@@ -8,16 +8,8 @@ import Safety
 
 /// Steps the owner does while Sosia points: `wait_for_user` (plan 26).
 nonisolated extension SosiaToolHost {
-  // MARK: - Guided steps (plan 26)
-
   static let waitTool = "wait_for_user"
 
-  /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
-  /// which are never the last thing a turn does, and the wait for the owner, whose turn goes on. Lookups such as
-  /// `screens` may end a turn silently too, as in the benchmark (docs/research/latency.md §4b).
-  static func terminalTools(_ names: [String]) -> [String] {
-    names.filter { !looks.contains($0) && $0 != waitTool }
-  }
   static let yourTurn = OverlayPhase.yourTurn
   static let cantWatch =
     "not_available: Sosia can't see the user's clicks yet; ask them to say when they're done"
@@ -101,18 +93,5 @@ nonisolated extension SosiaToolHost {
     if !label.isEmpty { return "clicked “\(label)”" + (detail.isEmpty ? "" : " (\(detail))") }
     if let role = target.role { return "clicked an unlabelled \(role)" + idWords + " \(place)" }
     return "clicked \(place)"
-  }
-
-  /// An element's frame now (Quartz), which stays right if its window moved since the snapshot.
-  func liveFrame(_ id: ElementID) async throws -> CGRect {
-    let frame = try await parts.ax.run { service throws -> CGRect in
-      let entry = try service.entry(id)
-      guard let frame = AXRead.frame(entry.element) ?? entry.node.frame else {
-        throw Failure("not_found: \(id) has no position on screen")
-      }
-      return frame
-    }
-    try checkFence(rect: frame, "\(id)")
-    return frame
   }
 }

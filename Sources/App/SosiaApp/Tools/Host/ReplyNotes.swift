@@ -6,8 +6,6 @@ import Overlay
 
 /// Notes written in the reply itself (plan 54), and where there is room for them (plan 56).
 nonisolated extension SosiaToolHost {
-  // MARK: - A note in the reply (plan 54)
-
   /// The model is writing a note in its reply: finds its place, shows its words as they come, and finishes it. The
   /// calls come one after another, except `cut`, which may come while a place is being found. Returns whether the
   /// note is on its way or on screen.

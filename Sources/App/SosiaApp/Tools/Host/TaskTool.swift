@@ -5,8 +5,6 @@ import Safety
 
 /// The `task` tool: background tasks started, told and stopped (plan 29).
 nonisolated extension SosiaToolHost {
-  // MARK: - Tasks (plan 29)
-
   /// Whether Stop has come, for a start to check as it takes its place (plan 55).
   var isHalted: @Sendable () -> Bool {
     let stop = parts.stop

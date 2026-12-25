@@ -4,8 +4,6 @@ import Safety
 
 /// Routines: kept, and run (plan 71).
 nonisolated extension SosiaToolHost {
-  // MARK: - Routines (plan 71)
-
   /// The `routine` tool: keeps a job just done and checked, does one again, or forgets one.
   func routine(_ args: ToolArgs) async throws -> ToolResult {
     guard let book = parts.routines, task == nil else { throw Failure("unavailable: there are no routines here") }

@@ -423,8 +423,6 @@ extension Overlay {
     return mark.made == "writing" ? noteLife : markLife
   }
 
-  var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
-
   private func add(
     _ kind: Mark.Kind, _ rect: CGRect, label: String?, sticky: Bool, tag: MarkTag? = nil, made: String? = nil,
     life: Duration = markLife

@@ -3,6 +3,7 @@ import Foundation
 import Hands
 import Safety
 
+/// Connected services: the `connector` tool (plans 74 and 85).
 nonisolated extension SosiaToolHost {
   /// As much of what is sent as a question can show whole.
   static let sentLimit = 1_200
@@ -211,8 +212,6 @@ nonisolated extension SosiaToolHost {
     return value.object?.isEmpty == true ? "" : lines(value, "").joined(separator: "\n")
   }
 
-  // MARK: What one can do
-
   /// All of it when there is room; else each name with a line about it, and `about` for the rest.
   static func list(_ tools: [ConnectorClient.Tool]) -> String {
     let whole = tools.map { tool in
@@ -263,4 +262,8 @@ nonisolated extension SosiaToolHost {
     if let list = value.array { return list.lazy.compactMap { unsendable($0, named: name) }.first }
     return value.object?.lazy.compactMap { unsendable($0.value, named: $0.key) }.first
   }
+
+  /// Services the owner said no to connecting, until they next ask for something.
+  func isDeclined(_ service: String) -> Bool { state.withLock { $0.declined.contains(service) } }
+  func decline(_ service: String) { state.withLock { _ = $0.declined.insert(service) } }
 }

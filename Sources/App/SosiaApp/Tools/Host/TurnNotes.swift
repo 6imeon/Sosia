@@ -2,7 +2,6 @@ import AXKit
 import Brain
 import Eyes
 import Foundation
-import Overlay
 import Safety
 import Synchronization
 

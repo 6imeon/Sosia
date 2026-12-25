@@ -1,12 +1,9 @@
 import Brain
 import Eyes
-import Foundation
 import Safety
 
 /// Done means checked: `finish`, `history` and what was done (plan 70).
 nonisolated extension SosiaToolHost {
-  // MARK: - Done means checked (plan 70)
-
   /// Adds a step to the job's record: what it did, never what it typed.
   func record(_ step: Step, isDeclined: Bool = false) {
     guard step.tool != "scroll" else { return }
@@ -29,9 +26,6 @@ nonisolated extension SosiaToolHost {
 
   /// The job under way, for what it changes.
   var jobNow: Int? { state.withLock { $0.job } }
-
-  func isDeclined(_ service: String) -> Bool { state.withLock { $0.declined.contains(service) } }
-  func decline(_ service: String) { state.withLock { _ = $0.declined.insert(service) } }
 
   /// For the tests, which have no hands: as if a job had just been checked and shown to be done.
   func checkedJob() { state.withLock { $0.isCheckedDone = true } }

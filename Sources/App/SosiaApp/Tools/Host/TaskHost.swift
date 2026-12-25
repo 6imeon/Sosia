@@ -7,8 +7,6 @@ import Safety
 
 /// A background task's own host: the owner's words it may act on, and its reports (plan 30).
 nonisolated extension SosiaToolHost {
-  // MARK: - A background task (plan 30)
-
   /// A task's text needs the owner's words behind it: a quote of what they said, found in its record and in the
   /// text itself. Without them the step isn't refused: the owner is asked first, with a look at the text (plan 40).
   /// Returns why the owner is asked, or nil when their words back it.
