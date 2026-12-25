@@ -139,7 +139,7 @@ nonisolated extension SosiaToolHost {
 
   /// Where `display` is busy: from the map made as the turn began if the screen hasn't been touched since, else from
   /// a new one.
-  func busyMap(_ display: DisplayInfo) async -> BusyMap? {
+  private func busyMap(_ display: DisplayInfo) async -> BusyMap? {
     let early = state.withLock { state -> Task<BusyMap?, Never>? in
       guard let early = state.earlyMap, early.display == display.id, early.made + Self.earlyMapLife > .now else {
         return nil

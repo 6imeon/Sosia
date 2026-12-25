@@ -34,7 +34,7 @@ nonisolated extension SosiaToolHost {
 
   /// What a diagram call comes to in a whiteboard app: gestures to make, or nothing, as when clearing a drawing
   /// that is already gone.
-  private enum WhiteboardCall {
+  enum WhiteboardCall {
     case step(Step)
     case nothingToDo(String)
   }

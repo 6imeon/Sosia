@@ -312,7 +312,7 @@ nonisolated extension SosiaToolHost {
 
   /// Kept out of line: inlined into `draw`, the typed throw crashes the release compiler (Swift 6.4, coroutine split).
   @inline(never)
-  func ink(_ args: ToolArgs) throws -> Ink {
+  private func ink(_ args: ToolArgs) throws -> Ink {
     try args.colour("color").ink ?? .blue
   }
 }

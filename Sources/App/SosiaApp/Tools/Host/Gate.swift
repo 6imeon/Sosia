@@ -12,7 +12,7 @@ nonisolated extension SosiaToolHost {
   static let screenRun = 4
 
   /// The context for a step, with what names the things it touches when the owner has said "never" about any (plan 68).
-  func safetyContext(for step: Step) async -> SafetyContext {
+  private func safetyContext(for step: Step) async -> SafetyContext {
     var context = safetyContext()
     guard !context.never.isEmpty else { return context }
     if case .open(let app, _) = step.kind {
@@ -72,7 +72,7 @@ nonisolated extension SosiaToolHost {
 
   /// A task's step with its control read again, now that its turn has come: while it waited, the button may have become
   /// another, or the keyboard gone to a password field. The rules judge what is there now.
-  func fresh(_ step: Step) async -> Step {
+  private func fresh(_ step: Step) async -> Step {
     guard task != nil, ["ui_act", "type"].contains(step.tool), let hands = parts.hands, let app = step.app else {
       return step
     }
@@ -101,7 +101,7 @@ nonisolated extension SosiaToolHost {
   }
 
   /// Does a task's step in its app where it is, while the owner works in theirs (plan 76), or says that it needs the front.
-  func behind(_ step: Step, _ asked: ContinuousClock.Instant) async -> ToolResult {
+  private func behind(_ step: Step, _ asked: ContinuousClock.Instant) async -> ToolResult {
     guard let task, let app = step.app ?? step.opens.map(Self.opened), let act = step.behind,
       let sharing = parts.sharing
     else { return Self.needsFront }
@@ -166,7 +166,7 @@ nonisolated extension SosiaToolHost {
   }
 
   /// Another app than this one is in front.
-  func isBehind(_ app: AppInfo) -> Bool { parts.sharing?.front().map { $0.pid != app.pid } ?? false }
+  private func isBehind(_ app: AppInfo) -> Bool { parts.sharing?.front().map { $0.pid != app.pid } ?? false }
 
   /// What a window shows, to compare two looks: without the first line, which has the time the look took, and without the
   /// controls' ids, which are new at each.

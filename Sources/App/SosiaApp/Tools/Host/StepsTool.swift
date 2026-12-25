@@ -123,7 +123,7 @@ nonisolated extension SosiaToolHost {
     "the user spoke, so the list ended here; their words come next. If they change nothing, look and carry on"
 
   /// A step of a list finished this item of the checklist.
-  func tick(_ item: Int) async {
+  private func tick(_ item: Int) async {
     state.withLock { state in
       guard var plan = state.plan, (try? plan.apply([.done(item)])) != nil else { return }
       state.plan = plan.isFinished ? nil : plan

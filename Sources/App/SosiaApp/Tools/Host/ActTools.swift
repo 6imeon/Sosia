@@ -147,7 +147,7 @@ nonisolated extension SosiaToolHost {
     parts.conversations?.willType(text, by: task.job)
   }
 
-  func click(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func click(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     let because = try args.because()
     let buttonName = try args.choice("button", from: ["left", "right", "middle"], default: "left") ?? "left"
     let button = MouseButton(rawValue: buttonName) ?? .left
@@ -204,7 +204,7 @@ nonisolated extension SosiaToolHost {
     return Whiteboards.drawable(canvas, driver.insets).contains(point) && WindowOwner.at(point)?.pid == app.pid
   }
 
-  func type(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func type(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     let text = try args.requiredString("text")
     guard text.count <= 4000 else { throw Failure("bad_args: text is over 4000 characters") }
     // A Tab would move the focus to a field nobody checked, perhaps a password field.
@@ -237,7 +237,7 @@ nonisolated extension SosiaToolHost {
     }
   }
 
-  func key(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func key(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     if let sequence = try args.strings("sequence") { return try await keys(sequence, args, hands) }
     let keys = try args.requiredString("keys")
     let chord = try Self.chord(keys)
@@ -258,7 +258,7 @@ nonisolated extension SosiaToolHost {
   /// Keys Sosia pressed. ⌘A then Delete in the app being drawn in most likely took everything away, Sosia's
   /// diagram too, so the next diagram call counts the drawing as gone unless it reads a label (plan 39): otherwise
   /// Sosia would draw arrows to boxes that are gone. Any other step in between breaks the pair (`perform`).
-  func pressed(_ chords: [KeyChord], in pid: pid_t) {
+  private func pressed(_ chords: [KeyChord], in pid: pid_t) {
     state.withLock { state in
       for chord in chords {
         let previous = state.lastKey.flatMap { $0.pid == pid ? $0.chord : nil }
@@ -279,7 +279,7 @@ nonisolated extension SosiaToolHost {
 
   /// Keys pressed in order in one step, such as a game's moves (plan 16). A key that would ask first can't hide
   /// in a sequence: the model sends it on its own, so the confirm row names just that key.
-  func keys(_ sequence: [String], _ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func keys(_ sequence: [String], _ args: ToolArgs, _ hands: Hands) async throws -> Step {
     guard !args.has("keys"), !args.has("repeat") else {
       throw Failure("bad_args: give either keys (with repeat) or sequence, not both")
     }
@@ -314,7 +314,7 @@ nonisolated extension SosiaToolHost {
     }
   }
 
-  func open(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func open(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     let because = try args.because()
     let appName = try args.string("app")
     let appURL = appName.flatMap(hands.launcher.find)
@@ -372,7 +372,7 @@ nonisolated extension SosiaToolHost {
   }
 
   /// The running app with `bundleID`, waiting up to 3 s for a link's app to start. A cancelled step stops waiting.
-  static func running(_ bundleID: String?) async -> AppInfo? {
+  private static func running(_ bundleID: String?) async -> AppInfo? {
     guard let bundleID else { return nil }
     let deadline = ContinuousClock.now + .seconds(3)
     while ContinuousClock.now < deadline {
@@ -383,7 +383,7 @@ nonisolated extension SosiaToolHost {
   }
 
   /// Play, pause, skip or check a music app through its own commands, which never toggle (plan 14).
-  func media(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func media(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     let because = try args.because()
     let request = try Self.mediaRequest(args, running: \.isRunning)
     return Step(
@@ -431,7 +431,7 @@ nonisolated extension SosiaToolHost {
     }
   }
 
-  func scroll(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
+  private func scroll(_ args: ToolArgs, _ hands: Hands) async throws -> Step {
     guard let direction = try args.choice("direction", from: ["up", "down", "left", "right"]) else {
       throw Failure("bad_args: direction is required")
     }
@@ -472,7 +472,7 @@ nonisolated extension SosiaToolHost {
     var display: DisplayInfo
   }
 
-  func pointer(_ args: ToolArgs, _ hands: Hands) async throws -> Target {
+  private func pointer(_ args: ToolArgs, _ hands: Hands) async throws -> Target {
     if let id = try args.id() {
       let (facts, app, frame) = try await hands.facts(of: id)
       guard let frame else { throw Failure("not_found: \(id) has no position on screen") }
