@@ -322,7 +322,9 @@ final class Demo: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTableV
       ("After my reply, Dana edits the message", #selector(tryEdit)),
       ("After my reply, Dana takes it back", #selector(tryTakeBack)),
       ("After my reply, only another chat writes", #selector(tryOther)),
-      ("After my reply, Dana only types and reads", #selector(tryNoise)), ("Start again", #selector(startAgain)),
+      ("After my reply, Dana only types and reads", #selector(tryNoise)),
+      ("In 10 seconds, Dana asks about Friday", #selector(laterFriday)),
+      ("In 10 seconds, Dana means Thursday", #selector(laterThursday)), ("Start again", #selector(startAgain)),
     ] {
       attempt.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
     }
@@ -343,6 +345,12 @@ final class Demo: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTableV
     afterReply = nil
     take("fresh")
   }
+  /// Time to go to another app first (plan 81).
+  private func later(_ line: String) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.take(line) }
+  }
+  @objc func laterFriday() { later("say Are you free on Friday?") }
+  @objc func laterThursday() { later("say Sorry, meant Thursday") }
   @objc func tryThursday() { ready { self.take("say Sorry, meant Thursday") } }
   @objc func tryEdit() { ready { self.take("edit Can you do Thursday?") } }
   @objc func tryTakeBack() { ready { self.take("take-back") } }

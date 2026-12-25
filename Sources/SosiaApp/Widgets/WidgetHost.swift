@@ -253,9 +253,15 @@ final class WidgetHost {
 
   /// Something the owner asked to be told (plan 75). It shows whether or not Sosia is awake or was stopped.
   func told(_ news: OrderNews, rings: Bool) {
-    let late = news.wasDue.map { "Due \(SosiaToolHost.said(($0, false)))" }
-    var card = fit(
-      WidgetCard(news.say, blocks: news.file.map { [.items([$0])] } ?? [], source: late ?? "You asked to be told"))
+    var card: WidgetCard
+    if let message = news.message {
+      card = WidgetCard(message.title, blocks: [.items([message.text])], source: message.app)
+    } else {
+      let late = news.wasDue.map { "Due \(SosiaToolHost.said(($0, false)))" }
+      card = WidgetCard(
+        news.say, blocks: news.file.map { [.items([$0])] } ?? [], source: late ?? "You asked to be told")
+    }
+    card = fit(card)
     // Like a timer's, it may first show while Sosia sleeps.
     card.stay = .own
     _ = put(screen.start(), card)

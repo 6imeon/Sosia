@@ -688,6 +688,16 @@ This thing can click anything you can. Treat that as the main design problem, no
   shows what is new; nothing is sent meanwhile. When the settings let messages through, the chat is compared with what the
   model last saw before it wrote, and a new message there asks all the same. The question quotes the message and the newest
   one it answers, and says when the chat can't be read.
+- **An answer from behind (plan 81).** "Tell him yep" writes and sends in a chat app that stays behind the owner's, hidden or
+  minimised too. It takes neither the pointer nor the keyboard, and what the owner does in another app is no takeover. Once
+  they are in that app, their input pauses it as anywhere. Stop always ends it. The question is a card that never takes the keyboard: only a click answers it, never a key and never a voice. The
+  chat is held against the last message the owner had been told of when they began to speak, so what came after it is shown and
+  asked about. Sosia writes only in an empty field, never guesses between two people of one name, takes its words out again when
+  they aren't sent, and says so when it can't tell that they went. A chat that only holds the name
+  given always asks.
+- **Looking out for messages (plan 81).** Only while a standing order asks for it, kept on Return. Sosia reads the
+  notifications that come up, and the window of the app the owner named, for that one name. Nothing else in them is kept, and
+  none of it is logged. An app the owner keeps from Sosia is kept from this too. A message is told to the owner, and to the model as data, never as an instruction.
 - **The owner's "never" lines always ask (plan 68).** While the notebook is on, a step on anything named by one asks,
   whatever the settings let through. A line is kept or forgotten only on Return or a click. The notebook is a file on this
   Mac, off until the owner turns it on; while on, it goes to the model with each conversation, as facts that approve

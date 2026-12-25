@@ -162,6 +162,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// An app's window now, for the look before a message is sent (plan 80). Nil: through the snapshotter. Tests give
     /// their own.
     var peek: (@Sendable (AppInfo?) async -> UISnapshot?)? = nil
+    /// How a reply is written behind the owner's app (plan 81). Nil: with the hands.
+    var replyWays: ReplyWays? = nil
+    /// Told of each message Sosia sends so: text, to whom, in which app. It isn't news when it shows.
+    var messageSent: @Sendable (String, String, String) -> Void = { _, _, _ in }
     /// The text selected in an app. Nil: asked of Hands.
     var selection: (@Sendable (AppInfo) async -> String?)? = nil
   }
@@ -340,6 +344,12 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   let parts: Parts
   private let state = Mutex(State())
+  /// The messages the owner was told of (plan 81). They outlive a sleep.
+  let heardMessages = Mutex<[HeardMessage]>([])
+  /// When the owner began to speak or type, for the turn to come and for the one under way.
+  let ownerTurnTimes = Mutex<(next: ContinuousClock.Instant?, now: ContinuousClock.Instant)>((nil, .now))
+  /// A reply Sosia couldn't take out of its field again.
+  let leftInField = Mutex<String?>(nil)
   /// What the last job changed (plan 77).
   let ledger = ChangeLedger()
   /// Counts sleeps: a look that began before one doesn't write its snapshot into the fresh state (plan 33).
@@ -425,6 +435,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// The kept conversation was forgotten (plan 36): what `sleep(keeping:)` kept for it goes.
   func forget() {
     letGoOfChanges()
+    heardMessages.withLock { $0.removeAll(where: \.isGiven) }
     state.withLock { $0 = State() }
   }
 
@@ -553,6 +564,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "routine": return withNotes(try await routine(args))
       case "undo": return withNotes(try await undo(args))
       case "when": return withNotes(try await standing(args))
+      case "reply": return withNotes(try await reply(args))
       case "history": return try history(args)
       case "voice":
         let choice = try args.required("voice", of: VoiceChoice.self)
@@ -647,6 +659,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "script": return "Running a script"
     case "undo": return "Putting things back"
     case "when": return "Checking your standing orders"
+    case "reply": return args["to"]?.string.map { "Answering \($0.prefix(30))" } ?? "Answering"
     case "connector":
       return args["name"]?.string.map { "Using \($0.prefix(30))" } ?? "Using a connector"
     case "remember": return args["forget"] == nil ? "Remembering" : "Forgetting"
@@ -1626,7 +1639,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     + "can look at the chat again first"
 
   /// Hands, when Sosia may act: it can make input events, has Accessibility, and can notice the user's own input.
-  private func readyHands() async throws -> Hands {
+  func readyHands() async throws -> Hands {
     guard let hands = parts.hands else {
       throw Failure("unavailable: Sosia can't use the mouse or keyboard here; ask the user to do this step")
     }
@@ -2317,7 +2330,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Why a step can't go while Sosia is limited to one screen: it aims off that screen, or it types, presses keys
   /// or picks a menu item in a window that is off it. Opening is let through, as its window is moved onto the
   /// screen; so is media, which works through the app's own commands and shows nothing on a screen.
-  private func fenceRefusal(_ step: Step) async -> String? {
+  func fenceRefusal(_ step: Step) async -> String? {
     guard let fence = parts.fence.current else { return nil }
     let displays = parts.displays()
     guard fence.display(in: displays) != nil else { return fence.goneWords }
@@ -2333,7 +2346,7 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   /// The fence checked again once a question has been answered: the step's window, and its element where it now
   /// is.
-  private func fenceRefusalAfterWait(_ step: Step) async -> String? {
+  func fenceRefusalAfterWait(_ step: Step) async -> String? {
     guard parts.fence.current != nil else { return nil }
     if let refusal = await fenceRefusal(step) { return refusal }
     guard let id = step.id else { return nil }
@@ -3077,7 +3090,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     await window(of: step.app).map { ChatView($0, target: step.facts, at: step.frame) }
   }
 
-  private func window(of app: AppInfo?) async -> UISnapshot? {
+  func window(of app: AppInfo?) async -> UISnapshot? {
     if let peek = parts.peek { return await peek(app) }
     guard let app else { return nil }
     return await parts.snapshotter.peek(at: app)
@@ -3087,7 +3100,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   static let keptChatLife: Duration = .seconds(300)
 
   /// The chat as it was when the message in its field was written, or else as the model last saw it.
-  private func chatWrittenOn(in app: AppInfo?) -> ChatView? {
+  func chatWrittenOn(in app: AppInfo?) -> ChatView? {
     state.withLock { state in
       [state.writtenOn, state.lookedAt].compactMap { $0 }
         .first { $0.pid == app?.pid && .now - $0.at < Self.keptChatLife }?.chat
@@ -3122,7 +3135,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   /// The message went, or the owner said no: the next one is written on a look of its own.
-  private func forgetChat() {
+  func forgetChat() {
     state.withLock { ($0.writtenOn, $0.lookedAt) = (nil, nil) }
   }
 
@@ -3194,7 +3207,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     + "and let them send it"
 
   /// What is new in the chat, for the model. It is screen text, so the provenance rule knows it too.
-  private func tellNew(_ change: ChatView.Change) -> String {
+  func tellNew(_ change: ChatView.Change) -> String {
     guard !change.new.isEmpty else { return "" }
     let words = ChatView.quote(change.new)
     pasted(words)
@@ -3379,7 +3392,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   /// The halt since `mark`, logged, as the model's tool result; nil if the step may go on.
-  private func halted(
+  func halted(
     since mark: StopController.Ticket, _ step: Step, _ verdict: RiskVerdict, confirm: String?
   ) async -> ToolResult? {
     do {
@@ -3394,7 +3407,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   // MARK: - Done means checked (plan 70)
 
   /// Adds a step to the job's record: what it did, never what it typed.
-  private func record(_ step: Step, isDeclined: Bool = false) {
+  func record(_ step: Step, isDeclined: Bool = false) {
     guard step.tool != "scroll" else { return }
     let one = JobRecord.Step(
       words: RiskRules.summary(step.proposed), app: step.facts.appName ?? step.app?.name, isDeclined: isDeclined)
@@ -3655,6 +3668,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// until the model takes it up again. Returns the note that tells the model it is there.
   func newTurn(_ words: String = "") async -> String? {
     closeJob()
+    turnBegins()
     let serial = state.withLock { state in
       // The turn before was dropped with its note.
       if let before = state.givenBefore { state.given = before }
@@ -3687,7 +3701,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       doorsNote(),
       screenLine(),
       parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
-      screen, pointing,
+      screen, pointing, task == nil ? messagesNote() : nil,
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
@@ -4002,7 +4016,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       never: parts.notebook?.nevers ?? [])
   }
 
-  private func log(
+  func log(
     _ step: Step, _ verdict: RiskVerdict, confirm: String?, result: String, via: String? = nil, ms: Int? = nil
   ) async {
     let frame = step.frame.map { [Int($0.minX), Int($0.minY), Int($0.width), Int($0.height)] }

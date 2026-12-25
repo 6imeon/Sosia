@@ -9,8 +9,11 @@ public struct ConfirmCard: Equatable, Sendable {
   public var button: String
   /// The target's frame (Quartz), to place the row beside it and draw a box round it.
   public var frame: CGRect?
+  /// Only a click answers: the owner is typing in another app, and keeps the keyboard (plan 81).
+  public var isByClick: Bool
 
-  public init(summary: String, button: String, frame: CGRect?) {
+  public init(summary: String, button: String, frame: CGRect?, isByClick: Bool = false) {
+    self.isByClick = isByClick
     self.summary = summary
     self.button = button
     self.frame = frame
@@ -43,6 +46,7 @@ final class ConfirmPanel: NSPanel {
   /// Whether it takes the keyboard. One that comes up while the owner types to Sosia doesn't yet (plan 69), and the debug
   /// story's never does.
   private var takesKeys: Bool
+  private let isByClick: Bool
   /// Keys and clicks this soon after the row appears are ignored: a Return meant for the app, already on its way,
   /// mustn't approve a question the user hasn't read.
   static let armDelay: Duration = .milliseconds(400)
@@ -54,7 +58,7 @@ final class ConfirmPanel: NSPanel {
 
   /// Takes the keyboard now. Its wait begins again, so a key already on its way answers nothing.
   func takeKeys() {
-    guard !takesKeys else { return }
+    guard !takesKeys, !isByClick else { return }
     takesKeys = true
     shownAt = .now
     makeKey()
@@ -65,7 +69,8 @@ final class ConfirmPanel: NSPanel {
   }
 
   init(card: ConfirmCard, theme: Theme, takesKeys: Bool = true) {
-    self.takesKeys = takesKeys
+    self.takesKeys = takesKeys && !card.isByClick
+    isByClick = card.isByClick
     let size = Self.size(for: card)
     super.init(
       contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
@@ -124,7 +129,11 @@ final class ConfirmPanel: NSPanel {
   }
 
   /// The owner moved on: a no.
-  func dismiss() { answer(false) }
+  func dismiss() {
+    // This one never had the keyboard, so typing elsewhere says nothing about it.
+    guard !isByClick else { return }
+    answer(false)
+  }
 
   private func answer(_ yes: Bool) {
     guard !answered else { return }
@@ -206,8 +215,8 @@ struct ConfirmTag: View {
         .foregroundStyle(theme.ink.color)
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: ConfirmPanel.questionSize(card.summary).width + 1, alignment: .leading)
-      KeyCap(key: .returnKey, title: card.button, theme: theme) { answer(true) }
-      KeyCap(key: .escape, title: "Cancel", theme: theme) { answer(false) }
+      KeyCap(key: .returnKey, title: card.button, theme: theme, isByClick: card.isByClick) { answer(true) }
+      KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: card.isByClick) { answer(false) }
     }
     .padding(.leading, 11)
     .padding(.trailing, 8)

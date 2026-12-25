@@ -225,9 +225,9 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       // A question that doesn't show whole here is read, and answered, on its own card.
       if !ask.summary.contains("\n"), IslandMetrics.textWidth(ask.summary, ConfirmPanel.questionFont) < 290 {
-        KeyCap(key: .returnKey, title: ask.button, theme: theme) { model.onAnswer(true) }
+        KeyCap(key: .returnKey, title: ask.button, theme: theme, isByClick: ask.isByClick) { model.onAnswer(true) }
       }
-      KeyCap(key: .escape, title: "Cancel", theme: theme) { model.onAnswer(false) }
+      KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: ask.isByClick) { model.onAnswer(false) }
     }
     .padding(EdgeInsets(top: 8, leading: 9, bottom: 6, trailing: 6))
     .frame(height: Tokens.Island.askHeight)
@@ -293,6 +293,8 @@ struct KeyCap: View {
   let key: Key
   let title: String
   let theme: Theme
+  /// The key itself doesn't answer, so it isn't shown.
+  var isByClick = false
   private var glyph: String { key.glyph }
   private var primary: Bool { key == .returnKey }
   let action: () -> Void
@@ -300,7 +302,7 @@ struct KeyCap: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 6) {
-        Text(glyph).font(.system(size: 12, weight: .medium)).opacity(0.6)
+        if !isByClick { Text(glyph).font(.system(size: 12, weight: .medium)).opacity(0.6) }
         Text(title).font(.system(size: 12, weight: .semibold))
       }
       .foregroundStyle(primary ? theme.onBody.color : theme.ink.color)
@@ -313,7 +315,7 @@ struct KeyCap: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("\(title) (\(key.spoken))")
+    .accessibilityLabel(isByClick ? title : "\(title) (\(key.spoken))")
   }
 }
 

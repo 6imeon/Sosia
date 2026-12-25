@@ -123,4 +123,16 @@ import Testing
         + "nor anything in it, unless I say so on the day and in so many words")
     #expect(long.width <= ConfirmPanel.longQuestionWidth && long.height > 40)
   }
+
+  /// A question for somebody at work in another app never has the keyboard (plan 81).
+  @Test func aQuestionAnsweredByClickNeverTakesTheKeyboard() {
+    let card = ConfirmCard(summary: "Send “Yep” to Bob?", button: "Send", frame: nil, isByClick: true)
+    let panel = ConfirmPanel(card: card, theme: .day)
+    var answers: [Bool] = []
+    panel.onAnswer = { answers.append($0) }
+    #expect(!panel.canBecomeKey)
+    panel.takeKeys()
+    panel.dismiss()
+    #expect(!panel.canBecomeKey && answers.isEmpty)
+  }
 }

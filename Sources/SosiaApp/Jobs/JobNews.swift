@@ -4,6 +4,8 @@ nonisolated struct JobNews: Sendable, Equatable {
     case done, failed, needsYou
     /// A standing order's words, in `title`; `step` is the file that came (plan 75).
     case order
+    /// Somebody messaged the owner (plan 81): who and where in `title`, and what they wrote in `tell`.
+    case message
   }
 
   let id: Int
@@ -19,6 +21,12 @@ nonisolated struct JobNews: Sendable, Equatable {
   let tell: String?
 
   init(_ order: OrderNews) {
+    if let message = order.message {
+      self.init(
+        id: 0, name: message.from, title: message.title,
+        app: message.app, kind: .message, step: nil, question: nil, tell: message.text)
+      return
+    }
     let late = order.wasDue.map { ", due \(SosiaToolHost.said(($0, false)))" } ?? ""
     self.init(
       id: 0, name: "", title: order.say + late, app: "", kind: .order, step: order.file, question: nil)

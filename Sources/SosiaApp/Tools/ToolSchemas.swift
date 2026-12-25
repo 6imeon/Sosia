@@ -568,10 +568,12 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "when",
       description:
-        "Things the user wants Sosia itself to tell them later, awake or asleep: \"when the export finishes, tell me\", \"every weekday at nine, tell me to stretch\". It is kept in Sosia, not in the Reminders app: for \"remind me to…\" use planner when that is on. With planner off, use this, and say that it is in Sosia. add (say, and at or folder), forget (say: words of it), list. It only tells: it does nothing else then, so say so if they want more. For an export or a download, give the folder it will be saved in and a word of the file's name; ask which folder if you can't tell. Only when the user asks for it; Sosia asks them to press Return.",
+        "Things the user wants Sosia itself to tell them later, awake or asleep: \"when the export finishes, tell me\", \"every weekday at nine, tell me to stretch\". It is kept in Sosia, not in the Reminders app: for \"remind me to…\" use planner when that is on. With planner off, use this, and say that it is in Sosia. add (say, and at or folder), forget (say: words of it), list. It only tells: it does nothing else then, so say so if they want more. For an export or a download, give the folder it will be saved in and a word of the file's name; ask which folder if you can't tell. Only when the user asks for it; Sosia asks them to press Return. For \"let me know if Bob messages me\", add with from, and app when they name one or it is clear which: no say, at or folder. Sosia then tells them of each message, with nothing for you to watch.",
       inputSchema: object(
         [
           "action": ["type": "string", "enum": ["add", "forget", "list"]],
+          "from": ["type": "string", "maxLength": 60, "description": "Whose messages, as the app names them"],
+          "app": ["type": "string", "description": "With from: the app they write in, such as WhatsApp"],
           "say": [
             "type": "string", "maxLength": .number(Double(StandingOrder.sayLimit)),
             "description": "What the user will be told, such as The export is done",
@@ -585,6 +587,19 @@ nonisolated enum ToolSchemas {
           "each": ["type": "boolean", "description": "For every such file, not only the first"],
           "because": because,
         ], required: ["action", "because"])),
+    ToolSpec(
+      name: "reply",
+      description:
+        "Sends one message to somebody in a chat app that is open, without bringing it forward: the user goes on working. Use it when they answer a message Sosia told them of (\"tell him yep\"), or ask to message somebody while they are in another app. Sosia finds the chat, writes, asks the user unless they let messages through, looks for anything new, sends, and checks. The user's yes is a click on Sosia's card, never their voice. The text is theirs, in their words: don't add to it. If it says needs_front, ask before doing it in front.",
+      inputSchema: object(
+        [
+          "app": ["type": "string", "description": "The app's name, such as WhatsApp"],
+          "to": ["type": "string", "maxLength": 60, "description": "The person or chat, as the app names it"],
+          "text": [
+            "type": "string", "maxLength": .number(Double(SosiaToolHost.replyLimit)), "description": "One line",
+          ],
+          "because": because,
+        ], required: ["app", "to", "text", "because"])),
     ToolSpec(
       name: "shortcut",
       description:

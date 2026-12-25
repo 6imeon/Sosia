@@ -22,6 +22,8 @@ public struct ConfirmRequest: Sendable, Equatable, Identifiable {
   public let actionHash: String
   /// The control's frame in Quartz points, so the row can sit beside it.
   public let frame: CGRect?
+  /// The owner is at work in another app, so the question leaves them the keyboard, and only a click answers.
+  public let isByClick: Bool
 }
 
 /// A stable hash of one action's parts: tool, element, verb and value.
@@ -77,12 +79,14 @@ public final class ConfirmBroker: Sendable {
   /// Shows the question and waits for the answer: Return, Esc, a click, the timeout, Stop, or the task being
   /// cancelled. A newer question cancels an older one.
   public func ask(
-    summary: String, button: String, reason: String, actionHash: String, frame: CGRect? = nil
+    summary: String, button: String, reason: String, actionHash: String, frame: CGRect? = nil,
+    isByClick: Bool = false
   ) async -> ConfirmAnswer {
     let (request, older) = state.withLock { state in
       defer { state.nextID += 1 }
       let request = ConfirmRequest(
-        id: state.nextID, summary: summary, button: button, reason: reason, actionHash: actionHash, frame: frame)
+        id: state.nextID, summary: summary, button: button, reason: reason, actionHash: actionHash, frame: frame,
+        isByClick: isByClick)
       let older = state.slot?.continuation
       state.slot = Slot(request: request)
       return (request, older)

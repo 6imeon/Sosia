@@ -611,8 +611,10 @@ private struct GuidesPane: View {
     SettingsGroup(
       look, title: "Standing orders",
       note:
-        "“When the export finishes, tell me.” “Every weekday at nine, tell me to stretch.” Sosia tells you on a card, asleep "
-        + "or awake, and does nothing else. They are kept in a file on this Mac. While you are talking, your model is told too."
+        "“When the export finishes, tell me.” “Every weekday at nine, tell me to stretch.” “Tell me "
+        + "if Bob messages me on WhatsApp.” Sosia tells you on a card, asleep or awake, and does nothing else. They are kept in a "
+        + "file on this Mac. Your model is told too, when you next talk to it. For messages, Sosia looks at the notifications that "
+        + "come up and at the app you named, only for that name; the app must be open."
     ) {
       SettingsSwitch(
         "Use standing orders", look, isOn: Binding(get: { model.ordersOn }, set: { model.setOrders($0) }))

@@ -12,7 +12,7 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreFortyToolsAndNoneTakesUnknownArguments() {
+  @Test func thereAreFortyOneToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
@@ -20,7 +20,8 @@ import Testing
         "change_marks",
         "clear_marks",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
-        "remember", "routine", "undo", "when", "shortcut", "planner", "find_files", "script", "connector", "history",
+        "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
+        "history",
         "diagram",
         "ask_confirm",
         "screenshot",
@@ -187,7 +188,8 @@ final class HostRig {
     selection: (@Sendable (AppInfo) async -> String?)? = nil, doors: Doors = Doors(),
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
     orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil,
-    peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil }
+    peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil },
+    replyWays: SosiaToolHost.ReplyWays? = nil
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -263,7 +265,7 @@ final class HostRig {
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
         sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffers: hookOffers,
         bundleFor: bundleFor, researcher: researcher, frontApp: frontApp,
-        frontWindow: frontWindow, windowAt: windowAt, pointerMoved: { 60 }, peek: peek,
+        frontWindow: frontWindow, windowAt: windowAt, pointerMoved: { 60 }, peek: peek, replyWays: replyWays,
         selection: selection ?? { _ in nil }))
   }
 

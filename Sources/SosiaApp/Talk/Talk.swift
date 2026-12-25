@@ -195,6 +195,7 @@ final class Talk {
       onSteer: { [host = tools.host] words in await host.steerNote(words) },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() },
+      onUserBegan: { [host = tools.host] in host.ownerBegan() },
       isPaused: { stop.halted == .userTookOver },
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
@@ -219,6 +220,7 @@ final class Talk {
     }
     if let orders = tools.orders {
       Task { [weak self] in await orders.run { [weak self] news in await self?.ordersCame(news) } }
+      tools.messages?.start { [weak self] order, message in await self?.messageCame(order, message) }
     }
     // One loop, each batch awaited, so news keeps its order.
     Task { [weak self] in
@@ -226,11 +228,20 @@ final class Talk {
     }
   }
 
+  /// Somebody wrote whom the owner wants to hear from (plan 81).
+  private func messageCame(_ order: String, _ message: MessageNews) async {
+    guard tools.orders?.wanted.contains(where: { $0.order == order }) == true else { return }
+    // First, so that an answer given at once is held against it.
+    tools.host.messageCame(message)
+    if await ordersCame([OrderNews(say: message.said, message: message)]) { tools.host.messageGiven(message) }
+  }
+
   /// What a standing order was waiting for has come (plan 75). Its card shows, awake or asleep; asleep, with a bell.
-  private func ordersCame(_ news: [OrderNews]) async {
+  @discardableResult private func ordersCame(_ news: [OrderNews]) async -> Bool {
     // Awake, but not listening yet or just gone: it rings then too.
     let isSaid = wanted ? await conversation.taskNews(news.map(JobNews.init)) : false
     for one in news { widgets.told(one, rings: !isSaid) }
+    return isSaid
   }
 
   /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next
@@ -569,6 +580,7 @@ final class Talk {
 
   /// The field opened or closed without a message. The steps wait from this moment, in every session.
   func typing(_ open: Bool) {
+    if open { tools.host.ownerBegan() }
     holdSteps(open)
     let conversation = conversation
     inTypedOrder { await conversation.typing(open) }

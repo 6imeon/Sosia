@@ -29,6 +29,8 @@ struct ToolKit {
   let routines: RoutineBook?
   /// The owner's standing orders (plan 75).
   let orders: OrderBook?
+  /// Looks out for messages while a standing order asks for it (plan 81).
+  let messages: MessageWatch?
   /// "Use this screen only" (plan 28), and the screens' names it is shown with.
   let fence: ScreenFenceSetting
   let screenDetails: ScreenDetails
@@ -282,6 +284,8 @@ struct ToolKit {
       for await tool in cameFrom { hookOffers.first { $0.tool == tool }?.noticeCame() }
     }
     for offer in hookOffers { offer.listenIfAdded() }
+    let messages = orders.map { orders in MessageWatch(excluded: excluded) { orders.wanted } }
+    self.messages = messages
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
@@ -298,7 +302,8 @@ struct ToolKit {
         ownerTurn: ownerTurn,
         fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
-        taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher))
+        taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher,
+        messageSent: { text, to, app in Task { @MainActor in messages?.sent(text, to: to, in: app) } }))
     researcher.attach(runner)
     overlay.quietSpace = { [host] screen in await host.busyMap(of: screen) }
     overlay.screenHolds = { [host] in host.screenHolds() }
@@ -343,12 +348,15 @@ final class ToolPresenter {
   /// Shows a confirm question, or (nil) takes it away. Only the user's own Return or click answers yes.
   func present(_ request: ConfirmRequest?) {
     let conversation = conversation
-    Task { await conversation?.confirm(pending: request?.summary) }
+    // A click made by VoiceOver can't be told from a program's, so there the keys answer as ever.
+    let isByClick = request?.isByClick == true && !NSWorkspace.shared.isVoiceOverEnabled
+    Task { await conversation?.confirm(pending: request?.summary, isByClick: isByClick) }
     guard let request else {
       overlay.hideConfirm()
       return
     }
-    let card = ConfirmCard(summary: request.summary, button: request.button, frame: request.frame)
+    let card = ConfirmCard(
+      summary: request.summary, button: request.button, frame: request.frame, isByClick: isByClick)
     overlay.showConfirm(card) { [weak self] yes in
       self?.broker?.answer(yes ? .confirmed : .cancelled, to: request.id)
     }

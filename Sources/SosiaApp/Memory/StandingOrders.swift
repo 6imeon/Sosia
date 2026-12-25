@@ -18,6 +18,9 @@ nonisolated struct StandingOrder: Codable, Equatable, Sendable, Identifiable {
   var folder: String?
   /// Words in its name; nil for any file.
   var file: String?
+  /// Who is to write (plan 81), and in which app; nil for any that shows a notification.
+  var from: String?
+  var app: String?
   /// For each file, not only the first.
   var isEach = false
   /// For each file: those told already, and when each had changed.
@@ -32,6 +35,7 @@ nonisolated struct StandingOrder: Codable, Equatable, Sendable, Identifiable {
 
   /// "every weekday at 09:00", "when a new file with “export” in its name is in ~/Movies".
   var when: String {
+    if let from { return "each time \(from) messages you" + (app.map { " on \($0)" } ?? "") }
     if let at {
       let time = at.formatted(
         Date.FormatStyle(locale: Locale(identifier: "en_GB")).hour(.twoDigits(amPM: .omitted)).minute())
@@ -80,6 +84,8 @@ nonisolated struct OrderNews: Equatable, Sendable {
   var file: String?
   /// When it was for, if Sosia couldn't tell it then.
   var wasDue: Date?
+  /// The message that came, from outside: data (plan 81).
+  var message: MessageNews?
 }
 
 /// A file in a folder an order watches.
@@ -115,6 +121,8 @@ nonisolated final class OrderBook: Sendable {
   let file: URL
   private struct State {
     var isOn: Bool
+    /// Who to look out for (plan 81), as the file last said: the watch asks each second.
+    var wanted: [MessageWatch.Wanted] = []
     /// Each watched file's size when last looked at, by order.
     var sizes: [String: [String: Int]] = [:]
     var sleeper: Task<Void, Never>?
@@ -146,11 +154,23 @@ nonisolated final class OrderBook: Sendable {
   private func read() throws(Failure) -> [StandingOrder] {
     guard let data = FileManager.default.contents(atPath: file.path) else {
       if FileManager.default.fileExists(atPath: file.path) { throw .unreadable }
+      keepWanted([])
       return []
     }
     guard let all = try? JSONDecoder.orders.decode([StandingOrder].self, from: data) else { throw .unreadable }
+    keepWanted(all)
     return all
   }
+
+  private func keepWanted(_ all: [StandingOrder]) {
+    let wanted = all.filter { !$0.isPaused }.compactMap { order in
+      order.from.map { MessageWatch.Wanted(order: order.id, from: $0, app: order.app) }
+    }
+    state.withLock { $0.wanted = wanted }
+  }
+
+  /// Whose messages to look out for now.
+  var wanted: [MessageWatch.Wanted] { state.withLock { $0.isOn ? $0.wanted : [] } }
 
   /// All of them, on or off.
   var written: [StandingOrder] { (try? read()) ?? [] }
@@ -165,6 +185,7 @@ nonisolated final class OrderBook: Sendable {
         at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       try JSONEncoder.orders.encode(all).write(to: file, options: .atomic)
       try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+      keepWanted(all)
     }
   }
 
@@ -206,7 +227,8 @@ nonisolated final class OrderBook: Sendable {
     do {
       try change { all in
         all = all.compactMap { order in
-          guard !order.isPaused else { return order }
+          // A message is told as it comes, by the watch.
+          guard !order.isPaused, order.from == nil else { return order }
           var order = order
           if order.repeats != nil, let zone = order.zone, zone != TimeZone.current.identifier {
             // The owner has travelled.
@@ -276,7 +298,7 @@ nonisolated final class OrderBook: Sendable {
     guard let all = try? read(), FileManager.default.fileExists(atPath: file.path) else { return 30 }
     return all.filter { !$0.isPaused }.map { order in
       // The clock may be changed, or the Mac sleep: never far off.
-      order.at.map { min(max($0.timeIntervalSince(now), 0.2), 30) } ?? Self.fileGap
+      order.from != nil ? 30 : order.at.map { min(max($0.timeIntervalSince(now), 0.2), 30) } ?? Self.fileGap
     }.min()
   }
 
@@ -341,6 +363,8 @@ nonisolated extension SosiaToolHost {
         (book.isOn ? "" : "They are off, in Settings → Memory. ")
           + all.map { "“\($0.say)” \($0.when)" + ($0.isPaused ? " (paused)" : "") }.joined(separator: " | "))
     }
+    let from = try args.string("from").map(Notebook.oneLine).flatMap { $0.isEmpty ? nil : $0 }
+    if action == "add", let from { return try await watchFor(from, args, book) }
     guard let say = try args.string("say").map(Notebook.oneLine), !say.isEmpty, say.count <= StandingOrder.sayLimit
     else { throw Failure("bad_args: say is required, in \(StandingOrder.sayLimit) characters at most") }
     do {
@@ -412,5 +436,61 @@ nonisolated extension SosiaToolHost {
       order.file = try args.string("file").map(Notebook.oneLine).flatMap { $0.isEmpty ? nil : String($0.prefix(80)) }
     }
     return order
+  }
+
+  /// `when` with somebody's name (plan 81): each message of theirs is told until it is forgotten.
+  private func watchFor(_ from: String, _ args: ToolArgs, _ book: OrderBook) async throws -> ToolResult {
+    guard from.count <= 60, !PersonName.words(from).isEmpty else {
+      throw Failure("bad_args: from is a name, as the app shows it")
+    }
+    var order = StandingOrder(say: "\(from) messaged you", from: from)
+    var note = ""
+    if let name = try args.string("app").map(Notebook.oneLine), !name.isEmpty {
+      if let app = MessageWatch.running(name) {
+        if let bundle = app.bundleID, parts.excluded().contains(bundle) {
+          return .error("blocked: Sosia doesn't look in \(app.name)")
+        }
+        order.app = PersonName.shown(app.name)
+        let titles = await window(of: app).map { PersonInWindow.rows(of: from, in: $0).map(\.title) }
+        if PersonInWindow.only(from, of: titles ?? []) == nil {
+          if let titles, !titles.isEmpty { throw PersonInWindow.which(from, of: titles) }
+          note =
+            titles == nil
+            ? " \(app.name) has no window Sosia can read now, so until it has, only its notifications tell: tell the user."
+            : " There is no chat with \(from) in its list now, so until there is, only its notifications tell: tell the user."
+        }
+      } else {
+        order.app = name
+        note = " \(name) isn't open now, and Sosia can only notice while it is: tell the user."
+      }
+    } else {
+      note =
+        " No app was named, so Sosia goes by notifications alone: with those off, muted or in a Focus it can't notice. Tell the "
+        + "user that naming the app makes it look in the app's own window too."
+    }
+    guard !Scripts.hasHidden(from + (order.app ?? "")) else {
+      return .error("blocked: there are hidden characters in it")
+    }
+    guard
+      !book.written.contains(where: {
+        $0.from.map(PersonName.words) == PersonName.words(from)
+          && ($0.app == nil && order.app == nil || $0.app == order.app)
+          && !$0.isPaused
+      })
+    else { return .text("already kept: Sosia tells the user \(order.when)") }
+    let looks = order.app.map { "looks at notifications, and at \($0)'s window" } ?? "looks at notifications"
+    let summary =
+      (book.isOn ? "" : "Turn on standing orders. ")
+      + (try isFromScreen(from, args) ? "From the screen, not from you. " : "")
+      + "Tell you \(order.when)? Sosia \(looks) for that name. Your model gets the message too, when you next talk to it."
+    if let no = await refused(
+      "when", summary, button: "Keep", reason: "it lasts", hash: ["add", "from", from, order.app ?? ""])
+    {
+      return no
+    }
+    try book.add(order)
+    return .text(
+      "kept: Sosia will tell the user \(order.when), asleep or awake, until they say to forget it. You needn't look or wait."
+        + note)
   }
 }

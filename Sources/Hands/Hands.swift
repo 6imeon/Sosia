@@ -207,6 +207,27 @@ public actor Hands {
     }
   }
 
+  /// Presses Return in `app` where it is, behind the owner's (plan 81), and only while its keyboard is in `id`.
+  public func returnBehind(in app: AppInfo, on id: ElementID) async throws(HandsError) -> StepResult {
+    try await run { check in
+      let start = ContinuousClock.now
+      _ = try await focus(id)
+      let before = await ax.run { service in
+        Self.focused(in: app.pid, meant: try? service.entry(id).element)
+      }
+      guard let before else { throw HandsError.notFound("a field with the keyboard in \(app.name)") }
+      try check()
+      guard Apps.front()?.pid != app.pid else { throw StopController.Halt.userTookOver }
+      try await synth.pressReturn(toApp: app.pid)
+      var changed = false
+      for _ in 0..<8 where !changed {
+        try await Task.sleep(for: .milliseconds(40))
+        changed = await ax.run { _ in Self.focused(in: app.pid, meant: nil) } != before
+      }
+      return StepResult(via: .events, changed: changed, elapsed: .now - start)
+    }
+  }
+
   /// What the field with the keyboard in an app holds, to see it change. Nil when there is none, when it is a password
   /// field, or when it is neither `meant` nor inside it.
   private static func focused(in pid: pid_t, meant: AXUIElement?) -> [String]? {

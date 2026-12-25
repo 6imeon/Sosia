@@ -18,7 +18,7 @@ nonisolated struct ChatView: Sendable, Equatable {
 
     fileprivate var key: String { text.lowercased() }
     /// Only a time on the clock, such as "10:32": mostly a message's own, but it can be the message.
-    fileprivate var isTime: Bool { ChatView.matches(text, ChatView.time) }
+    var isTime: Bool { ChatView.matches(text, ChatView.time) }
   }
 
   /// In the app's own order. By their places, messages scrolled away under the chat's name would change places with it.
@@ -40,7 +40,7 @@ nonisolated struct ChatView: Sendable, Equatable {
   ]
   /// How far outside the message field a text's middle may be: a short message sits at the edge of the chat, past the
   /// field's own, but the list of other chats is further out.
-  private static let reach: CGFloat = 90
+  static let reach: CGFloat = 90
 
   /// `at`: the control the step presses or types into.
   init(_ snapshot: UISnapshot, target: TargetFacts, at: CGRect? = nil) {
@@ -122,6 +122,61 @@ nonisolated struct ChatView: Sendable, Equatable {
 
   private static func matches(_ text: String, _ pattern: String) -> Bool {
     text.range(of: "^(\(pattern))$", options: [.regularExpression, .caseInsensitive]) != nil
+  }
+
+  /// The chat's own name, when it is with `name`: the first text of the chat in the app's order, or one on its line. By
+  /// height alone, messages scrolled away under it would come first; and further on it could be a line of a group's members,
+  /// who wrote a message, or a message.
+  func title(for name: String) -> String? {
+    let texts = lines.filter { !$0.isControl }
+    guard let first = texts.first?.frame.midY else { return nil }
+    return texts.prefix(4).first {
+      abs($0.frame.midY - first) < 9 && $0.text.count <= 60 && PersonName.isIn($0.text, name)
+    }?.text
+  }
+
+  /// Where a message is written, whether or not it has the keyboard: the field that is called so, or else the lowest.
+  static func messageField(in snapshot: UISnapshot) -> UINode? {
+    let all = snapshot.nodes.filter {
+      fields.contains($0.axRole) && $0.axSubrole != "AXSearchField" && !$0.isSecure && $0.frame != nil
+        && $0.label?.localizedCaseInsensitiveContains("search") != true
+    }
+    return all.last { isChat([$0.label].compactMap { $0 }, in: nil) }
+      ?? all.max { ($0.frame?.minY ?? 0) < ($1.frame?.minY ?? 0) }
+  }
+
+  /// The chat as it was when `text` was its newest message: what came after that is new. Nil when it isn't there.
+  func upTo(_ text: String, from name: String) -> ChatView? {
+    guard let line = lines.last(where: { Self.isMessage($0.text, text, from: name) }) else { return nil }
+    var before = self
+    before.lines = lines.filter { $0.frame.minY <= line.frame.minY }
+    before.draft = nil
+    return before
+  }
+
+  /// Whether a line is the message `text`, whole: "No, Thursday" isn't "No". Some apps put who and when round it, as in
+  /// "message, No, 10:32, Received from Bob"; and `text` may be cut short with "…".
+  static func isMessage(_ line: String, _ text: String, from name: String = "") -> Bool {
+    let (line, wanted) = (flat(line).lowercased(), flat(text).lowercased())
+    guard !wanted.isEmpty else { return false }
+    for lead in ["", "message, ", "your message, ", name.lowercased() + ", ", name.lowercased() + ": "]
+    where line.hasPrefix(lead) {
+      let rest = line.dropFirst(lead.count)
+      if rest == wanted { return true }
+      if wanted.hasSuffix("…"), wanted.count > 15, rest.hasPrefix(wanted.dropLast()) { return true }
+      guard rest.hasPrefix(wanted + ", ") else { continue }
+      let after = rest.dropFirst(wanted.count + 2).components(separatedBy: ", ")
+      if let first = after.first, matches(first, time) { return true }
+    }
+    return false
+  }
+
+  /// Whether `text` stands in the chat now, and didn't in `before`.
+  func holds(_ text: String, more before: ChatView) -> Bool {
+    func count(_ chat: ChatView) -> Int { chat.lines.count { !$0.isControl && Self.isMessage($0.text, text) } }
+    // An older one may have been pushed out of view.
+    return count(self) > count(before)
+      || newest.map { Self.isMessage($0, text) } == true && before.newest.map { Self.isMessage($0, text) } != true
   }
 
   // MARK: - What changed
@@ -225,7 +280,12 @@ nonisolated struct ChatView: Sendable, Equatable {
 
   /// What the owner is asked: what goes, where, and what it answers. `plain` is the question without a chat, which stays
   /// unless the step only sends what is in the message field (`isPlainSend`).
-  func question(_ plain: String, app: String?, isPlainSend: Bool = true, after change: Change? = nil) -> String {
+  func question(
+    _ plain: String, app: String?, to: String? = nil, limit: Int = 300, isPlainSend: Bool = true,
+    after change: Change? = nil
+  )
+    -> String
+  {
     var words: [String] = []
     if let change, !change.isNothing {
       if change.isLost { words.append("Sosia can't read the chat any more.") }
@@ -236,7 +296,8 @@ nonisolated struct ChatView: Sendable, Equatable {
     }
     if isPlainSend, isChat, let draft {
       words.append(
-        "\(words.isEmpty ? "Send" : "Still send") \(Self.quoted(draft, 300))\(app.map { " in \($0)" } ?? "")?")
+        "\(words.isEmpty ? "Send" : "Still send") \(Self.quoted(draft, limit))\(to.map { " to \($0)" } ?? "")\(app.map { " in \($0)" } ?? "")?"
+      )
     } else {
       words.append(plain)
     }

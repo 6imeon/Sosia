@@ -27,6 +27,9 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   ask every time.
 - **Tells you when.** "When the export finishes, tell me", or "every weekday at nine, tell me to stretch". It shows a
   card, asleep or awake, and does nothing else. Off until you say yes to the first.
+- **Tells you who wrote, and answers.** "Tell me if Bob messages me on WhatsApp", then "tell him yep". Sosia notices from
+  the notification or from the app's own window, and replies while the app stays behind yours. If Bob changes the plan
+  before you say yes, it shows you and asks again. Tried in a demo chat app so far; the app must be open.
 - **Knows what "this" is.** Hover over a button and ask "what does this do?", or select a paragraph and say "make this
   shorter".
 - **Acts in any app.** It presses buttons, fills fields, opens apps, types, scrolls and clicks. A ghost

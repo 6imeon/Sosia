@@ -73,6 +73,7 @@ actor Conversation {
   private let onHearing: @Sendable (String) -> Void
   /// The user spoke to Sosia, as a new turn or to steer this one: a wait for their step ends (plan 26).
   private let onUserSpoke: @Sendable () -> Void
+  private let onUserBegan: @Sendable () -> Void
   /// A piece of a note the brain writes in its reply (plan 54). Returns whether the note shows.
   private let onNote: @Sendable (TagPiece) async -> Bool
   /// A piece of a widget the brain writes in its reply (plan 57). Returns what became of it.
@@ -86,11 +87,15 @@ actor Conversation {
 
   private var awake = false
   /// The user is talking: from speech starting until the turn ends, or the speech is ignored.
-  private var userSpeaking = false
+  private var userSpeaking = false {
+    didSet { if userSpeaking, !oldValue { onUserBegan() } }
+  }
   private var userWords = ""
   /// The summary of the step waiting for Return or Esc. While it waits, speech can't approve it or start a turn
   /// (SPEC §11: never by voice).
   private var confirming: String?
+  /// How it is answered.
+  private var confirmWords = TalkWords.confirmByKey
   /// The listener's last "speech stopped", in its audio milliseconds, to date the end of the user's words.
   private var speechStoppedMs: Int64?
   /// Talk over the voice that would cut it, waiting for the name to be heard first (plan 35).
@@ -262,12 +267,14 @@ actor Conversation {
     onTurnSent: @escaping @Sendable () -> Void = {},
     onSteer: @escaping @Sendable (_ words: String) async -> String? = { _ in nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
-    onUserSpoke: @escaping @Sendable () -> Void = {}, isPaused: @escaping @Sendable () -> Bool = { false },
+    onUserSpoke: @escaping @Sendable () -> Void = {}, onUserBegan: @escaping @Sendable () -> Void = {},
+    isPaused: @escaping @Sendable () -> Bool = { false },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() }
   ) {
     self.onHearing = onHearing
     self.onUserSpoke = onUserSpoke
+    self.onUserBegan = onUserBegan
     self.isPaused = isPaused
     self.onNote = onNote
     self.onCard = onCard
@@ -591,13 +598,14 @@ actor Conversation {
   /// A step is waiting for Return or Esc (`summary`), or no longer is (nil). A new question is said once: the
   /// answer is a key, never a word. A quiet spell doesn't count while a question waits; once it is answered, the
   /// wait starts again (plan 37).
-  func confirm(pending summary: String?) async {
+  func confirm(pending summary: String?, isByClick: Bool = false) async {
     let new = confirming == nil && summary != nil
     let answered = confirming != nil && summary == nil
     confirming = summary
+    confirmWords = isByClick ? TalkWords.confirmByClick : TalkWords.confirmByKey
     publish()
     if answered, awake, !replyActive, !userSpeaking { startIdle() }
-    if new, awake, replyActive { await say(TalkWords.confirmByKey, reply: reply) }
+    if new, awake, replyActive { await say(confirmWords, reply: reply) }
     if answered, let words = typedLater {
       typedLater = nil
       await typed(words)
@@ -683,7 +691,7 @@ actor Conversation {
         // A spoken "yes" is not an answer: say how to answer, and drop the words. The turn they came during stands.
         gate.speechCameToNothing()
         publish()
-        if !said.isEmpty, replyActive { await say(TalkWords.confirmByKey, reply: reply) }
+        if !said.isEmpty, replyActive { await say(confirmWords, reply: reply) }
         return
       }
       if said.isEmpty {

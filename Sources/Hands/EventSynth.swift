@@ -128,6 +128,18 @@ public final class EventSynth {
     }
   }
 
+  /// Return, for an app that isn't in front (plan 81).
+  public func pressReturn(toApp pid: pid_t) async throws {
+    for down in [true, false] {
+      guard let event = CGEvent(keyboardEventSource: source, virtualKey: KeyCodes.returnKey, keyDown: down) else {
+        continue
+      }
+      event.flags = []
+      event.postToPid(pid)
+      try await pause(.milliseconds(12))
+    }
+  }
+
   /// Keys one after another, `gap` apart, such as a game's moves (plan 16). Stop or the user's input ends the
   /// sequence before the next key.
   public func keys(_ chords: [KeyChord], gap: Duration, check: HaltCheck) async throws {
