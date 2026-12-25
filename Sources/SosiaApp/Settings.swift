@@ -47,6 +47,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var name: String = CallName.standard
   /// Answer only when called by name, and wake by name while asleep (plan 35). Off unless the owner turns it on.
   var byName = false
+  /// Only the owner's voice counts, once it has been learned (plan 83). Off until the owner turns it on.
+  var onlyMyVoice = false
   /// How long the conversation lasts after Sosia sleeps (plan 36). A wake within it carries on.
   var remember: RememberAfterSleep = .hour
   /// How long a quiet spell lasts before Sosia sleeps by itself, or never (plan 37).
@@ -111,7 +113,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     case wakeShortcut, muteShortcut, voice, picks, added, welcomed, allowing, fetchingSpeech, transcript, pace, replies,
       orbColour,
       approvals
-    case screenFence, claudeHook, codexHook, name, byName, remember, quietSleep, widgets, hiddenApps, notebook, diary,
+    case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, hiddenApps,
+      notebook, diary,
       routines,
       routineMarks, orders, doors
     /// The connection keeps the key it had when there were two brains.
@@ -173,6 +176,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     // A saved name that is no longer valid is kept as it is; `Calling.matcher` listens for the standard one instead.
     name = (try? container.decodeIfPresent(String.self, forKey: .name)) ?? defaults.name
     byName = (try? container.decodeIfPresent(Bool.self, forKey: .byName)) ?? defaults.byName
+    onlyMyVoice = (try? container.decodeIfPresent(Bool.self, forKey: .onlyMyVoice)) ?? defaults.onlyMyVoice
     // As with the pace, a length this build doesn't know falls back to the default.
     remember = (try? container.decodeIfPresent(RememberAfterSleep.self, forKey: .remember)) ?? defaults.remember
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep

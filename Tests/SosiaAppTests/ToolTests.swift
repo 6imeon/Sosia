@@ -190,7 +190,9 @@ final class HostRig {
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
     orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil,
     peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil },
-    replyWays: SosiaToolHost.ReplyWays? = nil, home: HomeDesk = .none
+    replyWays: SosiaToolHost.ReplyWays? = nil, home: HomeDesk = .none,
+    camera: @escaping @MainActor @Sendable (HomeThing) async -> CameraEnd = { _ in .gone },
+    hideCameras: @escaping @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 }
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -251,7 +253,8 @@ final class HostRig {
             shown.written.withLock { $0.append(.end(id, words)) }
             return !words.isEmpty
           },
-          cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") }),
+          cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") },
+          camera: camera, hideCameras: hideCameras),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()

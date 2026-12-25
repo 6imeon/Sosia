@@ -10,6 +10,9 @@ public protocol ListeningModels: AnyObject {
 
   /// Parakeet: the words in the audio, or "" for none.
   func transcribe(_ audio: UnsafeBufferPointer<Float>) throws -> String
+
+  /// What tells one voice from another, made when it is first wanted (plan 83; not in Spark).
+  func newVoicePrinter() throws -> any VoicePrinter
 }
 
 public protocol VoiceDetector: AnyObject {

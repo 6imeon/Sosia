@@ -105,7 +105,7 @@ nonisolated enum WidgetScene: Equatable, Sendable {
     case .ticks: .notepad
     case .figure, .facts, .line, .bars, .chances, .days, .table, .items, .times: .graph
     // Its card says which day.
-    case .events, .words: nil
+    case .events, .words, .camera: nil
     }
   }
 

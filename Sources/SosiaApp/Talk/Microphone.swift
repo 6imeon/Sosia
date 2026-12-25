@@ -1,5 +1,6 @@
 import AudioIO
 import Listener
+import Synchronization
 
 /// The microphone and speakers while awake. Each wake makes a fresh `AudioEngine` (its `stop` is final) and pumps
 /// its frames into the long-lived listening loop. Asleep, the engine is usually gone, so the microphone is off and
@@ -16,6 +17,14 @@ actor Microphone {
   nonisolated let level = Level()
   private var pump: Task<Void, Never>?
   private var watch: Task<Void, Never>?
+  /// Also gets each frame while the owner reads for "Only my voice" (plan 83).
+  private nonisolated let reader = Reader()
+  /// The engine was turned on for that alone.
+  private var onForReading = false
+
+  private final class Reader: Sendable {
+    let take = Mutex<(@Sendable ([Float]) -> Void)?>(nil)
+  }
 
   init(playback: Playback, inputs: AsyncStream<ListenerInput>.Continuation) {
     self.playback = playback
@@ -36,7 +45,7 @@ actor Microphone {
     try await engine.start()
     self.engine = engine
     self.mode = mode
-    let (inputs, playback) = (inputs, playback)
+    let (inputs, playback, reader) = (inputs, playback, reader)
     pump = Task.detached {
       var speaking = false
       for await frame in engine.frames {
@@ -46,6 +55,7 @@ actor Microphone {
           inputs.yield(.assistantSpeaking(now))
         }
         inputs.yield(.audio(frame))
+        reader.take.withLock { $0 }?(frame)
       }
     }
     watch = Task.detached {
@@ -53,11 +63,30 @@ actor Microphone {
     }
   }
 
+  /// Gives each frame to `take` too, as in a conversation, through Apple's voice processing. The caller has muted the
+  /// listener. An engine that wasn't on for a conversation is turned on, and off again by `stopReading`.
+  func startReading(_ take: @escaping @Sendable ([Float]) -> Void) async throws {
+    if mode != .talk {
+      try await start(.talk, muted: true) { _ in }
+      onForReading = true
+    }
+    reader.take.withLock { $0 = take }
+  }
+
+  /// True when it turned the microphone off: the caller may want it on another way.
+  @discardableResult func stopReading() async -> Bool {
+    reader.take.withLock { $0 = nil }
+    guard onForReading else { return false }
+    await stop()
+    return true
+  }
+
   /// Turns the microphone off and mutes the listener, which drops any turn in progress.
   func stop() async {
     guard let engine else { return }
     self.engine = nil
     mode = nil
+    onForReading = false
     pump?.cancel()
     await pump?.value
     watch?.cancel()

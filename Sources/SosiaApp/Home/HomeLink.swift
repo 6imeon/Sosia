@@ -95,6 +95,8 @@ actor HomeLink {
   private var last = 0
   private var waiting: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
   private var feed: Int?
+  /// The live pictures being set up or shown, by the number of their request.
+  private var pictures: [Int: AsyncStream<JSONValue>.Continuation] = [:]
   /// The first message of a feed has everything.
   private var isFirst = false
   private var lists: Task<Void, Never>?
@@ -286,6 +288,8 @@ actor HomeLink {
     let all = waiting.values
     waiting = [:]
     for one in all { one.resume(throwing: Failure.silent) }
+    pictures.values.forEach { $0.finish() }
+    pictures = [:]
   }
 
   // MARK: Talking
@@ -301,6 +305,9 @@ actor HomeLink {
         shared.withLock { $0.home.take(event, isFirst: isFirst) }
         isFirst = false
         tick()
+      case "event" where pictures[id] != nil: if let event = one["event"] { pictures[id]?.yield(event) }
+      // One that was just hung up may still say something.
+      case "event" where one["event"]?["event_type"] == nil: continue
       case "event": arrangeSoon()
       case "pong": waiting.removeValue(forKey: id)?.resume(returning: [:])
       case "result":
@@ -315,12 +322,15 @@ actor HomeLink {
     }
   }
 
-  private func ask(_ message: [String: JSONValue], isFeed: Bool = false) async throws -> JSONValue {
+  private func ask(
+    _ message: [String: JSONValue], isFeed: Bool = false, began: (Int) -> Void = { _ in }
+  ) async throws -> JSONValue {
     guard let wire else { throw Failure.away("Home Assistant isn't connected") }
     last += 1
     let id = last
     // Before it is sent: its first message may come at once.
     if isFeed { (feed, isFirst) = (id, true) }
+    began(id)
     let clock = Task {
       try await Task.sleep(for: Self.answerLimit)
       waiting.removeValue(forKey: id)?.resume(throwing: Failure.silent)
@@ -337,15 +347,93 @@ actor HomeLink {
     do { _ = try await ask(["type": "ping"]) } catch { wire.cut() }
   }
 
+  private func isConnected() throws {
+    guard case .on = status else { throw Failure.away("Home Assistant isn't connected") }
+  }
+
   /// Does one thing, and gives what Home Assistant answered.
   func call(_ call: HomeCall) async throws -> JSONValue {
-    guard case .on = status else { throw Failure.away("Home Assistant isn't connected") }
+    try isConnected()
     var message: [String: JSONValue] = [
       "type": "call_service", "domain": .string(call.domain), "service": .string(call.service),
       "service_data": .object(call.data), "return_response": .bool(call.wantsAnswer),
     ]
     if !call.ids.isEmpty { message["target"] = ["entity_id": .array(call.ids.map { .string($0) })] }
     return try await ask(message)["response"] ?? [:]
+  }
+}
+
+/// What a camera's card needs of the home (plan 84), so that the tests can give their own.
+nonisolated protocol CameraLine: Sendable {
+  /// Whether its picture can be live.
+  func isLive(_ camera: String) async throws -> Bool
+  /// How the player finds the camera: for the player alone.
+  func setup(for camera: String) async throws -> JSONValue
+  /// Asks for the live picture. What comes back is for the player; it ends when the line or the picture does.
+  func offer(_ offer: String, to camera: String) async throws -> (number: Int, answers: AsyncStream<JSONValue>)
+  func candidate(_ candidate: JSONValue, to camera: String, session: String) async throws
+  func hangUp(_ number: Int) async
+  func still(of camera: String) async throws -> Data
+}
+
+extension HomeLink: CameraLine {
+  private static let stillLimit = 20 * 1024 * 1024
+
+  private func camera(_ what: String, _ camera: String, _ more: [String: JSONValue] = [:]) async throws -> JSONValue {
+    try isConnected()
+    return try await ask(["type": .string("camera/" + what), "entity_id": .string(camera)].merging(more) { $1 })
+  }
+
+  func isLive(_ camera: String) async throws -> Bool {
+    try await self.camera("capabilities", camera)["frontend_stream_types"]?.array?.contains("web_rtc") == true
+  }
+
+  func setup(for camera: String) async throws -> JSONValue {
+    try await self.camera("webrtc/get_client_config", camera)
+  }
+
+  func offer(_ offer: String, to camera: String) async throws -> (number: Int, answers: AsyncStream<JSONValue>) {
+    try isConnected()
+    let (answers, sink) = AsyncStream<JSONValue>.makeStream()
+    var number = 0
+    do {
+      _ = try await ask(
+        ["type": "camera/webrtc/offer", "entity_id": .string(camera), "offer": .string(offer)],
+        began: {
+          number = $0
+          pictures[$0] = sink
+        })
+    } catch {
+      hangUp(number)
+      throw error
+    }
+    return (number, answers)
+  }
+
+  func candidate(_ candidate: JSONValue, to camera: String, session: String) async throws {
+    _ = try await self.camera(
+      "webrtc/candidate", camera, ["session_id": .string(session), "candidate": candidate])
+  }
+
+  /// Home Assistant then ends the camera's side too.
+  func hangUp(_ number: Int) {
+    guard let sink = pictures.removeValue(forKey: number) else { return }
+    sink.finish()
+    Task { try? await ask(["type": "unsubscribe_events", "subscription": .number(Double(number))]) }
+  }
+
+  func still(of camera: String) async throws -> Data {
+    guard case .on = status, let account, isHere(account), let mark = home.things[camera]?.facts["access_token"]?.string
+    else { throw Failure.away("Home Assistant isn't connected") }
+    let url = account.url.appending(path: "api/camera_proxy/\(camera)").appending(
+      queryItems: [URLQueryItem(name: "token", value: mark)])
+    let session = URLSession(configuration: .ephemeral, delegate: NoDetours(), delegateQueue: nil)
+    defer { session.finishTasksAndInvalidate() }
+    let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 15))
+    guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty, data.count <= Self.stillLimit else {
+      throw Failure.away("the camera gave no picture")
+    }
+    return data
   }
 }
 

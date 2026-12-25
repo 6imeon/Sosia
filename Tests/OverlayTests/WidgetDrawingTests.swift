@@ -39,6 +39,10 @@ import Testing
           departure("Hammersmith & City", "Barking", 12, 0xF3A9BB), departure("RE1", "Magdeburg Hauptbahnhof", -2, nil),
         ])
       ], source: "Powered by TfL Open Data"),
+    WidgetCard("Front Door", blocks: [.camera(.init(.live))]),
+    WidgetCard(
+      "Front Door", blocks: [.camera(.init(.words("The picture stopped."), shape: 0.75))],
+      buttons: [.init("Show again", .camera, isMain: true)]),
   ].compactMap { $0 }
 
   /// With a button, as a real one has, under another sky.
@@ -95,7 +99,7 @@ import Testing
   @Test func everyBlockDraws() {
     for widget in Self.examples + Self.skies {
       let host = NSHostingView(rootView: WidgetPicture(widget))
-      #expect(host.fittingSize.width == Tokens.Widget.width)
+      #expect(host.fittingSize.width == (widget.camera == nil ? Tokens.Widget.width : Tokens.Widget.cameraWidth))
       #expect((90...700).contains(host.fittingSize.height), "\(widget.title): \(host.fittingSize)")
       for block in widget.blocks {
         let one = NSHostingView(rootView: WidgetPicture(WidgetCard("", blocks: [block])))

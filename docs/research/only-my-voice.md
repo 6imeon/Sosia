@@ -1,7 +1,7 @@
 # Research: hearing only the owner
 
 **Date:** 2026-12-25
-**Status:** done, with measurements on this Mac. Plan 83 builds on it. Nothing has been built yet.
+**Status:** done, with measurements on this Mac. Plan 83 builds on it. Built since, in plan 83; §5.7 has the results in Sosia's own code.
 **Question:** when someone else speaks near the Mac, Sosia hears them too. How does it hear only its owner?
 
 ## Summary
@@ -224,10 +224,37 @@ The hiss was made up, so how often it happens in a real room isn't known. Apple'
 - The chatter that got through came mostly from pairs of made-up voices that sound alike. Real people did much better (1 of 66), but
   two people who sound alike, such as brothers, may well confuse it.
 
-### 5.7 Still not known
+### 5.7 Live, in Sosia's own code
+
+The same scenes played piece by piece through the real `Listener`, on people it was not tuned on. "Today" already has the cut edges and
+the second try, so it is a harder comparison than the tables above.
+
+| Wrong words | Scenes | Today | Only my voice |
+|---|---|---|---|
+| The owner alone | 66 | 7.8% | 7.3% |
+| Somebody else before, after or between | 198 | 82.0% | **8.6%** |
+| Somebody else alone, taken as a request | 66 | 66 | **1** |
+| Over the owner, 10 dB quieter | 66 | 16.6% | 17.5% |
+| Over the owner, 5 dB quieter | 66 | 24.0% | 27.5% |
+
+All of it was measured on the finished code, after the review's fixes.
+
+- When somebody goes on talking after the owner, the turn ends 4.8 s sooner than today.
+- **Two people at once is no better with it on, and a little worse when the other is loud.** At first it was much worse (21.2% and 37.0%
+  on 120 of these scenes): the live check let go of the owner whenever the other voice won for a moment. Now it lets go only below 0.10.
+- **How much quiet to leave.** Cutting to 0.1 s after the words, as first measured, made Parakeet close more broken-off sentences with a full
+  stop (74 of 124; 62 without cutting), and Sosia would have cut people off. With 0.3 s left after them it is 64, and 237 of 240 short
+  commands are still right. Before the words 0.1 s is best: 0.2 s gives 221.
+- **Is a reading one voice?** Each 4 s against the whole: one person 0.72 or more; two in turn 0.66 or less for 95 in 100. At 0.65 all 64
+  good readings pass, 61 of 66 with two in turn are refused, and 66 of 66 with somebody joining in at the end. Two people talking at the
+  same time are mostly missed (11 of 62 refused).
+- **Is a second reading the same person?** Two readings by one person scored 0.63 or more (66 people, median 0.84). Two different people
+  scored 0.29 or less for 95 in 100 pairs, and 0.51 at most. The limit is 0.45.
+- The longest wait at a pause grew by about 30 ms (median of 12 scenes, on an idle Mac); for one voice by 160 ms.
+
+### 5.8 Still not known
 
 - How it does with real talk, in the owner's room, through Apple's voice processing. Only a trial with the owner can say.
-- How soon a turn ends while somebody else goes on talking. These tests had the whole turn to look at; live, Sosia won't.
 - Whether a model that separates voices would fix overlapping ones. None was tested.
 - The cost: a 1.5 s fingerprint takes 40 ms on two threads, so about a sixth of two cores while somebody speaks.
 

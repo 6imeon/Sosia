@@ -13,10 +13,14 @@ nonisolated public struct Caption: Sendable, Equatable {
   /// The last few words may still change (the user is mid-sentence): shown fainter.
   public var provisionalWords: Int
 
-  public init(_ source: Source, _ text: String, provisionalWords: Int = 0) {
+  /// The words of a button under the text, for a question a click answers (plan 83).
+  public var button: String?
+
+  public init(_ source: Source, _ text: String, provisionalWords: Int = 0, button: String? = nil) {
     self.source = source
     self.text = text
     self.provisionalWords = provisionalWords
+    self.button = button
   }
 
   /// Sosia's words that ask something (plan 22).
@@ -74,6 +78,8 @@ final class IslandModel {
   var onOrb: () -> Void = {}
   /// A click on the ask row's keys: true for the action, false for Cancel. The overlay checks it is the user's own.
   var onAnswer: (Bool) -> Void = { _ in }
+  /// A click on the card's button.
+  var onCardButton: () -> Void = {}
 
   /// What the island says: the plan's current item or the step while working, else the state's word, after the screen
   /// limit when it is set. While waiting, the question is in the ask row, so it says "Waiting for you".
@@ -133,7 +139,16 @@ final class IslandModel {
   }
 
   /// The size of the card under the island, which holds a notice.
-  var cardSize: CGSize? { caption.map { IslandMetrics.card($0.text, question: $0.isQuestion) } }
+  var cardSize: CGSize? {
+    caption.map { caption in
+      var size = IslandMetrics.card(caption.text, question: caption.isQuestion)
+      if let button = caption.button {
+        size.height += Tokens.Card.buttonGap + Tokens.Card.buttonHeight
+        size.width = max(size.width, IslandMetrics.cardButton(button) + 2 * Tokens.Card.padding.width)
+      }
+      return size
+    }
+  }
 
   /// The island and its card together: the card hangs under the island, both centred.
   private var baseSize: CGSize {
@@ -261,6 +276,10 @@ enum IslandMetrics {
     let longest = text.split(separator: "\n").map { textWidth(String($0), cardFont) }.max() ?? 0
     return min(longest + 1, room).rounded(.up)
   }
+
+  static let cardButtonFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+
+  static func cardButton(_ words: String) -> CGFloat { textWidth(words, cardButtonFont) + 28 }
 
   /// The card's size: its text wrapped at `cardTextWidth`, at most `Tokens.Card.maxLines` lines, plus padding.
   static func card(_ text: String, question: Bool) -> CGSize {

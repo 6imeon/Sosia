@@ -235,6 +235,27 @@ struct IslandView: View {
 
   /// The card under the island: a notice, with a badge when it asks something (plan 22).
   private func cardView(_ card: Caption, size: CGSize) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Card.buttonGap) {
+      cardWords(card)
+      if let button = card.button {
+        Button(action: model.onCardButton) {
+          Text(button)
+            .font(Font(IslandMetrics.cardButtonFont as CTFont))
+            .foregroundStyle(theme.onBody.color)
+            .frame(width: IslandMetrics.cardButton(button), height: Tokens.Card.buttonHeight)
+            .background(Capsule().fill(theme.body.color))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(.horizontal, Tokens.Card.padding.width)
+    .padding(.vertical, Tokens.Card.padding.height)
+    .frame(width: size.width, alignment: .leading)
+    .background(darkGlass(radius: Tokens.Card.radius))
+  }
+
+  private func cardWords(_ card: Caption) -> some View {
     HStack(alignment: .top, spacing: Tokens.Card.badgeGap) {
       if card.isQuestion {
         Text("?")
@@ -253,10 +274,6 @@ struct IslandView: View {
         .frame(width: IslandMetrics.cardTextWidth(card.text, question: card.isQuestion), alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
-    .padding(.horizontal, Tokens.Card.padding.width)
-    .padding(.vertical, Tokens.Card.padding.height)
-    .frame(width: size.width, alignment: .leading)
-    .background(darkGlass(radius: Tokens.Card.radius))
     .accessibilityElement(children: .combine)
     .accessibilityLabel(card.isQuestion ? "Sosia asks: \(card.text)" : card.text)
   }

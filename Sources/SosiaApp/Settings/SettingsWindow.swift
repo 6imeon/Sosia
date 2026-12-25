@@ -25,6 +25,7 @@ final class SettingsWindow {
   private let routines: () -> RoutineBook?
   private let orders: () -> OrderBook?
   private let home: () -> HomeLink?
+  private let ownVoice: OwnVoice?
   private let catalog: ModelCatalog
   private let art: OrbArt
   private let hidden: ([HiddenApp]) -> Void
@@ -50,6 +51,7 @@ final class SettingsWindow {
     guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil },
     diary: @escaping () -> JobDiary? = { nil }, routines: @escaping () -> RoutineBook? = { nil },
     orders: @escaping () -> OrderBook? = { nil }, home: @escaping () -> HomeLink? = { nil },
+    ownVoice: OwnVoice? = nil,
     catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
     maySample: @escaping () -> Bool, allowAll: @escaping () -> Void = {},
@@ -71,6 +73,7 @@ final class SettingsWindow {
     self.routines = routines
     self.orders = orders
     self.home = home
+    self.ownVoice = ownVoice
     self.shortcut = shortcut
     self.muteFailed = muteFailed
     self.quietFailed = quietFailed
@@ -88,9 +91,10 @@ final class SettingsWindow {
     model?.refresh()
   }
 
-  /// Sosia wakes, sleeps, speaks or is stopped: a sample playing gives way at once (SPEC §11).
+  /// Sosia wakes, sleeps, speaks or is stopped: a sample playing, or a reading, gives way at once (SPEC §11).
   func stopSample() {
     model?.sample.stop()
+    ownVoice?.cancel()
   }
 
   /// Opens at a kind of widget, with what it sends and the place for its key.
@@ -125,7 +129,7 @@ final class SettingsWindow {
       conversationChanged: conversationChanged,
       hookOffers: hookOffers,
       guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders,
-      home: HomeForm(link: home), catalog: catalog,
+      home: HomeForm(link: home), ownVoice: ownVoice, catalog: catalog,
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },

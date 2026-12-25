@@ -9,6 +9,7 @@ inside the voice library are in `Voice library parts.txt`.
 | Silero VAD | v6.1 | MIT | © Silero Team. <https://github.com/snakers4/silero-vad> |
 | Smart Turn | v3.2 (CPU, int8) | BSD-2-Clause | © Daily (Pipecat). <https://huggingface.co/pipecat-ai/smart-turn-v3> |
 | Parakeet TDT 0.6B v3 | int8 ONNX export | CC-BY-4.0 | Model by NVIDIA; ONNX export by istupakov. <https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3> |
+| WeSpeaker ResNet34-LM | VoxCeleb, ONNX, unchanged | CC-BY-4.0 (the same text as Parakeet's) | © The WeSpeaker authors. <https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM> |
 | Phonon 31m and xn-ptts | 0.8.4 | Apache-2.0 (model); MIT or Apache-2.0 (code) | © Gradium. <https://github.com/gradium-ai/xn-ptts> |
 
 The exact files and their SHA-256 hashes are listed in `Sosia_SpeechModels.bundle/Models/manifest.json`. Parakeet and

@@ -33,7 +33,7 @@ if [ "$listed" != "$there" ]; then
   diff <(echo "$listed") <(echo "$there") >&2 || true
   stop "the files in the app aren't the ones in scripts/release-files.txt (< missing, > extra)"
 fi
-for model in silero_vad.onnx smart-turn-v3.2-cpu.onnx; do
+for model in silero_vad.onnx smart-turn-v3.2-cpu.onnx voxceleb_resnet34_LM.onnx; do
   [ -s "$app/Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/$model" ] || stop "$model is empty"
 done
 

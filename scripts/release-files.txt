@@ -29,3 +29,4 @@ Contents/Resources/Sosia_SpeechModels.bundle/Contents/Info.plist
 Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/manifest.json
 Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/silero_vad.onnx
 Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/smart-turn-v3.2-cpu.onnx
+Contents/Resources/Sosia_SpeechModels.bundle/Contents/Resources/Models/voxceleb_resnet34_LM.onnx

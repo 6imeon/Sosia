@@ -23,6 +23,7 @@ final class Talk {
   private let tools: ToolKit
   /// Makes the widgets in the model's reply (plan 57).
   private let widgets: WidgetHost
+  private let cameras: CameraCards
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private let inputStream: AsyncStream<ListenerInput>
   private var listening: ListeningLoop?
@@ -182,6 +183,18 @@ final class Talk {
       }, isStopped: { stop.halted == .stopped }, hasKey: { !$0.needsKey || APIKeyStore.widget($0).hasKey })
     self.widgets = widgets
     tools.presenter.widgets = widgets
+    let cameras = CameraCards(
+      screen: CameraCards.Screen(
+        start: { overlay.startWidget() }, show: { [widgets] id, card in widgets.put(id, card) },
+        close: { overlay.closeWidget($0) }, player: { overlay.setWidgetPlayer($0, $1) }),
+      line: tools.home,
+      isAllowed: { id in
+        let home = store.settings.doors.home
+        return home.inUse != nil && !home.leftOutIDs.contains(id)
+      }, isAway: { CameraCards.isScreenAway() })
+    cameras.endWhenAway()
+    self.cameras = cameras
+    tools.presenter.cameras = cameras
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
       timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
@@ -200,8 +213,13 @@ final class Talk {
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
-    overlay.onWidgetAction = { [widgets] id, action in widgets.clicked(id, action) }
-    overlay.onWidgetClosed = { [widgets] id in widgets.closed(id) }
+    overlay.onWidgetAction = { [widgets, cameras] id, action in
+      if action == .camera { cameras.again(id) } else { widgets.clicked(id, action) }
+    }
+    overlay.onWidgetClosed = { [widgets, cameras] id in
+      widgets.closed(id)
+      cameras.closed(id)
+    }
     widgets.tell = { [conversation] words in await conversation.chose(words) }
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)
@@ -300,6 +318,58 @@ final class Talk {
     } catch {
       Self.log.error("The microphone didn't start for the name: \(String(describing: error), privacy: .private)")
     }
+  }
+
+  // MARK: - Only my voice (plan 83)
+
+  /// The voice that counts from the next sound, or everybody's with nil.
+  func setOwnVoice(_ voice: VoicePrint?) { inputs.yield(.onlyVoice(voice)) }
+
+  /// Ends a reading. In the queue with waking and sleeping.
+  func stopReadingVoice() async {
+    let mine = readings
+    run { [self] in
+      let wasForReading = await microphone.stopReading()
+      // Another reading may have been asked for since, and must not be heard as talk.
+      if mine == readings { setReadingVoice(false) }
+      if wasForReading, wanted { await hear(nil) } else if !wanted { await listenAsleep() }
+    }
+    await last?.value
+  }
+
+  /// Gives the microphone's sound to the owner's reading. Sosia doesn't listen meanwhile. False when there is no
+  /// microphone.
+  func readVoice(_ take: @escaping @Sendable ([Float]) -> Void) async -> Bool {
+    var isOn = false
+    readings += 1
+    let mine = readings
+    setReadingVoice(true)
+    run { [self] in
+      if Permissions.check(.microphone) == .notDetermined { _ = await Permissions.request(.microphone) }
+      guard Permissions.check(.microphone) == .granted else { return }
+      do {
+        try await microphone.startReading(take)
+        isOn = true
+      } catch {
+        Self.log.error("The microphone didn't start for a reading: \(String(describing: error), privacy: .private)")
+      }
+    }
+    await last?.value
+    if !isOn, mine == readings { setReadingVoice(false) }
+    return isOn
+  }
+
+  /// The owner is reading for "Only my voice": nothing they read is for Sosia.
+  private var readingVoice = false
+  /// How many readings have been asked for.
+  private var readings = 0
+
+  private func setReadingVoice(_ on: Bool) {
+    guard on != readingVoice else { return }
+    readingVoice = on
+    inputs.yield(.mute(listenerMuted))
+    let conversation = conversation
+    Task { await conversation.reading(on) }
   }
 
   // MARK: - Tasks (plan 29)
@@ -644,7 +714,7 @@ final class Talk {
     let conversation = conversation
     run { [self] in
       if down {
-        guard wanted, !hushed, listening != nil else { return }
+        guard wanted, !hushed, !readingVoice, listening != nil else { return }
         held = true
         await conversation.holdingToTalk()
         if muted { inputs.yield(.mute(listenerMuted)) }
@@ -693,7 +763,9 @@ final class Talk {
   private var held = false
 
   private var listenerMuted: Bool {
-    Self.listenerMuted(muted: muted && !held, hushed: hushed, awake: wanted, byName: calling.current.byName)
+    Self.listenerMuted(
+      muted: muted && !held, hushed: hushed || readingVoice, awake: wanted,
+      byName: calling.current.byName)
   }
 
   /// Whether the listener should hear nothing now.

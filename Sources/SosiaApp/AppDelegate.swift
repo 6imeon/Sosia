@@ -44,11 +44,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard,
     notebook: { [weak self] in self?.talk.notebook }, diary: { [weak self] in self?.talk.diary },
     routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
-    home: { [weak self] in self?.talk.home },
+    home: { [weak self] in self?.talk.home }, ownVoice: ownVoice,
     catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking },
     allowAll: { [weak self] in self?.permissionWalk.start() }, speech: speechSetup)
+  /// The owner's voice, for "Only my voice" (plan 83).
+  private lazy var ownVoice: OwnVoice = OwnVoice(
+    isOn: settingsStore.settings.onlyMyVoice,
+    save: { [weak self] in self?.settingsStore.settings.onlyMyVoice = $0 },
+    use: { [weak self] in self?.talk.setOwnVoice($0) },
+    record: { [weak self] in await self?.talk.readVoice($0) ?? false },
+    stopRecording: { [weak self] in await self?.talk.stopReadingVoice() })
+  /// The words the island asks about: were they the owner's?
+  private var askedWords: String?
   /// Downloads what hearing and the voice need (plan 78).
   private let speechSetup = SpeechSetup()
   /// Asks for every missing permission in one go, with a card that says where it is (plan 79).
@@ -83,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     talk.dozeEnded = { [weak self] in self?.hideIsland() }
     overlay.onTyping = { [weak self] open in self?.talk.typing(open) }
     overlay.onTyped = { [weak self] text, pasted in self?.talk.typed(TypedWords(text: text, pasted: pasted)) }
+    overlay.onCaptionButton = { [weak self] in
+      guard let self, let words = askedWords else { return }
+      let conversation = talk.conversation
+      Task { await conversation.thatWasMe(words) }
+    }
     overlay.onMuteToggle = { [weak self] in self?.talk.toggleMute() }
     overlay.levelSource = talk.levels
     // Asleep with call by name on, the name wakes Sosia (plan 35).
@@ -98,6 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updateWakeTitle()
     preparePermissionWalk()
     prepareSpeechSetup()
+    talk.setOwnVoice(ownVoice.voice)
+    if ownVoice.isOn, ownVoice.problem == .lost {
+      let conversation = talk.conversation
+      Task { await conversation.hearsEveryone() }
+    }
     talk.warm()
     let updates = talk.conversation.updates
     Task { [weak self] in
@@ -328,7 +347,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if phase == .speaking { settingsWindow.stopSample() }
       overlay.setPhase(phase, step: step)
       talk.conductorPhase(phase)
-    case .notice(let text): overlay.showCaption(text.map { Caption(.sosia, $0) })
+    case .notice(let text):
+      askedWords = nil
+      overlay.showCaption(text.map { Caption(.sosia, $0) })
+    case .wasThatYou(let words?):
+      askedWords = words
+      overlay.showCaption(Caption(.sosia, "Was that you? “\(words)”", button: "Yes, that was me"))
+    case .wasThatYou(nil):
+      if askedWords != nil { overlay.showCaption(nil) }
+      askedWords = nil
     case .reply(let reply): overlay.showReply(reply)
     case .announce(let text): overlay.announce(text)
     // Background tasks run on while Sosia sleeps (plan 37), so nothing holds it awake.

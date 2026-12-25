@@ -18,6 +18,8 @@ final class WidgetModel {
   /// The things on a list the owner has turned over, by their words.
   var ticked: Set<Int> = []
   static let legs = 7
+  /// What plays a camera's live picture.
+  var player: NSView?
 
   init(_ widget: WidgetCard = WidgetCard("")) { self.widget = widget }
 
@@ -32,7 +34,7 @@ public struct WidgetPicture: View {
   public init(_ widget: WidgetCard) { model = WidgetModel(widget) }
 
   public var body: some View {
-    WidgetView(model: model).frame(width: Tokens.Widget.width).allowsHitTesting(false)
+    SizedWidget(model: model, content: WidgetView(model: model)).allowsHitTesting(false)
   }
 
   public static var width: CGFloat { Tokens.Widget.width }
@@ -264,6 +266,7 @@ private struct BlockView: View {
     case .flight(let flight): FlightView(flight: flight)
     case .fares(let fares): FaresView(fares: fares)
     case .departures(let departures): DeparturesView(departures: departures)
+    case .camera(let camera): CameraView(camera: camera, player: model.player)
     case .words(let words): Text(words).foregroundStyle(inks.soft.color)
     }
   }

@@ -6,7 +6,7 @@ nonisolated struct HomeThing: Equatable, Sendable, Identifiable {
   /// What kind of thing it is, from what Home Assistant calls it.
   enum Kind: String, CaseIterable, Sendable {
     case light, plug, blind, door, fan, heating, hotWater = "hot_water", lock, alarm, speaker, vacuum, mower, humidifier
-    case valve, siren, scene, script, sensor
+    case valve, siren, scene, script, sensor, camera
 
     /// In a list or a question.
     var word: String { self == .hotWater ? "hot water" : rawValue }
@@ -38,7 +38,7 @@ nonisolated struct HomeThing: Equatable, Sendable, Identifiable {
   static let domains = [
     "light", "switch", "input_boolean", "cover", "fan", "climate", "water_heater", "lock", "alarm_control_panel",
     "media_player", "vacuum", "lawn_mower", "humidifier", "valve", "siren", "scene", "script", "binary_sensor",
-    "sensor",
+    "sensor", "camera",
     "notify", "tts",
   ]
 
@@ -65,6 +65,7 @@ nonisolated struct HomeThing: Equatable, Sendable, Identifiable {
     case "scene": .scene
     case "script": .script
     case "binary_sensor", "sensor": .sensor
+    case "camera": .camera
     default: nil
     }
   }
@@ -79,6 +80,28 @@ nonisolated struct HomeThing: Equatable, Sendable, Identifiable {
 
   /// A shutter may be over a door, whatever it is called.
   var isShutter: Bool { kind == .blind && deviceClass == "shutter" }
+
+  /// A camera whose picture can be live. The others give only stills, or the last recording.
+  var isLive: Bool { kind == .camera && (facts["supported_features"]?.whole ?? 0) & Self.streams != 0 }
+  /// Home Assistant's mark for a camera that can stream (`CameraEntityFeature.STREAM`).
+  private static let streams = 2
+
+  /// "Front door camera", when it is called "Front Door Live view".
+  static func bare(camera name: String) -> String {
+    let extra: Set<Substring> = ["camera", "cam", "cameras", "ring", "live", "view", "feed", "video", "picture"]
+    return folded(name).split(separator: " ").filter { !extra.contains($0) }.joined(separator: " ")
+  }
+
+  static func isCamera(_ camera: HomeThing, called name: String) -> Bool {
+    HomeOrder.hasWords(of: name, camera) || HomeOrder.hasWords(of: bare(camera: name), camera)
+  }
+
+  /// What is kept of what Home Assistant says about a thing. Of a camera only this: Ring adds an address that opens the last
+  /// video for whoever has it.
+  static func kept(_ facts: [String: JSONValue], of id: String) -> [String: JSONValue] {
+    guard id.hasPrefix("camera.") else { return facts }
+    return facts.filter { ["friendly_name", "supported_features", "access_token"].contains($0.key) }
+  }
 
   /// The things this one stands for, when it is a group or a scene.
   var members: [String] { facts["entity_id"]?.array?.compactMap(\.string) ?? [] }
@@ -227,6 +250,7 @@ nonisolated struct HomeThing: Equatable, Sendable, Identifiable {
     case "vacuum": ["docked", "cleaning", "returning", "paused", "idle", "error"]
     case "lawn_mower": ["docked", "mowing", "returning", "paused", "error"]
     case "climate": facts["hvac_modes"]?.array?.compactMap(\.string) ?? []
+    case "camera": ["idle", "streaming", "recording"]
     case "alarm_control_panel":
       ["disarmed", "armed_home", "armed_away", "armed_night", "arming", "pending", "triggered"]
     default: facts["options"]?.array?.compactMap(\.string) ?? []
@@ -304,7 +328,7 @@ nonisolated struct HomeState: Equatable, Sendable {
     if isFirst { things = things.filter { event["a"]?[$0.key] != nil } }
     for (id, all) in event["a"]?.object ?? [:] {
       guard HomeThing.domains.contains(String(id.prefix { $0 != "." })) else { continue }
-      let facts = all["a"]?.object ?? [:]
+      let facts = HomeThing.kept(all["a"]?.object ?? [:], of: id)
       things[id] = HomeThing(
         id: id, name: HomeThing.plain(facts["friendly_name"]?.string ?? id), state: all["s"]?.string ?? "unknown",
         facts: facts, changed: Self.time(all) ?? .distantPast)
@@ -312,7 +336,7 @@ nonisolated struct HomeState: Equatable, Sendable {
     }
     for (id, change) in event["c"]?.object ?? [:] where things[id] != nil {
       let (more, less) = (change["+"], change["-"])
-      for (key, value) in more?["a"]?.object ?? [:] { things[id]?.facts[key] = value }
+      for (key, value) in HomeThing.kept(more?["a"]?.object ?? [:], of: id) { things[id]?.facts[key] = value }
       for key in less?["a"]?.array?.compactMap(\.string) ?? [] { things[id]?.facts[key] = nil }
       if let name = more?["a"]?["friendly_name"]?.string { things[id]?.name = HomeThing.plain(name) }
       if let state = more?["s"]?.string { things[id]?.state = state }

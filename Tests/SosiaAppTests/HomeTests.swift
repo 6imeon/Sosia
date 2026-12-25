@@ -339,6 +339,67 @@ private nonisolated final class FakeWire: HomeWire {
     #expect(home.things.keys.sorted() == ["light.a"])
   }
 
+  @Test func aLivePictureIsAskedForAndEnded() async throws {
+    let wire = FakeWire { message in
+      let id = message["id"] ?? nil
+      return switch message["type"]?.string {
+      case "camera/capabilities":
+        [["id": id, "type": "result", "success": true, "result": ["frontend_stream_types": ["hls", "web_rtc"]]]]
+      case "camera/webrtc/offer":
+        [
+          ["id": id, "type": "result", "success": true, "result": nil],
+          ["id": id, "type": "event", "event": ["type": "session", "session_id": "s1"]],
+          ["id": id, "type": "event", "event": ["type": "answer", "answer": "sdp"]],
+        ]
+      default: Self.answer(message)
+      }
+    }
+    let link = HomeLink(open: { _ in wire }, renew: { _ in "good" }, isHere: { _ in true })
+    await #expect(throws: HomeLink.Failure.self) { try await link.offer("mine", to: "camera.door") }
+    await link.use(Self.account)
+    #expect(await Self.until { link.status == .on(version: "2026.12.2") })
+    #expect(try await link.isLive("camera.door"))
+    let (number, answers) = try await link.offer("mine", to: "camera.door")
+    var kinds: [String?] = []
+    for await said in answers {
+      kinds.append(said["type"]?.string)
+      if kinds.count == 2 { await link.hangUp(number) }
+    }
+    #expect(kinds == ["session", "answer"])
+    #expect(
+      await Self.until {
+        wire.sent.contains { $0["type"]?.string == "unsubscribe_events" && $0["subscription"]?.whole == number }
+      })
+    // Its last words, too late, are no news of the lists.
+    let asked = wire.sent.count
+    wire.say(["id": .number(Double(number)), "type": "event", "event": ["type": "error", "message": "closed"]])
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(wire.sent.count == asked)
+
+    // A line that goes ends the picture.
+    let (_, more) = try await link.offer("mine", to: "camera.door")
+    await link.use(nil)
+    for await _ in more {}
+  }
+
+  @Test func littleIsKeptOfACamera() {
+    var home = HomeState()
+    home.take([
+      "a": [
+        "camera.door": [
+          "s": "idle",
+          "a": [
+            "friendly_name": "Door", "supported_features": 2, "access_token": "t1", "video_url": "https://x/secret",
+          ],
+        ]
+      ]
+    ])
+    home.take(["c": ["camera.door": ["+": ["a": ["access_token": "t2", "video_url": "https://x/other"]]]]])
+    #expect(
+      home.things["camera.door"]?.facts == ["friendly_name": "Door", "supported_features": 2, "access_token": "t2"])
+    #expect(home.things["camera.door"]?.isLive == true && home.things["camera.door"]?.words == "idle")
+  }
+
   /// In a café nothing is sent: no key, no question.
   @Test func anotherNetworkGetsNothing() async throws {
     let asked = Mutex(0)
@@ -629,6 +690,51 @@ private nonisolated final class FakeWire: HomeWire {
     let note = await rig.host.newTurn("Hello")
     #expect(note?.contains("Ceiling Lights (light)") == true && note?.contains("Front Door") == false)
     #expect(note?.contains("Washer Power") == false)
+  }
+
+  private static let cameras = [
+    thing("camera.front_live", "Front Door Live view", "Hall", "idle", device: "r1", ["supported_features": 2]),
+    thing("camera.front_last", "Front Door Last recording", "Hall", "idle", device: "r1"),
+    thing("camera.garden", "Garden Live view", nil, "idle", device: "r2", ["supported_features": 2]),
+    thing("camera.shed", "Shed", nil, "unavailable", device: "r3"),
+    thing("camera.drive_live", "Drive Live view", nil, "unavailable", device: "r4", ["supported_features": 2]),
+    thing("camera.drive_last", "Drive Last recording", nil, "idle", device: "r4"),
+  ]
+
+  @Test(
+    arguments: [
+      (["names": ["front door"]], ["camera.front_live"]), (["names": ["the front door camera"]], ["camera.front_live"]),
+      (["names": ["Front Door Last recording"]], ["camera.front_last"]), (["room": "Hall"], ["camera.front_live"]),
+      (["room": "all"], ["camera.front_live", "camera.garden"]), (["names": ["shed"]], []), (["names": ["attic"]], []),
+      // Out of reach: the last recording would look like now.
+      (["names": ["drive"]], []), (["names": ["drive last recording"]], ["camera.drive_last"]),
+    ] as [([String: JSONValue], [String])])
+  func theRightCameraIsShown(args: [String: JSONValue], ids: [String]) async {
+    let seen = Seen()
+    let rig = HostRig(
+      answer: .cancelled, approvals: .standard, doors: signedIn, home: FakeHome(sample + Self.cameras).desk,
+      camera: { camera in
+        seen.add(camera.id)
+        return .live
+      })
+    let said = await rig.call("home", .object(args.merging(["action": "show", "because": "user"]) { $1 }))
+    #expect(seen.all.sorted() == ids && said.isError == ids.isEmpty)
+    #expect(ids.isEmpty || said.firstText?.contains("never say what is on them") == true)
+    #expect((args["room"] != "all") == (said.firstText?.contains("Out of reach now: Drive Live view, Shed") != true))
+    // Showing changes nothing, so nothing is asked.
+    #expect(rig.asked.list.withLock { $0.isEmpty })
+  }
+
+  @Test func aCameraTakesNoOrdersAndCanBeLeftOut() async {
+    let home = FakeHome(sample + Self.cameras)
+    let order: JSONValue = ["action": "set", "names": ["Garden Live view"], "to": "off", "because": "user"]
+    #expect(await rig(home).call("home", order).firstText?.contains("use show") == true && home.sent.isEmpty)
+    var doors = signedIn
+    doors.home.leftOut = [.init(id: "camera.garden", name: "Garden")]
+    let left = rig(home, doors: doors)
+    let show: JSONValue = ["action": "show", "names": ["garden"], "because": "user"]
+    #expect(await left.call("home", show).isError)
+    #expect(await rig(FakeHome(sample)).call("home", show).firstText?.contains("has no cameras") == true)
   }
 
   @Test func lookingNarrows() async {

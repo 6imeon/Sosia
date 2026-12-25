@@ -3,6 +3,10 @@
 // edit distance.
 //   swift run -c release SpeechBench [speech-folder] [runs]
 // The folder holds .wav clips with a .txt reference each; default ~/Downloads/speechy/scenarios/speech.
+//   swift run -c release SpeechBench --voices <folder> [part] [parts]
+// plays scenes of two people through the real Listener, with and without "Only my voice" (see VoiceBench.swift).
+//   swift run -c release SpeechBench --readings <folder>
+// says how alike the parts of a reading are, for one voice and for two.
 // Prints one line per clip and the totals. Clip names and words go to the terminal only.
 import AVFoundation
 import Foundation
@@ -205,6 +209,21 @@ func wordErrors(reference: String, hypothesis: String) -> (errors: Int, words: I
 func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
 
 let arguments = CommandLine.arguments
+if arguments.count > 2, ["--voices", "--readings"].contains(arguments[1]) {
+  do {
+    if arguments[1] == "--readings" {
+      try VoiceBench.readings(folder: URL(fileURLWithPath: arguments[2]))
+      exit(0)
+    }
+    try VoiceBench.run(
+      folder: URL(fileURLWithPath: arguments[2]), part: arguments.count > 3 ? Int(arguments[3]) ?? 0 : 0,
+      parts: arguments.count > 4 ? Int(arguments[4]) ?? 1 : 1)
+    exit(0)
+  } catch {
+    print("VoiceBench failed: \(error)")
+    exit(1)
+  }
+}
 let folder = URL(
   fileURLWithPath: arguments.count > 1
     ? arguments[1] : NSString(string: "~/Downloads/speechy/scenarios/speech").expandingTildeInPath)

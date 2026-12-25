@@ -169,6 +169,8 @@ struct ToolKit {
       cutNote: { [weak overlay] id in overlay?.cutNote(id) },
       readyReply: { [weak overlay] in overlay?.readyReply() },
       clearWidgets: { [weak overlay] in overlay?.clearWidgets() },
+      camera: { camera in await presenter.cameras?.show(camera) ?? .gone },
+      hideCameras: { names, room in presenter.cameras?.hide(names, room: room) ?? 0 },
       receipt: { job in presenter.widgets?.receipt(job) })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
@@ -342,6 +344,7 @@ final class ToolPresenter {
   var broker: ConfirmBroker?
   var conversation: Conversation?
   weak var widgets: WidgetHost?
+  weak var cameras: CameraCards?
   /// Offers to ask for everything missing in one go (plan 79).
   var askAll: (() -> Void)?
   private var asked: Set<PermissionKind> = []

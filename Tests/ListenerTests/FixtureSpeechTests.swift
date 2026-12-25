@@ -58,20 +58,22 @@ struct FixtureSpeechTests {
     #expect((0...300 + 32).contains(heard.ended[0].at - heard.stopped[0]))
   }
 
+  // Both use a fragment that can't be taken for a sentence. "Can you draft a reply to" can: Parakeet drops the "to" as
+  // soon as the sound around it differs a little (plan 83).
   @Test func aPauseMidSentenceDoesntEndTheTurn() throws {
     let heard = try hear(
       Fixtures.join(
-        Fixtures.silence(1), clip("reply-start"), Fixtures.silence(1), clip("reply-end"), Fixtures.silence(1)))
+        Fixtures.silence(1), clip("budget"), Fixtures.silence(1), clip("reply-end"), Fixtures.silence(1)))
     heard.record.forEach { print($0) }
 
     #expect(heard.decisions.first == false)
     try #require(heard.ended.count == 1)
-    #expect(heard.ended[0].text.hasPrefix("Can you draft a reply to "))
-    #expect(heard.ended[0].text.hasSuffix(" about the annual report?"))
+    #expect(heard.ended[0].text.hasPrefix("I need the budget numbers for "))
+    #expect(heard.ended[0].text.contains(" about the annual report"))
   }
 
   @Test func trailingOffMidSentenceHoldsTheTurnFor3s() throws {
-    let heard = try hear(Fixtures.join(Fixtures.silence(1), clip("reply-start"), Fixtures.silence(4)))
+    let heard = try hear(Fixtures.join(Fixtures.silence(1), clip("budget"), Fixtures.silence(4)))
     heard.record.forEach { print($0) }
 
     // Smart Turn hears the unfinished prosody. Parakeet may make nothing of a fragment on its own, and then there's no
@@ -142,6 +144,7 @@ struct FixtureSpeechTests {
       case .words: types.append("words")
       case .turnDecision: types.append("turn_decision")
       case .speechIgnored: types.append("speech_ignored")
+      case .someoneElse, .hearsEveryone: Issue.record("only my voice is off")
       }
     }
     #expect(types == ["speech_started", "speech_stopped", "interrupted", "words", "turn_decision", "turn_ended"])

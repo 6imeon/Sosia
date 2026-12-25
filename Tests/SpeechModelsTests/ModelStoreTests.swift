@@ -108,10 +108,10 @@ import Testing
     #expect(throws: ModelStore.Problem.noManifest) { try store.entries() }
   }
 
-  @Test func theRealManifestListsFiveFilesWithKnownPlaces() throws {
+  @Test func theRealManifestListsSixFilesWithKnownPlaces() throws {
     let entries = try ModelStore.standard().entries()
 
-    #expect(entries.count == 5)
-    #expect(entries.filter { $0.place == .bundle }.count == 2)
+    #expect(entries.count == 6)
+    #expect(entries.filter { $0.place == .bundle }.count == 3)
   }
 }

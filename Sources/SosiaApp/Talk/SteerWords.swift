@@ -13,8 +13,20 @@ nonisolated enum SteerWords {
   /// Words that don't change what was meant: politeness, hesitation and "no" before a stop.
   static let fillers: Set<String> = ["please", "um", "uh", "erm", "er", "oh", "okay", "ok", "so", "no", "now"]
 
+  /// The ones that mean nothing else. With "Only my voice", only these count from other people (plan 83): somebody on the
+  /// phone says "one second" too.
+  static let plainStops: Set<String> = [
+    "stop", "stop it", "stop that", "stop there", "stop doing that", "stop doing it", "cancel", "cancel it",
+    "cancel that",
+    "abort",
+  ]
+
   /// Whether the utterance, as a whole, is a stop phrase.
-  static func isStop(_ said: String) -> Bool {
+  static func isStop(_ said: String) -> Bool { isOne(of: stops, said) }
+
+  static func isPlainStop(_ said: String) -> Bool { isOne(of: plainStops, said) }
+
+  private static func isOne(of stops: Set<String>, _ said: String) -> Bool {
     let words = normalised(said)
     guard !words.isEmpty else { return false }
     // "Stop, stop" is still a stop.

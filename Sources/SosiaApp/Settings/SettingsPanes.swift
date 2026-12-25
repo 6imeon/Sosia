@@ -59,6 +59,7 @@ private struct VoicePane: View {
         }
       }
     }
+    if let voice = model.ownVoice { OwnVoiceGroup(voice: voice, look: look, sample: model.sample) }
     SettingsGroup(
       look, note: "Replies change at the next wake. Say “stop talking” or “talk to me again” to switch at once."
     ) {
@@ -109,6 +110,7 @@ private struct VoiceRow: View {
           .contentShape(Circle())
       }
       .buttonStyle(.plain)
+      .disabled(model.ownVoice?.isReading == true)
       .help(playing ? "Stop" : "Hear \(voice.title)")
       .accessibilityLabel(playing ? "Stop \(voice.title)" : "Hear \(voice.title)")
     }

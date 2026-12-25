@@ -48,6 +48,14 @@ final class FakeModels: ListeningModels {
     return words.isEmpty ? "" : words.removeFirst()
   }
 
+  /// Tells voices apart for "Only my voice"; none fails.
+  var printer: (any VoicePrinter)?
+
+  func newVoicePrinter() throws -> any VoicePrinter {
+    guard let printer else { throw Failure() }
+    return printer
+  }
+
   private final class Detector: VoiceDetector {
     private let models: FakeModels
 
@@ -97,6 +105,8 @@ final class TestCall {
       case .turnEnded: "turn_ended"
       case .interrupted: "interrupted"
       case .speechIgnored: "speech_ignored"
+      case .someoneElse: "someone_else"
+      case .hearsEveryone: "hears_everyone"
       }
     }
   }
@@ -112,6 +122,10 @@ final class TestCall {
   }
   var interrupted: Int { events.filter { if case .interrupted = $0 { true } else { false } }.count }
   var ignored: Int { events.filter { if case .speechIgnored = $0 { true } else { false } }.count }
+
+  var someoneElse: [(text: String, mayBeOwner: Bool)] {
+    events.compactMap { if case .someoneElse(_, let text, let near) = $0 { (text, near) } else { nil } }
+  }
 
   /// The one turn that ended; records an issue otherwise.
   func onlyEnded() throws -> (at: Int64, text: String, reason: TurnEndReason) {

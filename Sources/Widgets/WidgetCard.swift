@@ -36,6 +36,10 @@ public struct WidgetCard: Sendable, Equatable {
     if case .timer(let timer)? = blocks.first { timer } else { nil }
   }
 
+  public var camera: Camera? {
+    if case .camera(let camera)? = blocks.first { camera } else { nil }
+  }
+
   /// Every button on it now, the ones of the way in view too.
   public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
 
@@ -109,7 +113,23 @@ public struct WidgetCard: Sendable, Equatable {
     case flight(Flight)
     case fares([Fare])
     case departures([Departure])
+    case camera(Camera)
     case words(String)
+  }
+
+  /// A camera's picture (plan 84). A live one is drawn by its player; the card has only what is round it.
+  public struct Camera: Sendable, Equatable {
+    public enum State: Sendable, Equatable {
+      case live
+      /// One picture, as a file of an image.
+      case still(Data)
+      /// Nothing to see: on its way, or why not.
+      case words(String)
+    }
+    public var state: State
+    /// Its width by its height.
+    public var shape: Double
+    public init(_ state: State, shape: Double = 16 / 9) { (self.state, self.shape) = (state, shape) }
   }
 
   /// A price someone was shown for a flight.
@@ -183,6 +203,8 @@ public struct WidgetCard: Sendable, Equatable {
       /// Opens Settings at this kind, for one that needs more than a yes.
       case settings(WidgetKind)
       case timer(Countdown.Ask)
+      /// Asks the camera on the card for its picture again.
+      case camera
     }
 
     public var title: String

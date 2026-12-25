@@ -27,8 +27,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   ask every time.
 - **Runs your home.** "Turn the kitchen lights down", "pause the living room", "tell me when the washing is done". It works
   through your own [Home Assistant](https://www.home-assistant.io), so whatever that knows, Sosia can use: Hue, Smart Life,
-  Sonos, an Echo. Lights and speakers go at once; locks, doors and plugs ask. Off until you sign in. Tried with a
-  pretend home so far.
+  Sonos, an Echo. Lights and speakers go at once; locks, doors and plugs ask. "Show me the front door"
+  puts a camera's live picture on a card, Ring's too, once Home Assistant has it. The model never sees it. Off until you sign in.
 - **Tells you when.** "When the export finishes, tell me", or "every weekday at nine, tell me to stretch". It shows a
   card, asleep or awake, and does nothing else. Off until you say yes to the first.
 - **Tells you who wrote, and answers.** "Tell me if Bob messages me on WhatsApp", then "tell him yep". Sosia notices from
@@ -72,6 +72,8 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   voice, with no restart.
 - **Answers to a name.** Give it a name, and choose to have it answer only when called by it. With that on,
   saying the name also wakes it.
+- **Hears only you, if you like.** Read a short passage and Sosia ignores other people near your Mac, nearly
+  always. Two people talking at once still confuse it. Off until you turn it on.
 - **Sleeps, and remembers.** After a quiet spell it sleeps (or never, if you choose always on). It keeps the
   conversation for a set time, so you can wake it and say "carry on". Background tasks keep running while it
   sleeps, on a small island with Stop.
@@ -84,7 +86,7 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
 - **Keeps speech on the Mac.** Speech recognition and the voice both run on the Mac. The text of the conversation
   goes to the model you choose, with pictures of the screen when it looks. A widget you turned on sends its question to
   its own service, such as a town to the weather service. While your home is connected, the names of its devices go to
-  the model too.
+  the model too, but never a camera's picture.
 
 ## How it works
 
@@ -106,7 +108,7 @@ Sosia is one Swift process:
 |---|---|
 | `AudioIO` | Microphone capture at 16 kHz with Apple's voice processing (echo cancellation); playback at 24 kHz |
 | `AXKit` | Accessibility plumbing shared by `Eyes` and `Hands`: attribute reads and geometry |
-| `SpeechModels` | Silero VAD, Smart Turn and Parakeet, run on ONNX Runtime |
+| `SpeechModels` | Silero VAD, Smart Turn, Parakeet and WeSpeaker, run on ONNX Runtime |
 | `Listener` | The turn-taking state machine: speech start, early words, turn end, interrupt |
 | `Speaker` | Splits replies into spoken chunks, cleans text for speech, and plays it with interrupt |
 | `Brain` | The `Brain` protocol and its back ends, the tool loop and Sosia's tools |
@@ -122,7 +124,8 @@ Each module is its own SwiftPM target, so each can be built and tested alone. De
 ### The voice
 
 1. **Listening.** Silero VAD finds speech. Smart Turn v3.2 decides when you've finished. Parakeet TDT 0.6B v3
-   turns the audio into text. All three run locally on ONNX Runtime.
+   turns the audio into text. With "Only my voice" on, WeSpeaker tells your voice from anybody else's. All four run
+   locally on ONNX Runtime.
 2. **Thinking.** The text goes to the model you chose, which can call Sosia's tools: `ui_snapshot`, `ui_act`, `do`, `open`,
    `point`, `highlight`, `note`, `draw`, `ask_confirm`, `screenshot`, `click`, `type`, `key`, `scroll`, `task`,
    `research` and others.
@@ -198,7 +201,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 - For Path A: the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
 - For ChatGPT: the [ChatGPT app](https://chatgpt.com/download), signed in, or the `codex` CLI.
 - For Path B: a Claude API key. For OpenAI's API: an OpenAI key.
-- About 930 MB of disk: 85 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Setting up needs about
+- About 960 MB of disk: 110 MB for the app, 640 MB for Parakeet and 200 MB for the Phonon voice. Setting up needs about
   1.5 GB free. Without Phonon, Sosia uses Apple's voice.
 
 ## Install
@@ -221,13 +224,13 @@ cd Sosia
 
 scripts/install-hooks.sh        # pre-commit check for secrets and model files
 scripts/fetch-onnxruntime.sh    # ONNX Runtime, checked against its SHA-256
-scripts/fetch-models.sh         # Silero VAD, Smart Turn and Parakeet, each checked against its SHA-256
+scripts/fetch-models.sh         # Silero VAD, Smart Turn, Parakeet and WeSpeaker, each checked against its SHA-256
 scripts/fetch-phonon.sh         # the Phonon voice (Apple's voice is used without it)
 
 scripts/run.sh                  # builds, signs and opens build/Sosia.app
 ```
 
-Silero VAD and Smart Turn are built into the app. Without the last two scripts, Sosia offers to download Parakeet and
+Silero VAD, Smart Turn and WeSpeaker are built into the app. Without the last two scripts, Sosia offers to download Parakeet and
 Phonon itself. They go in
 `~/Library/Application Support/Sosia/Models/`.
 
@@ -267,7 +270,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 
 | Tab | Choose |
 |---|---|
-| Voice | Deep calm man (the default), Low calm woman, Maeve or Apple: press play to hear one. Sosia's name, and whether it answers only to it. Replies spoken or on screen, and captions |
+| Voice | Deep calm man (the default), Low calm woman, Maeve or Apple: press play to hear one. Sosia's name, and whether it answers only to it. Replies spoken or on screen, and captions. Only my voice: a switch, off at first, the passage to read, and Forget my voice |
 | Look | The colour of the orb, the edge light and the pointer |
 | Widgets | Which kinds of widget Sosia may show, each with a preview. One that sends anything says what, to whom and what else they see. My location and your FlightAware key are here too |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
@@ -336,5 +339,6 @@ are inside the app; `Resources/app/Licences/` has all but ONNX Runtime's, which 
 | Silero VAD | MIT |
 | Smart Turn v3.2 | BSD-2-Clause |
 | Parakeet TDT 0.6B v3 | CC-BY-4.0 |
+| WeSpeaker ResNet34-LM (VoxCeleb) | CC-BY-4.0 |
 | ONNX Runtime | MIT |
 | xn-ptts and Phonon | See [the xn-ptts repository](https://github.com/gradium-ai/xn-ptts) |

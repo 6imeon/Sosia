@@ -55,6 +55,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     var readyReply: @MainActor @Sendable () -> Void = {}
     /// Takes the widgets away, when the owner asks for a clear screen (plan 57).
     var clearWidgets: @MainActor @Sendable () -> Void = {}
+    /// Shows a camera of the owner's home on a card, and takes away those showing by name or room (plan 84).
+    var camera: @MainActor @Sendable (HomeThing) async -> CameraEnd = { _ in .gone }
+    var hideCameras: @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 }
     /// A card that says what a job did and what the check of it found (plan 70).
     var receipt: @MainActor @Sendable (JobRecord) -> Void = { _ in }
   }
@@ -449,7 +452,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       // session's question never replaces another's.
       if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector"].contains(call.name)
         || (call.name == "routine" && call.arguments["action"]?.string != "run")
-        || (call.name == "home" && call.arguments["action"]?.string != "look")
+        || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
       {
         return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
       }
@@ -666,7 +669,13 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "reply": return args["to"]?.string.map { "Answering \($0.prefix(30))" } ?? "Answering"
     case "connector":
       return args["name"]?.string.map { "Using \($0.prefix(30))" } ?? "Using a connector"
-    case "home": return args["action"]?.string == "look" ? "Looking round your home" : "Doing it at home"
+    case "home":
+      switch args["action"]?.string {
+      case "look": return "Looking round your home"
+      case "show": return "Asking the camera"
+      case "hide": return "Taking the camera away"
+      default: return "Doing it at home"
+      }
     case "remember": return args["forget"] == nil ? "Remembering" : "Forgetting"
     case "finish": return "Checking"
     case "history": return "Looking back"

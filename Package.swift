@@ -56,8 +56,9 @@ let package = Package(
     .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
     // Development only, never bundled: a typed chat with the brain (plan 02).
     .executableTarget(name: "sosia-chat", dependencies: ["Brain"], swiftSettings: strict),
-    // Development only, never bundled: Parakeet against SpeechAnalyzer (plan 03).
-    .executableTarget(name: "SpeechBench", dependencies: ["SpeechModels"], swiftSettings: strict),
+    // Development only, never bundled: Parakeet against SpeechAnalyzer (plan 03), and scenes of two people through the
+    // Listener (plan 83).
+    .executableTarget(name: "SpeechBench", dependencies: ["Listener", "SpeechModels"], swiftSettings: strict),
     // Development only, never bundled: speaks text through the speaking path and times it (plan 04).
     .executableTarget(name: "sosia-say", dependencies: ["AudioIO", "Speaker"], swiftSettings: strict),
     // Development only, never bundled: speechy's scenario suite through the Listener, in virtual time (plan 05).

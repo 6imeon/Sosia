@@ -341,6 +341,8 @@ func run(
         smartTurnMs = ms
       case .speechIgnored:
         holding = false
+      // Only with "Only my voice", which the scenarios don't use.
+      case .someoneElse, .hearsEveryone: break
       }
     }
 

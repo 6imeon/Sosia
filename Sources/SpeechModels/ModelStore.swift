@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Where the speech model files are, and whether they are the files `Models/manifest.json` pins. Silero and Smart Turn
-/// ship inside the app; Parakeet (about 670 MB) lives in `~/Library/Application Support/Sosia/Models/`.
+/// Where the speech model files are, and whether they are the files `Models/manifest.json` pins. Silero, Smart Turn
+/// and the voice model ship inside the app; Parakeet (about 670 MB) lives in `~/Library/Application Support/Sosia/Models/`.
 /// Sosia downloads it there itself (plan 78), and so does `scripts/fetch-models.sh`.
 public struct ModelStore: Sendable {
   public let bundleFolder: URL
@@ -54,6 +54,8 @@ public struct ModelStore: Sendable {
 
   public var silero: URL { bundleFolder.appendingPathComponent("silero_vad.onnx") }
   public var smartTurn: URL { bundleFolder.appendingPathComponent("smart-turn-v3.2-cpu.onnx") }
+  /// Tells one voice from another (plan 83).
+  public var voice: URL { bundleFolder.appendingPathComponent("voxceleb_resnet34_LM.onnx") }
   public var parakeet: URL { supportFolder.appendingPathComponent("parakeet-tdt-0.6b-v3-int8") }
 
   public func entries() throws -> [Entry] {

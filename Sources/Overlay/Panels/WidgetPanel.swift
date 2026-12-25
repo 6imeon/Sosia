@@ -59,8 +59,7 @@ final class WidgetPanel {
   ) {
     let margin = Tokens.Widget.margin
     host.rootView = AnyView(
-      WidgetView(model: model, act: act, close: close, refit: refit, drag: drag)
-        .frame(width: Tokens.Widget.width)
+      SizedWidget(model: model, content: WidgetView(model: model, act: act, close: close, refit: refit, drag: drag))
         .shadow(color: .black.opacity(0.28), radius: 17, y: 12)
         .padding(margin))
   }
@@ -177,6 +176,11 @@ extension Overlay {
       self?.looked(id, map)
     }
     return id
+  }
+
+  /// What plays a camera's live picture on a card (plan 84). It takes no clicks: the card is dragged by it.
+  public func setWidgetPlayer(_ id: Int, _ player: NSView?) {
+    widgets.first { $0.id == id }?.model.player = player
   }
 
   /// What it shows changed height by the owner's click.

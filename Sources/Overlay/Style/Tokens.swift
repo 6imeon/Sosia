@@ -132,6 +132,8 @@ nonisolated enum Tokens {
     static let badge: CGFloat = 20
     /// Between the badge and the words.
     static let badgeGap: CGFloat = 10
+    static let buttonHeight: CGFloat = 28
+    static let buttonGap: CGFloat = 10
   }
 
   /// The pill under the island's orb (plan 24, mockup F2; its look is "Lit edge", docs/design/reply-box.html).
@@ -240,6 +242,9 @@ nonisolated enum Tokens {
   /// A widget (plan 57, docs/design/widgets-all.html). What it is drawn on, and its colours, are in `WidgetScene` (plan 64).
   enum Widget {
     static let width: CGFloat = 360
+    /// A camera's card (plan 84), and the most its picture may be high.
+    static let cameraWidth: CGFloat = 480
+    static let cameraHeight: CGFloat = 440
     static let radius: CGFloat = 18
     static let padding = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
     static let gap: CGFloat = 13

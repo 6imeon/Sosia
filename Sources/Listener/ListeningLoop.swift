@@ -15,6 +15,8 @@ public enum ListenerInput: Sendable {
   case mute(Bool)
   /// The hold-to-talk key went down or up (plan 69): while it is down the turn doesn't end, and letting go ends it.
   case hold(Bool)
+  /// Only this voice counts from here (plan 83); nil hears everybody.
+  case onlyVoice(VoicePrint?)
 }
 
 /// The listener behind an actor: one ordered stream of inputs in, listen events out. Speaking and mute changes land at
@@ -59,6 +61,7 @@ public actor ListeningLoop {
       case .assistantSpeaking(let speaking): listener.assistantSpeaking(speaking)
       case .mute(let muted): listener.mute(muted)
       case .hold(let held): try listener.hold(held)
+      case .onlyVoice(let voice): listener.onlyVoice(voice)
       }
     } catch {
       // The listener has already dropped the turn and heard the rest of the frame. The error names a model, never

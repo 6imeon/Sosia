@@ -268,7 +268,8 @@ final class WidgetHost {
     if rings { ring() }
   }
 
-  private func put(_ id: Int, _ card: WidgetCard, isOpen: Bool = false) -> Bool {
+  /// Shows it, and tells the model of it in the next turn. False when it has gone.
+  func put(_ id: Int, _ card: WidgetCard, isOpen: Bool = false) -> Bool {
     guard screen.show(id, card, isOpen) else { return false }
     shown.removeAll { $0.id == id }
     shown.append((id, card))
@@ -292,6 +293,8 @@ final class WidgetHost {
   func clicked(_ id: Int, _ action: WidgetCard.Button.Action) {
     switch action {
     case .open(let url): screen.open(url)
+    // `CameraCards` has these.
+    case .camera: break
     case .timer(let ask): timers.clicked(ask, widget: id)
     case .settings(let kind):
       guard offers.removeValue(forKey: id) != nil else { return }

@@ -11,6 +11,8 @@ public final class Overlay {
   public var onStop: (() -> Void)?
   /// The user pressed Mute on the island.
   public var onMuteToggle: (() -> Void)?
+  /// The owner clicked the button of the caption on show.
+  public var onCaptionButton: (() -> Void)?
   /// The owner clicked the orb while Sosia dozed (plan 37).
   public var onWake: (() -> Void)?
   /// The owner closed a note with its close button: the note's mark id (plan 24).
@@ -31,7 +33,10 @@ public final class Overlay {
   public var onWidgetsGone: (() -> Void)?
   /// Any that would go by itself soon. Asleep, the stop keys wait for these alone: a list or a card the owner placed can stay
   /// for hours, and has its ×.
-  public var hasWidgets: Bool { widgets.contains { $0.model.widget.stay == .glance && !$0.isMoved } }
+  public var hasWidgets: Bool {
+    // A camera's too, wherever it was put: Esc twice must end it when Sosia sleeps (plan 84).
+    widgets.contains { ($0.model.widget.stay == .glance && !$0.isMoved) || $0.model.widget.camera != nil }
+  }
   /// The voices' raw RMS levels (microphone, playback), read once a frame. AudioIO writes them lock-free.
   public var levelSource: (() -> (mic: Float, playback: Float))?
 
@@ -134,6 +139,7 @@ public final class Overlay {
     model.onStop = { [weak self] in self?.onStop?() }
     model.onMute = { [weak self] in self?.onMuteToggle?() }
     model.onOrb = { [weak self] in self?.orbClicked() }
+    model.onCardButton = { [weak self] in self?.captionClicked() }
     model.onAnswer = { [weak self] yes in self?.confirmPanel?.clicked(yes) }
     model.onJobIcon = { [weak self] id in self?.toggleJob(id) }
     model.onJobClose = { [weak self] in self?.closeJob() }
@@ -323,7 +329,17 @@ public final class Overlay {
     let caption = caption.flatMap { $0.text.isEmpty ? nil : $0 }
     guard caption != model.caption else { return }
     model.caption = caption
+    captionSince = .now
     layoutIsland()
+  }
+
+  /// When the words in the card last changed.
+  private var captionSince = ContinuousClock.now
+
+  /// The owner's own click, on words that have been there long enough to read, as for a confirm.
+  private func captionClicked() {
+    guard Self.ownersClick(), ConfirmPanel.takes(isRepeat: false, shownFor: .now - captionSince) else { return }
+    onCaptionButton?()
   }
 
   // MARK: - The transcript

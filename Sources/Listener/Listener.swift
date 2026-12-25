@@ -1,4 +1,5 @@
 // Ported from Spark: backend/src/Spark.Speech/Listening/Listener.cs, line by line. Same settings (SPEC §6.1).
+// Not from Spark, and marked where they are: hold-to-talk (plan 69) and "Only my voice" (plan 83).
 import AudioIO
 import Foundation
 import SpeechModels
@@ -43,6 +44,15 @@ public final class Listener {
   // 0.4 s of speech in all, of which the 0.2 s before Listening began already count.
   private static let interruptAfter: Int64 = 16_000 * 2 / 10
   private static let interruptMinWords = 2
+  // Not in Spark: hold-to-talk. People often start on the word as they press, and less than this holds no word.
+  private static let holdPreRoll: Int64 = 16_000 * 3 / 10
+  private static let shortestHold: Int64 = 16_000 * 3 / 10
+  // Not in Spark: "Only my voice". How far back the owner can have begun, in speech that somebody else started.
+  private static let ownerPreRoll: Int64 = 3 * 16_000
+  // Somebody else's stop is no longer than this, with the quiet at its ends.
+  private static let longestStop = 2 * 16_000
+  // The quiet Smart Turn hears after the owner's last word when somebody else goes on.
+  private static let quietAfterOwner: Int64 = 16_000 * 2 / 10
 
   private enum Vad { case quiet, starting, speaking, stopping }
 
@@ -58,6 +68,8 @@ public final class Listener {
     /// When speech last stopped, while the turn waits for more; nil while speaking.
     var stoppedAt: Int64?
     var wait: Int64 = 0
+    /// With "Only my voice", the owner's parts of the sound the latest words were taken from.
+    var owners: OwnerFilter.Parts?
 
     init(start: Int64, gated: Bool) {
       self.start = start
@@ -70,6 +82,8 @@ public final class Listener {
   private let models: any ListeningModels
   private let detector: any VoiceDetector
   private let vocabulary: Vocabulary
+  /// "Only my voice" (plan 83; not in Spark); nil hears everybody.
+  private var filter: OwnerFilter?
   private let emit: (ListenEvent) -> Void
   private var audio = AudioHistory()
   private var window = [Float](repeating: 0, count: Listener.window)
@@ -85,6 +99,8 @@ public final class Listener {
   private var muted = false
   /// The hold-to-talk key is down (plan 69; not in Spark).
   private var held = false
+  /// From here on the key says who is speaking.
+  private var heldFrom: Int64 = 0
 
   private var turn: Turn?
   // Where the audio for the turn's next words begins; nil between turns, and after words were kept until speech resumes.
@@ -160,6 +176,19 @@ public final class Listener {
     if speaking { longEnough = false }
   }
 
+  /// From here only this voice counts (plan 83; not in Spark), or everybody's with nil. The turn under way goes on.
+  public func onlyVoice(_ voice: VoicePrint?) {
+    filter = nil
+    guard let voice else { return }
+    do { filter = OwnerFilter(owner: voice, printer: try models.newVoicePrinter()) } catch { hearEveryone() }
+  }
+
+  /// The voice model failed: hearing somebody else is better than not hearing the owner.
+  private func hearEveryone() {
+    filter = nil
+    emit(.hearsEveryone(atMs: Self.msOfAudio(audio.end)))
+  }
+
   /// Muting the microphone drops what's been heard of the turn, and nothing is heard until it's unmuted.
   public func mute(_ muted: Bool) {
     self.muted = muted
@@ -174,6 +203,7 @@ public final class Listener {
     windowFill = 0
     (vad, startCount, stopCount) = (.quiet, 0, 0)
     detector.reset()
+    filter?.reset()
   }
 
   /// Hold-to-talk (plan 69; not in Spark). While the key is down everything heard is one turn, however soft and with
@@ -188,7 +218,8 @@ public final class Listener {
       let turn = turn ?? Turn(start: now, gated: false)
       (turn.gated, turn.stoppedAt) = (false, nil)
       self.turn = turn
-      if wordsFrom == nil { wordsFrom = max(max(now - Self.holdPreRoll, wordsDone), audio.start) }
+      heldFrom = max(now - Self.holdPreRoll, audio.start)
+      if wordsFrom == nil { wordsFrom = max(heldFrom, wordsDone) }
     } else {
       do { try holdWords(now) } catch {
         dropTurn(now)
@@ -201,16 +232,12 @@ public final class Listener {
     (early, pauseAt, longEnoughAt, longEnough) = (nil, nil, nil, false)
     (vad, startCount, stopCount) = (.quiet, 0, 0)
     detector.reset()
+    filter?.reset()
   }
-
-  /// People often start on the word as they press.
-  private static let holdPreRoll: Int64 = 16_000 * 3 / 10
-  /// Less than this holds no word.
-  private static let shortestHold: Int64 = 16_000 * 3 / 10
 
   private func holdWords(_ now: Int64) throws {
     guard let turn, let from = wordsFrom, now - from >= Self.shortestHold else { return }
-    let words = try wordsOf(from: from, to: now)
+    let words = try wordsOf(from: from, to: now, anyoneFrom: heldFrom)
     turn.latest = words.text
     keepWords(now)
     wordsFrom = now
@@ -232,9 +259,10 @@ public final class Listener {
     let block = Int64(Loudness.block)
     let level = now - audio.start >= block ? audio.withRange(from: now - block, to: now) { Loudness.level($0) } : 0
     volume += Self.volumeSmoothing * (level - volume)
-    let speech =
+    let anySpeech =
       confidence >= (assistantSpeaking ? Self.confidenceWhileAssistantSpeaks : Self.confidence)
       && volume >= Self.minVolume
+    let speech = try afterFilter(anySpeech, now)
 
     let was = vad
     switch (vad, speech) {
@@ -282,7 +310,44 @@ public final class Listener {
     // Keep the turn's words audio and its last 8 s for Smart Turn, and enough before speech for the pre-rolls.
     var keep = min(wordsFrom ?? now, now - Self.turnPreRoll)
     if let turn { keep = min(keep, max(turn.start, now - Self.turnWindow)) }
+    if let filter {
+      let began = max(filter.began ?? now, now - Self.maxWords)
+      keep = min(keep, now - OwnerFilter.window - Self.wordsPreRoll, began)
+    }
     audio.forgetBefore(max(0, keep))
+    filter?.forgetBefore(audio.start)
+  }
+
+  /// What the rules below take this window for. With "Only my voice" it is speech only if it is the owner's, whose turn
+  /// may start here; and somebody else's short words, once over, are told.
+  private func afterFilter(_ speech: Bool, _ now: Int64) throws -> Bool {
+    guard let filter else { return speech }
+    let verdict: OwnerFilter.Verdict
+    do { verdict = try filter.judge(audio, speech: speech, step: Int64(Self.window)) } catch {
+      hearEveryone()
+      return speech
+    }
+    switch verdict {
+    case .nothing: return false
+    case .owner: return true
+    case .ownerBegan:
+      // It has been going on for as long as speech must: it starts now, not after as long again.
+      if vad == .quiet || vad == .starting { (vad, startCount) = (.starting, Self.startWindows - 1) }
+      return true
+    case .othersEnded(let range, let near):
+      try othersEnded(range, near: near, now)
+      return false
+    }
+  }
+
+  /// Somebody else said something short, and no turn is under way: it may be a stop, or the owner after all. Over the
+  /// assistant's voice it takes two words, as always.
+  private func othersEnded(_ range: Range<Int64>, near: Bool, _ now: Int64) throws {
+    guard turn == nil, near || range.count <= Self.longestStop else { return }
+    let text = try wordsOf(from: max(range.lowerBound, audio.start), to: range.upperBound, anyoneFrom: 0).text
+    guard text.contains(where: \.isLetter), !assistantSpeaking || Self.countWords(text) >= Self.interruptMinWords
+    else { return }
+    emit(.someoneElse(atMs: Self.msOfAudio(now), text: text, mayBeOwner: near))
   }
 
   private func speechStarted(_ now: Int64) {
@@ -295,9 +360,18 @@ public final class Listener {
       self.turn = turn
       longEnough = false
     }
-    if wordsFrom == nil { wordsFrom = max(max(now - Self.wordsPreRoll, wordsDone), audio.start) }
+    if wordsFrom == nil {
+      var from = now - Self.wordsPreRoll
+      // Somebody else may have been speaking already: the owner began at some point in it, and their part is cut out.
+      if let began = filter?.began { from = min(from, max(began, now - Self.ownerPreRoll)) }
+      wordsFrom = max(max(from, wordsDone), audio.start)
+    }
     turn.stoppedAt = nil
-    if turn.gated { longEnoughAt = now + Self.interruptAfter }
+    if turn.gated {
+      // The owner's voice may have taken longer to know than speech takes to start: that time counts too.
+      let known = Int64((filter?.loudWindows ?? Self.startWindows) - Self.startWindows) * Int64(Self.window)
+      longEnoughAt = now + max(0, Self.interruptAfter - known)
+    }
   }
 
   private func speechStopped(_ now: Int64) throws {
@@ -307,10 +381,13 @@ public final class Listener {
     // Speech that went on after it was ignored belongs to no turn.
     guard let from = wordsFrom, try heardWords(now, early ?? wordsOf(from: from, to: now)), let turn else { return }
 
-    let started = ContinuousClock.now
-    let finished = try audio.withRange(from: max(turn.start, now - Self.turnWindow), to: now) {
-      try models.turnFinished($0)
+    // None of it was the owner's: there is nothing to wait for.
+    if turn.text.isEmpty, let owners = turn.owners, owners.parts.isEmpty {
+      endTurn(now, reason: .smartTurn)
+      return
     }
+    let started = ContinuousClock.now
+    let finished = try turnFinished(turn, now)
     emit(
       .turnDecision(
         atMs: Self.msOfAudio(now), finished: finished > Self.finishedAbove, probability: finished,
@@ -322,6 +399,22 @@ public final class Listener {
     turn.stoppedAt = now
     turn.wait = SentenceEnd.readsFinished(turn.text) ? Self.finishedSentenceWait : Self.hardEnd
     if now - from >= Self.keepWordsAfter { keepWords(now) }
+  }
+
+  /// Smart Turn on the turn's last 8 s. With "Only my voice", other people are silence in it, and it ends when the owner
+  /// did.
+  private func turnFinished(_ turn: Turn, _ now: Int64) throws -> Float {
+    let from = max(turn.start, now - Self.turnWindow)
+    guard let owners = turn.owners, owners.othersSpoke, let last = owners.parts.last else {
+      return try audio.withRange(from: from, to: now) { try models.turnFinished($0) }
+    }
+    let to = max(from + 1, min(now, last.upperBound + Self.quietAfterOwner))
+    var sound = audio.withRange(from: from, to: to) { Array($0) }
+    for i in sound.indices {
+      let at = from + Int64(i)
+      if owners.heard.contains(at), !owners.parts.contains(where: { $0.contains(at) }) { sound[i] = 0 }
+    }
+    return try sound.withUnsafeBufferPointer { try models.turnFinished($0) }
   }
 
   /// The turn's words at a pause (or 30 s into unbroken speech). Speech that began over the assistant's voice first has
@@ -371,9 +464,25 @@ public final class Listener {
     wordsDone = now
   }
 
-  private func wordsOf(from: Int64, to: Int64) throws -> (text: String, ms: Double) {
+  /// The words of anybody, or with "Only my voice" the owner's alone up to `anyoneFrom`.
+  private func wordsOf(from: Int64, to: Int64, anyoneFrom: Int64 = .max) throws -> (text: String, ms: Double) {
     let started = ContinuousClock.now
-    let heard = try audio.withRange(from: from, to: to) { try models.transcribe($0) }
+    var owners: OwnerFilter.Parts?
+    let judged = min(to, anyoneFrom)
+    if let filter, judged > from {
+      do { owners = try filter.owners(audio, from: from, to: judged) } catch { hearEveryone() }
+      if judged < to { owners?.parts.append(judged..<to) }
+    }
+    if anyoneFrom > 0 { turn?.owners = owners }
+    let heard: String
+    if let owners {
+      let sound = owners.parts.flatMap { part in
+        audio.withRange(from: part.lowerBound, to: part.upperBound) { Array($0) }
+      }
+      heard = sound.isEmpty ? "" : try sound.withUnsafeBufferPointer { try models.transcribe($0) }
+    } else {
+      heard = try audio.withRange(from: from, to: to) { try models.transcribe($0) }
+    }
     let text = vocabulary.restore(heard.trimmingCharacters(in: .whitespacesAndNewlines))
     return (text, Self.milliseconds(since: started))
   }

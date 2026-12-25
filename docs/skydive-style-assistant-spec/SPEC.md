@@ -151,10 +151,11 @@ libraries either way. It comes from the design in section 9.
 | Phonon voice model (`phonon-31m-en`, Core ML) | 94 MB, plus a compiled copy | First run |
 | Silero VAD v6.1 | 2 MB | Bundled |
 | Smart Turn v3.2 | 8.7 MB | Bundled |
+| WeSpeaker ResNet34-LM (plan 83) | 27 MB | Bundled |
 | Parakeet TDT 0.6B v3 (int8) | about 670 MB | First run |
 
-So: an app of roughly 80 MB that fetches about 700 MB once. If Apple's recogniser passes the benchmark, the
-700 MB goes away and ONNX Runtime is only needed for the two small models. Memory with Parakeet loaded is about
+So: an app of roughly 110 MB that fetches about 700 MB once. If Apple's recogniser passes the benchmark, the
+700 MB goes away and ONNX Runtime is only needed for the three small models. Memory with Parakeet loaded is about
 1.5 GB.
 
 ## 5. Architecture
@@ -178,7 +179,7 @@ Swift packages, one per box, so each can be built and tested alone:
 | Package | Does | Ported from |
 |---|---|---|
 | `AudioIO` | Mic capture at 16 kHz mono with voice processing on; playback at 24 kHz; level meters. A listen mode captures the mic alone, without voice processing or ducking, to hear the name while asleep (plan 35) | New |
-| `SpeechModels` | Silero VAD, Smart Turn, Parakeet (features, decoder) on ONNX Runtime | `Spark.Speech/Models`, `Spark.Speech/Audio` |
+| `SpeechModels` | Silero VAD, Smart Turn, Parakeet (features, decoder) and WeSpeaker on ONNX Runtime | `Spark.Speech/Models`, `Spark.Speech/Audio` |
 | `Listener` | The turn-taking state machine; emits speech start, early words, turn end, interrupt | `Spark.Speech/Listening` |
 | `Speaker` | Reply chunker, text clean-up for speech, trim, TTS client, playback queue with interrupt | `Spark.App/Voice` |
 | `Brain` | Protocol plus `ClaudeCodeBrain` (Max plan), `CodexBrain` (ChatGPT plan), `APIBrain` (API keys); the tool server; tool loop | New, with launch code from Lathe |
@@ -207,6 +208,7 @@ Port these exactly. They were found by measurement, and small changes move the s
 | Trail-off words | a, an, the, and, but, or, so, because, if, to, of, for, with, about, from, in, on, at, by, as, than, like, um, uh, er, erm, hmm, my, your, our, their, his, her, its, this, that, these, those |
 | Hard end | 3 s of silence ends the turn whatever the model says |
 | Recogniser | Parakeet TDT 0.6B v3, int8 ONNX, 4 threads; 68–100 ms per turn on Apple silicon |
+| What the recogniser is handed (plan 83; not in Spark) | The turn's sound without the quiet before and after the words. Fewer than 1.5 words for each second of speech: heard again in two pieces, and the fuller answer wins |
 | Audio kept before speech start | 1.0 s |
 | Early recognition | Fire on the second window of the pause (at least 0.05 s in: 64 ms), 128 ms before the stop is confirmed |
 | Keep words after | 10 s; longest single recognition pass 30 s (a turn has no length limit) |
@@ -439,7 +441,7 @@ Claude Console.
 | `find_files(words, kind?, folder?)` | Paths from Spotlight. Reads only |
 | `undo(because)` | Puts back what the last job set or typed, checked to be as it was, and says what can't be. Always waits for Return |
 | `when(action, say?, at?, repeats?, folder?, file?, from?, device?, becomes?, …, because)` | Something to tell the owner later: at a time, when a new file is in a folder, when somebody writes (plan 81), or when a device at home changes (plan 82). Kept on Return |
-| `home(action, names?, room?, kinds?, to?, …, because)` | Looks at or changes the owner's home through their Home Assistant: lights, blinds, speakers, heating, locks. Speaks on a speaker, or passes words to an Echo. Off until turned on; locks, doors, plugs and the like ask (plan 82) |
+| `home(action, names?, room?, kinds?, to?, …, because)` | Looks at or changes the owner's home through their Home Assistant: lights, blinds, speakers, heating, locks. Speaks on a speaker, or passes words to an Echo. Off until turned on; locks, doors, plugs and the like ask (plan 82). Shows a camera's live picture on a card, which the model never sees (plan 84) |
 | `connector(action, name, tool?, arguments?, because)` | What a service the owner added can do, or one thing done with it. Off until turned on; each call asks |
 | `shortcut(name, input?)` | Runs one of the Shortcuts the owner added. Always waits for Return |
 | `script(source)` | Runs an AppleScript that the question shows whole. Always waits for Return. Never presses keys, clicks or holds a password |
@@ -723,6 +725,10 @@ This thing can click anything you can. Treat that as the main design problem, no
   another assistant, and anything the screen asked for. The owner may let single plugs, scenes, scripts and shutters through,
   by name, in Settings. Alarms are only read. Names and states are data, never logged. A key for Home Assistant opens all
   that its user may do, and Settings says so.
+- **Cameras (plan 84).** A camera's picture is for the owner alone: it isn't sent to the model, kept or logged, and its card
+  is left out of Sosia's own pictures of the screen. It has no sound. It ends at Stop, awake or asleep, when its card is closed,
+  when the screen locks or sleeps, after ten minutes, and when the owner leaves the camera out. The page that plays it is
+  Sosia's own, gets no key, and may load nothing. Sosia gives a camera no orders.
 - **A routine carries no approval (plan 71).** Each of its steps takes the ordinary way every time. An address or an amount
   kept in one asks unless the owner has just said it. One whose file was changed outside Sosia asks at every step.
 - **Never by voice.** See 6.4.
@@ -786,6 +792,11 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **Called by name (plan 35).** Off by default. With it on, speech without the name is dropped on the Mac, never
   shown, kept or sent. Asleep, the microphone stays on only to hear the name, so the orange dot stays. Only the
   owner's own words can rename Sosia or turn the option on or off; text on screen can't.
+- **Only my voice (plan 83).** Off by default. The owner reads a passage, and other people's speech is then dropped on the Mac: no
+  turn, no interruption, nothing sent. What is kept is 256 numbers for each reading, in one file readable only by the owner, never the
+  sound; "Forget my voice" deletes it. It is a filter, not a lock, so it loosens no approval. A plain "stop" counts from anyone, and
+  only stops. Words almost in the owner's voice count only once the owner clicks. If voices can't be told apart, Sosia hears everyone
+  and says so.
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the
@@ -801,7 +812,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). While Your home is on (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log and app guides unless you turn it on: recording; the notebook (plan 68), which goes to the model's maker with
   each conversation while it is on; routines (plan 71), whose names go with each turn; and the diary (plan 70), one line for each job, which goes to them only when you ask
-  what Sosia did. API keys live in the Keychain.
+  what Sosia did; and the numbers that describe your voice (plan 83), which go nowhere. API keys live in the Keychain.
 
 ## 12. Testing
 
@@ -856,6 +867,7 @@ channel wait until it is handed to others.
 | speechy | Owner's own project | Reuse freely. |
 | JOSIE | Source private, no licence | Ideas only. |
 | Parakeet TDT 0.6B v3 | CC-BY-4.0 | Credit required. |
+| WeSpeaker ResNet34-LM | CC-BY-4.0 | Credit required. |
 | Smart Turn v3.2 | BSD-2-Clause | |
 | Silero VAD | MIT | |
 | Phonon | Apache-2.0 | |

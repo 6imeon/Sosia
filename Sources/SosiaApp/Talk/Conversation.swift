@@ -43,6 +43,8 @@ actor Conversation {
     case reply(ShownReply?)
     /// The session has been idle for `idleAfter`: the app should sleep.
     case idle
+    /// Words that were almost in the owner's voice (plan 83): a click says they were theirs. Nil takes it away.
+    case wasThatYou(String?)
     /// For VoiceOver: a reply shown on screen, whole, once it is complete (plan 19).
     case announce(String)
   }
@@ -229,6 +231,13 @@ actor Conversation {
   private var lastNotice: String?
   /// Clears a notice that goes by itself.
   private var noticeHold: Task<Void, Never>?
+  /// What somebody said that may have been the owner (plan 83), while the island asks. Never log it.
+  private var maybeWords: String?
+  private var maybeHold: Task<Void, Never>?
+  /// The owner is reading for "Only my voice" (plan 83).
+  private var isReading = false
+  /// The voices couldn't be told apart asleep: said at the next wake.
+  private var owesHearsEveryone = false
   /// The notice that stays until the user speaks: it comes back after one that goes by itself.
   private var standingNotice: String?
   /// When the pointer's notice last showed, since this turn began (plan 56).
@@ -331,6 +340,10 @@ actor Conversation {
     } else if let tasksAsleep {
       wakeNote = TalkWords.tasksWhileAsleep(tasksAsleep)
     }
+    if owesHearsEveryone {
+      owesHearsEveryone = false
+      hearsEveryone()
+    }
   }
 
   /// The microphone switched from listening for the name to the full voice (plan 35). A turn the listener had begun
@@ -364,6 +377,7 @@ actor Conversation {
     userSpeaking = false
     idleTask?.cancel()
     noticeHold?.cancel()
+    dropWasThatYou()
     forgetMessage()
     questionAnswering = nil
     forgetWaits()
@@ -544,6 +558,7 @@ actor Conversation {
   /// The owner typed this. It counts as said, but for what was pasted into it, and its answer is shown, not spoken.
   func typed(_ words: TypedWords) async {
     typing = false
+    dropWasThatYou()
     guard awake, !words.text.isEmpty else { return }
     if confirming != nil {
       typedLater = words
@@ -552,14 +567,33 @@ actor Conversation {
     }
     finishUserLine(words.text)
     publish()
-    if let change = SteerWords.pace(words.text) {
+    await take(words.text, timing: TurnTiming(speechEnd: .now), own: words.own, typed: true)
+  }
+
+  /// The owner's words, however they came: a change of pace, a change of course for the task, or a turn.
+  private func take(_ words: String, timing: TurnTiming, own: String? = nil, typed: Bool = false) async {
+    // "Go faster" or "slow down" said alone changes the pace now, and nothing is cut: the model hears of it
+    // with its next step (plan 18).
+    if let change = SteerWords.pace(words) {
       await changePace(change)
       return
     }
-    if steerable, !isPaused(), !SteerWords.isStop(words.text), await steer(words.text, own: words.own, typed: true) {
-      return
+    // Mid-task, words that aren't a stop change the task's course instead of starting over (plan 17).
+    if steerable, !isPaused(), !SteerWords.isStop(words), await steer(words, own: own, typed: typed) { return }
+    await startTurn(words, timing: timing, own: own, typed: typed)
+  }
+
+  /// The owner reads for "Only my voice", or has done (plan 83). A quiet spell doesn't count meanwhile: they aren't
+  /// quiet, and sleep would end the reading.
+  func reading(_ on: Bool) {
+    guard on != isReading else { return }
+    isReading = on
+    if on {
+      listeningRestarted()
+      idleTask?.cancel()
+    } else if awake, !replyActive, !userSpeaking, confirming == nil {
+      startIdle()
     }
-    await startTurn(words.text, timing: TurnTiming(speechEnd: .now), own: words.own, typed: true)
   }
 
   /// The owner pressed the key to talk: the turn is theirs without the name.
@@ -701,17 +735,9 @@ actor Conversation {
         await release()
         return
       }
-      // "Go faster" or "slow down" said alone changes the pace now, and nothing is cut: the model hears of it
-      // with its next step (plan 18).
-      if let change = SteerWords.pace(said) {
-        await changePace(change)
-        return
-      }
       var turnTiming = TurnTiming(speechEnd: speechEnd)
       turnTiming.mark(.turnEnd, at: arrived)
-      // Mid-task, words that aren't a stop change the task's course instead of starting over (plan 17).
-      if steerable, !isPaused(), !SteerWords.isStop(said), await steer(said) { return }
-      await startTurn(said, timing: turnTiming)
+      await take(said, timing: turnTiming)
     case .interrupted:
       // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
       if confirming != nil { return }
@@ -741,11 +767,75 @@ actor Conversation {
       speechStoppedMs = atMs
     case .turnDecision:
       break
+    case .someoneElse(_, let text, let mayBeOwner):
+      guard confirming == nil else { return }
+      if SteerWords.isPlainStop(text) {
+        await stopForAnyone()
+      } else if mayBeOwner, addressed(text) {
+        askWasThatYou(text)
+      }
+    case .hearsEveryone:
+      hearsEveryone()
     }
+  }
+
+  /// A stop counts from anyone, as stopping by mistake costs little (plan 83). It only stops: their words are no turn, and
+  /// a pause the owner made by taking the mouse stays.
+  private func stopForAnyone() async {
+    guard replyActive || newsReply != nil else { return }
+    await stopNews()
+    await cutReply(.cutIn)
+    showNotice(TalkWords.stoppedForAnyone, goesOnceRead: true)
+    publish()
+    if !userSpeaking { startIdle() }
+  }
+
+  /// "Only my voice" can't tell voices apart: said now, or at the next wake.
+  func hearsEveryone() {
+    guard awake else {
+      owesHearsEveryone = true
+      return
+    }
+    showNotice(TalkWords.hearsEveryone)
+  }
+
+  /// Asks whether words that were almost in the owner's voice were theirs (plan 83). It goes by itself once read.
+  private func askWasThatYou(_ words: String) {
+    maybeWords = words
+    // One on its way out would take the question with it.
+    noticeHold?.cancel()
+    sink.yield(.wasThatYou(words))
+    maybeHold?.cancel()
+    let wait = max(timing.readingTime(words), Self.leastWasThatYou)
+    maybeHold = Task {
+      try? await Task.sleep(for: wait)
+      if !Task.isCancelled { self.dropWasThatYou() }
+    }
+  }
+
+  private static let leastWasThatYou: Duration = .seconds(6)
+
+  private func dropWasThatYou() {
+    maybeHold?.cancel()
+    guard maybeWords != nil else { return }
+    maybeWords = nil
+    sink.yield(.wasThatYou(nil))
+    // The question covered it.
+    if let standingNotice { notify(standingNotice) }
+  }
+
+  /// The owner clicked: the words on the card were theirs, and are their turn. Not if others have taken their place.
+  func thatWasMe(_ words: String) async {
+    guard awake, confirming == nil, words == maybeWords else { return }
+    dropWasThatYou()
+    finishUserLine(words)
+    publish()
+    await take(words, timing: TurnTiming(speechEnd: .now))
   }
 
   /// The owner began to speak: Sosia hears, and stays awake for it.
   private func ownerStartedSpeaking() {
+    dropWasThatYou()
     turnAddressed = true
     userSpeaking = true
     idleTask?.cancel()
@@ -818,7 +908,9 @@ actor Conversation {
       let speechEnd = TurnTiming.speechEnd(
         turnEndedArrived: arrived, turnEndedMs: atMs, speechStoppedMs: speechStoppedMs)
       onCalled(NameCall(request: request, speechEnd: speechEnd))
-    case .words, .interrupted, .turnDecision:
+    case .hearsEveryone:
+      hearsEveryone()
+    case .words, .interrupted, .turnDecision, .someoneElse:
       break
     }
   }
@@ -1633,7 +1725,7 @@ actor Conversation {
     // Sosia came to rest: task news waiting is said now (plan 38).
     if !unsaid.isEmpty { Task { await tellNews() } }
     idleTask?.cancel()
-    guard let wait = idleAfter, !typing else { return }
+    guard let wait = idleAfter, !typing, !isReading else { return }
     idleTask = Task {
       try? await Task.sleep(for: wait)
       if Task.isCancelled { return }
@@ -1642,7 +1734,7 @@ actor Conversation {
   }
 
   private func idleDue() {
-    guard awake, !replyActive, !userSpeaking, !typing, confirming == nil else { return }
+    guard awake, !replyActive, !userSpeaking, !typing, !isReading, confirming == nil else { return }
     sink.yield(.idle)
   }
 

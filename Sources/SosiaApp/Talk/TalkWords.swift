@@ -227,6 +227,12 @@ nonisolated enum TalkWords {
     "Heads up: your background tasks have used most of your \(maker) limit."
   }
 
+  /// "Only my voice" can't tell voices apart any more (plan 83).
+  static let hearsEveryone = "I can't tell voices apart right now, so I'm hearing everyone."
+
+  /// Somebody else said "stop", and it did (plan 83).
+  static let stoppedForAnyone = "Stopped, as somebody said “stop”."
+
   /// When the audio stops working, said on screen (it can't be heard).
   static let audioStopped = "Sosia can't use the microphone or speakers right now."
 

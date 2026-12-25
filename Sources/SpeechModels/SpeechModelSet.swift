@@ -8,9 +8,11 @@ public final class SpeechModelSet: ListeningModels {
   private let silero: SileroVad
   private let smartTurn: SmartTurn
   private let parakeet: Parakeet
+  private let store: ModelStore
   private static let log = Logger(subsystem: "app.sosia", category: "speech")
 
   private init(store: ModelStore, parakeetThreads: Int) throws {
+    self.store = store
     silero = try SileroVad(model: store.silero)
     smartTurn = try SmartTurn(model: store.smartTurn)
     parakeet = try Parakeet(folder: store.parakeet, threads: parakeetThreads)
@@ -32,7 +34,7 @@ public final class SpeechModelSet: ListeningModels {
     }
     try noise.withUnsafeBufferPointer { noise in
       for seconds in [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8] {
-        _ = try models.transcribe(UnsafeBufferPointer(rebasing: noise[..<Int(16_000 * seconds)]))
+        _ = try models.parakeet.transcribe(UnsafeBufferPointer(rebasing: noise[..<Int(16_000 * seconds)]))
       }
       _ = try models.turnFinished(noise)
       _ = try models.newVoiceDetector().confidence(UnsafeBufferPointer(rebasing: noise[..<SileroVad.window]))
@@ -48,5 +50,10 @@ public final class SpeechModelSet: ListeningModels {
 
   public func turnFinished(_ audio: UnsafeBufferPointer<Float>) throws -> Float { try smartTurn.finished(audio) }
 
-  public func transcribe(_ audio: UnsafeBufferPointer<Float>) throws -> String { try parakeet.transcribe(audio) }
+  /// Parakeet, with the quiet round the words cut off and a second try when it misses them (plan 83; not in Spark).
+  public func transcribe(_ audio: UnsafeBufferPointer<Float>) throws -> String {
+    try SecondTry.words(in: audio) { try parakeet.transcribe($0) }
+  }
+
+  public func newVoicePrinter() throws -> any VoicePrinter { try VoiceModel(store: store) }
 }

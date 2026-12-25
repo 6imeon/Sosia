@@ -12,9 +12,10 @@ nonisolated extension SosiaToolHost {
 
   func home(_ args: ToolArgs) async throws -> ToolResult {
     let setting = parts.doors.current.home
-    guard let action = try args.choice("action", from: ["look", "set", "say", "alexa"]) else {
-      throw Failure("bad_args: action is look, set, say or alexa")
+    guard let action = try args.choice("action", from: ["look", "set", "show", "hide", "say", "alexa"]) else {
+      throw Failure("bad_args: action is look, set, show, hide, say or alexa")
     }
+    if action == "hide" { return try await homeHide(args) }
     // Just turned on, or back from a break: a moment for the line to open.
     for _ in 0..<40 {
       guard parts.home.status() == .opening, !isStopped() else { break }
@@ -25,6 +26,7 @@ nonisolated extension SosiaToolHost {
     do {
       switch action {
       case "look": return try homeLook(args, all)
+      case "show": return try await homeShow(args, all)
       case "say": return try await homeSay(args, all)
       case "alexa": return try await homeAlexa(args, all)
       default: return try await homeSet(args, all, setting)
@@ -122,6 +124,77 @@ nonisolated extension SosiaToolHost {
     return came(
       Self.byRoom(some) { "\($0.name) (\($0.kind?.word ?? "")): \($0.words)" } + more, from: "Home Assistant",
       limit: 12_000)
+  }
+
+  // MARK: Cameras (plan 84)
+
+  private func cameras(_ args: ToolArgs, _ all: [HomeThing]) throws -> [HomeThing] {
+    let (names, room, _) = try which(args)
+    let cameras = all.filter { $0.kind == .camera }
+    guard !cameras.isEmpty else {
+      throw HomeRefusal(
+        "unavailable: Home Assistant has no cameras. The user can add theirs there, under Settings, Devices & services: Ring is in its list"
+      )
+    }
+    // Of one camera known in two ways, the live one: the other's picture is an old one, and isn't put in its place.
+    let live = Set(cameras.filter(\.isLive).compactMap(\.device))
+    let own = cameras.filter { camera in camera.isLive || !(camera.device.map(live.contains) ?? false) }
+    guard names.isEmpty else {
+      func choose(_ names: [String], _ from: [HomeThing]) throws(HomeRefusal) -> [HomeThing] {
+        try HomeOrder.choose(names, room: room, kinds: [.camera], from: from)
+      }
+      do { return try choose(names, own) } catch {
+        guard error.words.hasPrefix("not_found") else { throw error }
+        if let named = try? choose(names, cameras) { return named }
+        let bare = names.map(HomeThing.bare)
+        guard !bare.contains("") else { throw error }
+        return try choose(bare, own)
+      }
+    }
+    if room == nil, own.count == 1 { return own }
+    return try HomeOrder.choose([], room: room, kinds: [.camera], from: own, can: \.isReachable)
+  }
+
+  private func homeShow(_ args: ToolArgs, _ all: [HomeThing]) async throws -> ToolResult {
+    let chosen = try cameras(args, all)
+    if let away = chosen.first(where: { !$0.isReachable }) {
+      throw HomeRefusal("unavailable: Home Assistant can't reach \(away.name)")
+    }
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    let show = parts.screen.camera
+    // All at once: each may take some seconds.
+    let ends = await withTaskGroup(of: (Int, CameraEnd).self) { group in
+      for (index, camera) in chosen.enumerated() { group.addTask { (index, await show(camera)) } }
+      return await group.reduce(into: [Int: CameraEnd]()) { $0[$1.0] = $1.1 }
+    }
+    var shown: [String] = []
+    let (names, room, _) = try which(args)
+    let away = names.isEmpty ? HomeOrder.outOfReach(room: room ?? "all", kinds: [.camera], from: all) : []
+    let lines = chosen.enumerated().map { index, camera in
+      let end = ends[index] ?? .gone
+      if [.live, .still, .coming].contains(end) { shown.append(camera.name) }
+      return switch end {
+      case .live: "\(camera.name): the live picture is on a card on the user's screen"
+      case .still: "\(camera.name): a still picture, not live, is on a card and changes every 2 seconds"
+      case .coming:
+        "\(camera.name): its card is up and the picture is still on its way; the card says if it doesn't come"
+      case .failed(let why): "\(camera.name): no picture. \(why) Its card has a button to try again"
+      case .gone: "\(camera.name): the card was closed"
+      }
+    }
+    if !shown.isEmpty { did("Showed \(shown.joined(separator: ", "))", in: "Home Assistant") }
+    return came(
+      lines.joined(separator: "\n")
+        + (away.isEmpty ? "" : "\nOut of reach now: " + away.map(\.name).joined(separator: ", "))
+        + "\nOnly the user sees the pictures. You can't, so never say what is on them. hide takes them away.",
+      from: "Home Assistant")
+  }
+
+  /// From what is on the screen, whatever became of the home since.
+  private func homeHide(_ args: ToolArgs) async throws -> ToolResult {
+    let (names, room, _) = try which(args)
+    let count = await parts.screen.hideCameras(names, room)
+    return .text(count == 0 ? "ok: no such camera was showing" : "ok: taken away")
   }
 
   // MARK: Doing

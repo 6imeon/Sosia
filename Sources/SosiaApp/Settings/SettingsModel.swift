@@ -501,6 +501,8 @@ final class SettingsModel {
   private(set) var ordersOn = false
   private(set) var orderList: [StandingOrder] = []
   private let orders: () -> OrderBook?
+  /// The owner's voice, for "Only my voice" (plan 83).
+  let ownVoice: OwnVoice?
 
   init(
     store: SettingsStore, keys: @escaping (ConnectionID) -> APIKeyStore = APIKeyStore.store(for:),
@@ -519,7 +521,7 @@ final class SettingsModel {
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     notebook: @escaping () -> NotebookSetting? = { nil }, diary: @escaping () -> JobDiary? = { nil },
     routines: @escaping () -> RoutineBook? = { nil }, orders: @escaping () -> OrderBook? = { nil },
-    home: HomeForm = HomeForm(),
+    home: HomeForm = HomeForm(), ownVoice: OwnVoice? = nil,
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
@@ -546,6 +548,7 @@ final class SettingsModel {
     self.routines = routines
     self.orders = orders
     self.home = home
+    self.ownVoice = ownVoice
     self.useConversation = useConversation
     self.keys = keys
     self.loginItem = loginItem
@@ -1008,6 +1011,7 @@ final class SettingsModel {
   /// The window closes: nothing it started may change a choice now.
   func close() {
     sample.close()
+    ownVoice?.cancel()
     closeAddForm()
     cancelRecheck()
     typeKey(for: nil)

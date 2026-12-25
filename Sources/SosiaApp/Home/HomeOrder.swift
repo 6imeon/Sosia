@@ -131,11 +131,11 @@ nonisolated struct HomeOrder: Equatable, Sendable {
     }
   }
 
-  private static func isEverywhere(_ room: String) -> Bool {
+  static func isEverywhere(_ room: String) -> Bool {
     ["all", "everywhere", "home", "house"].contains(HomeThing.folded(room))
   }
 
-  private static func isIn(_ thing: HomeThing, _ room: String) -> Bool {
+  static func isIn(_ thing: HomeThing, _ room: String) -> Bool {
     let room = HomeThing.folded(room)
     return [thing.room, thing.floor].compactMap { $0 }.map(HomeThing.folded).contains(room)
   }
@@ -274,6 +274,7 @@ nonisolated struct HomeOrder: Equatable, Sendable {
       return one("turn_on")
     case .alarm:
       throw HomeRefusal("refused: Sosia only reads an alarm; the user sets it themselves")
+    case .camera: throw HomeRefusal("bad_args: \(thing.name) is a camera: use show")
     case .sensor, nil: throw HomeRefusal("bad_args: \(thing.name) can only be read")
     }
   }
@@ -397,7 +398,7 @@ nonisolated struct HomeOrder: Equatable, Sendable {
     case .valve, .hotWater: return "it is water"
     case .siren: return "it is loud"
     case .mower: return "it has blades"
-    case .alarm, .sensor: return "it can only be read"
+    case .alarm, .sensor, .camera: return "it can only be read"
     case .heating:
       if to == .off { return nil }
       // Turned on, it heats to what it was set to before: a sauna too.
