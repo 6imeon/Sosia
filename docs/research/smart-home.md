@@ -87,7 +87,44 @@ see whether it worked **[inferred]**.
 - **Shortcuts**: the owner makes one per scene or device, and picks it in Settings → Working (plan 73). It should work today,
   and asks each time too. No state comes back unless the Shortcut gives it.
 
-## 6. How it fits Sosia
+## 6. Sonos and other speakers
+
+The owner asked for Home Assistant, Hue, "tell me when" and speakers. All go through Home Assistant.
+
+| Speaker | Through Home Assistant |
+|---|---|
+| **Sonos** | Play, pause, skip, volume, group rooms, favourites, sleep timer, alarms, announcements; and soundbar settings such as Night Sound **[checked]** |
+| Google Cast speakers, Apple TV, Denon HEOS, WiiM, LinkPlay, Bang & Olufsen, Yamaha MusicCast, older Bose SoundTouch | Each has its own part of Home Assistant, over the home network **[checked that it is there; what each can do differs]** |
+| AirPlay speakers, such as a HomePod | Through Music Assistant (below), which lists AirPlay **[checked]**. A HomePod itself: not confirmed |
+| Echo | Through "Alexa Devices" (§4): plays, speaks, announces. By way of Amazon |
+
+**The catch is finding music by name.**
+
+| You say | Works with Home Assistant alone? |
+|---|---|
+| "Pause the kitchen", "Quieter", "Play the same in the living room" | Yes |
+| "Play my Sunday favourite" | Yes, if it is saved in the Sonos app |
+| "Play this" with a Spotify or Tidal link | Yes, once that service is set up in the Sonos app |
+| "Play some Miles Davis" | No: its Sonos search covers only the owner's own music files **[checked]** |
+
+Two ways to close that:
+
+- **Music Assistant**, a free add-on to Home Assistant. It searches the owner's own music services (Spotify, Apple Music,
+  Tidal, YouTube Music and more) and plays on Sonos, Google Cast, HEOS, WiiM, Echo, AirPlay and others **[checked]**.
+  The same for every make, and nothing new in Sosia. The better way.
+- **Sonos's own MCP server**, in early access: 34 tools, music search and grouping among them, no fee, sign-in in the browser
+  **[checked]**. It goes over the internet, needs the S2 software, and only covers Sonos. It says its tools will change
+  without notice. It suits the later "connectors over HTTP".
+
+**Rules for speakers:** play, pause and volume go without asking. A jump to a loud volume is taken in steps up to a limit the
+owner can change. An announcement goes only in words the owner gave.
+
+**What this changes in §3:** `/api/mcp/assist` has no way to group speakers or play a favourite. So Sosia's own code sends
+those orders over the WebSocket, from a short fixed list. The model asks for "group" or "favourite" through the `home` tool
+and never sees the WebSocket. As exposure isn't enforced there, Sosia uses only devices that the owner has picked in its
+Settings.
+
+## 7. How it fits Sosia
 
 **Already there:** connectors that run a local program; Shortcuts; approvals by kind; standing orders with a card and a bell;
 undo; the Keychain.
@@ -116,16 +153,19 @@ doesn't see which system is behind it, so any model works, and Hue or Apple Home
 
 It also says what it touched: "all lights upstairs, 7 of them", not only "done", and looks again afterwards to see that it worked.
 
-## 7. Order of work
+## 8. Order of work
 
 1. **Home Assistant, lights and questions** (M): find it, sign in, `home` tool, approvals, network permission. Test against a
    Home Assistant on this Mac with its built-in demo devices, so no real home is needed.
+   Hue lamps come with it.
 2. **"Tell me when"** for devices (S), on plan 75's standing orders.
-3. **Apple Home** behind the same tool, through HomeClaw (S). First check HomeClaw by hand as an ordinary connector.
-4. **Alexa**, as text orders through Home Assistant (S), if wanted.
-5. Hue direct, then connectors over HTTP for Homey, Sonos and others.
+3. **Speakers** (S–M): play, volume, groups, favourites; music by name through Music Assistant.
+4. **Hue direct** (S), for a home with a Hue bridge and no Home Assistant.
+5. **Apple Home** behind the same tool, through HomeClaw (S). First check HomeClaw by hand as an ordinary connector.
+6. **Alexa**, as text orders through Home Assistant (S), if wanted.
+7. Connectors over HTTP, for Sonos's own server, Homey and others.
 
-## 8. Not known
+## 9. Not known
 
 - Whether signing in at `127.0.0.1` works in practice. It is the first thing to try.
 - How quick it is. Home Assistant answers over the home network, so the model should be the slow part **[inferred]**.
@@ -143,6 +183,11 @@ It also says what it touched: "all lights upstairs, 7 of them", not only "done",
   [security update](https://www.home-assistant.io/blog/2026/12/11/critical-security-update-in-home-assistant-2026-12-2/),
   [Green](https://www.home-assistant.io/green/), [on a Mac](https://www.home-assistant.io/installation/macos/),
   [remote access prices](https://www.nabucasa.com/pricing/)
+- Speakers: [Sonos in Home Assistant](https://www.home-assistant.io/integrations/sonos/),
+  [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/) and
+  [what it plays from and to](https://www.music-assistant.io/music-providers/),
+  [Sonos's MCP server](https://tech-blog.sonos.com/posts/sonos-27mcp/)
+- Hue: [in Home Assistant](https://www.home-assistant.io/integrations/hue/)
 - Alexa: [Alexa Devices](https://www.home-assistant.io/integrations/alexa_devices/),
   [Smart Home Skill API](https://developer.amazon.com/en-US/docs/alexa/smarthome/understand-the-smart-home-skill-api.html),
   [Alexa+ kits](https://developer.amazon.com/alexaplus/blogs/2026/07/alexa-plus-new-ways-to-build-experiences),
