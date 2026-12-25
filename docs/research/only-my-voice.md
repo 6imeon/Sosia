@@ -11,12 +11,13 @@
 - **Cleaning the sound better won't fix it.** Noise removal keeps voices, and the other person is a voice. Apple's own sound
   isolation left most of their words in.
 - **Recognising the owner's voice does.** A 26 MB model on this Mac gives a voice a fingerprint. On 33 people the settings had never
-  met, wrong words with somebody else speaking fell from 79.8% to 6.4%. The owner alone scores 5.9% on the same recordings, so
-  nearly all of what is left is the recogniser's own mistakes (§5).
-- **Somebody else talking alone** was taken as a request 64 times in 66. With the method: 0 in 66.
-- **A fault in today's app turned up:** when voices overlap, the recogniser sometimes gives back nothing, and the turn is lost.
+  met, wrong words with somebody else speaking fell from 79.8% to 6.1%. The owner alone scores 5.9% on the same recordings, so
+  nearly all of what is left is the recogniser's own mistakes (§5, §5.6).
+- **Somebody else talking alone** was taken as a request 64 times in 66. With the method: 1 in 66.
+- **A fault in today's app turned up:** the recogniser sometimes gives back nothing, and the turn is lost. It happens when voices
+  overlap, and with short commands that have faint hiss round them. Cutting off the quiet edges and trying again fixes most of it.
 - **Two people at exactly the same moment stays partly unsolved.** The owner is still recognised, but some words are lost.
-- **Very short words are less certain.** At 0.6 s, one judgement in 10 to 25 is wrong. At 2 s, about one in 100.
+- **Very short words are less certain.** About 7 in 100 of the owner's own are missed, and 5 in 100 of other people's get through (§5.6).
 
 ## 1. What is in place
 
@@ -167,7 +168,7 @@ helps with or without "Only my voice".
 
 ### 5.5 Short commands
 
-Ten of the Mac's own voices, ten commands, at the cut-off of 0.30. Made-up voices, so only a rough guide.
+Ten of the Mac's own voices, ten commands, at the cut-off of 0.30. Made-up voices, so only a rough guide. Section 5.6 is the better test.
 
 | Command | Owner kept | Others let through |
 |---|---|---|
@@ -175,7 +176,55 @@ Ten of the Mac's own voices, ten commands, at the cut-off of 0.30. Made-up voice
 | "No" (0.4 s) | 80% | 1% |
 | Longer ones | 100% | 6 to 9% |
 
-### 5.6 Still not known
+### 5.6 A third round: natural voices saying real commands
+
+LibriSpeech is people reading books. So 24 ElevenLabs voices (stock and designed ones, nobody real copied) read made-up requests, short
+commands and household chatter. Half the voices were for tuning. The other half were kept back, with ten new commands for the final score.
+
+**A fault in today's app.** Parakeet often gives back nothing for a short command with faint hiss around it. Sosia hands it up to a second
+of room sound before the first word. The same 240 commands ("yes", "send it", "close this window") through Sosia's own recogniser:
+
+| Sound around the command | Right | Nothing at all |
+|---|---|---|
+| Cut close to the words | 240 | 0 |
+| 1 s before and 0.6 s after of very faint hiss | 176 | 41 |
+| The same, louder hiss | 219 | 18 |
+
+The hiss was made up, so how often it happens in a real room isn't known. Apple's recogniser got all 720 right.
+
+**Two changes to the method of §5.1:**
+
+1. Cut the quiet off both ends before recognising: anything 30 dB below the loud parts, leaving 0.1 s. The same for each piece in step 5.
+2. Judge a bit of speech shorter than 1.5 s, with quiet round it, by its own fingerprint, with a cut-off of 0.25. Before, silence filled
+   the window and spoiled the score. The least speech that counts drops from 0.2 s to 0.16 s.
+
+**Kept-back voices**, scored once:
+
+| Heard | Today | Edges cut only | "Only my voice" |
+|---|---|---|---|
+| New short commands, alone: exactly right | 72% | 98% | 91% |
+| New short commands, then somebody else: exactly right | 28% | 0% | 90% |
+| Requests, alone: wrong words | 0.1% | 0.1% | 0.1% |
+| Requests, with somebody before, after or between: wrong words | 77.5% | 77.9% | 3.3% |
+| Somebody else's short command, taken as the owner's | 119 of 120 | 120 of 120 | 6 of 120 |
+| Somebody else's chatter, taken as the owner's | 36 of 36 | 36 of 36 | 9 of 36 |
+
+**The 33 people of `dev-other` again.** They were not used for tuning, but this is their second scoring:
+
+| Heard | Today | Edges cut only | §5.2 | Now |
+|---|---|---|---|---|
+| The owner alone | 5.9% | 6.2% | 6.2% | 6.2% |
+| Before, after and between | 79.8% | 78.3% | 6.4% | **6.1%** |
+| Over the owner, 10 dB quieter | 27.3% | 14.8% | 20.6% | **14.8%** |
+| Over the owner, 5 dB quieter | 41.5% | 26.7% | 32.6% | **27.9%** |
+| Somebody else alone, taken as a request | 64 of 66 | 66 of 66 | 0 of 66 | 1 of 66 |
+
+- Cutting the edges, with the second try, is worth having for everybody. It needs no voice model.
+- The cost of the voice check is about 7 short answers in 100, which is what "Was that you?" is for.
+- The chatter that got through came mostly from pairs of made-up voices that sound alike. Real people did much better (1 of 66), but
+  two people who sound alike, such as brothers, may well confuse it.
+
+### 5.7 Still not known
 
 - How it does with real talk, in the owner's room, through Apple's voice processing. Only a trial with the owner can say.
 - How soon a turn ends while somebody else goes on talking. These tests had the whole turn to look at; live, Sosia won't.
