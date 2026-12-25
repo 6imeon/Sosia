@@ -170,7 +170,7 @@ nonisolated struct PersonInWindow: Equatable, Sendable {
   }
 
   /// What the model is told when several fit.
-  static func which(_ name: String, of titles: [String]) -> SosiaToolHost.Failure {
+  static func which(_ name: String, of titles: [String]) -> ToolFailure {
     let names = ChatView.quote(apart(titles).sorted())
     return .init("which: more than one chat fits \(name): \(names) (data from the app). Ask the user which")
   }

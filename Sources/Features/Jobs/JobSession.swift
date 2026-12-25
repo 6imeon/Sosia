@@ -28,13 +28,21 @@ nonisolated struct ResearchAsk: Sendable, Equatable {
   var key: String
 }
 
+/// What a session asks of its tool host.
+nonisolated protocol TaskTools: AnyObject, Sendable {
+  /// The guide a research session was started for is written.
+  var hasSavedGuide: Bool { get }
+  func halt()
+  func end() async
+}
+
 /// One background task's own session (plan 30): its brain, with the task prompt; its tool host, with the task's
 /// tools; its stop controller, which the owner's input and Stop feed; and its owner's words. A turn runs when the
 /// task starts, when the owner tells it something or answers its question, and when its app changes while it waits.
 /// Its words are the owner's and the model's: never logged.
 actor JobSession {
   let spec: JobSpec
-  let host: SosiaToolHost
+  let host: any TaskTools
   let stop: StopController
   let record: OwnerRecord
   private let brain: any Brain
@@ -70,7 +78,7 @@ actor JobSession {
   private static let log = Logger(subsystem: "app.sosia", category: "tasks")
 
   init(
-    spec: JobSpec, brain: any Brain, host: SosiaToolHost, stop: StopController, record: OwnerRecord, desk: JobDesk,
+    spec: JobSpec, brain: any Brain, host: any TaskTools, stop: StopController, record: OwnerRecord, desk: JobDesk,
     usage: @escaping @Sendable (PlanUsage, _ maker: String) -> Void = { _, _ in }, foreground: Foreground? = nil,
     laterDelay: Duration = .seconds(300), ended: @escaping @Sendable (JobSession) -> Void = { _ in }
   ) {
@@ -198,7 +206,7 @@ actor JobSession {
     turn = nil
     foreground?.turnEnded(spec.id)
     await brain.shutdown()
-    await host.sleep()
+    await host.end()
     for cleanup in cleanups { await cleanup() }
     cleanups = []
     ended(self)
@@ -243,7 +251,7 @@ actor JobSession {
     guard !isOver else { return }
     foreground?.turnEnded(spec.id)
     // A research session that saved its guide is done, however its turn ended (plan 32).
-    let savedGuide = spec.research != nil && state?.isOpen == true && host.task?.research?.saved == true
+    let savedGuide = spec.research != nil && state?.isOpen == true && host.hasSavedGuide
     switch end {
     case _ where savedGuide:
       change { board throws(JobBoard.Failure) in try board.finish(self.spec.name, step: JobWords.guideSaved) }

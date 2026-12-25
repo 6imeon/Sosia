@@ -37,11 +37,6 @@ nonisolated enum TalkWords {
     "On the card for task \(task) (“\(title)”), the user clicked the answer “\(answer)”."
   }
 
-  /// The owner refused a widget Sosia offered (plan 57), so their question still wants an answer.
-  static func refusedWidget(_ title: String) -> String {
-    "The user clicked Not now on the offer to turn on the \(title) widget. Answer their question in words."
-  }
-
   /// On words the user says while Sosia works on a task, read at the next tool boundary (plan 17).
   static let steerNote =
     "The user said this while you were working on the task. If it changes the task, change your plan and carry on; "

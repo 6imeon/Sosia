@@ -162,19 +162,10 @@ final class SettingsWindow {
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
     window.contentMinSize = SettingsView.least
-    window.setContentSize(size(on: NSScreen.main?.visibleFrame.size))
+    window.setContentSize(
+      WindowSize.fitting(NSScreen.main?.visibleFrame.size, least: SettingsView.least, ideal: SettingsView.ideal))
     window.isReleasedWhenClosed = false
     window.center()
     return window
-  }
-
-  /// The size to open at: the ideal one, or what the screen has room for.
-  static func size(on screen: CGSize?, least: CGSize = SettingsView.least, ideal: CGSize = SettingsView.ideal) -> CGSize
-  {
-    guard let screen else { return ideal }
-    let margin: CGFloat = 40
-    return CGSize(
-      width: max(least.width, min(ideal.width, screen.width - margin)),
-      height: max(least.height, min(ideal.height, screen.height - margin)))
   }
 }

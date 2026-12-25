@@ -19,9 +19,9 @@ nonisolated struct ScreenFence: Sendable, Equatable, Codable {
 
   /// The display a call means: with a fence, 0 is the fenced screen and any other number is refused.
   func resolve(_ number: Int, in displays: [DisplayInfo]) throws -> DisplayInfo {
-    guard let fenced = display(in: displays) else { throw SosiaToolHost.Failure(goneWords) }
+    guard let fenced = display(in: displays) else { throw ToolFailure(goneWords) }
     guard number == 0 || number == fenced.number else {
-      throw SosiaToolHost.Failure(
+      throw ToolFailure(
         "fenced: the user asked Sosia to use display \(fenced.number) only; display \(number) is off limits until "
           + "they lift it")
     }

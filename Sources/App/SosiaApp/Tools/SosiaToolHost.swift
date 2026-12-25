@@ -18,6 +18,8 @@ import os
 ///
 /// Screen text passes through here to the model as data. It is never logged, and never makes a step safe.
 nonisolated final class SosiaToolHost: ToolHost {
+  typealias Failure = ToolFailure
+
   /// What the host shows on screen, on the main actor.
   struct Screen: Sendable {
     /// A pointer dot at a Quartz point.
@@ -602,11 +604,11 @@ nonisolated final class SosiaToolHost: ToolHost {
         do {
           return withNotes(await perform(try await step(call.name, args), approved: false))
         } catch {
-          return withNotes(.error(Self.words(error)))
+          return withNotes(.error(Failure.words(error)))
         }
       }
     } catch {
-      return .error(Self.words(error))
+      return .error(Failure.words(error))
     }
   }
 
@@ -961,7 +963,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case .success(let snapshot):
       result = await withFrame(snapshot, [.text(line), .text(snapshot.render())], after: after)
     case .failure(let error):
-      result = await withFrameOnly([.text(line), .text("snapshot: " + Self.words(error))], after: after)
+      result = await withFrameOnly([.text(line), .text("snapshot: " + Failure.words(error))], after: after)
     case nil: result = await withFrameOnly([.text(line)], after: after)
     }
     let hasFrame = result.content.contains { if case .image = $0 { true } else { false } }
@@ -1197,7 +1199,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     do {
       place = try await notePlace(args)
     } catch {
-      trouble.append("it went in empty space: " + Self.words(error))
+      trouble.append("it went in empty space: " + Failure.words(error))
       args = ToolArgs(replyNote: attributes.filter { $0.key == "name" || $0.key == "size" || $0.key == "sticky" })
       place = try? await notePlace(args)
     }
@@ -2067,7 +2069,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       }
       return withNotes(try await drawOnOverlay(request, on: try snapshot?.display ?? display(0)))
     } catch {
-      return withNotes(.error(Self.words(error)))
+      return withNotes(.error(Failure.words(error)))
     }
   }
 
@@ -2666,7 +2668,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     } catch let failure as JobBoard.Failure {
       return .error(failure.words)
     } catch {
-      return .error(Self.words(error))
+      return .error(Failure.words(error))
     }
   }
 
@@ -2744,7 +2746,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     } catch let failure as AppGuides.Failure {
       return .error(failure.words)
     } catch {
-      return .error(Self.words(error))
+      return .error(Failure.words(error))
     }
   }
 
@@ -3316,7 +3318,7 @@ nonisolated final class SosiaToolHost: ToolHost {
             if !answer.endsBatch, case .text(let words)? = answer.content.first { answers.append(words) }
             return answer
           } catch {
-            return .error(Self.words(error))
+            return .error(Failure.words(error))
           }
         },
         goesOn: {
@@ -4118,23 +4120,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     case .timedOut: "timed_out: no answer in 60 s, so nothing was done"
     }
   }
+}
 
-  struct Failure: Error {
-    let words: String
-    init(_ words: String) { self.words = words }
-  }
-
-  static func words(_ error: any Error) -> String {
-    switch error {
-    case let error as Failure: error.words
-    case let error as ToolArgs.Bad: error.words
-    case let error as TaskPlan.Bad: error.words
-    case let error as SnapshotError: error.words
-    case let error as HandsError: error.words
-    case let error as CaptureError: error.words
-    case let error as AXFailure: error.words
-    case is CancellationError: StopController.Halt.stopped.words
-    default: "failed"
-    }
-  }
+nonisolated extension SosiaToolHost: TaskTools {
+  var hasSavedGuide: Bool { task?.research?.saved == true }
+  func end() async { await sleep() }
 }

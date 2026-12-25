@@ -37,7 +37,7 @@ struct HomeRows: View {
   let form: HomeForm
   let look: WindowLook
 
-  private var home: HomeSetting { model.doors.home }
+  private var home: HomeSetting { model.choices.home }
 
   var body: some View {
     SettingsGroup(look) {

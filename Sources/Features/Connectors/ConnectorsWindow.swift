@@ -44,8 +44,8 @@ final class ConnectorsWindow {
     window.isMovableByWindowBackground = true
     window.contentMinSize = ConnectorsView.least
     window.setContentSize(
-      SettingsWindow.size(
-        on: NSScreen.main?.visibleFrame.size, least: ConnectorsView.least, ideal: ConnectorsView.ideal))
+      WindowSize.fitting(
+        NSScreen.main?.visibleFrame.size, least: ConnectorsView.least, ideal: ConnectorsView.ideal))
     window.isReleasedWhenClosed = false
     window.center()
     return window

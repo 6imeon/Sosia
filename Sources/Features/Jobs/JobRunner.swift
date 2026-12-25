@@ -288,7 +288,7 @@ nonisolated final class JobRunner: Sendable {
       dropAsked(by: session.spec.id)
       leaving(session.spec.id, true)
     }
-    tellAsker(session.spec, .ended(saved: session.host.task?.research?.saved == true))
+    tellAsker(session.spec, .ended(saved: session.host.hasSavedGuide))
     startWaiting()
   }
 

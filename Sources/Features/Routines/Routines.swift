@@ -113,7 +113,7 @@ nonisolated struct Routine: Equatable, Sendable, Identifiable {
         try steps.map { try ListedStep(ToolArgs(Self.fill($0, values), known: ListedStep.names)) },
         try checks.map { try DoneCheck(ToolArgs(Self.fill($0, values), known: DoneCheck.names)) }
       )
-    } catch { throw .words(SosiaToolHost.words(error)) }
+    } catch { throw .words(ToolFailure.words(error)) }
   }
 
   /// In one pass, so an input's own words are never read as another input's place.

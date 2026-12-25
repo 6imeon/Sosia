@@ -142,7 +142,7 @@ nonisolated extension SosiaToolHost {
     return await holdingHands(behind: app) {
       var progress = Progress()
       var result: ToolResult
-      do { result = try await self.reply(job, &progress) } catch { result = .error(Self.words(error)) }
+      do { result = try await self.reply(job, &progress) } catch { result = .error(Failure.words(error)) }
       // Whatever ended it, words that weren't sent don't stay.
       if progress.isWritten, !progress.isPressed, !(await self.takeOut(job)) {
         self.leftInField.withLock { $0 = job.text }

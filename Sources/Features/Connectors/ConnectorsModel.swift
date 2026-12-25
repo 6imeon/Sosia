@@ -3,6 +3,13 @@ import Brain
 import Foundation
 import Observation
 
+/// How connecting a service from a conversation ended (plan 85).
+nonisolated enum ConnectEnd: Equatable, Sendable {
+  case connected
+  /// Why not, in words.
+  case failed(String)
+}
+
 /// What the connectors' window shows and does (plan 85): the services Sosia is ready for, the owner's home (plan 82), and
 /// connectors the owner adds (plan 74).
 @Observable
@@ -78,7 +85,7 @@ final class ConnectorsModel {
       lookHome()
     }
   }
-  private(set) var doors: Doors
+  private(set) var choices: ConnectorChoices
   /// Why the last thing on a page didn't work.
   private var problems: [Page: String] = [:]
   var problem: String? { problems[page] }
@@ -89,8 +96,8 @@ final class ConnectorsModel {
   private var lost: Set<String> = []
   let home: HomeForm
 
-  @ObservationIgnored private let store: SettingsStore
-  @ObservationIgnored private let use: (Doors) -> Void
+  @ObservationIgnored private let saved: () -> ConnectorChoices
+  @ObservationIgnored private let save: (ConnectorChoices) -> Void
   @ObservationIgnored private let ways: Ways
   @ObservationIgnored private var work: Task<ConnectEnd, Never>?
   /// Goes up with each sign-in, and with a cancel: an older one then changes nothing here.
@@ -99,20 +106,20 @@ final class ConnectorsModel {
   @ObservationIgnored private var sent: URL?
 
   init(
-    store: SettingsStore, use: @escaping (Doors) -> Void = { _ in }, home: HomeForm = HomeForm(), ways: Ways = Ways()
+    saved: @escaping () -> ConnectorChoices, save: @escaping (ConnectorChoices) -> Void, home: HomeForm, ways: Ways
   ) {
-    (self.store, self.use, self.home, self.ways) = (store, use, home, ways)
-    let doors = store.settings.doors
-    self.doors = doors
-    page = doors.servers.first?.page ?? .service(Service.all[0].id)
+    (self.saved, self.save, self.home, self.ways) = (saved, save, home, ways)
+    let choices = saved()
+    self.choices = choices
+    page = choices.servers.first?.page ?? .service(Service.all[0].id)
   }
 
   /// The settings again, as something else may have changed them, and which services still let Sosia in.
   func refresh() {
-    doors = store.settings.doors
+    choices = saved()
     lookHome()
     let keys = ways.keys
-    for one in doors.servers where one.web != nil && one.isOn {
+    for one in choices.servers where one.web != nil && one.isOn {
       Task {
         do {
           _ = try await keys.key(for: one)
@@ -130,17 +137,16 @@ final class ConnectorsModel {
 
   /// Looks for the owner's home, or watches the line to it, only while its page shows.
   private func lookHome() {
-    if page == .home { home.look(for: doors.home) } else { home.rest() }
+    if page == .home { home.look(for: choices.home) } else { home.rest() }
   }
 
-  private func change(_ edit: (inout Doors) -> Void) {
-    // From what is saved: Settings may have changed another door.
-    var new = store.settings.doors
+  private func change(_ edit: (inout ConnectorChoices) -> Void) {
+    let old = saved()
+    var new = old
     edit(&new)
-    doors = new
-    guard new != store.settings.doors else { return }
-    store.settings.doors = new
-    use(new)
+    choices = new
+    guard new != old else { return }
+    save(new)
     lookHome()
   }
 
@@ -148,12 +154,12 @@ final class ConnectorsModel {
 
   /// Along the bottom: the services, the home, then the owner's own.
   var pages: [Page] {
-    Service.all.map { .service($0.id) } + [.home] + doors.servers.filter { $0.service == nil }.map { .own($0.id) }
+    Service.all.map { .service($0.id) } + [.home] + choices.servers.filter { $0.service == nil }.map { .own($0.id) }
   }
 
   func show(named name: String?) {
     guard let name else { return }
-    if let one = doors.servers.first(where: { Service.isSame($0.name, name) }) {
+    if let one = choices.servers.first(where: { Service.isSame($0.name, name) }) {
       page = one.page
     } else if let service = Service.named(name) {
       page = .service(service.id)
@@ -164,8 +170,8 @@ final class ConnectorsModel {
 
   func connector(_ page: Page) -> Connector? {
     switch page {
-    case .service(let id): doors.servers.first { $0.service == id }
-    case .own(let id): doors.servers.first { $0.id == id }
+    case .service(let id): choices.servers.first { $0.service == id }
+    case .own(let id): choices.servers.first { $0.id == id }
     case .home, .add: nil
     }
   }
@@ -183,8 +189,8 @@ final class ConnectorsModel {
     if let signing, signing.page == page { return .signingIn(code: signing.code) }
     if page == .home {
       if home.isSigningIn { return .signingIn(code: nil) }
-      if doors.home.account != nil { return home.status == .signedOut ? .signedOut : .connected }
-      return doors.home.isOn ? .finding : .before
+      if choices.home.account != nil { return home.status == .signedOut ? .signedOut : .connected }
+      return choices.home.isOn ? .finding : .before
     }
     guard let one = connector(page) else { return .before }
     return lost.contains(one.id) ? .signedOut : .connected
@@ -193,13 +199,13 @@ final class ConnectorsModel {
   /// It is connected and used: its mark on the logo.
   func isInUse(_ page: Page) -> Bool {
     page == .home
-      ? doors.home.inUse != nil && stage(page) == .connected && !home.words.isProblem
+      ? choices.home.inUse != nil && stage(page) == .connected && !home.words.isProblem
       : connector(page)?.isOn == true && stage(page) == .connected
   }
 
   /// In a line, for Settings.
-  static func summary(_ doors: Doors) -> String {
-    let names = doors.connectorsInUse.map(\.name) + (doors.home.inUse == nil ? [] : ["Home Assistant"])
+  static func summary(_ choices: ConnectorChoices) -> String {
+    let names = choices.connectorsInUse.map(\.name) + (choices.home.inUse == nil ? [] : ["Home Assistant"])
     return names.isEmpty ? "None yet" : names.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
   }
 
@@ -209,7 +215,7 @@ final class ConnectorsModel {
   func connect() {
     if page == .home {
       // Signed out there: again, to the same one, and what the owner chose is kept.
-      if let account = doors.home.account { joinHome(at: account.url) } else { change { $0.home.isOn = true } }
+      if let account = choices.home.account { joinHome(at: account.url) } else { change { $0.home.isOn = true } }
     } else {
       begin(page)
     }
@@ -291,7 +297,7 @@ final class ConnectorsModel {
       send(to: code.page)
       key = try await ways.typed(code, client, token, service.name)
     }
-    let old = doors.servers.first { $0.service == id }
+    let old = choices.servers.first { $0.service == id }
     let one =
       old ?? Connector(name: service.name, web: service.url, service: service.id, signsIn: key != nil)
     try await keep(one, key)
@@ -312,7 +318,7 @@ final class ConnectorsModel {
   private func keep(_ connector: Connector, _ key: ServiceKey?) async throws {
     var one = connector
     (one.isOn, one.since, one.signsIn) = (true, .now, key != nil)
-    let isNew = !doors.servers.contains { $0.id == one.id }
+    let isNew = !choices.servers.contains { $0.id == one.id }
     var old: ServiceKey?
     do {
       try Task.checkCancellation()
@@ -327,18 +333,18 @@ final class ConnectorsModel {
     }
     lost.remove(one.id)
     tell(old)
-    change { doors in
+    change { choices in
       // One the owner added earlier under this service's name would be taken for it.
-      for index in doors.servers.indices
-      where one.service != nil && doors.servers[index].id != one.id
-        && Service.isSame(doors.servers[index].name, one.name)
+      for index in choices.servers.indices
+      where one.service != nil && choices.servers[index].id != one.id
+        && Service.isSame(choices.servers[index].name, one.name)
       {
-        doors.servers[index].name += " (yours)"
+        choices.servers[index].name += " (yours)"
       }
-      if let index = doors.servers.firstIndex(where: { $0.id == one.id }) {
-        doors.servers[index] = one
+      if let index = choices.servers.firstIndex(where: { $0.id == one.id }) {
+        choices.servers[index] = one
       } else {
-        doors.servers.append(one)
+        choices.servers.append(one)
       }
     }
   }
@@ -352,7 +358,7 @@ final class ConnectorsModel {
       return
     }
     home.cancel()
-    if doors.home.account == nil { change { $0.home.isOn = false } }
+    if choices.home.account == nil { change { $0.home.isOn = false } }
   }
 
   func disconnect() {
@@ -388,8 +394,10 @@ final class ConnectorsModel {
 
   func set(_ path: WritableKeyPath<Connector, Bool>, _ isSet: Bool) {
     guard let id = connector(page)?.id else { return }
-    change { doors in
-      if let index = doors.servers.firstIndex(where: { $0.id == id }) { doors.servers[index][keyPath: path] = isSet }
+    change { choices in
+      if let index = choices.servers.firstIndex(where: { $0.id == id }) {
+        choices.servers[index][keyPath: path] = isSet
+      }
     }
   }
 
@@ -405,7 +413,7 @@ final class ConnectorsModel {
   func allowHomeHere() { editHome { $0.account?.networks.formUnion(HomeNetwork.marks()) } }
 
   func leaveHome() {
-    guard let account = doors.home.account else { return }
+    guard let account = choices.home.account else { return }
     // What was let through belongs to that home.
     editHome { ($0.account, $0.free, $0.leftOut, $0.isOn) = (nil, [], [], false) }
     home.leave(account)
@@ -429,7 +437,7 @@ final class ConnectorsModel {
     guard canAdd else { return }
     let name = Notebook.oneLine(newName)
     guard
-      !(doors.servers.map(\.name) + Service.all.map(\.name)).contains(where: { Service.isSame($0, name) })
+      !(choices.servers.map(\.name) + Service.all.map(\.name)).contains(where: { Service.isSame($0, name) })
     else {
       problems[page] = "There is one called \(name) already."
       return

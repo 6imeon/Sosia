@@ -279,7 +279,7 @@ private struct WorkingPane: View {
       }
     }
     SettingsGroup(look) {
-      SettingsRow("Connectors", look, detail: ConnectorsModel.summary(model.doors)) {
+      SettingsRow("Connectors", look, detail: ConnectorsModel.summary(model.doors.connectors)) {
         Button("Open…", action: model.showConnectors)
       }
     }

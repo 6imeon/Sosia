@@ -3,13 +3,6 @@ import Foundation
 import Hands
 import Safety
 
-/// How connecting a service from a conversation ended (plan 85).
-nonisolated enum ConnectEnd: Equatable, Sendable {
-  case connected
-  /// Why not, in words.
-  case failed(String)
-}
-
 nonisolated extension SosiaToolHost {
   /// As much of what is sent as a question can show whole.
   static let sentLimit = 1_200
@@ -244,5 +237,30 @@ nonisolated extension SosiaToolHost {
 
   private static func about(_ tool: ConnectorClient.Tool) -> String {
     "\(tool.name): \(tool.about.prefix(5_000))\nArguments: \(tool.input.line)"
+  }
+
+  func endConnectors() { parts.connectors.endAll() }
+
+  /// The owner changed the doors, in Settings or in Connectors: a connector that is shut ends now.
+  func doorsChanged() async {
+    let doors = parts.doors.current
+    await parts.connectors.close(notIn: doors.connectorsInUse)
+    // Read again: ending a connector takes a while, and the owner may have changed more.
+    await parts.home.use(parts.doors.current.home.inUse)
+  }
+
+  /// Why something can't be sent at all: a password by its name or in a text, or a number that would be changed on its way.
+  static func unsendable(_ value: JSONValue, named name: String = "") -> String? {
+    if let text = value.string {
+      let isSecret = name.contains(
+        /(?i)pass_?-?(word|code|phrase)|^(pin|cvv|cvc|secret|token)$|(api|secret|private|access)_?-?(key|token)/)
+      return (isSecret && !text.isEmpty) || Notebook.holdsSecret(text)
+        ? "that holds a password or a key; the user does that step" : nil
+    }
+    if let number = value.number, abs(number) >= 9_007_199_254_740_992 {
+      return "a number that long would be changed on its way; send it as text"
+    }
+    if let list = value.array { return list.lazy.compactMap { unsendable($0, named: name) }.first }
+    return value.object?.lazy.compactMap { unsendable($0.value, named: $0.key) }.first
   }
 }

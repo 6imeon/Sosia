@@ -27,7 +27,7 @@ nonisolated struct JobNews: Sendable, Equatable {
         app: message.app, kind: .message, step: nil, question: nil, tell: message.text)
       return
     }
-    let late = order.wasDue.map { ", due \(SosiaToolHost.said(($0, false)))" } ?? ""
+    let late = order.wasDue.map { ", due \(DayWords.said(($0, false)))" } ?? ""
     self.init(
       id: 0, name: "", title: order.say + late, app: "", kind: .order, step: order.file, question: nil)
   }

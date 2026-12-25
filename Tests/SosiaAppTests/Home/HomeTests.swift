@@ -1008,12 +1008,12 @@ private nonisolated final class FakeWire: HomeWire {
     let model = try model({ (HomeAccount(url: $0, client: "c"), "key") }, kept, signedOut)
     model.home.address = "10.0.0.2"
     model.joinHome()
-    #expect(await until { model.doors.home.account != nil })
-    #expect(kept.all == ["key"] && model.doors.home.account?.url.absoluteString == "http://10.0.0.2:8123")
+    #expect(await until { model.choices.home.account != nil })
+    #expect(kept.all == ["key"] && model.choices.home.account?.url.absoluteString == "http://10.0.0.2:8123")
     model.editHome { $0.free = [.init(id: "switch.a", name: "A")] }
     model.editHome { $0.leftOut = [.init(id: "lock.a", name: "A")] }
     model.leaveHome()
-    #expect(model.doors.home.account == nil && model.doors.home.free.isEmpty && model.doors.home.leftOut.isEmpty)
+    #expect(model.choices.home.account == nil && model.choices.home.free.isEmpty && model.choices.home.leftOut.isEmpty)
     #expect(await until { signedOut.all == ["c"] })
   }
 
@@ -1026,6 +1026,6 @@ private nonisolated final class FakeWire: HomeWire {
     model.home.address = "10.0.0.2"
     model.joinHome()
     #expect(await until { model.home.problem == "Not signed in: nobody signed in." })
-    #expect(kept.all.isEmpty && model.doors.home.account == nil)
+    #expect(kept.all.isEmpty && model.choices.home.account == nil)
   }
 }

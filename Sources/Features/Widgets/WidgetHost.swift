@@ -228,6 +228,11 @@ final class WidgetHost {
     if !Task.isCancelled { fills[id] = nil }
   }
 
+  /// The owner refused a widget Sosia offered (plan 57), so their question still wants an answer.
+  private static func refused(_ title: String) -> String {
+    "The user clicked Not now on the offer to turn on the \(title) widget. Answer their question in words."
+  }
+
   private static func words(_ error: any Error) -> String {
     (error as? WidgetTrouble)?.words ?? "I couldn’t make that widget."
   }
@@ -257,7 +262,7 @@ final class WidgetHost {
     if let message = news.message {
       card = WidgetCard(message.title, blocks: [.items([message.text])], source: message.app)
     } else {
-      let late = news.wasDue.map { "Due \(SosiaToolHost.said(($0, false)))" }
+      let late = news.wasDue.map { "Due \(DayWords.said(($0, false)))" }
       card = WidgetCard(
         news.say, blocks: news.file.map { [.items([$0])] } ?? [], source: late ?? "You asked to be told")
     }
@@ -308,7 +313,7 @@ final class WidgetHost {
       guard offers.removeValue(forKey: id) != nil else { return }
       set(kind, on: false)
       screen.close(id)
-      let words = TalkWords.refusedWidget(kind.title)
+      let words = Self.refused(kind.title)
       Task { if await tell?(words) != true { untold = words } }
     }
   }

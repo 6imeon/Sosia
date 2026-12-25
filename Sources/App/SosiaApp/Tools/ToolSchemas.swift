@@ -821,3 +821,18 @@ nonisolated enum ToolSchemas {
 nonisolated enum DrawShape: String, CaseIterable, Sendable {
   case arrow, circle, underline, tick, cross, line
 }
+
+extension ToolSchemas {
+  /// Each tool's argument names, from its schemas: the conductor's and a background task's together, so the
+  /// conductor's `type` also accepts (and ignores) `owner_words`. Only a task's host checks it.
+  nonisolated static let argumentNames: [String: Set<String>] = Dictionary(
+    (all + forTask + forResearch).map { spec in (spec.name, Set(spec.inputSchema["properties"]?.objectKeys ?? [])) },
+    uniquingKeysWith: { $0.union($1) })
+}
+
+extension JSONValue {
+  nonisolated fileprivate var objectKeys: [String]? {
+    if case .object(let object) = self { return Array(object.keys) }
+    return nil
+  }
+}

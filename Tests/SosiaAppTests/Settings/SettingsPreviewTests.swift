@@ -328,8 +328,11 @@ private struct SampleTone: TextToSpeech {
 /// The window itself, off screen.
 @Suite(.serialized) struct SettingsWindowTests {
   @Test func itFitsTheScreen() {
-    #expect(SettingsWindow.size(on: CGSize(width: 1_800, height: 1_100)) == SettingsView.ideal)
-    let small = SettingsWindow.size(on: CGSize(width: 1_024, height: 640))
+    #expect(
+      WindowSize.fitting(CGSize(width: 1_800, height: 1_100), least: SettingsView.least, ideal: SettingsView.ideal)
+        == SettingsView.ideal)
+    let small = WindowSize.fitting(
+      CGSize(width: 1_024, height: 640), least: SettingsView.least, ideal: SettingsView.ideal)
     #expect(small.width <= 1_024 && small.height <= 640)
   }
 

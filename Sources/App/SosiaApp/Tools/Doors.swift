@@ -35,7 +35,12 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
     home = (try? container.decodeIfPresent(HomeSetting.self, forKey: .home)) ?? HomeSetting()
   }
 
-  var connectorsInUse: [Connector] { servers.filter(\.isOn) }
+  /// Those that the Connectors window looks after.
+  var connectors: ConnectorChoices {
+    get { ConnectorChoices(servers: servers, home: home) }
+    set { (servers, home) = (newValue.servers, newValue.home) }
+  }
+  var connectorsInUse: [Connector] { connectors.connectorsInUse }
 
   /// The tools of the doors that are shut. They refuse, whatever the model says: but for `connector`, which can offer to
   /// connect a service.
@@ -274,10 +279,11 @@ nonisolated extension SosiaToolHost {
       guard let start = new.start else { throw Failure("bad_args: an event needs when") }
       if let end = new.end, end < start { throw Failure("bad_args: until is before when") }
     }
-    let what = (action == "event" ? "event" : "reminder") + " “\(title)”" + (when.map { ", " + Self.said($0) } ?? "")
+    let what =
+      (action == "event" ? "event" : "reminder") + " “\(title)”" + (when.map { ", " + DayWords.said($0) } ?? "")
     // All that goes in, so nothing is approved unseen.
     let rest = [
-      until.map { "Until " + Self.said($0) }, new.repeats.map { "Repeats \($0.rawValue)" },
+      until.map { "Until " + DayWords.said($0) }, new.repeats.map { "Repeats \($0.rawValue)" },
       new.list.map { "In \($0)" }, new.place.map { "At \($0)" }, notes,
     ].compactMap { $0 }
     // Asked for by the owner, a new reminder is as easily taken away. Off the screen, it asks like any other step.
@@ -293,13 +299,6 @@ nonisolated extension SosiaToolHost {
     let list = try await action == "event" ? ways.add(new) : ways.remind(new)
     did("Add the \(what)", in: action == "event" ? "Calendar" : "Reminders")
     return .text("done: added the \(what), in \(list)")
-  }
-
-  /// "Fri 25 Dec 2026", with the time when there is one.
-  static func said(_ when: (date: Date, isDay: Bool)) -> String {
-    let style = Date.FormatStyle(locale: Locale(identifier: "en_GB")).weekday(.abbreviated).day().month(.abbreviated)
-      .year()
-    return when.date.formatted(when.isDay ? style : style.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
   }
 
   static func lines(_ events: [Planner.Event]) -> String {
@@ -328,7 +327,7 @@ nonisolated extension SosiaToolHost {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let lines = found.map { file in
       let path = file.path.hasPrefix(home) ? "~" + file.path.dropFirst(home.count) : file.path
-      return path + (file.changed.map { " · changed \(Self.said(($0, true)))" } ?? "")
+      return path + (file.changed.map { " · changed \(DayWords.said(($0, true)))" } ?? "")
     }
     return came(lines.joined(separator: "\n"), from: "Spotlight")
   }

@@ -662,7 +662,7 @@ struct ChangeMarksToolTests {
       let args = try ToolArgs(arguments, known: ToolSchemas.argumentNames["media"] ?? [])
       return .success(try SosiaToolHost.mediaRequest(args, running: running.contains))
     } catch {
-      return .failure(SosiaToolHost.words(error))
+      return .failure(ToolFailure.words(error))
     }
   }
 
