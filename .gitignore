@@ -17,7 +17,7 @@ xcuserdata/
 *.safetensors
 /Models/
 # except the voices made for Sosia, 250 KB each (plan 45)
-!/Sources/Speaker/Voices/*.safetensors
+!/Sources/Core/Speaker/Voices/*.safetensors
 # Logs and local data
 *.log
 *.wav

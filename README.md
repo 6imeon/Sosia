@@ -143,7 +143,7 @@ talking. That saves most of a second.
 
 Each way is one *connection*, listed in Settings → Model. Four are built in: Claude or ChatGPT on your plan,
 and Claude or OpenAI with an API key. Adding another means writing one type and adding it to `Connections.all` (see
-`Sources/Brain/Connection.swift`).
+`Sources/Core/Brain/Connection.swift`).
 
 ChatGPT works as Path A does, through the unmodified `codex` program that comes with the ChatGPT app: its
 conversation is isolated, so Sosia's tools are the only ones it has. Settings can sign in for you.

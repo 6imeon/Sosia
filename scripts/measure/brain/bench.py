@@ -14,7 +14,7 @@ import argparse, json, math, os, queue, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "../../.."))
-SYSTEM = os.path.join(REPO, "Sources/Brain/Resources/system.md")
+SYSTEM = os.path.join(REPO, "Sources/Core/Brain/Resources/system.md")
 sys.path.insert(0, HERE)
 import bench_mcp  # noqa: E402  (the canned screen and snapshot)
 

@@ -1,5 +1,5 @@
 # Benchmark: how long does the owner's model take to find flight prices, and what does it find? (plan 60)
-# Runs `claude -p` as Sosia's fares session does: web search only, low effort, and Sources/Brain/Resources/fares.md.
+# Runs `claude -p` as Sosia's fares session does: web search only, low effort, and Sources/Core/Brain/Resources/fares.md.
 # The trips are made up.
 #
 # It uses the signed-in Claude plan's usage, so it asks for --use-my-plan before it runs anything.
@@ -8,7 +8,7 @@
 import argparse, json, os, shutil, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-PROMPT = os.path.join(ROOT, "Sources/Brain/Resources/fares.md")
+PROMPT = os.path.join(ROOT, "Sources/Core/Brain/Resources/fares.md")
 MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
 KEPT = ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "PATH")
 

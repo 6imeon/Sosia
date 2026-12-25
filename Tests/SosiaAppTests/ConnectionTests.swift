@@ -391,7 +391,7 @@ struct ConnectionTests {
       .deletingLastPathComponent().appending(path: "Sources")
     let own = [
       "/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/Brain/OpenAI/", "/Brain/Added/",
-      "/SosiaApp/Coding/", "/sosia-chat/",
+      "/Features/Coding/", "/sosia-chat/",
     ]
     let exceptions = ["Connection.swift", "Settings.swift", "ModelCatalog.swift"]
     let codingApps = [

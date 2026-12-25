@@ -22,21 +22,25 @@ let package = Package(
     .package(url: "https://github.com/gradium-ai/xn-ptts.git", exact: "0.8.4")
   ],
   targets: [
-    // The boxes from SPEC §5, one library each.
-    .target(name: "AudioIO", swiftSettings: strict),
+    // The boxes from SPEC §5, one library each. A folder uses what is below it, never what is above: App, Features,
+    // Core, Base (plan 86).
+    .target(name: "AudioIO", path: "Sources/Base/AudioIO", swiftSettings: strict),
     .target(
-      name: "SpeechModels", dependencies: ["onnxruntime"], resources: [.copy("Models")], swiftSettings: strict),
-    .target(name: "Listener", dependencies: ["AudioIO", "SpeechModels"], swiftSettings: strict),
+      name: "SpeechModels", dependencies: ["onnxruntime"], path: "Sources/Base/SpeechModels",
+      resources: [.copy("Models")], swiftSettings: strict),
+    .target(
+      name: "Listener", dependencies: ["AudioIO", "SpeechModels"], path: "Sources/Core/Listener", swiftSettings: strict),
     .target(
       name: "Speaker", dependencies: ["AudioIO", .product(name: "ptts", package: "xn-ptts")],
-      resources: [.copy("Voices")], swiftSettings: strict),
+      path: "Sources/Core/Speaker", resources: [.copy("Voices")], swiftSettings: strict),
     // Accessibility plumbing shared by Eyes and Hands (plan 06): the AX actor, attribute reads, geometry.
-    .target(name: "AXKit", swiftSettings: strict),
-    .target(name: "Safety", swiftSettings: strict),
-    .target(name: "Eyes", dependencies: ["AXKit"], swiftSettings: strict),
-    .target(name: "Hands", dependencies: ["AXKit", "Safety"], swiftSettings: strict),
+    .target(name: "AXKit", path: "Sources/Base/AXKit", swiftSettings: strict),
+    .target(name: "Safety", path: "Sources/Base/Safety", swiftSettings: strict),
+    .target(name: "Eyes", dependencies: ["AXKit"], path: "Sources/Core/Eyes", swiftSettings: strict),
+    .target(name: "Hands", dependencies: ["AXKit", "Safety"], path: "Sources/Core/Hands", swiftSettings: strict),
     .target(
       name: "Brain",
+      path: "Sources/Core/Brain",
       resources: [
         .copy("Resources/system.md"), .copy("Resources/system-api.md"), .copy("Resources/task.md"),
         .copy("Resources/task-api.md"), .copy("Resources/research.md"), .copy("Resources/research-api.md"),
@@ -44,28 +48,38 @@ let package = Package(
       ],
       swiftSettings: strict),
     // What a widget holds, and where its facts come from (plan 57). It draws nothing.
-    .target(name: "Widgets", swiftSettings: strict),
-    .target(name: "Overlay", dependencies: ["Safety", "Widgets"], swiftSettings: ui),
+    .target(name: "Widgets", path: "Sources/Base/Widgets", swiftSettings: strict),
+    .target(name: "Overlay", dependencies: ["Safety", "Widgets"], path: "Sources/Core/Overlay", swiftSettings: ui),
+    // The app and its features: two folders, one target (plan 86).
     .target(
       name: "SosiaApp",
       dependencies: [
         "AudioIO", "SpeechModels", "Listener", "Speaker", "Brain", "AXKit", "Eyes", "Hands", "Safety", "Overlay",
         "Widgets",
       ],
+      path: "Sources", exclude: ["App/Sosia", "Base", "Core", "DevTools"], sources: ["App/SosiaApp", "Features"],
       swiftSettings: ui),
-    .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], swiftSettings: ui),
+    .executableTarget(name: "Sosia", dependencies: ["SosiaApp"], path: "Sources/App/Sosia", swiftSettings: ui),
     // Development only, never bundled: a typed chat with the brain (plan 02).
-    .executableTarget(name: "sosia-chat", dependencies: ["Brain"], swiftSettings: strict),
+    .executableTarget(
+      name: "sosia-chat", dependencies: ["Brain"], path: "Sources/DevTools/sosia-chat", swiftSettings: strict),
     // Development only, never bundled: Parakeet against SpeechAnalyzer (plan 03), and scenes of two people through the
     // Listener (plan 83).
-    .executableTarget(name: "SpeechBench", dependencies: ["Listener", "SpeechModels"], swiftSettings: strict),
+    .executableTarget(
+      name: "SpeechBench", dependencies: ["Listener", "SpeechModels"], path: "Sources/DevTools/SpeechBench",
+      swiftSettings: strict),
     // Development only, never bundled: speaks text through the speaking path and times it (plan 04).
-    .executableTarget(name: "sosia-say", dependencies: ["AudioIO", "Speaker"], swiftSettings: strict),
+    .executableTarget(
+      name: "sosia-say", dependencies: ["AudioIO", "Speaker"], path: "Sources/DevTools/sosia-say", swiftSettings: strict
+    ),
     // Development only, never bundled: speechy's scenario suite through the Listener, in virtual time (plan 05).
     .executableTarget(
-      name: "sosia-sim", dependencies: ["AudioIO", "Listener", "SpeechModels", "Speaker"], swiftSettings: strict),
+      name: "sosia-sim", dependencies: ["AudioIO", "Listener", "SpeechModels", "Speaker"],
+      path: "Sources/DevTools/sosia-sim", swiftSettings: strict),
     // Development only, never bundled: accessibility coverage per app, counts only (plan 06).
-    .executableTarget(name: "sosia-axprobe", dependencies: ["AXKit", "Eyes", "Safety"], swiftSettings: strict),
+    .executableTarget(
+      name: "sosia-axprobe", dependencies: ["AXKit", "Eyes", "Safety"], path: "Sources/DevTools/sosia-axprobe",
+      swiftSettings: strict),
     // Test only: an AppKit window with a known accessibility tree (SPEC §12, plan 06).
     .executableTarget(name: "SosiaFixture", path: "Tests/SosiaFixture", swiftSettings: ui),
     // Test only: a chat app whose other side writes, edits and types on cue (plan 80, scripts/chat-demo.sh).

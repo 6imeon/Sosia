@@ -1,7 +1,7 @@
 #!/bin/bash
-# Fetches the speech models listed in Sources/SpeechModels/Models/manifest.json and checks every SHA-256
+# Fetches the speech models listed in Sources/Base/SpeechModels/Models/manifest.json and checks every SHA-256
 # (docs/plan/03-listening.md). Model files are never committed.
-#   bundle files  -> Sources/SpeechModels/Models/            (built into the app)
+#   bundle files  -> Sources/Base/SpeechModels/Models/            (built into the app)
 #   support files -> ~/Library/Application Support/Sosia/Models/
 # A file already there with the right hash is kept; one with the wrong hash is reported (delete it and run again). A missing file is copied from Spark's folder when it is there
 # (the same files, checked by hash), otherwise downloaded over https from its pinned commit.
@@ -11,8 +11,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-manifest="$root/Sources/SpeechModels/Models/manifest.json"
-bundle_dir="$root/Sources/SpeechModels/Models"
+manifest="$root/Sources/Base/SpeechModels/Models/manifest.json"
+bundle_dir="$root/Sources/Base/SpeechModels/Models"
 support_dir="${SOSIA_MODELS_DIR:-$HOME/Library/Application Support/Sosia/Models}"
 spark="${SOSIA_SPARK_MODELS:-$HOME/Downloads/Spark/backend/.models/speech}"
 verify_only=false
