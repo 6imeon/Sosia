@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Observation
 
-/// Settings' side of the owner's home (plan 82): finding Home Assistant, signing in, and how the line is.
+/// The connectors' window's side of the owner's home (plan 82): finding Home Assistant, signing in, and how the line is.
 @Observable
 final class HomeForm {
   var address = ""
@@ -18,12 +18,13 @@ final class HomeForm {
   @ObservationIgnored private let signIn: (URL) async throws -> (HomeAccount, String)
   @ObservationIgnored private let signOut: (HomeAccount) async -> Void
   @ObservationIgnored private let keep: (String) throws -> Void
-  @ObservationIgnored private let finder = HomeFinder()
+  /// None in the tests that would else search a real network.
+  @ObservationIgnored private let finder: HomeFinder?
   @ObservationIgnored private var signing: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
 
   init(
-    link: @escaping () -> HomeLink? = { nil },
+    finder: HomeFinder? = HomeFinder(), link: @escaping () -> HomeLink? = { nil },
     signIn: @escaping (URL) async throws -> (HomeAccount, String) = { url in
       try await HomeSignIn.signIn(to: url) { page in Task { @MainActor in NSWorkspace.shared.open(page) } }
     },
@@ -34,21 +35,21 @@ final class HomeForm {
       if let key, account.isHere() { await HomeSignIn.signOut(account, with: key) }
     },
     keep: @escaping (String) throws -> Void = { try HomeAccount.key.save(text: $0) }
-  ) { (self.link, self.signIn, self.signOut, self.keep) = (link, signIn, signOut, keep) }
+  ) { (self.finder, self.link, self.signIn, self.signOut, self.keep) = (finder, link, signIn, signOut, keep) }
 
   /// Looks on the network only while the owner is being asked where it is.
   func look(for setting: HomeSetting) {
     if setting.isOn, setting.account == nil {
-      finder.start { [weak self] found in self?.found = found }
+      finder?.start { [weak self] found in self?.found = found }
     } else {
-      finder.stop()
+      finder?.stop()
       found = []
     }
     follow()
   }
 
   func rest() {
-    finder.stop()
+    finder?.stop()
     watching?.cancel()
     watching = nil
   }
@@ -119,7 +120,7 @@ final class HomeForm {
     case .lost(let why): ("Not connected: \(why). Sosia keeps trying", true)
     case .elsewhere:
       ("Not connected: this isn’t the network you signed in on, and its address isn’t https", true)
-    case .signedOut: ("Home Assistant no longer lets Sosia in. Sign out here, then in again", true)
+    case .signedOut: ("Home Assistant no longer lets Sosia in. Sign in again, and your choices are kept", true)
     }
   }
 

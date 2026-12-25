@@ -278,8 +278,11 @@ private struct WorkingPane: View {
         }
       }
     }
-    HomeGroup(model: model, form: model.home, look: look)
-    connectors
+    SettingsGroup(look) {
+      SettingsRow("Connectors", look, detail: ConnectorsModel.summary(model.doors)) {
+        Button("Open…", action: model.showConnectors)
+      }
+    }
     SettingsGroup(
       look, title: "Apps Sosia never looks at",
       note:
@@ -293,41 +296,6 @@ private struct WorkingPane: View {
         Button("Add…") { chooseApps() }
       }
     }
-  }
-
-  private var connectors: some View {
-    SettingsGroup(
-      look, title: "Connectors",
-      note:
-        "A connector is a program that lets Sosia use a service, over the Model Context Protocol. It runs on this Mac "
-        + "with your own permissions, so add only ones you trust. Sosia shows you all it would send and asks, every "
-        + "time. What comes back goes to your model."
-    ) {
-      SettingsSwitch("Use connectors", look, isOn: $model.doors.connectors)
-      if model.doors.connectors {
-        ForEach(model.doors.servers) { one in
-          SettingsRow(one.name, look, detail: one.command) {
-            Button("Remove", role: .destructive) { model.remove(one) }
-          }
-        }
-        SettingsRow("Name", look, detail: "What you will call it") { field("Name", $model.connectorName) }
-        SettingsRow("Command", look, detail: "What its page says to run. It shows here, so keep keys out of it") {
-          field("Command", $model.connectorCommand)
-        }
-        SettingsRow("Secret", look, detail: "If it needs one: NAME=value. Kept in your Keychain") {
-          SecureField("Secret", text: $model.connectorSecret).modifier(SettingsFieldStyle(look: look, width: 270))
-        }
-        SettingsRow(
-          model.isCheckingConnector ? "Starting it once…" : "Add a connector", look, detail: model.connectorNote
-        ) {
-          Button("Check and add") { model.addConnector() }.disabled(!model.canAddConnector)
-        }
-      }
-    }
-  }
-
-  private func field(_ title: String, _ text: Binding<String>) -> some View {
-    TextField(title, text: text).modifier(SettingsFieldStyle(look: look, width: 270))
   }
 
   private func chooseApps() {

@@ -172,7 +172,7 @@ private final class FakePlayer: CameraPlaying {
     // Left out meanwhile, the button brings nothing.
     rig.isAllowed = false
     rig.cameras.again(1)
-    #expect(await rig.until { rig.words == "It’s left out in Settings." } && rig.players.count == 2)
+    #expect(await rig.until { rig.words == "It’s left out in Connectors." } && rig.players.count == 2)
   }
 
   @Test func nobodyThereAndLeftOutEndIt() async throws {
@@ -183,7 +183,7 @@ private final class FakePlayer: CameraPlaying {
     #expect(await rig.play(door) == .live)
     // Left out while it shows.
     rig.isAllowed = false
-    #expect(await rig.until { rig.words == "It’s left out in Settings." && rig.players[0].isClosed })
+    #expect(await rig.until { rig.words == "It’s left out in Connectors." && rig.players[0].isClosed })
     #expect(await rig.until { rig.line.hungUp == [1] })
   }
 

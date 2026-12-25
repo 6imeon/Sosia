@@ -477,7 +477,7 @@ nonisolated extension SosiaToolHost {
   private func waitFor(_ device: String, _ say: String, _ args: ToolArgs) throws -> StandingOrder {
     let setting = parts.doors.current.home
     guard setting.inUse != nil else {
-      throw Failure("off: the user hasn't turned on their home; they can in Settings → Working")
+      throw Failure("off: the user hasn't turned on their home; they can in Connectors, from Sosia's menu")
     }
     guard case .on = parts.home.status() else { throw Failure(Self.homeAway(parts.home.status())) }
     let all = parts.home.now().shown(without: setting.leftOutIDs)

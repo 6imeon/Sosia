@@ -171,6 +171,8 @@ struct ToolKit {
       clearWidgets: { [weak overlay] in overlay?.clearWidgets() },
       camera: { camera in await presenter.cameras?.show(camera) ?? .gone },
       hideCameras: { names, room in presenter.cameras?.hide(names, room: room) ?? 0 },
+      connect: { id in await presenter.connect?(id) ?? .failed("it can't be connected here") },
+      showConnectors: { name in presenter.showConnectors?(name) },
       receipt: { job in presenter.widgets?.receipt(job) })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
@@ -345,6 +347,9 @@ final class ToolPresenter {
   var conversation: Conversation?
   weak var widgets: WidgetHost?
   weak var cameras: CameraCards?
+  /// Signs in to a service, and shows the connectors' window (plan 85).
+  var connect: ((String) async -> ConnectEnd)?
+  var showConnectors: ((String?) -> Void)?
   /// Offers to ask for everything missing in one go (plan 79).
   var askAll: (() -> Void)?
   private var asked: Set<PermissionKind> = []

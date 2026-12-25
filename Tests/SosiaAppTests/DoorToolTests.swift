@@ -45,7 +45,6 @@ struct DoorToolTests {
     var doors = Doors()
     (doors.useShortcuts, doors.planner, doors.files, doors.scripts) = (true, true, true, true)
     doors.shortcuts = [.init(id: "A", name: "Log water")]
-    doors.connectors = true
     doors.servers = [Connector(id: "N", name: "Notes", command: "notes-connector")]
     return doors
   }
@@ -57,7 +56,8 @@ struct DoorToolTests {
     #expect(Doors.tools.isSubset(of: rig.host.tools.map(\.name)))
     #expect(Doors().note == nil && Doors().onLine == nil)
     #expect(Doors.tools.isSubset(of: Set(Doors().shut)))
-    for name in Doors.tools {
+    // The connector tool can offer to connect one.
+    for name in Doors.tools.subtracting(["connector"]) {
       let words = await rig.call(
         name,
         name == "find_files"
@@ -66,9 +66,7 @@ struct DoorToolTests {
             ? ["source": "beep", "because": "user"]
             : name == "planner"
               ? ["action": "day", "because": "user"]
-              : name == "connector"
-                ? ["action": "tools", "name": "Notes", "because": "user"]
-                : name == "home" ? ["action": "look", "because": "user"] : ["name": "Log water", "because": "user"]
+              : name == "home" ? ["action": "look", "because": "user"] : ["name": "Log water", "because": "user"]
       ).firstText
       #expect(words?.hasPrefix("off:") == true)
     }
@@ -259,7 +257,7 @@ struct DoorToolTests {
     _ = await rig.call("connector", call)
     #expect(
       rig.asked.list.withLock { $0.map(\.summary) }
-        == Array(repeating: "Let “Notes” do add_note, sending this?\n{\"text\":\"Milk\"}", count: 2))
+        == Array(repeating: "Use “add_note” in Notes, with this?\ntext: Milk", count: 2))
     #expect(done.all.count == 2)
     for bad: JSONValue in [
       ["action": "call", "name": "Other", "tool": "add_note", "because": "user"],
@@ -285,5 +283,176 @@ struct DoorToolTests {
     rig.doors.set(Doors())
     await rig.host.doorsChanged()
     #expect(done.all.last == "closed")
+  }
+
+  // MARK: The services Sosia is ready for (plan 85)
+
+  /// Says how many of its tools have been called, and by what name.
+  private nonisolated final class Tasks: LineTransport {
+    let lines: AsyncStream<String>
+    private let output: AsyncStream<String>.Continuation
+    private let done: Done
+    private let answer: String
+    init(_ done: Done, _ answer: String = "ok") {
+      (lines, output) = AsyncStream<String>.makeStream()
+      (self.done, self.answer) = (done, answer)
+    }
+    func writeLine(_ text: String) -> Bool {
+      guard let message = JSONValue.parse(text), let id = message["id"] else { return true }
+      var result: JSONValue = [:]
+      switch message["method"]?.string {
+      case "tools/list":
+        let real = ["find-tasks", "add-tasks", "delete-object"].map { name -> JSONValue in ["name": .string(name)] }
+        let long = (0..<90).map { number -> JSONValue in
+          ["name": .string("tool-\(number)"), "description": .string(String(repeating: "word ", count: 80))]
+        }
+        result = ["tools": .array(real + long)]
+      case "tools/call":
+        done.add(message["params"]?["name"]?.string ?? "")
+        result = ["content": [["type": "text", "text": .string(answer)]]]
+      default: break
+      }
+      output.yield((["jsonrpc": "2.0", "id": id, "result": result] as JSONValue).line)
+      return true
+    }
+    func closeInput() {}
+    func kill() { output.finish() }
+  }
+
+  private func todoist(changesFreely: Bool = false) -> Doors {
+    var doors = Doors()
+    var one = Connector(name: "Todoist", web: Service.todoist.url, service: "todoist")
+    one.changesFreely = changesFreely
+    doors.servers = [one]
+    return doors
+  }
+
+  private func call(_ tool: String, _ sent: JSONValue = [:], because: String = "user") -> JSONValue {
+    ["action": "call", "name": "Todoist", "tool": .string(tool), "arguments": sent, "because": .string(because)]
+  }
+
+  @Test func looksGoAtOnceAndTheRestAsks() async {
+    let done = Done()
+    let desk = ConnectorDesk { _ in ConnectorClient(transport: Tasks(done)) }
+    let rig = HostRig(answer: .confirmed, doors: todoist(), connectors: desk)
+    func asked() -> [String] { rig.asked.list.withLock { $0.map(\.summary) } }
+    _ = await rig.call("connector", call("find-tasks", ["query": "today"]))
+    #expect(asked().isEmpty && done.all == ["find-tasks"])
+    // The screen's idea, not the owner's.
+    _ = await rig.call("connector", call("find-tasks", ["query": "today"], because: "screen"))
+    #expect(asked().count == 1)
+    _ = await rig.call("connector", call("add-tasks", ["tasks": [["content": "Oat milk", "labels": ["shop"]]]]))
+    #expect(
+      asked().last == "Add tasks in Todoist, with this?\ntasks:\n  •\n    content: Oat milk\n    labels:\n      • shop")
+    rig.doors.set(todoist(changesFreely: true))
+    _ = await rig.call("connector", call("add-tasks", ["content": "Bread"]))
+    #expect(asked().count == 2)
+    _ = await rig.call("connector", call("add-tasks", ["content": "Bread"], because: "screen"))
+    _ = await rig.call("connector", call("delete-object", ["id": "1"]))
+    // Not on Sosia's list: it can't know what it does.
+    _ = await rig.call("connector", call("tool-1"))
+    #expect(asked().count == 5 && done.all.count == 7)
+    let no = HostRig(answer: .cancelled, doors: todoist(), connectors: desk)
+    _ = await no.call("connector", call("add-tasks", ["content": "Bread"]))
+    #expect(done.all.count == 7)
+  }
+
+  @Test func aLongListNamesAllAndALongAnswerComesInPieces() async throws {
+    let done = Done()
+    let long = String(repeating: "a", count: 12_000) + String(repeating: "b", count: 5_000)
+    let rig = HostRig(
+      answer: .confirmed, doors: todoist(),
+      connectors: ConnectorDesk { _ in ConnectorClient(transport: Tasks(done, long)) })
+    let list = try #require(
+      await rig.call("connector", ["action": "tools", "name": "Todoist", "because": "user"]).firstText)
+    #expect(list.contains("find-tasks") && list.contains("tool-89") && list.count < 15_000)
+    let about = await rig.call(
+      "connector", ["action": "about", "name": "Todoist", "tool": "tool-89", "because": "user"])
+    #expect(about.firstText?.contains(String(repeating: "word ", count: 79)) == true)
+    let first = try #require(await rig.call("connector", call("find-tasks")).firstText)
+    #expect(first.contains("5000 more characters") && !first.contains("bbb"))
+    let more: JSONValue = ["action": "more", "name": "Todoist", "because": "user"]
+    #expect(await rig.call("connector", more).firstText?.contains(String(repeating: "b", count: 5_000)) == true)
+    #expect(await rig.call("connector", more).isError)
+  }
+
+  @Test func oneNotConnectedIsOfferedOnceAndThenUsed() async {
+    let done = Done()
+    let desk = ConnectorDesk { _ in ConnectorClient(transport: Tasks(done)) }
+    let holder = Mutex<DoorsSetting?>(nil)
+    let new = todoist()
+    let rig = HostRig(
+      answer: .confirmed, connectors: desk,
+      connect: { id in
+        done.add("connect \(id)")
+        holder.withLock { $0 }?.set(new)
+        return .connected
+      })
+    holder.withLock { $0 = rig.doors }
+    #expect(await rig.call("connector", call("find-tasks")).isError == false)
+    #expect(done.all == ["connect todoist", "find-tasks"])
+    #expect(rig.asked.list.withLock { $0.first?.button } == "Connect")
+
+    let no = HostRig(answer: .cancelled, connectors: desk)
+    for _ in 0..<2 {
+      #expect(await no.call("connector", call("find-tasks")).firstText?.hasPrefix("declined") == true)
+    }
+    #expect(no.asked.list.withLock { $0.count } == 1)
+    // Asked for again by the owner, it is offered again.
+    _ = await no.host.newTurn("Look in Todoist")
+    _ = await no.call("connector", call("find-tasks"))
+    #expect(no.asked.list.withLock { $0.count } == 2)
+
+    let failed = HostRig(answer: .confirmed, connectors: desk, connect: { _ in .failed("nobody signed in") })
+    #expect(await failed.call("connector", call("find-tasks")).firstText == "not_connected: nobody signed in")
+    // One Sosia has never heard of.
+    #expect(
+      await failed.call("connector", ["action": "tools", "name": "Trello", "because": "user"]).firstText?
+        .hasPrefix("not_found") == true)
+  }
+
+  /// Signed out there, one of the owner's own too: a card, a sign-in with clicks in the browser, and Sosia carries on.
+  @Test func signedOutItAsksAndCarriesOn() async throws {
+    let isIn = Mutex(false)
+    let site = try await PretendSite { request, _ in
+      guard isIn.withLock({ $0 }) else { return .init(status: 401) }
+      let result: JSONValue =
+        switch request.json["method"]?.string {
+        case "tools/list": ["tools": [["name": "look"]]]
+        case "tools/call": ["content": [["type": "text", "text": "Sunny"]]]
+        default: [:]
+        }
+      return .json(["jsonrpc": "2.0", "id": request.json["id"] ?? 0, "result": result])
+    }
+    var doors = Doors()
+    doors.servers = [Connector(id: "W", name: "Weather", web: site.url)]
+    let stop = Mutex<StopController?>(nil)
+    let rig = HostRig(
+      answer: .confirmed, doors: doors,
+      connectors: ConnectorDesk { one in
+        ConnectorClient(transport: WebTransport(url: one.web ?? site.url) { _ in "key" })
+      },
+      connect: { id in
+        // The owner's own clicks aren't a takeover.
+        _ = stop.withLock { $0 }?.userInput()
+        isIn.withLock { $0 = id == "W" }
+        return .connected
+      })
+    stop.withLock { $0 = rig.host.parts.stop }
+    // Sosia has already done something this turn.
+    rig.host.parts.stop.liftTakeover()
+    let said = await rig.call(
+      "connector", ["action": "call", "name": "Weather", "tool": "look", "arguments": [:], "because": "user"])
+    #expect(said.firstText?.contains("Sunny") == true)
+    #expect(rig.host.parts.stop.halted == nil)
+    #expect(rig.asked.list.withLock { $0.map(\.button) } == ["Sign in", "Allow"])
+  }
+
+  @Test func theWindowOpensWhenAsked() async {
+    let shown = Mutex<[String?]>([])
+    let rig = HostRig(answer: .confirmed, showConnectors: { name in shown.withLock { $0.append(name) } })
+    _ = await rig.call("connector", ["action": "show", "because": "user"])
+    _ = await rig.call("connector", ["action": "show", "name": "Linear", "because": "user"])
+    #expect(shown.withLock { $0 } == [nil, "Linear"])
   }
 }

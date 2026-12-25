@@ -159,7 +159,9 @@ private nonisolated var signedIn: Doors {
   }
 
   @Test func theAnswerNeedsTheRightMark() {
-    func read(_ line: String) -> Result<String, HomeSignIn.Failure>? { AnswerDesk.read(line, expected: "abc") }
+    func read(_ line: String) -> Result<String, HomeSignIn.Failure>? {
+      AnswerDesk.read(line, expected: "abc", service: "Home Assistant")
+    }
     #expect(read("GET /callback?code=1234&state=abc HTTP/1.1") == .success("1234"))
     #expect(read("GET /callback?code=1234&state=abd HTTP/1.1") == nil)
     #expect(read("GET /callback?code=1234 HTTP/1.1") == nil)
@@ -172,7 +174,7 @@ private nonisolated var signedIn: Doors {
   /// The example in RFC 7636, appendix B.
   @Test func theProofIsTheStandards() {
     #expect(
-      HomeSignIn.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+      BrowserSignIn.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
         == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
   }
 
@@ -985,13 +987,11 @@ private nonisolated final class FakeWire: HomeWire {
   private func model(
     _ signIn: @escaping (URL) async throws -> (HomeAccount, String), _ kept: Collected, _ signedOut: Collected
   ) throws
-    -> SettingsModel
+    -> ConnectorsModel
   {
     let defaults = try #require(UserDefaults(suiteName: "app.sosia.tests.\(UUID().uuidString)"))
-    return SettingsModel(
+    return ConnectorsModel(
       store: SettingsStore(defaults: defaults),
-      keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
-      loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
       home: HomeForm(signIn: signIn, signOut: { signedOut.all.append($0.client) }, keep: { kept.all.append($0) }))
   }
 
@@ -1010,8 +1010,8 @@ private nonisolated final class FakeWire: HomeWire {
     model.joinHome()
     #expect(await until { model.doors.home.account != nil })
     #expect(kept.all == ["key"] && model.doors.home.account?.url.absoluteString == "http://10.0.0.2:8123")
-    model.doors.home.free = [.init(id: "switch.a", name: "A")]
-    model.doors.home.leftOut = [.init(id: "lock.a", name: "A")]
+    model.editHome { $0.free = [.init(id: "switch.a", name: "A")] }
+    model.editHome { $0.leftOut = [.init(id: "lock.a", name: "A")] }
     model.leaveHome()
     #expect(model.doors.home.account == nil && model.doors.home.free.isEmpty && model.doors.home.leftOut.isEmpty)
     #expect(await until { signedOut.all == ["c"] })

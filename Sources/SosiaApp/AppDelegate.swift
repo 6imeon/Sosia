@@ -44,11 +44,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard,
     notebook: { [weak self] in self?.talk.notebook }, diary: { [weak self] in self?.talk.diary },
     routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
-    home: { [weak self] in self?.talk.home }, ownVoice: ownVoice,
+    showConnectors: { [weak self] in self?.connectorsWindow.show() }, ownVoice: ownVoice,
     catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking },
     allowAll: { [weak self] in self?.permissionWalk.start() }, speech: speechSetup)
+  /// The services Sosia may use, and the owner's home (plan 85).
+  private lazy var connectorsWindow: ConnectorsWindow = ConnectorsWindow(
+    model: ConnectorsModel(
+      store: settingsStore,
+      use: { [weak self] doors in
+        self?.talk.setDoors(doors)
+        self?.settingsWindow.refresh()
+      }, home: HomeForm(link: { [weak self] in self?.talk.home })),
+    colour: { [settingsStore] in settingsStore.settings.orbColour })
   /// The owner's voice, for "Only my voice" (plan 83).
   private lazy var ownVoice: OwnVoice = OwnVoice(
     isOn: settingsStore.settings.onlyMyVoice,
@@ -102,6 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Asleep with call by name on, the name wakes Sosia (plan 35).
     talk.wakeByName = { [weak self] in self?.session.wake() }
     setTranscript(settingsStore.settings.transcript)
+    talk.connectors(
+      connect: { [weak self] id in await self?.connectorsWindow.connect(id) ?? .failed("Sosia is closing") },
+      show: { [weak self] name in self?.connectorsWindow.show(name) })
     overlay.onWidgetsGone = { [weak self] in
       guard let self, self.session.state == .asleep, !self.talk.dozing else { return }
       self.stopKeys.disarm()
@@ -188,6 +200,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let transcript = NSMenuItem(title: "Show Transcript", action: #selector(toggleTranscript), keyEquivalent: "")
     transcript.target = self
     menu.addItem(transcript)
+    let connectors = NSMenuItem(title: "Connectors…", action: #selector(openConnectors), keyEquivalent: "")
+    connectors.target = self
+    menu.addItem(connectors)
     let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
     settings.target = self
     menu.addItem(settings)
@@ -218,6 +233,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard let self, let orb = await self.overlay.menuBarOrb(points: Self.menuBarOrbPoints) else { return }
       self.statusItem?.button?.image = orb
     }
+  }
+
+  @objc private func openConnectors() {
+    connectorsWindow.show()
   }
 
   @objc private func openSettings() {

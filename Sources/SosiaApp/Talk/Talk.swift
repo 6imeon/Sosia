@@ -596,6 +596,11 @@ final class Talk {
   /// What Sosia did, for Settings (plan 70).
   var diary: JobDiary { tools.diary }
 
+  /// How a conversation connects a service, and shows the window with the connectors (plan 85).
+  func connectors(connect: @escaping (String) async -> ConnectEnd, show: @escaping (String?) -> Void) {
+    (tools.presenter.connect, tools.presenter.showConnectors) = (connect, show)
+  }
+
   /// Sosia is quitting: no connector outlives it (plan 74).
   func endConnectors() { tools.host.endConnectors() }
 

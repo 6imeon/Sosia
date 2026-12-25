@@ -52,8 +52,10 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
 
 - Irreversible actions (send, delete, pay, submit, post, install, settings changes) wait for Return or a
   click. They are never approved by voice. The owner may let some kinds through in Settings → Approvals
-  (plan 23). Money, installs, permissions, System Settings, opening files and links, steps suggested by the
-  screen, and addresses or amounts on the screen the owner never said always ask.
+  (plan 23). Their home (plan 82) and connected services (plan 85) have their own choices, in the Connectors window;
+  deleting, sharing, and giving something to somebody there always ask. Money, installs, permissions, System
+  Settings, opening files and links, steps suggested by the screen, and addresses or amounts on the screen the
+  owner never said always ask.
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
 - The user's real mouse or keyboard input pauses the assistant. While Sosia waits for the owner to do a step it
   showed (plan 26), their input is expected; that lasts until Sosia next acts, and a step that is acting still

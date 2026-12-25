@@ -4,15 +4,57 @@ import Hands
 import Safety
 import Synchronization
 
-/// A program of the owner's that gives Sosia tools for a service, such as a notes app or a tracker (plan 74).
+/// What gives Sosia tools for a service, such as a notes app or a tracker: a program of the owner's (plan 74), or the service
+/// itself on the web (plan 85).
 nonisolated struct Connector: Codable, Equatable, Sendable, Identifiable {
   var id: String
   var name: String
-  /// As the owner typed it. No shell runs it.
-  var command: String
+  /// A program, as the owner typed it. No shell runs it.
+  var command = ""
+  /// Or an address on the web.
+  var web: URL?
+  /// One Sosia is ready for, by its id there.
+  var service: String?
+  /// The address asks for a key.
+  var signsIn = true
+  var isOn = true
+  /// Looks, and adds and changes, without asking. Only for a service Sosia is ready for: it knows which tool does which.
+  var looksFreely = true
+  var changesFreely = false
+  var since: Date?
 
-  /// Its secret, as NAME=value, in the Keychain.
+  init(id: String, name: String, command: String) { (self.id, self.name, self.command) = (id, name, command) }
+
+  init(id: String = UUID().uuidString, name: String, web: URL, service: String? = nil, signsIn: Bool = true) {
+    (self.id, self.name, self.web, self.service, self.signsIn) = (id, name, web, service, signsIn)
+    since = .now
+  }
+
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    func isSet(_ key: CodingKeys, or usual: Bool) -> Bool {
+      (try? container.decodeIfPresent(Bool.self, forKey: key)) ?? usual
+    }
+    id = try container.decode(String.self, forKey: .id)
+    name = try container.decode(String.self, forKey: .name)
+    command = (try? container.decodeIfPresent(String.self, forKey: .command)) ?? ""
+    web = try? container.decodeIfPresent(URL.self, forKey: .web)
+    service = try? container.decodeIfPresent(String.self, forKey: .service)
+    since = try? container.decodeIfPresent(Date.self, forKey: .since)
+    (signsIn, isOn) = (isSet(.signsIn, or: true), isSet(.isOn, or: true))
+    (looksFreely, changesFreely) = (isSet(.looksFreely, or: true), isSet(.changesFreely, or: false))
+  }
+
+  /// A program's secret as NAME=value, or all that belongs to a service's key, in the Keychain.
   var secret: APIKeyStore { APIKeyStore(service: "app.sosia.connector.\(id)", label: "Sosia: \(name)") }
+
+  /// What one of its tools does. All that isn't on Sosia's own list asks.
+  func doing(_ tool: String, with sent: JSONValue = [:]) -> Service.Doing {
+    service.flatMap(Service.with)?.doing(tool, with: sent) ?? .other
+  }
+
+  /// What the line to it depends on: with another of these, a running one ends.
+  fileprivate var line: [String] { [id, name, command, web?.absoluteString ?? ""] }
 }
 
 /// The connectors running now. Each starts when it is first wanted, and all end when Sosia sleeps.
@@ -23,11 +65,21 @@ actor ConnectorDesk {
   private nonisolated let alive = Mutex<[ObjectIdentifier: ConnectorClient]>([:])
   /// Raised when they are closed: one still starting then isn't kept.
   private var closings = 0
+  /// What of the last long answer the model hasn't seen, by connector.
+  private var rest: [String: String] = [:]
   private var open: [String: (connector: Connector, client: ConnectorClient, tools: [ConnectorClient.Tool])] = [:]
 
   init(
     start: @escaping Start = { connector in
-      try ConnectorClient.start(connector.command, setting: connector.secret.read())
+      if let web = connector.web {
+        let keys = ServiceKeys.shared
+        let away: @Sendable () async -> Void = { await keys.turnedAway(connector) }
+        return ConnectorClient(
+          transport: WebTransport(url: web, turnedAway: away) { refused async throws(WebTransport.KeyProblem) in
+            try await keys.key(for: connector, refused: refused)
+          })
+      }
+      return try ConnectorClient.start(connector.command, setting: connector.secret.read())
     }
   ) { self.start = start }
 
@@ -36,7 +88,9 @@ actor ConnectorDesk {
     client: ConnectorClient, tools: [ConnectorClient.Tool]
   ) {
     if let running = open[connector.id] {
-      if running.connector == connector, await running.client.isOpen { return (running.client, running.tools) }
+      if running.connector.line == connector.line, await running.client.isOpen {
+        return (running.client, running.tools)
+      }
       open[connector.id] = nil
       await end(running.client)
     }
@@ -60,10 +114,24 @@ actor ConnectorDesk {
   /// Ends those the owner took out, changed or turned off.
   func close(notIn kept: [Connector]) async {
     closings += 1
-    let gone = open.filter { !kept.contains($0.value.connector) }
-    for key in gone.keys { open[key] = nil }
+    let gone = open.filter { one in !kept.contains { $0.line == one.value.connector.line } }
+    for key in gone.keys { (open[key], rest[key]) = (nil, nil) }
     for one in gone.values { await end(one.client) }
   }
+
+  /// The first piece of an answer, with the rest kept for when it is asked for.
+  func firstPiece(of text: String, for id: String, limit: Int) -> String {
+    rest[id] = nil
+    guard text.count > limit else { return text }
+    let cut = text.index(text.startIndex, offsetBy: limit)
+    let left = String(text[cut...].prefix(Self.keptLimit))
+    rest[id] = left
+    return text[..<cut] + "\n…(\(left.count) more characters: action more)"
+  }
+
+  func nextPiece(for id: String, limit: Int) -> String? { rest[id].map { firstPiece(of: $0, for: id, limit: limit) } }
+
+  private static let keptLimit = 400_000
 
   private func end(_ client: ConnectorClient) async {
     alive.withLock { $0[ObjectIdentifier(client)] = nil }
@@ -82,10 +150,10 @@ actor ConnectorDesk {
 nonisolated extension SosiaToolHost {
   func endConnectors() { parts.connectors.endAll() }
 
-  /// The owner changed the doors in Settings: a connector that is shut ends now.
+  /// The owner changed the doors, in Settings or in Connectors: a connector that is shut ends now.
   func doorsChanged() async {
     let doors = parts.doors.current
-    await parts.connectors.close(notIn: doors.shut.contains("connector") ? [] : doors.servers)
+    await parts.connectors.close(notIn: doors.connectorsInUse)
     // Read again: ending a connector takes a while, and the owner may have changed more.
     await parts.home.use(parts.doors.current.home.inUse)
   }
@@ -103,81 +171,5 @@ nonisolated extension SosiaToolHost {
     }
     if let list = value.array { return list.lazy.compactMap { unsendable($0, named: name) }.first }
     return value.object?.lazy.compactMap { unsendable($0.value, named: $0.key) }.first
-  }
-
-  /// As much of what is sent as a question can show whole.
-  static let sentLimit = 1_200
-
-  /// The `connector` tool: what one can do, or one thing done with it. Each one done asks, with all that is sent.
-  func connector(_ args: ToolArgs) async throws -> ToolResult {
-    let doors = parts.doors.current
-    guard let action = try args.choice("action", from: ["tools", "call"]), let name = try args.string("name") else {
-      throw Failure("bad_args: action and name are required")
-    }
-    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    guard let connector = doors.servers.first(where: { $0.name.compare(name, options: options) == .orderedSame }) else {
-      throw Failure("not_found: the user has no connector called \(name)")
-    }
-    do {
-      let (client, tools) = try await parts.connectors.ready(connector, isStopped: isStopped)
-      if action == "tools" {
-        return came(Self.list(tools), from: connector.name, limit: Self.toolListLimit)
-      }
-      guard let wanted = try args.string("tool"), let tool = tools.first(where: { $0.name == wanted }) else {
-        throw Failure("not_found: \(connector.name) has no such tool; see action tools")
-      }
-      let sent = try args.object("arguments") ?? [:]
-      let shown = sent.object?.isEmpty == false ? sent.line : ""
-      guard shown.count <= Self.sentLimit else {
-        throw Failure("bad_args: arguments are at most \(Self.sentLimit) characters, so the user can read all of them")
-      }
-      guard !Scripts.hasHidden(shown), !Scripts.hasHidden(tool.name) else {
-        return .error("blocked: there are hidden characters in it")
-      }
-      if let why = Self.unsendable(sent) { return .error("blocked: \(why)") }
-      var why = try isFromScreen(shown, args) ? "From the screen, not from you. " : ""
-      switch RiskRules.evaluate(ProposedAction(.type(shown), because: .user), safetyContext()) {
-      case .block(let reason): return .error("blocked: \(reason)")
-      case .confirm(_, _, let reason): why += reason.prefix(1).uppercased() + reason.dropFirst() + ". "
-      case .allow: break
-      }
-      let summary =
-        why
-        + "Let “\(connector.name)” do \(tool.name)" + (shown.isEmpty ? "?" : ", sending this?\n\(shown)")
-      if let no = await refused(
-        "connector", summary, button: "Allow", reason: "it goes to another service",
-        hash: [connector.id, connector.command, tool.name, shown])
-      {
-        return no
-      }
-      // Shut in Settings while the question waited.
-      guard parts.doors.current.servers.contains(connector), !parts.doors.current.shut.contains("connector") else {
-        throw Failure("off: the user has turned this off")
-      }
-      let answer: (text: String, isError: Bool)
-      do { answer = try await client.call(tool.name, sent, isStopped: isStopped) } catch ConnectorClient.Failure.failed(
-        let why) where !why.hasPrefix("it said")
-      {
-        return came(
-          why + ". It may have been done all the same: check before trying again", from: connector.name, failed: true)
-      } catch ConnectorClient.Failure.stopped {
-        return .notDone(
-          StopController.Halt.stopped.words + " It may have been done all the same: check before trying again.")
-      }
-      if !answer.isError { did("\(tool.name) with \(connector.name)", in: nil) }
-      return came(answer.text, from: connector.name, failed: answer.isError)
-    } catch ConnectorClient.Failure.stopped {
-      return .notDone(StopController.Halt.stopped.words)
-    } catch ConnectorClient.Failure.failed(let why) {
-      return came(why, from: connector.name, failed: true)
-    }
-  }
-
-  static let toolListLimit = 14_000
-
-  static func list(_ tools: [ConnectorClient.Tool]) -> String {
-    tools.map { tool in
-      "\(tool.name): \(Notebook.oneLine(String(tool.about.prefix(300)))) \(tool.input.line.prefix(1_500))"
-    }.joined(separator: "\n")
   }
 }

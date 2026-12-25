@@ -71,7 +71,7 @@ struct LiveDoor {
     // Off at first, then turned on in the same conversation.
     #expect(await ask("What's seven times eight?").tools.isEmpty)
     var doors = Doors()
-    (doors.planner, doors.files, doors.connectors) = (true, true, true)
+    (doors.planner, doors.files) = (true, true)
     doors.servers = [Connector(id: "G", name: "Groceries", command: "groceries")]
     rig.host.parts.doors.set(doors)
     let bank = await ask("Remind me to call the bank on Friday at ten.").tools

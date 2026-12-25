@@ -872,7 +872,7 @@ struct SteeringTests {
     #expect(rig.brain.inputs.count == 1)
     #expect(rig.brain.steers.isEmpty)
     #expect(rig.gate.isConfirmed)
-    #expect(rig.phases.last == .working)
+    await rig.until("back to work") { rig.phases.last == .working }
     await rig.close()
   }
 

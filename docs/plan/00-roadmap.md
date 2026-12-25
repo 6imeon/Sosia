@@ -101,6 +101,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 82 | `82-the-home.md` | Lights, speakers and the rest of the home through Home Assistant, and "tell me when" for devices | 74, 75, 77 | Built |
 | 83 | `83-only-my-voice.md` | Sosia learns the owner's voice and takes no notice of anyone else's | 03, 35, 69 | Built |
 | 84 | `84-cameras.md` | "Show me the front door": a live picture from the home's cameras on a card | 57, 82 | Built |
+| 85 | `85-connectors-window.md` | A window of connectors: a logo, a Connect button, a sign-in in the browser. Six services come ready | 74, 82 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

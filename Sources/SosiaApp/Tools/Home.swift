@@ -48,9 +48,9 @@ nonisolated extension SosiaToolHost {
   static func homeAway(_ status: HomeLink.Status) -> String {
     switch status {
     case .signedOut:
-      "signed_out: Home Assistant no longer lets Sosia in; the user can sign in again in Settings → Working"
+      "signed_out: Home Assistant no longer lets Sosia in; the user can sign in again in Connectors, from Sosia's menu"
     case .elsewhere:
-      "unavailable: the user isn't on the network they signed in on, so Sosia sends their key nowhere. Settings → Working can allow this one"
+      "unavailable: the user isn't on the network they signed in on, so Sosia sends their key nowhere. Connectors, in Sosia's menu, can allow this one"
     case .lost(let why): "unavailable: Sosia can't reach Home Assistant now (\(why)). It keeps trying: tell the user"
     default: "unavailable: Home Assistant isn't connected yet"
     }
@@ -337,7 +337,7 @@ nonisolated extension SosiaToolHost {
     return nil
   }
 
-  /// Turned off or left out in Settings while a question waited.
+  /// Turned off or left out in Connectors while a question waited.
   private func stillAllowed(_ things: [HomeThing]) throws {
     let now = parts.doors.current.home
     guard now.inUse != nil, now.leftOutIDs.isDisjoint(with: things.map(\.id)) else {

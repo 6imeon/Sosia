@@ -1,7 +1,7 @@
 import Foundation
 
-/// Talks to one connector: a program the owner added that speaks the Model Context Protocol over its standard input and
-/// output (plan 74). Everything it says is data from outside.
+/// Talks to one connector over the Model Context Protocol: a program the owner added, by its standard input and output (plan
+/// 74), or a service on the web (plan 85). Everything it says is data from outside.
 public actor ConnectorClient {
   public struct Tool: Sendable, Equatable {
     public var name: String
@@ -11,8 +11,12 @@ public actor ConnectorClient {
 
   public enum Failure: Error, Equatable {
     case stopped
-    /// In words for the model or for Settings.
+    /// The service no longer lets Sosia in.
+    case signedOut
+    /// In words for the model or for the owner. What was asked may have been done all the same.
     case failed(String)
+    /// The same, when it certainly wasn't done: turned down, or never sent.
+    case refused(String)
   }
 
   public static let toolLimit = 200
@@ -133,6 +137,12 @@ public actor ConnectorClient {
   ) async throws -> (text: String, isError: Bool) {
     let answer = try await ask(
       "tools/call", ["name": .string(tool), "arguments": arguments], until: .now + limit, isStopped)
+    if answer["inputRequests"]?.object?.isEmpty == false {
+      return ("It asks for something more, which Sosia can't give here. It wasn't done.", true)
+    }
+    if answer["content"]?.array?.isEmpty != false, let data = answer["structuredContent"] {
+      return (cleaned(data.line), answer["isError"]?.bool == true)
+    }
     let parts = (answer["content"]?.array ?? []).map { part in
       part["text"]?.string ?? part["resource"]?["text"]?.string ?? "(\(part["type"]?.string ?? "something"), not shown)"
     }
@@ -177,9 +187,14 @@ public actor ConnectorClient {
       return
     }
     guard let id = message["id"]?.whole, let waiter = waiting.removeValue(forKey: id) else { return }
-    if let error = message["error"] {
+    // The line's own words, from a line that is Sosia's: a program can't give them.
+    if transport is WebTransport, let why = message[WebTransport.own]?.string {
+      let isUndone = message[WebTransport.undone]?.bool == true
       waiter.resume(
-        throwing: Failure.failed("it said: \(cleaned(String((error["message"]?.string ?? "an error").prefix(400))))"))
+        throwing: why == WebTransport.signedOut ? Failure.signedOut : isUndone ? .refused(why) : .failed(why))
+    } else if let error = message["error"] {
+      waiter.resume(
+        throwing: Failure.refused("it said: \(cleaned(String((error["message"]?.string ?? "an error").prefix(400))))"))
     } else {
       waiter.resume(returning: message["result"] ?? [:])
     }

@@ -48,15 +48,19 @@ nonisolated struct APIKeyStore: Sendable {
   }
 
   /// The key, or nil when none is saved or it can't be read.
-  func read() -> String? {
+  func read() -> String? { (try? readIfAny()) ?? nil }
+
+  /// The key, or nil when none is saved. Throws when there may be one, as with a locked keychain.
+  func readIfAny() throws(Failure) -> String? {
     var query = self.query
     query[kSecReturnData] = true
     query[kSecMatchLimit] = kSecMatchLimitOne
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
     guard status == errSecSuccess, let data = item as? Data else {
-      if status != errSecItemNotFound { Self.log.error("reading the key failed: \(status)") }
-      return nil
+      if status == errSecItemNotFound { return nil }
+      Self.log.error("reading the key failed: \(status)")
+      throw Failure(status: status)
     }
     return String(data: data, encoding: .utf8)
   }

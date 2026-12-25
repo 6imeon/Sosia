@@ -12,5 +12,11 @@ inside the voice library are in `Voice library parts.txt`.
 | WeSpeaker ResNet34-LM | VoxCeleb, ONNX, unchanged | CC-BY-4.0 (the same text as Parakeet's) | © The WeSpeaker authors. <https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM> |
 | Phonon 31m and xn-ptts | 0.8.4 | Apache-2.0 (model); MIT or Apache-2.0 (code) | © Gradium. <https://github.com/gradium-ai/xn-ptts> |
 
+The names and logos in the Connectors window (Notion, Todoist, Linear, GitHub, Granola, Evernote and Home Assistant) are
+their owners' trademarks. They aren't covered by Sosia's licence and show only which service is meant: Sosia isn't made,
+approved or supported by any of them. Sosia is not created by, affiliated with, or supported by Doist, who make Todoist. The
+shapes come from Simple Icons 16.41.0 (13 December 2026, CC0, <https://simpleicons.org>), but Granola's, which is its site's
+own icon.
+
 The exact files and their SHA-256 hashes are listed in `Sosia_SpeechModels.bundle/Models/manifest.json`. Parakeet and
 Phonon are downloaded into Application Support; they aren't inside the app.

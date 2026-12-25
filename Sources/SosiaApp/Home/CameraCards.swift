@@ -141,7 +141,7 @@ final class CameraCards {
     stop(id)
     // A lock or a sleep that came before is not told of again.
     if isAway() { return fail(id, "The screen is locked or off.") }
-    if let camera = cards[id]?.camera, !isAllowed(camera) { return fail(id, "It’s left out in Settings.") }
+    if let camera = cards[id]?.camera, !isAllowed(camera) { return fail(id, "It’s left out in Connectors.") }
     guard var card = cards[id] else { return }
     card.turn += 1
     card.end = .coming
@@ -170,7 +170,7 @@ final class CameraCards {
     let start = ContinuousClock.now
     while !Task.isCancelled, let card = cards[id] {
       let time = ContinuousClock.now - start
-      if !isAllowed(camera) { return fail(id, "It’s left out in Settings.") }
+      if !isAllowed(camera) { return fail(id, "It’s left out in Connectors.") }
       if card.end == .coming, time > Self.liveLimit { return fail(id, "No picture came.") }
       if time > Self.longest { return fail(id, "It ended after ten minutes.") }
       try? await Task.sleep(for: .seconds(1))

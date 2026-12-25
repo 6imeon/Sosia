@@ -1,7 +1,7 @@
 import Brain
 import Foundation
 
-/// The owner's choices for the home, in Settings (plan 82).
+/// The owner's choices for the home, in Connectors (plan 82).
 nonisolated struct HomeSetting: Codable, Equatable, Sendable {
   struct Item: Codable, Equatable, Hashable, Sendable, Identifiable {
     var id: String

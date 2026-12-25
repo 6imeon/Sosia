@@ -33,7 +33,7 @@ protocol APITransport: Sendable {
 
 /// An API has no reason to send Sosia elsewhere, and a redirect would take the key and the screen with it. So the
 /// redirect itself is the reply, and the request fails.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
   // The `async` form of this method crashes the Swift 6.4 compiler.
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

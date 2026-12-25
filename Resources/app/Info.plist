@@ -45,7 +45,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Sosia uses where this Mac is only when you ask about here, such as the weather here or the way from here.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sosia talks to your Home Assistant at home, if you turn on “Your home”.</string>
+	<string>Sosia talks to your Home Assistant at home, if you connect your home.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_home-assistant._tcp</string>

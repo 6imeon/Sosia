@@ -14,32 +14,38 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
   var planner = false
   var files = false
   var scripts = false
-  /// Programs that give Sosia tools for a service (plan 74).
-  var connectors = false
+  /// What gives Sosia tools for a service: programs (plan 74), and services on the web (plan 85).
   var servers: [Connector] = []
   /// The owner's home, through Home Assistant (plan 82).
   var home = HomeSetting()
 
   init() {}
 
+  /// Before plan 85 one switch was for all of them.
+  private enum OldKeys: CodingKey { case connectors }
+
   init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     func on(_ key: CodingKeys) -> Bool { (try? container.decodeIfPresent(Bool.self, forKey: key)) ?? false }
     (useShortcuts, planner, files, scripts) = (on(.useShortcuts), on(.planner), on(.files), on(.scripts))
-    connectors = on(.connectors)
     servers = (try? container.decodeIfPresent([Connector].self, forKey: .servers)) ?? []
+    let old = try? decoder.container(keyedBy: OldKeys.self).decodeIfPresent(Bool.self, forKey: .connectors)
+    if old == false { for index in servers.indices { servers[index].isOn = false } }
     shortcuts = (try? container.decodeIfPresent([Shortcuts.Item].self, forKey: .shortcuts)) ?? []
     home = (try? container.decodeIfPresent(HomeSetting.self, forKey: .home)) ?? HomeSetting()
   }
 
-  /// The tools of the doors that are shut. They refuse, whatever the model says.
+  var connectorsInUse: [Connector] { servers.filter(\.isOn) }
+
+  /// The tools of the doors that are shut. They refuse, whatever the model says: but for `connector`, which can offer to
+  /// connect a service.
   var shut: Set<String> {
     var tools: Set<String> = []
     if !useShortcuts || shortcuts.isEmpty { tools.insert("shortcut") }
     if !planner { tools.insert("planner") }
     if !files { tools.insert("find_files") }
     if !scripts { tools.insert("script") }
-    if !connectors || servers.isEmpty { tools.insert("connector") }
+    if connectorsInUse.isEmpty { tools.insert("connector") }
     if home.inUse == nil { tools.insert("home") }
     return tools
   }
@@ -58,8 +64,9 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
     let lines = [
       useShortcuts && !shortcuts.isEmpty
         ? "The user's Shortcuts you may ask to run: " + shortcuts.map(\.name).joined(separator: " | ") : nil,
-      connectors && !servers.isEmpty
-        ? "The user's connectors, for the connector tool: " + servers.map(\.name).joined(separator: " | ") : nil,
+      !connectorsInUse.isEmpty
+        ? "The user's connectors, for the connector tool: " + connectorsInUse.map(\.name).joined(separator: " | ")
+        : nil,
     ].compactMap { $0 }
     return lines.isEmpty ? nil : lines.joined(separator: "\n")
   }
@@ -95,8 +102,10 @@ nonisolated extension SosiaToolHost {
   func door(_ name: String, _ args: ToolArgs) async throws -> ToolResult {
     let doors = parts.doors.current
     guard task == nil else { throw Failure("unavailable: a task can't do that") }
-    guard !doors.shut.contains(name) else {
-      throw Failure("off: the user hasn't turned this on; they can in Settings → Working")
+    guard name == "connector" || !doors.shut.contains(name) else {
+      throw Failure(
+        "off: the user hasn't turned this on; they can in \(name == "home" ? "Connectors, from Sosia's menu" : "Settings → Working")"
+      )
     }
     if let halt = parts.stop.halted { return .notDone(halt.words) }
     do {

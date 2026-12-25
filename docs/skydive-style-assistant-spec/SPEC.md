@@ -442,7 +442,7 @@ Claude Console.
 | `undo(because)` | Puts back what the last job set or typed, checked to be as it was, and says what can't be. Always waits for Return |
 | `when(action, say?, at?, repeats?, folder?, file?, from?, device?, becomes?, …, because)` | Something to tell the owner later: at a time, when a new file is in a folder, when somebody writes (plan 81), or when a device at home changes (plan 82). Kept on Return |
 | `home(action, names?, room?, kinds?, to?, …, because)` | Looks at or changes the owner's home through their Home Assistant: lights, blinds, speakers, heating, locks. Speaks on a speaker, or passes words to an Echo. Off until turned on; locks, doors, plugs and the like ask (plan 82). Shows a camera's live picture on a card, which the model never sees (plan 84) |
-| `connector(action, name, tool?, arguments?, because)` | What a service the owner added can do, or one thing done with it. Off until turned on; each call asks |
+| `connector(action, name?, tool?, arguments?, because)` | What a connected service can do (`tools`, `about`), one thing done with it (`call`), the rest of a long answer (`more`), or the window where they are (`show`). Offers to connect one it is ready for. Looks go at once in those; the rest asks (plan 85) |
 | `shortcut(name, input?)` | Runs one of the Shortcuts the owner added. Always waits for Return |
 | `script(source)` | Runs an AppleScript that the question shows whole. Always waits for Return. Never presses keys, clicks or holds a password |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
@@ -711,9 +711,16 @@ This thing can click anything you can. Treat that as the main design problem, no
   since.
 - **Standing orders only tell (plan 75).** One is kept or forgotten only on Return or a click. When its time comes or
   its file appears, or its device at home changes, Sosia shows a card and says it. It never acts then.
-- **Connectors (plan 74).** Programs the owner adds, off at first. Every use asks and shows all that is sent;
-  Settings → Approvals can't loosen that. What they say is data, and what they ask of Sosia is refused. A connector's
-  secret stays in the Keychain and goes to that program alone.
+- **Connectors (plans 74 and 85).** None until the owner connects one, by Return or a click. Sosia is ready for six services,
+  and knows by its own list which of each one's tools only look. A look goes at once, unless the owner says to ask or the screen
+  suggested it. Adding and changing asks and shows all that is sent, until the owner lets that service's through. Deleting,
+  sharing and anything not on the list always ask, and so does a change that would give something to somebody, share it or take it
+  away, by what is sent with it. So does every use of a connector the owner adds. Settings → Approvals
+  doesn't change any of this. What a connector says is data, and what it asks of Sosia is refused.
+- **Signing in to a connector (plan 85).** In the owner's browser, on the service's own page; Sosia never sees the password.
+  The answer comes to this Mac alone, and is taken only with Sosia's own mark and from the right sender. The key stays in the
+  Keychain and goes to that service's address alone, only over `https`, and follows no redirect. Disconnecting removes it and
+  asks the service to forget it.
 - **The home (plan 82).** Off until the owner turns it on and signs in, in their browser, to their own Home Assistant. Sosia
   never sees that password. The key stays in the Keychain and goes to that address alone. An address without `https` must be
   at home, and is used only on a network the owner signed in on or allowed. The model names a device and what it wants;
@@ -800,7 +807,7 @@ This thing can click anything you can. Treat that as the main design problem, no
 - **No passwords or payment details typed by the assistant.** It hands those steps to you.
 - **Log.** Every action is written to a local log with time, app and target, so you can see what it did.
 - **Permissions**: Microphone, Screen Recording, Accessibility, and Automation for Spotify or Music (asked the
-  first time `media` is used), and Location once the owner turns My location on (plan 58), and Calendars once they turn Calendar on (plan 59), and Local Network once they turn Your home on (plan 82). Settings asks for the first three in
+  first time `media` is used), and Location once the owner turns My location on (plan 58), and Calendars once they turn Calendar on (plan 59), and Local Network once they connect their home (plan 82). Settings asks for the first three in
   one go, with one restart at the end, and so does the first task that lacks one (plan 79). Accessibility also covers noticing
   the owner's own input, so Input Monitoring is not needed. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
@@ -809,7 +816,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
   currency codes to Frankfurter (plan 57), the two ends of a trip and its time, or a stop, to Apple and to TfL or Transitous, and where the
-  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). While Your home is on (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
+  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). While their home is connected (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. What Sosia sends a connected service goes to that service, and what it reads there goes to the model's maker (plan 85). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
   action log and app guides unless you turn it on: recording; the notebook (plan 68), which goes to the model's maker with
   each conversation while it is on; routines (plan 71), whose names go with each turn; and the diary (plan 70), one line for each job, which goes to them only when you ask
   what Sosia did; and the numbers that describe your voice (plan 83), which go nowhere. API keys live in the Keychain.

@@ -58,6 +58,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Shows a camera of the owner's home on a card, and takes away those showing by name or room (plan 84).
     var camera: @MainActor @Sendable (HomeThing) async -> CameraEnd = { _ in .gone }
     var hideCameras: @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 }
+    /// Signs in to a service, by its id, and says how it went; and shows the window with the connectors (plan 85).
+    var connect: @MainActor @Sendable (String) async -> ConnectEnd = { _ in .failed("it can't be connected here") }
+    var showConnectors: @MainActor @Sendable (String?) -> Void = { _ in }
     /// A card that says what a job did and what the check of it found (plan 70).
     var receipt: @MainActor @Sendable (JobRecord) -> Void = { _ in }
   }
@@ -294,6 +297,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var keyedLast = false
     /// This host holds the shared hands now, so a step inside (a confirmed `ask_confirm`) doesn't take them again.
     var holdingHands = false
+    /// Services the owner said no to connecting (plan 85): not offered again in this turn.
+    var declined: Set<String> = []
     /// Apps where a step behind the owner's changed nothing (plan 76): they are worked in front from then on.
     var onlyInFront: Set<pid_t> = []
     /// Gives the owner's app the front back, during a step behind it and for a while after (plan 76).
@@ -3443,6 +3448,9 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// The job under way, for what it changes.
   var jobNow: Int? { state.withLock { $0.job } }
 
+  func isDeclined(_ service: String) -> Bool { state.withLock { $0.declined.contains(service) } }
+  func decline(_ service: String) { state.withLock { _ = $0.declined.insert(service) } }
+
   /// For the tests, which have no hands: as if a job had just been checked and shown to be done.
   func checkedJob() { state.withLock { $0.isCheckedDone = true } }
 
@@ -3691,6 +3699,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       if let before = state.givenBefore { state.given = before }
       state.givenBefore = state.given
       state.noteSerial += 1
+      state.declined = []
       return state.noteSerial
     }
     // The screen first: the notes below mark things as given (a guide), so nothing waits after them.

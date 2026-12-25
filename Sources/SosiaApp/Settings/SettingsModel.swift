@@ -322,76 +322,8 @@ final class SettingsModel {
     }
   }
 
-  /// Finding the owner's home and signing in to it (plan 82).
-  let home: HomeForm
-
-  func joinHome(at url: URL? = nil) {
-    home.start(at: url) { [weak self] account in self?.doors.home.account = account }
-  }
-
-  /// The owner says this network is theirs too.
-  func allowHomeHere() { doors.home.account?.networks.formUnion(HomeNetwork.marks()) }
-
-  func leaveHome() {
-    guard let account = doors.home.account else { return }
-    // What was let through belongs to that home.
-    (doors.home.account, doors.home.free, doors.home.leftOut) = (nil, [], [])
-    home.leave(account)
-  }
-
-  /// A connector being added (plan 74).
-  var connectorName = ""
-  var connectorCommand = ""
-  var connectorSecret = ""
-  private(set) var isCheckingConnector = false
-  /// Why the last one wasn't added, or what it can do.
-  private(set) var connectorNote: String?
-  private var connectorCheck: Task<Void, Never>?
-
-  var canAddConnector: Bool {
-    !isCheckingConnector && !connectorName.trimmingCharacters(in: .whitespaces).isEmpty
-      && !connectorCommand.trimmingCharacters(in: .whitespaces).isEmpty
-  }
-
-  /// Runs it once, and keeps it if it answers.
-  func addConnector() {
-    guard canAddConnector else { return }
-    let new = Connector(
-      id: UUID().uuidString, name: Notebook.oneLine(connectorName),
-      command: connectorCommand.trimmingCharacters(in: .whitespacesAndNewlines))
-    let secret = connectorSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !doors.servers.contains(where: { $0.name.lowercased() == new.name.lowercased() }) else {
-      connectorNote = "There is one called \(new.name) already."
-      return
-    }
-    (isCheckingConnector, connectorNote) = (true, nil)
-    connectorCheck = Task {
-      defer { isCheckingConnector = false }
-      do {
-        let client = try ConnectorClient.start(new.command, setting: secret.isEmpty ? nil : secret)
-        let tools: [ConnectorClient.Tool]
-        do { tools = try await client.open() } catch {
-          await client.close()
-          throw error
-        }
-        await client.close()
-        guard !Task.isCancelled else { return }
-        if !secret.isEmpty { try new.secret.save(text: secret) }
-        doors.servers.append(new)
-        (connectorName, connectorCommand, connectorSecret) = ("", "", "")
-        connectorNote = "\(new.name) is added. It can do \(tools.count) thing\(tools.count == 1 ? "" : "s")."
-      } catch ConnectorClient.Failure.failed(let why) {
-        connectorNote = "It wasn't added: \(why)."
-      } catch {
-        connectorNote = "It wasn't added: its secret couldn't be kept in the Keychain."
-      }
-    }
-  }
-
-  func remove(_ connector: Connector) {
-    do { try connector.secret.remove() } catch { message = "Its secret couldn't be taken out of the Keychain." }
-    doors.servers.removeAll { $0.id == connector.id }
-  }
+  /// Opens the window with the connectors (plan 85).
+  let showConnectors: () -> Void
 
   /// The owner's Shortcuts that Sosia may not run yet.
   private(set) var otherShortcuts: [Shortcuts.Item] = []
@@ -521,7 +453,7 @@ final class SettingsModel {
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     notebook: @escaping () -> NotebookSetting? = { nil }, diary: @escaping () -> JobDiary? = { nil },
     routines: @escaping () -> RoutineBook? = { nil }, orders: @escaping () -> OrderBook? = { nil },
-    home: HomeForm = HomeForm(), ownVoice: OwnVoice? = nil,
+    showConnectors: @escaping () -> Void = {}, ownVoice: OwnVoice? = nil,
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
@@ -547,7 +479,7 @@ final class SettingsModel {
     self.diary = diary
     self.routines = routines
     self.orders = orders
-    self.home = home
+    self.showConnectors = showConnectors
     self.ownVoice = ownVoice
     self.useConversation = useConversation
     self.keys = keys

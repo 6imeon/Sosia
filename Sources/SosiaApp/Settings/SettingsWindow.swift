@@ -24,7 +24,7 @@ final class SettingsWindow {
   private let diary: () -> JobDiary?
   private let routines: () -> RoutineBook?
   private let orders: () -> OrderBook?
-  private let home: () -> HomeLink?
+  private let showConnectors: () -> Void
   private let ownVoice: OwnVoice?
   private let catalog: ModelCatalog
   private let art: OrbArt
@@ -50,7 +50,7 @@ final class SettingsWindow {
     conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil },
     diary: @escaping () -> JobDiary? = { nil }, routines: @escaping () -> RoutineBook? = { nil },
-    orders: @escaping () -> OrderBook? = { nil }, home: @escaping () -> HomeLink? = { nil },
+    orders: @escaping () -> OrderBook? = { nil }, showConnectors: @escaping () -> Void = {},
     ownVoice: OwnVoice? = nil,
     catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
@@ -72,7 +72,7 @@ final class SettingsWindow {
     self.diary = diary
     self.routines = routines
     self.orders = orders
-    self.home = home
+    self.showConnectors = showConnectors
     self.ownVoice = ownVoice
     self.shortcut = shortcut
     self.muteFailed = muteFailed
@@ -129,7 +129,7 @@ final class SettingsWindow {
       conversationChanged: conversationChanged,
       hookOffers: hookOffers,
       guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders,
-      home: HomeForm(link: home), ownVoice: ownVoice, catalog: catalog,
+      showConnectors: showConnectors, ownVoice: ownVoice, catalog: catalog,
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
@@ -169,8 +169,8 @@ final class SettingsWindow {
   }
 
   /// The size to open at: the ideal one, or what the screen has room for.
-  static func size(on screen: CGSize?) -> CGSize {
-    let (least, ideal) = (SettingsView.least, SettingsView.ideal)
+  static func size(on screen: CGSize?, least: CGSize = SettingsView.least, ideal: CGSize = SettingsView.ideal) -> CGSize
+  {
     guard let screen else { return ideal }
     let margin: CGFloat = 40
     return CGSize(
