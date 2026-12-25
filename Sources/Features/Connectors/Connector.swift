@@ -1,7 +1,5 @@
 import Brain
 import Foundation
-import Hands
-import Safety
 import Synchronization
 
 /// What gives Sosia tools for a service, such as a notes app or a tracker: a program of the owner's (plan 74), or the service

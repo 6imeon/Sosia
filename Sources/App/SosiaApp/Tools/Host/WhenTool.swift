@@ -1,9 +1,6 @@
-import AXKit
 import Brain
-import Eyes
 import Foundation
 import Hands
-import Safety
 
 nonisolated extension SosiaToolHost {
   /// The `when` tool: a standing order made or forgotten, on Return, or the list of them.
