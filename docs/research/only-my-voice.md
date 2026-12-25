@@ -10,8 +10,11 @@
   clear enough is the owner's.
 - **Cleaning the sound better won't fix it.** Noise removal keeps voices, and the other person is a voice. Apple's own sound
   isolation left most of their words in.
-- **Recognising the owner's voice does.** A 26 MB model on this Mac gives a voice a fingerprint. With somebody talking straight
-  after the owner, wrong words fell from 98% to 9%. The owner alone scores 3%.
+- **Recognising the owner's voice does.** A 26 MB model on this Mac gives a voice a fingerprint. On 33 people the settings had never
+  met, wrong words with somebody else speaking fell from 79.8% to 6.4%. The owner alone scores 5.9% on the same recordings, so
+  nearly all of what is left is the recogniser's own mistakes (§5).
+- **Somebody else talking alone** was taken as a request 64 times in 66. With the method: 0 in 66.
+- **A fault in today's app turned up:** when voices overlap, the recogniser sometimes gives back nothing, and the turn is lost.
 - **Two people at exactly the same moment stays partly unsolved.** The owner is still recognised, but some words are lost.
 - **Very short words are less certain.** At 0.6 s, one judgement in 10 to 25 is wrong. At 2 s, about one in 100.
 
@@ -83,7 +86,7 @@ were kept, and 2% of the other person's.
 | The owner alone | 2.7% |
 | The owner, then somebody else (today) | 97.9% |
 | The same, through Apple's sound isolation (high quality / standard) | 92.0% / 81.4% |
-| **The same, keeping only the owner's voice** | **8.6%** |
+| **The same, keeping only the owner's voice (a first try; better in §5)** | **8.6%** |
 | Somebody talking over the owner, 5 dB quieter | 23.0% |
 | 10 dB quieter | 16.2% |
 | 10 dB quieter, through Apple's sound isolation (high quality / standard) | 13.5% / 8.0% |
@@ -111,6 +114,73 @@ were kept, and 2% of the other person's.
 | Takes | 80 Kaldi mel features every 10 ms (25 ms Hamming window, samples as 16-bit values, no dither), less their mean |
 | Gives | 256 numbers. Two voices are compared by the angle between them |
 | Runs on | ONNX Runtime, which Sosia already has |
+
+## 5. How good can it get?
+
+A second round, the same day. Section 3.3 cut the sound in a simple way. This round looked for the best way, and tested it on
+people it had not been tuned on.
+
+### 5.1 The method
+
+1. Every quarter second, take the fingerprint of the last 1.5 s and compare it with the owner's.
+2. Spread the scores over time, then find the likeliest "owner / not the owner" path. The cut-off is 0.30. Changing over is cheap
+   in a quiet moment and dear in the middle of a word (gain 2, cost 5, or 0.3 where quiet, per 20 ms).
+3. Drop stretches with under 0.2 s of speech. Drop one that matches much worse (by 0.3) than the best in the same turn.
+4. Join what is left and recognise that. **Cutting first matters:** picking the owner's words out afterwards left 14 to 19% wrong,
+   because the recogniser stumbles when two people share a clip.
+5. If fewer than 1.5 words come back for each second of speech, recognise it again in two pieces and keep the fuller answer.
+
+The voice is learned from 20 s on each of two occasions.
+
+### 5.2 The result
+
+Tuned on LibriSpeech `dev-clean-2` and `test-other`. Scored once, with everything fixed, on the 33 people of `dev-other`, which has
+harder recordings. 462 scenes, 55 minutes.
+
+| Heard | Today | Learned once | Learned twice | Likely range (twice) |
+|---|---|---|---|---|
+| The owner alone | 5.9% | 6.7% | 6.2% | 3.9 to 8.5 |
+| Somebody else after | 100.0% | 6.4% | 5.8% | 4.0 to 8.1 |
+| Somebody else first | 108.0% | 7.8% | 7.7% | 4.8 to 10.5 |
+| Somebody else in between | 55.0% | 6.4% | 6.0% | 3.9 to 9.1 |
+| **All three** | **79.8%** | **6.8%** | **6.4%** | 4.6 to 8.3 |
+| Over the owner, 10 dB quieter | 27.3% | 22.9% | 20.6% | 15.2 to 26.4 |
+| Over the owner, 5 dB quieter | 41.5% | 37.2% | 32.6% | 26.3 to 39.0 |
+| Somebody else alone, taken as a request | 64 of 66 | 0 of 66 | 0 of 66 | |
+
+- All wrong words: **12 times fewer**. It can't be 40 times: that would be 2%, and the recogniser gets 5.9% wrong with nobody else there.
+- Wrong words **caused by the other person** (above the 5.9%): 73.8 points down to 0.5, more than 100 times fewer.
+- Overlapping voices are only a little better.
+
+### 5.3 What went wrong on the way
+
+- A first version did well on 40 people with clean recordings (84.3% to 4.5%). On the 33 of `test-other` it was poor: 70.7% to 10.9%, and
+  the owner alone went from 3.9% to 10.7%. Its cut-off for long stretches was too strict for six people whose voice sounded different
+  on another day. The gentler cut-off and learning twice came from that.
+- Comparing with a crowd of other voices did not help enough to be worth having.
+
+### 5.4 Turns that vanish
+
+When voices overlapped, Parakeet gave back nothing for 17 of 132 clips, though the owner's voice was plain. Sosia's own code did the
+same on 4 of the 6 such clips from the tuning set. Step 5 brings the 17 down to 1. It never made the owner alone worse in tuning, and it
+helps with or without "Only my voice".
+
+### 5.5 Short commands
+
+Ten of the Mac's own voices, ten commands, at the cut-off of 0.30. Made-up voices, so only a rough guide.
+
+| Command | Owner kept | Others let through |
+|---|---|---|
+| "Yes", "stop", "okay", "send it" | 90 to 100% | 3 to 6% |
+| "No" (0.4 s) | 80% | 1% |
+| Longer ones | 100% | 6 to 9% |
+
+### 5.6 Still not known
+
+- How it does with real talk, in the owner's room, through Apple's voice processing. Only a trial with the owner can say.
+- How soon a turn ends while somebody else goes on talking. These tests had the whole turn to look at; live, Sosia won't.
+- Whether a model that separates voices would fix overlapping ones. None was tested.
+- The cost: a 1.5 s fingerprint takes 40 ms on two threads, so about a sixth of two cores while somebody speaks.
 
 ## Sources
 

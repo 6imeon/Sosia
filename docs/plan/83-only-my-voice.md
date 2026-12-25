@@ -10,11 +10,13 @@
 | Decision | Choice | Why |
 |---|---|---|
 | How | Sosia learns the owner's voice once, then compares what it hears | Noise removal keeps other voices; this is what worked when measured |
-| Turned on | Settings: "Only my voice", off until the owner turns it on and reads a short passage, about 20 s | Sosia keeps more on disk only when asked. 20 s beats 5 s |
-| What is kept | 256 numbers in one file in Sosia's folder. The reading is never saved. "Forget my voice" deletes the file | It describes a person's body, so it stays on this Mac and is never sent or logged |
+| Turned on | Settings: "Only my voice", off until the owner turns it on and reads a short passage, about 20 s. On another day it asks for a second | Sosia keeps more on disk only when asked. A voice sounds different on another day: learning twice did better |
+| What is kept | 256 numbers for each reading, in one file in Sosia's folder. The reading is never saved. "Forget my voice" deletes the file | It describes a person's body, so it stays on this Mac and is never sent or logged |
 | The model | WeSpeaker ResNet34-LM, inside the app: 26 MB more to download | The better of the two on short speech |
 | Where | In the `Listener`, before the turn rules | Filtering the words afterwards would still let others interrupt, and hold a turn open |
-| How it judges | One second at a time while someone speaks, every quarter or half second, then once more over each stretch between pauses | Only the last piece is left to do at the pause, so replies stay quick |
+| How it judges | The method of the research, §5.1, with its settings: 1.5 s at a time, every quarter second, cut-off 0.30 | Scored on people it was not tuned on. Only the last piece is left to do at the pause |
+| Cut first, then recognise | The owner's stretches are joined and recognised on their own | Picking out words afterwards was three times worse |
+| Turns that come back empty or thin | Under 1.5 words for each second of speech: recognised again in two pieces. On for everybody, with or without this switch | It loses turns today when voices overlap |
 | Others alone | No turn, no words. The orb doesn't show hearing | As with call by name |
 | Others after the owner | Their part is cut out, at a pause where there is one. The turn ends as if they were silent | Today it waits for them to finish |
 | Others over Sosia's voice | They don't interrupt it | |
@@ -28,10 +30,11 @@
 | Safety | It is a filter, not a lock: a recording may pass. No approval changes. Voice still approves nothing that can't be undone | SPEC §11 |
 | Dependencies | None new. One model file, more than two years old, pinned by hash | |
 
-**Off, nothing changes:** the ported settings of SPEC §6.1 stay exactly as they are.
+**Off, only the second try at thin turns is new.** The ported settings of SPEC §6.1 stay exactly as they are.
 
 ## Checklist
 
+- [ ] The second try at turns that come back empty or thin, on its own first
 - [ ] The model in `manifest.json`, fetched by `scripts/fetch-models.sh`, credited in the README
 - [ ] `KaldiFeatures`: the 80 features, tested against a reference
 - [ ] `VoicePrint`: a stretch of sound to 256 numbers, tested against the reference; its time measured
@@ -42,8 +45,8 @@
 - [ ] Settings: the switch and the Mic Mode button, counting at once without a restart
 - [ ] "Was that you?"
 - [ ] Tests with made-up models for every row above, and with real ones on public voices
-- [ ] Repeat the research's table through the real `Listener`: well under 8.6% with somebody talking after the owner, and no worse
-  than 2.7% alone
+- [ ] Repeat the research's table (§5.2) through the real `Listener`, hearing it live: within 1 point of the owner alone with somebody else
+  before, after or between, and nobody else's talk taken as a request
 - [ ] Measure the delay added at the end of a turn: under 50 ms
 - [ ] The owner tries it: alone, with someone else in the room, with the television, and with a quiet voice. Set the limits from that
 - [ ] Review (`sosia-code-review`) and fix
