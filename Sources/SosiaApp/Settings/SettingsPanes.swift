@@ -276,6 +276,7 @@ private struct WorkingPane: View {
         }
       }
     }
+    HomeGroup(model: model, form: model.home, look: look)
     connectors
     SettingsGroup(
       look, title: "Apps Sosia never looks at",

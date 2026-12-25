@@ -17,6 +17,8 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
   /// Programs that give Sosia tools for a service (plan 74).
   var connectors = false
   var servers: [Connector] = []
+  /// The owner's home, through Home Assistant (plan 82).
+  var home = HomeSetting()
 
   init() {}
 
@@ -27,6 +29,7 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
     connectors = on(.connectors)
     servers = (try? container.decodeIfPresent([Connector].self, forKey: .servers)) ?? []
     shortcuts = (try? container.decodeIfPresent([Shortcuts.Item].self, forKey: .shortcuts)) ?? []
+    home = (try? container.decodeIfPresent(HomeSetting.self, forKey: .home)) ?? HomeSetting()
   }
 
   /// The tools of the doors that are shut. They refuse, whatever the model says.
@@ -37,10 +40,11 @@ nonisolated struct Doors: Codable, Equatable, Sendable {
     if !files { tools.insert("find_files") }
     if !scripts { tools.insert("script") }
     if !connectors || servers.isEmpty { tools.insert("connector") }
+    if home.inUse == nil { tools.insert("home") }
     return tools
   }
 
-  static let tools: Set<String> = ["shortcut", "planner", "find_files", "script", "connector"]
+  static let tools: Set<String> = ["shortcut", "planner", "find_files", "script", "connector", "home"]
 
   /// In every turn's note: which are on. The model always has the tools themselves, as its list can't change while a
   /// conversation lasts, and a switch must work at once. Said once only, the model took the next turn's silence for off.
@@ -101,6 +105,7 @@ nonisolated extension SosiaToolHost {
       case "planner": return try await planner(args)
       case "find_files": return try await findFiles(args)
       case "connector": return try await connector(args)
+      case "home": return try await home(args)
       default: return try await script(args)
       }
     } catch let error as HandsError {

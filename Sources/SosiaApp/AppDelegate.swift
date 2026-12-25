@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard,
     notebook: { [weak self] in self?.talk.notebook }, diary: { [weak self] in self?.talk.diary },
     routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
+    home: { [weak self] in self?.talk.home },
     catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking },

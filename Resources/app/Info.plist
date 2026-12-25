@@ -44,6 +44,17 @@
 	<string>Sosia uses where this Mac is only when you ask about here, such as the weather here or the way from here.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Sosia uses where this Mac is only when you ask about here, such as the weather here or the way from here.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Sosia talks to your Home Assistant at home, if you turn on “Your home”.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_home-assistant._tcp</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sosia listens while it is awake, after you press the shortcut. Speech is recognised on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

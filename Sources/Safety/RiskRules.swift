@@ -40,6 +40,11 @@ public enum RiskRules {
     }
   }
 
+  /// The same for things that are on no screen, by their names: a lamp, a lock (plan 82).
+  public static func neverTouched(named names: [String], _ context: SafetyContext) -> String? {
+    neverTouched(ProposedAction(.type(names.joined(separator: "\n")), because: .user), context)
+  }
+
   /// The words as people see them, capitals inside one or not.
   private static func whole(_ text: String) -> [String] {
     text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)

@@ -155,6 +155,10 @@ It also says what it touched: "all lights upstairs, 7 of them", not only "done",
 
 ## 8. Order of work
 
+**As built (plan 82, 25 December 2026):** steps 1, 2, 3 and 6 together, all over the WebSocket; the MCP way in isn't used.
+Hue direct is dropped: the owner chose Home Assistant alone. Plugs always ask unless the owner lets one through by name.
+Sosia uses every device but hidden ones and those the owner leaves out in Settings, rather than only picked ones.
+
 1. **Home Assistant, lights and questions** (M): find it, sign in, `home` tool, approvals, network permission. Test against a
    Home Assistant on this Mac with its built-in demo devices, so no real home is needed.
    Hue lamps come with it.
@@ -167,7 +171,6 @@ It also says what it touched: "all lights upstairs, 7 of them", not only "done",
 
 ## 9. Not known
 
-- Whether signing in at `127.0.0.1` works in practice. It is the first thing to try.
 - How quick it is. Home Assistant answers over the home network, so the model should be the slow part **[inferred]**.
 - How well HomeClaw works on this version of macOS.
 - Whether the Home app's tiles can be pressed through accessibility.

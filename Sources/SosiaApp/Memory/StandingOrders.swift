@@ -21,6 +21,10 @@ nonisolated struct StandingOrder: Codable, Equatable, Sendable, Identifiable {
   /// Who is to write (plan 81), and in which app; nil for any that shows a notification.
   var from: String?
   var app: String?
+  /// What a thing in the owner's home is to become (plan 82).
+  var home: HomeWait?
+  /// It has been seen not to be so since the order was made or last told: only then is it news.
+  var isArmed: Bool?
   /// For each file, not only the first.
   var isEach = false
   /// For each file: those told already, and when each had changed.
@@ -35,6 +39,7 @@ nonisolated struct StandingOrder: Codable, Equatable, Sendable, Identifiable {
 
   /// "every weekday at 09:00", "when a new file with “export” in its name is in ~/Movies".
   var when: String {
+    if let home { return "\(isEach ? "each time" : "when") \(home.words)" }
     if let from { return "each time \(from) messages you" + (app.map { " on \($0)" } ?? "") }
     if let at {
       let time = at.formatted(
@@ -123,6 +128,8 @@ nonisolated final class OrderBook: Sendable {
     var isOn: Bool
     /// Who to look out for (plan 81), as the file last said: the watch asks each second.
     var wanted: [MessageWatch.Wanted] = []
+    /// What to look out for at home (plan 82), the same way.
+    var waits: [StandingOrder] = []
     /// Each watched file's size when last looked at, by order.
     var sizes: [String: [String: Int]] = [:]
     var sleeper: Task<Void, Never>?
@@ -166,7 +173,22 @@ nonisolated final class OrderBook: Sendable {
     let wanted = all.filter { !$0.isPaused }.compactMap { order in
       order.from.map { MessageWatch.Wanted(order: order.id, from: $0, app: order.app) }
     }
-    state.withLock { $0.wanted = wanted }
+    let waits = all.filter { !$0.isPaused && $0.home != nil }
+    state.withLock { ($0.wanted, $0.waits) = (wanted, waits) }
+  }
+
+  /// The orders that wait for something at home, now.
+  var waits: [StandingOrder] { state.withLock { $0.isOn ? $0.waits : [] } }
+
+  /// One that waits for something at home was told, or is now seen not to be so.
+  @discardableResult func homeChanged(_ id: String, isTold: Bool) throws -> Bool {
+    var isNew = false
+    try change { all in
+      guard let index = all.firstIndex(where: { $0.id == id }), all[index].isArmed != !isTold else { return }
+      isNew = true
+      if isTold, !all[index].isEach { all.remove(at: index) } else { all[index].isArmed = !isTold }
+    }
+    return isNew
   }
 
   /// Whose messages to look out for now.
@@ -211,6 +233,7 @@ nonisolated final class OrderBook: Sendable {
       all[index].isPaused = isPaused
       // What came while it was paused isn't told.
       all[index].since = now
+      if all[index].home != nil { all[index].isArmed = nil }
       if !isPaused, let at = all[index].at, at <= now, all[index].repeats != nil { all[index].move(after: now) }
     }
     wake()
@@ -227,8 +250,8 @@ nonisolated final class OrderBook: Sendable {
     do {
       try change { all in
         all = all.compactMap { order in
-          // A message is told as it comes, by the watch.
-          guard !order.isPaused, order.from == nil else { return order }
+          // A message is told as it comes, by the watch, and a thing at home too.
+          guard !order.isPaused, order.from == nil, order.home == nil else { return order }
           var order = order
           if order.repeats != nil, let zone = order.zone, zone != TimeZone.current.identifier {
             // The owner has travelled.
@@ -298,7 +321,8 @@ nonisolated final class OrderBook: Sendable {
     guard let all = try? read(), FileManager.default.fileExists(atPath: file.path) else { return 30 }
     return all.filter { !$0.isPaused }.map { order in
       // The clock may be changed, or the Mac sleep: never far off.
-      order.from != nil ? 30 : order.at.map { min(max($0.timeIntervalSince(now), 0.2), 30) } ?? Self.fileGap
+      order.from != nil || order.home != nil
+        ? 30 : order.at.map { min(max($0.timeIntervalSince(now), 0.2), 30) } ?? Self.fileGap
     }.min()
   }
 
@@ -365,6 +389,7 @@ nonisolated extension SosiaToolHost {
     }
     let from = try args.string("from").map(Notebook.oneLine).flatMap { $0.isEmpty ? nil : $0 }
     if action == "add", let from { return try await watchFor(from, args, book) }
+    let device = try args.string("device").map(Notebook.oneLine).flatMap { $0.isEmpty ? nil : $0 }
     guard let say = try args.string("say").map(Notebook.oneLine), !say.isEmpty, say.count <= StandingOrder.sayLimit
     else { throw Failure("bad_args: say is required, in \(StandingOrder.sayLimit) characters at most") }
     do {
@@ -383,7 +408,7 @@ nonisolated extension SosiaToolHost {
         try book.remove(order.id)
         return .text("forgotten")
       }
-      let order = try order(say, args)
+      let order = try device.map { try waitFor($0, say, args) } ?? order(say, args)
       guard !Scripts.hasHidden(say + (order.file ?? "") + (order.folder ?? "")) else {
         return .error("blocked: there are hidden characters in it")
       }
@@ -392,11 +417,17 @@ nonisolated extension SosiaToolHost {
         + (try isFromScreen(say, args) ? "From the screen, not from you. " : "") + "Tell you “\(say)” \(order.when)?"
       if let no = await refused(
         "when", summary, button: "Keep", reason: "it lasts",
-        hash: [action, say, order.when, order.at?.description ?? "", order.folder ?? ""])
+        hash: [action, say, order.when, order.at?.description ?? "", order.folder ?? "", order.home?.id ?? ""])
       {
         return no
       }
       try book.add(order)
+      if let home = order.home {
+        let isSo = order.isArmed != true
+        return .text(
+          "kept: Sosia will tell the user \(order.when), asleep or awake, while Home Assistant can be reached. You needn't look or wait."
+            + (isSo ? " \(home.name) is so already, so it counts from the next time: say so." : ""))
+      }
       return .text("kept in Sosia, not in the Reminders app: Sosia will tell the user \(order.when), asleep or awake")
     } catch OrderBook.Failure.full {
       throw Failure("full: there are \(OrderBook.limit) already; one has to go first")
@@ -406,6 +437,10 @@ nonisolated extension SosiaToolHost {
       throw failure
     } catch let bad as ToolArgs.Bad {
       throw bad
+    } catch let refusal as HomeRefusal {
+      // It may repeat a device's name.
+      pasted(refusal.words)
+      return .error(refusal.words)
     } catch { throw Failure("unavailable: the standing orders' file couldn't be changed") }
   }
 
@@ -435,6 +470,24 @@ nonisolated extension SosiaToolHost {
       (order.folder, order.isEach) = (path, try args.bool("each") ?? false)
       order.file = try args.string("file").map(Notebook.oneLine).flatMap { $0.isEmpty ? nil : String($0.prefix(80)) }
     }
+    return order
+  }
+
+  /// `when` with a thing in the owner's home (plan 82): told when it becomes so, until then nothing is asked of anybody.
+  private func waitFor(_ device: String, _ say: String, _ args: ToolArgs) throws -> StandingOrder {
+    let setting = parts.doors.current.home
+    guard setting.inUse != nil else {
+      throw Failure("off: the user hasn't turned on their home; they can in Settings → Working")
+    }
+    guard case .on = parts.home.status() else { throw Failure(Self.homeAway(parts.home.status())) }
+    let all = parts.home.now().shown(without: setting.leftOutIDs)
+    let thing = try HomeOrder.choose([device], room: try args.string("room"), kinds: [], from: all)[0]
+    let wait = try HomeWait(
+      thing, becomes: try args.string("becomes"), above: try args.number("above"), below: try args.number("below"),
+      minutes: try args.number("minutes"))
+    var order = StandingOrder(say: say, home: wait)
+    order.isEach = try args.bool("each") ?? false
+    order.isArmed = wait.isSo(thing) == false
     return order
   }
 

@@ -322,6 +322,23 @@ final class SettingsModel {
     }
   }
 
+  /// Finding the owner's home and signing in to it (plan 82).
+  let home: HomeForm
+
+  func joinHome(at url: URL? = nil) {
+    home.start(at: url) { [weak self] account in self?.doors.home.account = account }
+  }
+
+  /// The owner says this network is theirs too.
+  func allowHomeHere() { doors.home.account?.networks.formUnion(HomeNetwork.marks()) }
+
+  func leaveHome() {
+    guard let account = doors.home.account else { return }
+    // What was let through belongs to that home.
+    (doors.home.account, doors.home.free, doors.home.leftOut) = (nil, [], [])
+    home.leave(account)
+  }
+
   /// A connector being added (plan 74).
   var connectorName = ""
   var connectorCommand = ""
@@ -502,6 +519,7 @@ final class SettingsModel {
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     notebook: @escaping () -> NotebookSetting? = { nil }, diary: @escaping () -> JobDiary? = { nil },
     routines: @escaping () -> RoutineBook? = { nil }, orders: @escaping () -> OrderBook? = { nil },
+    home: HomeForm = HomeForm(),
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
@@ -527,6 +545,7 @@ final class SettingsModel {
     self.diary = diary
     self.routines = routines
     self.orders = orders
+    self.home = home
     self.useConversation = useConversation
     self.keys = keys
     self.loginItem = loginItem

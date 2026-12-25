@@ -31,6 +31,9 @@ struct ToolKit {
   let orders: OrderBook?
   /// Looks out for messages while a standing order asks for it (plan 81).
   let messages: MessageWatch?
+  /// The line to the owner's home, and what looks out there for a standing order (plan 82).
+  let home = HomeLink()
+  let homeWatch: HomeWatch?
   /// "Use this screen only" (plan 28), and the screens' names it is shown with.
   let fence: ScreenFenceSetting
   let screenDetails: ScreenDetails
@@ -286,6 +289,8 @@ struct ToolKit {
     for offer in hookOffers { offer.listenIfAdded() }
     let messages = orders.map { orders in MessageWatch(excluded: excluded) { orders.wanted } }
     self.messages = messages
+    let homeDesk = HomeDesk(home)
+    homeWatch = orders.map { orders in HomeWatch(homeDesk, orders) { doors.current.home.leftOutIDs } }
     host = SosiaToolHost(
       parts: SosiaToolHost.Parts(
         ax: ax, snapshotter: snapshotter, capture: ScreenCapture(excluded: excluded),
@@ -296,7 +301,7 @@ struct ToolKit {
         turnConfirmed: { await gate.confirmed() }, typingEnds: { await gate.typingEnds() }, turnSeen: { gate.seen() },
         pace: pace, replies: replies,
         calling: calling, voice: voice, approvals: approvals, notebook: notebook, diary: diary, routines: routines,
-        doors: doors, orders: orders,
+        doors: doors, orders: orders, home: homeDesk,
         recentWords: { heard.recent },
         notes: notes,
         ownerTurn: ownerTurn,

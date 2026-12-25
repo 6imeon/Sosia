@@ -112,6 +112,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// The owner's standing orders (plan 75).
     var orders: OrderBook?
     var connectors = ConnectorDesk()
+    /// The owner's home (plan 82).
+    var home = HomeDesk.none
     /// What the user said in this turn and the one before, for "Ask when risky".
     var recentWords: @Sendable () -> String = { "" }
     /// The notes on screen and the ones the user closed, for each turn's note (plan 24).
@@ -447,6 +449,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       // session's question never replaces another's.
       if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector"].contains(call.name)
         || (call.name == "routine" && call.arguments["action"]?.string != "run")
+        || (call.name == "home" && call.arguments["action"]?.string != "look")
       {
         return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
       }
@@ -559,7 +562,8 @@ nonisolated final class SosiaToolHost: ToolHost {
         return .text(mode.toolResult)
       case "call": return try setCalling(args)
       case "remember": return try await remember(args)
-      case "shortcut", "planner", "find_files", "script", "connector": return withNotes(try await door(call.name, args))
+      case "shortcut", "planner", "find_files", "script", "connector", "home":
+        return withNotes(try await door(call.name, args))
       case "finish": return try await finish(args)
       case "routine": return withNotes(try await routine(args))
       case "undo": return withNotes(try await undo(args))
@@ -662,6 +666,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "reply": return args["to"]?.string.map { "Answering \($0.prefix(30))" } ?? "Answering"
     case "connector":
       return args["name"]?.string.map { "Using \($0.prefix(30))" } ?? "Using a connector"
+    case "home": return args["action"]?.string == "look" ? "Looking round your home" : "Doing it at home"
     case "remember": return args["forget"] == nil ? "Remembering" : "Forgetting"
     case "finish": return "Checking"
     case "history": return "Looking back"
@@ -3426,6 +3431,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
   }
 
+  /// The job under way, for what it changes.
+  var jobNow: Int? { state.withLock { $0.job } }
+
   /// For the tests, which have no hands: as if a job had just been checked and shown to be done.
   func checkedJob() { state.withLock { $0.isCheckedDone = true } }
 
@@ -3848,7 +3856,8 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// The Shortcuts and connectors Sosia may ask to use (plan 73), once per conversation and again when that changes.
   private func doorsNote() -> String? {
     guard task == nil else { return nil }
-    let note = parts.doors.current.note
+    let notes = [parts.doors.current.note, homeNote()].compactMap { $0 }
+    let note = notes.isEmpty ? nil : notes.joined(separator: "\n")
     return state.withLock { state in
       defer { state.given.doors = note }
       return state.given.doors == note ? nil : note

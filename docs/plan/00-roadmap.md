@@ -98,6 +98,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 79 | `79-permissions-in-one-go.md` | Every permission from one button, with one restart; Input Monitoring no longer needed | 06, 10 | Built |
 | 80 | `80-look-again-before-sending.md` | A chat that changed while you decided is asked about again, before anything is sent | 06, 23 | Built |
 | 81 | `81-tell-me-when-bob-writes.md` | Sosia says when somebody messages you, in any app, and answers while you work in another | 75, 76, 80 | Built |
+| 82 | `82-the-home.md` | Lights, speakers and the rest of the home through Home Assistant, and "tell me when" for devices | 74, 75, 77 | Built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

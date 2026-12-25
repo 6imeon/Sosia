@@ -67,7 +67,8 @@ struct DoorToolTests {
             : name == "planner"
               ? ["action": "day", "because": "user"]
               : name == "connector"
-                ? ["action": "tools", "name": "Notes", "because": "user"] : ["name": "Log water", "because": "user"]
+                ? ["action": "tools", "name": "Notes", "because": "user"]
+                : name == "home" ? ["action": "look", "because": "user"] : ["name": "Log water", "because": "user"]
       ).firstText
       #expect(words?.hasPrefix("off:") == true)
     }

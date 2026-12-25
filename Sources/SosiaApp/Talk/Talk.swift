@@ -218,9 +218,19 @@ final class Talk {
     Task { [weak self] in
       for await left in tasksLeft { self?.taskLeft(left.id, byItself: left.byItself) }
     }
+    // The home (plan 82): the line opens with the app, so that a question needs no waiting and an order made hears of it.
+    Task { [home = tools.home, account = settings.doors.home.inUse] in
+      await home.use(account)
+      for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification) {
+        await home.nudge()
+      }
+    }
     if let orders = tools.orders {
       Task { [weak self] in await orders.run { [weak self] news in await self?.ordersCame(news) } }
       tools.messages?.start { [weak self] order, message in await self?.messageCame(order, message) }
+      tools.homeWatch?.start { [weak self] news in
+        _ = await self?.ordersCame([OrderNews(say: news.order.say, wasDue: news.wasDue)])
+      }
     }
     // One loop, each batch awaited, so news keeps its order.
     Task { [weak self] in
@@ -519,11 +529,14 @@ final class Talk {
   /// Sosia is quitting: no connector outlives it (plan 74).
   func endConnectors() { tools.host.endConnectors() }
 
-  /// The apps Sosia never looks at changed in Settings (plan 65): from the next look on.
+  /// The line to the owner's home, for Settings (plan 82).
+  var home: HomeLink { tools.home }
+
   func setDoors(_ doors: Doors) {
     tools.doors.set(doors)
     Task { [host = tools.host] in await host.doorsChanged() }
   }
+  /// The apps Sosia never looks at changed in Settings (plan 65): from the next look on.
   func setHiddenApps(_ apps: [HiddenApp]) { tools.hiddenApps.set(apps) }
 
   /// The owner changed which steps ask first: it applies from the next step, even mid-task.

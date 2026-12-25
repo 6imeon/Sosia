@@ -5,6 +5,12 @@ import Hands
 import Safety
 import Synchronization
 
+/// A thing in the owner's home as Sosia found it and as it left it (plan 82).
+nonisolated struct HomeChange: Sendable {
+  var before: HomeThing
+  var after: HomeThing
+}
+
 /// One thing a job changed, and how it was before, when it can be put back (plan 77). Only in memory.
 nonisolated struct ChangeMade: Sendable {
   var id = UUID()
@@ -12,6 +18,8 @@ nonisolated struct ChangeMade: Sendable {
   var job: Int?
   var words: String
   var held: HeldControl?
+  /// A thing in the owner's home, before and after (plan 82).
+  var home: HomeChange?
   /// What the step left there, once it had settled.
   var after: String?
   /// It may have sent what was there: a Return typed, or the field itself pressed.
@@ -23,20 +31,29 @@ nonisolated struct ChangeMade: Sendable {
 
   /// The control's name, for the model and the question.
   var name: String {
+    if let home { return home.before.name }
     guard let held else { return words }
     return (held.label.map { String(Notebook.oneLine($0).prefix(40)) } ?? "the text") + " in " + held.app.name
   }
 
   /// "Name in Form: back to “Sam”". For the owner's eyes only.
   var backWords: String {
+    if let home { return "\(name): \(home.before.words) again" }
     guard let held else { return words }
     let old = Notebook.oneLine(held.before)
     let short = old.isEmpty ? "empty" : "“\(old.prefix(60))\(old.count > 60 ? "…" : "")”"
     return name + (held.kind == .toggle ? ": \(held.before == "1" ? "on" : "off") again" : ": back to \(short)")
   }
 
+  /// It left things otherwise than they were.
+  var isChange: Bool {
+    if let home { return !home.after.isSet(as: home.before) }
+    return after != held?.before
+  }
+
   /// What it sent, or anything it changed that can't be read, stays as it is.
   var isLost: Bool {
+    if home != nil { return false }
     guard let held, let after else { return true }
     return submits && (held.kind != .area || after == held.before)
   }
@@ -162,6 +179,28 @@ nonisolated extension SosiaToolHost {
       })
   }
 
+  /// Something was changed in the owner's home (plan 82). Without its state before, it can't be put back.
+  func madeAtHome(_ words: String, _ home: HomeChange?) {
+    guard task == nil else { return }
+    let change = ChangeMade(job: jobNow, words: words, home: home)
+    let (ways, gone) = (backWays, ledger.add(change))
+    if !gone.isEmpty { Task { await ways.letGo(gone) } }
+  }
+
+  /// Makes one as it was, unless it has changed since.
+  private func putBackAtHome(_ home: HomeChange) async -> PutBackEnd {
+    guard let now = parts.home.now().things[home.before.id], !parts.doors.current.home.leftOutIDs.contains(now.id),
+      parts.doors.current.home.inUse != nil
+    else { return .gone }
+    guard now.isUntouched(since: home.after) else { return .changedSince }
+    guard let call = HomeOrder.putBack(home.before), (try? await parts.home.call(call)) != nil else { return .couldnt }
+    // A blind that has set off is as good as there: it may take half a minute.
+    let isBack = await homeWaits { things in
+      things[home.before.id].map { $0.isSet(as: home.before) || $0.isOnItsWay } ?? false
+    }
+    return isBack ? .back : .couldnt
+  }
+
   /// A step failed or was halted: what it had changed by then can still be put back.
   func cutShort(_ step: Step, _ held: HeldControl?, job: Int?) async {
     guard let held else { return }
@@ -190,9 +229,9 @@ nonisolated extension SosiaToolHost {
     let changes = Self.merged(changes)
     func isOpen(_ change: ChangeMade) -> Bool { !hidden.contains(change.held?.app.bundleID ?? "") }
     // One that left things as they were needs nothing.
-    let able = changes.filter { !$0.isLost && $0.after != $0.held?.before && isOpen($0) }
+    let able = changes.filter { !$0.isLost && $0.isChange && isOpen($0) }
     let can = able.suffix(Self.putBackLimit)
-    let cannot = changes.filter { $0.isLost || ($0.after != $0.held?.before && !isOpen($0)) }.map(\.words)
+    let cannot = changes.filter { $0.isLost || ($0.isChange && !isOpen($0)) }.map(\.words)
     let cannotWords = cannot.isEmpty ? "" : "\nCan’t be put back: " + Self.listed(cannot)
     guard !can.isEmpty else {
       return .text(
@@ -205,7 +244,7 @@ nonisolated extension SosiaToolHost {
     if let no = await refused(
       "undo", "Put these back?\n" + Self.counted(can.map(\.backWords)).joined(separator: "\n") + more + cannotWords,
       button: "Put back", reason: "it changes things",
-      hash: can.map { "\($0.held?.key ?? 0) \($0.held?.before ?? "")" })
+      hash: can.map { "\($0.home?.before.id ?? "") \($0.held?.key ?? 0) \($0.held?.before ?? "")" })
     {
       return no
     }
@@ -214,13 +253,26 @@ nonisolated extension SosiaToolHost {
     let ways = backWays
     let mark = parts.stop.mark()
     var over: Set<UUID> = []
+    func count(_ end: PutBackEnd, _ change: ChangeMade) {
+      switch end {
+      case .back: back.append(change.name)
+      case .changedSince: not.append(change.name + " (it has changed since)")
+      case .gone: not.append(change.name + " (it isn’t \(change.home == nil ? "on the screen" : "there") any more)")
+      case .couldnt: not.append(change.name + " (\(change.home == nil ? "the app" : "it") wouldn’t; look at it)")
+      }
+      over.insert(change.id)
+    }
     for change in can.reversed() {
-      guard let held = change.held, let after = change.after else { continue }
       await parts.typingEnds()
       do throws(StopController.Halt) { try parts.stop.check(mark) } catch {
         halt = error
         break
       }
+      if let home = change.home {
+        count(await putBackAtHome(home), change)
+        continue
+      }
+      guard let held = change.held, let after = change.after else { continue }
       // Not on a screen Sosia was told to leave alone.
       if let fence = parts.fence.current {
         guard let frame = await ways.frame(held), fence.allows(rect: frame, in: parts.displays()) else {
@@ -230,13 +282,7 @@ nonisolated extension SosiaToolHost {
       }
       parts.willAct()
       do {
-        switch try await ways.putBack(held, after) {
-        case .back: back.append(change.name)
-        case .changedSince: not.append(change.name + " (it has changed since)")
-        case .gone: not.append(change.name + " (it isn’t on the screen any more)")
-        case .couldnt: not.append(change.name + " (the app wouldn’t; look at it)")
-        }
-        over.insert(change.id)
+        count(try await ways.putBack(held, after), change)
       } catch {
         halt = parts.stop.halted ?? .stopped
         break
@@ -273,6 +319,14 @@ nonisolated extension SosiaToolHost {
   /// Changes one after another to the same control are one, back to how it was before the first.
   static func merged(_ changes: [ChangeMade]) -> [ChangeMade] {
     changes.reduce(into: []) { all, change in
+      // Only when nobody changed it in between: else it goes back to what they had made of it.
+      if let new = change.home, let index = all.lastIndex(where: { $0.home?.before.id == new.before.id }),
+        let old = all[index].home, new.before.isUntouched(since: old.after)
+      {
+        all[index].home?.after = new.after
+        all[index].joined.append(change.id)
+        return
+      }
       if let new = change.held, let last = all.last, let old = last.held, last.after == new.before,
         old.key == new.key, !last.submits, !change.submits
       {

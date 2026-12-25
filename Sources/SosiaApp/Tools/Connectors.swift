@@ -86,6 +86,8 @@ nonisolated extension SosiaToolHost {
   func doorsChanged() async {
     let doors = parts.doors.current
     await parts.connectors.close(notIn: doors.shut.contains("connector") ? [] : doors.servers)
+    // Read again: ending a connector takes a while, and the owner may have changed more.
+    await parts.home.use(parts.doors.current.home.inUse)
   }
 
   /// Why something can't be sent at all: a password by its name or in a text, or a number that would be changed on its way.

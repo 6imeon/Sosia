@@ -21,6 +21,7 @@ import Testing
         "clear_marks",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
         "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
+        "home",
         "history",
         "diagram",
         "ask_confirm",
@@ -189,7 +190,7 @@ final class HostRig {
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
     orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil,
     peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil },
-    replyWays: SosiaToolHost.ReplyWays? = nil
+    replyWays: SosiaToolHost.ReplyWays? = nil, home: HomeDesk = .none
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -256,7 +257,7 @@ final class HostRig {
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals), notebook: notebook, diary: diary, routines: routines,
-        doors: self.doors, ways: ways, putBack: putBack, orders: orders, connectors: connectors,
+        doors: self.doors, ways: ways, putBack: putBack, orders: orders, connectors: connectors, home: home,
         recentWords: { recentWords }, notes: notes,
         busyMap: { _ in
           seen.add("map")

@@ -24,6 +24,7 @@ final class SettingsWindow {
   private let diary: () -> JobDiary?
   private let routines: () -> RoutineBook?
   private let orders: () -> OrderBook?
+  private let home: () -> HomeLink?
   private let catalog: ModelCatalog
   private let art: OrbArt
   private let hidden: ([HiddenApp]) -> Void
@@ -48,7 +49,7 @@ final class SettingsWindow {
     conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil },
     diary: @escaping () -> JobDiary? = { nil }, routines: @escaping () -> RoutineBook? = { nil },
-    orders: @escaping () -> OrderBook? = { nil },
+    orders: @escaping () -> OrderBook? = { nil }, home: @escaping () -> HomeLink? = { nil },
     catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
     maySample: @escaping () -> Bool, allowAll: @escaping () -> Void = {},
@@ -69,6 +70,7 @@ final class SettingsWindow {
     self.diary = diary
     self.routines = routines
     self.orders = orders
+    self.home = home
     self.shortcut = shortcut
     self.muteFailed = muteFailed
     self.quietFailed = quietFailed
@@ -122,7 +124,8 @@ final class SettingsWindow {
       colour: colour, voice: voice, approvals: approvals, hidden: hidden, doors: doors, calling: calling,
       conversationChanged: conversationChanged,
       hookOffers: hookOffers,
-      guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders, catalog: catalog,
+      guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders,
+      home: HomeForm(link: home), catalog: catalog,
       loadList: { [catalog] id, force in
         Task { await catalog.refresh(id, key: { APIKeyStore.store(for: id).read() }, force: force) }
       }, checkPlans: { [catalog] in Task { await catalog.checkPlans() } },
