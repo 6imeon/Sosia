@@ -3,7 +3,7 @@
 **Date:** 2026-12-25
 **Goal:** Somebody new opens the repo and finds what they want by the folder names. Sosia behaves exactly as before.
 **Based on:** `docs/research/architecture.md`, and the owner's sketch.
-**State:** being built on the branch `clean-folders`, since 25 December.
+**State:** built, 25 December. `main` as it was before is kept in the branch `main-before-clean-folders`.
 
 ## Design
 
@@ -42,7 +42,7 @@ Each step can be the last one. After step 1 the repo looks like the sketch.
 
 ### Then
 - [x] Review, and its fixes
-- [ ] A trial package; the owner uses it for a day before it goes to `main`
+- [x] A trial package; the owner used it and all seemed to work, so it went to `main` the same day
 
 ## What turned out differently
 
