@@ -122,7 +122,32 @@ Sosia is one Swift process:
 | `Overlay` | The island at the top of the screen, the edge light, the ghost pointer, notes, widgets and the confirm row |
 | `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake and mute shortcuts, permissions, settings, and the API key in the Keychain |
 
-Each module is its own SwiftPM target, so each can be built and tested alone. Dependencies run one way.
+### Where things are
+
+```
+Sources/
+├── App/          puts everything together
+│   ├── Sosia         the program's first line
+│   └── SosiaApp      the menu, Settings, Setup, Talk (the conversation), Tools (what the model can call), Scorecard
+├── Features/     what Sosia can do, one folder each
+│   ├── Coding        works alongside coding apps
+│   ├── Connectors    Notion, Todoist, Linear, GitHub, Granola, Evernote and your own
+│   ├── Diagram       diagrams on a whiteboard or on the screen
+│   ├── Home          your home, through Home Assistant, and its cameras
+│   ├── Jobs          tasks in the background
+│   ├── Learning      research, and guides to apps
+│   ├── Memory        the notebook, and the diary of what was done
+│   ├── Routines      routines, standing orders, "tell me when Bob writes"
+│   ├── Widgets       the cards on screen: timers, weather, trips, fares
+│   └── Shared        the few things several features use
+├── Core/         Brain, Eyes, Hands, Listener, Overlay, Speaker
+├── Base/         AudioIO, AXKit, Safety, SpeechModels, WidgetFacts
+└── DevTools/     for development only, never in the app
+```
+
+A folder uses what is below it, never what is above. Each folder in `Core` and `Base` is its own SwiftPM target, so each can
+be built and tested alone. `SosiaApp` and `Features` are one target, and `ArchitectureTests` keeps them to the rule. The
+tests in `Tests/SosiaAppTests` are in folders of the same names.
 
 ### The voice
 

@@ -34,6 +34,9 @@ A native macOS voice assistant that sees the screen and operates apps while you 
 - One SwiftPM library target per box in SPEC §5: `AudioIO`, `SpeechModels`, `Listener`, `Speaker`, `Brain`,
   `Eyes`, `Hands`, `Safety`, `Overlay`, plus the `Sosia` app target. Keep the dependencies between them
   one-way.
+- Folders in `Sources` (plan 86): `App`, `Features`, `Core`, `Base`, `DevTools`. A folder uses what is below it, never what
+  is above. A new thing Sosia can do gets a folder in `Features`; what the model calls for it goes in
+  `App/SosiaApp/Tools/Host`. `ArchitectureTests` lists what each feature may use.
 - Real-time audio code does not allocate, lock or log on the audio thread.
 - No force unwraps (`!`) or `try!` outside tests, except for compile-time constants, each with a comment.
 - Tests use Swift Testing (`import Testing`). Logic that can be tested without hardware is tested.

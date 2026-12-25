@@ -22,26 +22,40 @@ Each step can be the last one. After step 1 the repo looks like the sketch.
 ## Checklist
 
 ### Step 1: move the folders
-- [ ] The moves, and paths in `Package.swift`, `ConnectionTests`, `.gitignore`, `check-staged.sh`, `fetch-models.sh`,
+- [x] The moves, and paths in `Package.swift`, `ConnectionTests`, `.gitignore`, `check-staged.sh`, `fetch-models.sh`,
       `bench.py`, `bench2.py`, `bench_fares.py`. Not `bench_notes.py`: it reads an old commit
-- [ ] The `Widgets` library renamed `WidgetFacts`, in a commit of its own (36 files import it)
-- [ ] `SosiaAppTests` in folders named after the ones they test; mend the path in `ConnectionTests`
-- [ ] A map of the folders in the README, one line each; SPEC §5; the paths and the rule in `CLAUDE.md`
-- [ ] Checks: a clean build, all 12 test groups, lint, the models' check, a package with the same files as before
+- [x] The `Widgets` library renamed `WidgetFacts`, in a commit of its own (36 files import it)
+- [x] `SosiaAppTests` in folders named after the ones they test; mend the path in `ConnectionTests`
+- [x] A map of the folders in the README, one line each; SPEC §5; the paths and the rule in `CLAUDE.md`
+- [x] Checks: a clean build, all 12 test groups, lint, the models' check, a package with the same files as before
 
 ### Step 2: point the arrows one way
-- [ ] `Features/Shared` and `Features/Routines`, and the file moves in the research, §7
-- [ ] A test that fails when a feature names something from `App`, with today's exceptions listed
-- [ ] The eight names cut, one commit each, and the list of exceptions empty
+- [x] `Features/Shared` and `Features/Routines`, and the file moves in the research, §7
+- [x] A test that fails when a feature names something from `App`, with today's exceptions listed
+- [x] The eight names cut, and the list of exceptions empty. In one commit: they were smaller than thought
 
 ### Step 3: take the big files apart
-- [ ] `SosiaToolHost` (4,140 lines) in one file for each group of tools: looking, acting, drawing, tasks, chats, approvals
-- [ ] `Conversation` (1,764), `Overlay` (1,621), `Talk` (1,096) and `SettingsModel` (1,044), where there is a natural seam
-- [ ] The safety checks move whole. Review reads those line by line
+- [x] `SosiaToolHost` (4,140 lines) in one file for each group of tools: looking, acting, drawing, tasks, chats, approvals
+- [x] `Overlay` (1,621): marks and notes, and the asking row, in files of their own. `Talk` (1,096): its brains
+- [x] `Conversation` (1,764) and `SettingsModel` (1,044) left whole, see below
+- [x] The safety checks move whole. Review reads those line by line
 
 ### Then
 - [ ] Review, and its fixes
 - [ ] A trial package; the owner uses it for a day before it goes to `main`
+
+## What turned out differently
+
+| Planned | Done | Why |
+|---|---|---|
+| Split `Conversation` | Left whole | It is one actor with some 100 private values that change together. Two files would open 118 of them to the whole app |
+| Split `SettingsModel` | Left whole | Its pages share their stored values, which have to stay in one file. Moving 270 lines would open 25 names, and let other files set what only the model sets now |
+| `TaskPlan` split for `Shared` | Moved whole to `Shared` | The step list and the words for a tool's failure both need it |
+| Tools' files beside the others | `Tools/Host` holds `SosiaToolHost` and all it does, `Tools` the rest | 45 files in one folder is what this plan is against |
+| `private` kept | Opened where another file needs it, and nowhere else: the compiler was asked for each name | A part of a type in another file can't see `private` |
+
+**The check that nothing changed:** every line of `Sources` on `main` was compared with every line here, leaving out order,
+imports and `private`. What differs is the eight cuts, the names they gave new homes, and no safety rule.
 
 ## Risks
 

@@ -174,7 +174,9 @@ So: an app of roughly 110 MB that fetches about 700 MB once. If Apple's recognis
                          └───────────────────────────────────────────────────────────────────────┘
 ```
 
-Swift packages, one per box, so each can be built and tested alone:
+Swift packages, one per box, so each can be built and tested alone. They sit in `Sources/Core` and `Sources/Base`; the app is
+in `Sources/App`, and what it can do in `Sources/Features`. A folder uses what is below it, never what is above: App,
+Features, Core, Base (plan 86).
 
 | Package | Does | Ported from |
 |---|---|---|
