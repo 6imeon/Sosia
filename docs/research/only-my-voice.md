@@ -1,0 +1,125 @@
+# Research: hearing only the owner
+
+**Date:** 2026-12-25
+**Status:** done, with measurements on this Mac. Plan 83 builds on it. Nothing has been built yet.
+**Question:** when someone else speaks near the Mac, Sosia hears them too. How does it hear only its owner?
+
+## Summary
+
+- **Sosia can't tell people apart today.** It removes its own echo and steady noise. After that, any voice that is loud and
+  clear enough is the owner's.
+- **Cleaning the sound better won't fix it.** Noise removal keeps voices, and the other person is a voice. Apple's own sound
+  isolation left most of their words in.
+- **Recognising the owner's voice does.** A 26 MB model on this Mac gives a voice a fingerprint. With somebody talking straight
+  after the owner, wrong words fell from 98% to 9%. The owner alone scores 3%.
+- **Two people at exactly the same moment stays partly unsolved.** The owner is still recognised, but some words are lost.
+- **Very short words are less certain.** At 0.6 s, one judgement in 10 to 25 is wrong. At 2 s, about one in 100.
+
+## 1. What is in place
+
+| Step | Where | Does it tell people apart? |
+|---|---|---|
+| Echo removal, noise removal and levelling by Apple's voice processing | `AudioEngine.configure` | No. Levelling may even raise a distant voice |
+| The same, asleep and waiting for its name | `listen` mode: the plain microphone | No processing at all |
+| Is it speech? Silero, 0.7 or more (0.85 while Sosia speaks) | `Listener.step` | No. Any voice is speech |
+| Is it loud enough? About −50 LUFS | `Listener.step` | Hardly. Speech across a room passes |
+| Has the turn ended? Smart Turn, then up to 3 s of silence | `Listener.speechStopped` | No |
+| Words, from the whole turn at once | `Listener.wordsOf` | No |
+| Answer only to its name (plan 35), if turned on | `Conversation` | No. It checks words, not voices |
+| Hold to talk (plan 69) | `Listener.hold` | No. It takes everything while the key is down |
+
+What follows from that:
+
+1. Somebody talking **on their own** becomes a request.
+2. Somebody talking **just after the owner** is added to the owner's words.
+3. While they talk there is no silence, so **the owner's turn doesn't end**. Sosia seems slow.
+4. Two words from anybody **interrupt Sosia** while it speaks.
+5. With its name turned on, anybody who says the name is obeyed. Once the owner has said it, others' words in that turn count too.
+
+## 2. How others do it
+
+| Way | Who | How it works | For Sosia |
+|---|---|---|---|
+| A known voice | Google's Voice Match, Alexa's voice profile, Siri | The owner reads a few phrases. Later speech is compared | The right idea. Google's and Alexa's mostly use it for personal answers, not to shut others out |
+| Speech detection for one person | Google's Personal VAD 2.0 (paper) | The "is it speech?" step also knows the owner's voice | The best shape. The models aren't published |
+| Removing other voices, knowing the owner's | Google's VoiceFilter-Lite (paper): 2.2 MB, 25% fewer wrong words when people overlap | The model takes the owner's voice as a guide | The only real answer to two people at once. Not published. The open ones found are experiments |
+| Keep the main voice, with no learning | Krisp, ai-coustics, AssemblyAI's Voice Focus | Keeps the strongest voice, drops the rest | Paid, and Krisp's API and AssemblyAI's run in the cloud. Speech stays on the Mac. LiveKit warns that a background voice that speaks first is kept |
+| Label the speakers, drop the others' words | LiveKit with Deepgram | Filters the text, not the sound | LiveKit warns that others can still interrupt. So the filter must come before the turn rules |
+| The Mac's Voice Isolation | macOS, in the menu bar while the microphone is on | Keeps voices, removes other sounds | Free. An app can read the choice and open the panel, but can't set it |
+
+Not found: whether ChatGPT's voice mode or the Mac dictation apps recognise their owner.
+
+## 3. Measurements
+
+Public recordings of 26 readers (LibriSpeech `dev-clean-2`, CC BY 4.0), none of them the owner. Voice models: WeSpeaker's
+ResNet34-LM and CAM++-LM. Words: Sosia's own Parakeet. The other person was put across a pretend room (0.4 s of echo).
+
+### 3.1 Whose voice is it?
+
+How often a judgement is wrong, with 20 s of the owner to compare with (the point where both kinds of mistake are equal):
+
+| Speech heard | ResNet34, clean | ResNet34, chatter behind | ResNet34, across a room | CAM++, clean | CAM++, across a room |
+|---|---|---|---|---|---|
+| 0.6 s | 3.8% | 4.8% | 8.8% | 5.2% | 11.6% |
+| 1 s | 1.4% | 2.3% | 3.3% | 1.3% | 4.3% |
+| 1.5 s | 0.5% | 1.4% | 1.5% | 1.4% | 1.4% |
+| 2 s | 0.5% | 1.0% | 1.0% | 1.0% | 1.4% |
+| 3 s | 0.1% | 0.1% | 0.5% | 0.5% | 0.5% |
+
+- ResNet34 is the better one on short speech. 20 s to learn from beats 5 s.
+- It took 32 ms for each second of speech, on two threads. CAM++ took 13 ms.
+
+### 3.2 One after the other
+
+3 s of the owner, then 3 s of someone else, judged in one-second pieces, a match being 0.3 or more: 99 to 100% of the owner's pieces
+were kept, and 2% of the other person's.
+
+### 3.3 What Sosia would write down
+
+26 pairs, 474 words. Extra words from the other person count as wrong.
+
+| Heard | Wrong words |
+|---|---|
+| The owner alone | 2.7% |
+| The owner, then somebody else (today) | 97.9% |
+| The same, through Apple's sound isolation (high quality / standard) | 92.0% / 81.4% |
+| **The same, keeping only the owner's voice** | **8.6%** |
+| Somebody talking over the owner, 5 dB quieter | 23.0% |
+| 10 dB quieter | 16.2% |
+| 10 dB quieter, through Apple's sound isolation (high quality / standard) | 13.5% / 8.0% |
+| 15 dB quieter | 14.1% |
+
+- The 8.6% is mostly words clipped where one voice gives way to the other: 97.6% of the owner's sound was kept, and 3.1% of the
+  other's. Cutting at the pauses should do better than cutting every quarter second.
+- With somebody talking over them 5 to 15 dB quieter, the owner was still recognised at least 99% of the time. At equal loudness, 91%.
+
+### 3.4 What these numbers don't show
+
+- They are people reading aloud, not talking to a computer. Only 10 of the 26 had a second recording session.
+- The room is pretend, and nothing went through Apple's voice processing, which Sosia always uses when awake.
+- Family members sound more alike than strangers do. None were tested.
+- So the limits must be set again with the owner's own voice, on their Mac.
+
+## 4. The model
+
+| | |
+|---|---|
+| Model | WeSpeaker `voxceleb_resnet34_LM.onnx`, 26,530,309 bytes |
+| Pinned at | `Wespeaker/wespeaker-voxceleb-resnet34-LM`, commit `f0c48c298fd835726c27956a5d617bad7115627e`, more than two years old |
+| SHA-256 | `7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068` |
+| Licence | CC BY 4.0: free to ship, with credit |
+| Takes | 80 Kaldi mel features every 10 ms (25 ms Hamming window, samples as 16-bit values, no dither), less their mean |
+| Gives | 256 numbers. Two voices are compared by the angle between them |
+| Runs on | ONNX Runtime, which Sosia already has |
+
+## Sources
+
+- [Google: VoiceFilter-Lite](https://research.google/blog/improving-on-device-speech-recognition-with-voicefilter-lite/),
+  [Personal VAD 2.0](https://arxiv.org/abs/2204.03793)
+- [Google Voice Match](https://support.google.com/assistant/answer/9071681)
+- [LiveKit: noise and voice isolation](https://docs.livekit.io/transport/media/noise-cancellation.md),
+  [speaker labels](https://docs.livekit.io/agents/models/stt/diarization/)
+- [Krisp: voice isolation](https://krisp.ai/api/voice-isolation/), [AssemblyAI: Voice Focus](https://www.assemblyai.com/docs/streaming/voice-focus.md)
+- [Apple: microphone modes](https://developer.apple.com/documentation/avfoundation/avcapturedevice/microphonemode.md),
+  [Mic Mode on the Mac](https://support.apple.com/en-gb/guide/mac-help/mchle82b42f0/mac); `AVCaptureDevice.h` for what an app may do
+- [WeSpeaker's models and licence](https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md)

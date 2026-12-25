@@ -1,0 +1,49 @@
+# Plan 83: only my voice
+
+**Date:** 2026-12-25
+**Status:** proposed. Not started.
+**Goal:** someone else speaks near the Mac, and Sosia takes no notice. The owner speaks, and it hears them alone.
+**Based on:** `docs/research/only-my-voice.md`
+
+## Design
+
+| Decision | Choice | Why |
+|---|---|---|
+| How | Sosia learns the owner's voice once, then compares what it hears | Noise removal keeps other voices; this is what worked when measured |
+| Turned on | Settings: "Only my voice", off until the owner turns it on and reads a short passage, about 20 s | Sosia keeps more on disk only when asked. 20 s beats 5 s |
+| What is kept | 256 numbers in one file in Sosia's folder. The reading is never saved. "Forget my voice" deletes the file | It describes a person's body, so it stays on this Mac and is never sent or logged |
+| The model | WeSpeaker ResNet34-LM, inside the app: 26 MB more to download | The better of the two on short speech |
+| Where | In the `Listener`, before the turn rules | Filtering the words afterwards would still let others interrupt, and hold a turn open |
+| How it judges | One second at a time while someone speaks, every quarter or half second, then once more over each stretch between pauses | Only the last piece is left to do at the pause, so replies stay quick |
+| Others alone | No turn, no words. The orb doesn't show hearing | As with call by name |
+| Others after the owner | Their part is cut out, at a pause where there is one. The turn ends as if they were silent | Today it waits for them to finish |
+| Others over Sosia's voice | They don't interrupt it | |
+| Asleep, waiting for its name | Only the owner's voice wakes it | |
+| Short words ("yes", "ok") | Counted unless clearly somebody else's | A second of speech is needed to be sure |
+| Stop | "Stop" counts from anyone. Esc twice is unchanged | Stopping by mistake costs little |
+| Hold to talk | Everything counts while the key is down | The key says who is talking, and it is the way in with a cold |
+| Getting it wrong | A near miss shows "Was that you?". A click takes the words, and can teach that sound of the voice too | A hoarse owner must not be locked out |
+| If the model fails | Sosia hears everyone, as today, and says so once | Better than hearing nobody |
+| Two people at the same moment | Not solved. Settings offers a button to the Mac's own Mic Mode panel, where Voice Isolation helps a little | No open model was good enough to ship |
+| Safety | It is a filter, not a lock: a recording may pass. No approval changes. Voice still approves nothing that can't be undone | SPEC §11 |
+| Dependencies | None new. One model file, more than two years old, pinned by hash | |
+
+**Off, nothing changes:** the ported settings of SPEC §6.1 stay exactly as they are.
+
+## Checklist
+
+- [ ] The model in `manifest.json`, fetched by `scripts/fetch-models.sh`, credited in the README
+- [ ] `KaldiFeatures`: the 80 features, tested against a reference
+- [ ] `VoicePrint`: a stretch of sound to 256 numbers, tested against the reference; its time measured
+- [ ] `Listener`: judge while speaking; drop others; cut them out of a turn; end the turn on time; no interruptions
+- [ ] Short words, "stop", hold to talk, and the model failing
+- [ ] Asleep: the name in the owner's voice only
+- [ ] Learning the voice: the passage, a check that there was enough clear speech, the file, "Forget my voice"
+- [ ] Settings: the switch and the Mic Mode button, counting at once without a restart
+- [ ] "Was that you?"
+- [ ] Tests with made-up models for every row above, and with real ones on public voices
+- [ ] Repeat the research's table through the real `Listener`: well under 8.6% with somebody talking after the owner, and no worse
+  than 2.7% alone
+- [ ] Measure the delay added at the end of a turn: under 50 ms
+- [ ] The owner tries it: alone, with someone else in the room, with the television, and with a quiet voice. Set the limits from that
+- [ ] Review (`sosia-code-review`) and fix
