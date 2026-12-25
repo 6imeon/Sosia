@@ -3,7 +3,7 @@ import Safety
 import Testing
 
 @testable import Overlay
-@testable import Widgets
+@testable import WidgetFacts
 
 /// A widget on the real screen (plan 57): its place, its life, and what takes it away. Panels show for a moment.
 @MainActor

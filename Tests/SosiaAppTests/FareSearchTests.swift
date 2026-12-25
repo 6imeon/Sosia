@@ -4,7 +4,7 @@ import Synchronization
 import Testing
 
 @testable import SosiaApp
-@testable import Widgets
+@testable import WidgetFacts
 
 /// The session that looks for flight prices (plan 60).
 @Suite struct FareSearchTests {

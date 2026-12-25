@@ -1,7 +1,7 @@
 import Brain
 import Foundation
 import Security
-import Widgets
+import WidgetFacts
 import os
 
 /// A connection's API key, in the Keychain (docs/research/claude-api-brain.md §9). A generic password, read

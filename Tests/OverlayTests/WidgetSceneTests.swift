@@ -2,7 +2,7 @@ import SwiftUI
 import Testing
 
 @testable import Overlay
-@testable import Widgets
+@testable import WidgetFacts
 
 /// What each card is drawn on, and whether it can be read there (plan 64).
 @Suite struct WidgetSceneTests {

@@ -1,5 +1,5 @@
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// Draws a card's scene, edge to edge (plan 64). It is drawn once: only a timer's hand moves after that.
 struct WidgetBackdrop: View {

@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 
 @testable import Overlay
-@testable import Widgets
+@testable import WidgetFacts
 
 @MainActor
 @Suite struct WidgetDrawingTests {

@@ -4,7 +4,7 @@ import MapKit
 import Synchronization
 import Testing
 
-@testable import Widgets
+@testable import WidgetFacts
 
 private let kingsCross = Place("King's Cross", area: "London", latitude: 51.5308, longitude: -0.1238, country: "GB")
 private let towerBridge = Place("Tower Bridge", area: "London", latitude: 51.5055, longitude: -0.0754, country: "GB")

@@ -1,5 +1,5 @@
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// A widget on screen: its content, and what the owner has done to it since.
 @Observable

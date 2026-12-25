@@ -187,7 +187,7 @@ Swift packages, one per box, so each can be built and tested alone:
 | `Hands` | Accessibility actions, synthetic events, the ghost pointer's position | New |
 | `Safety` | Risk rules, confirm gate, stop, input priority, action log | New |
 | `Overlay` | The panel, the looks, the orb, drawings | Spark's orb and concepts |
-| `Widgets` | What a widget shows, the model's lines for one, and fetching the live ones (plan 57) | New |
+| `WidgetFacts` | What a widget shows, the model's lines for one, and fetching the live ones (plan 57) | New |
 | `App` | Menu bar item, shortcut, permissions, settings, keys in the Keychain | New |
 
 ## 6. The voice loop

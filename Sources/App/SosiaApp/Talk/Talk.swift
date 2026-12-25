@@ -8,7 +8,7 @@ import Overlay
 import Safety
 import Speaker
 import SpeechModels
-import Widgets
+import WidgetFacts
 import os
 
 /// The talk loop's parts, made and warmed at launch (SPEC §9 point 7), and what wake and sleep do with them. Wake

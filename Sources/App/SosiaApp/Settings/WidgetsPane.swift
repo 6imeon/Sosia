@@ -1,6 +1,6 @@
 import Overlay
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// A switch for each kind of widget (plan 57, docs/design/widgets-all.html). One that sends data says what before it
 /// turns on.

@@ -3,7 +3,7 @@ import Brain
 import Synchronization
 import Testing
 import WebKit
-import Widgets
+import WidgetFacts
 
 @testable import SosiaApp
 

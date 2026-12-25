@@ -118,7 +118,7 @@ Sosia is one Swift process:
 | `Eyes` | ScreenCaptureKit frames and accessibility snapshots |
 | `Hands` | Accessibility actions and synthetic input |
 | `Safety` | Risk rules, the confirm gate, Stop, input priority and the action log |
-| `Widgets` | What a widget shows, the model's lines for one, and fetching the live ones. `Overlay` draws them |
+| `WidgetFacts` | What a widget shows, the model's lines for one, and fetching the live ones. `Overlay` draws them |
 | `Overlay` | The island at the top of the screen, the edge light, the ghost pointer, notes, widgets and the confirm row |
 | `SosiaApp` | The talk loop, background tasks, diagrams, research, the menu bar, the wake and mute shortcuts, permissions, settings, and the API key in the Keychain |
 

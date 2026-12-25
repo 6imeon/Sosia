@@ -1,6 +1,6 @@
 import Foundation
 import Safety
-import Widgets
+import WidgetFacts
 import os
 
 /// What became of a piece of a widget (plan 57).

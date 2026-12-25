@@ -1,5 +1,5 @@
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 extension WidgetCard.Symbol {
   /// The SF Symbol that draws it.

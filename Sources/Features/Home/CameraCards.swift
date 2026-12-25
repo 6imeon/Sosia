@@ -1,6 +1,6 @@
 import AppKit
 import Brain
-import Widgets
+import WidgetFacts
 import os
 
 /// What became of asking for a camera's picture.

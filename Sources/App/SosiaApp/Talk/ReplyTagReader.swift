@@ -1,4 +1,4 @@
-import Widgets
+import WidgetFacts
 
 /// A piece of what the model puts in a tag in its reply: a note (plan 54) or a widget (plan 57). Holds the model's
 /// words: never log it.

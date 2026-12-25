@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Widgets
+@testable import WidgetFacts
 
 @Suite struct WidgetLinesTests {
   static let text = """

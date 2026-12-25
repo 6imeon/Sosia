@@ -1,5 +1,5 @@
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// The colours a card's parts are drawn in, to suit the picture behind them (plan 64).
 nonisolated struct WidgetInks: Equatable, Sendable {

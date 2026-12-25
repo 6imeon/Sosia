@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 @testable import SosiaApp
-@testable import Widgets
+@testable import WidgetFacts
 
 /// Timers run by the clock, whatever happens to their card (plan 59).
 @Suite struct TimersTests {

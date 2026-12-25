@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 
-@testable import Widgets
+@testable import WidgetFacts
 
 /// A forecast that starts at 14:00 on Wednesday 23 December 2026, with rain where `rain` says.
 func forecastJSON(now: Int = 14, rain: [Int: Double] = [:], code: Int = 3, isDay: Bool = true) -> Data {

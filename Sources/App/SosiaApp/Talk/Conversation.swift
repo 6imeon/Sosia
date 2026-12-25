@@ -4,7 +4,7 @@ import Foundation
 import Listener
 import Overlay
 import Speaker
-import Widgets
+import WidgetFacts
 import os
 
 /// The talk loop (docs/plan/05-talk-loop.md): what the listener hears becomes a turn for the brain, the brain's

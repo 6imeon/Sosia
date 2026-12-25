@@ -1,5 +1,5 @@
 import AppKit
-import Widgets
+import WidgetFacts
 
 /// The owner's timers (plan 59). They run by the clock, whether Sosia is awake, asleep or stopped, and whether or not
 /// their card is on the screen.

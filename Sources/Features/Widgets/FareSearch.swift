@@ -1,5 +1,5 @@
 import Brain
-import Widgets
+import WidgetFacts
 
 /// Finds flight prices with the owner's own model, in a session that has web search and nothing else (plan 60): none of
 /// Sosia's tools, no screen, and nothing of the conversation.

@@ -1,5 +1,5 @@
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// The widgets about the owner's own day (plan 59): a timer, a list to tick, events and a flight.
 

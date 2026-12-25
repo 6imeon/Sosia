@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// A widget's own small panel (plan 57), kept out of screen capture like every overlay panel. It takes clicks only while
 /// the pointer is over it and Sosia lets it.

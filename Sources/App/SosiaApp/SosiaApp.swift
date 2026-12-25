@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import Widgets
+import WidgetFacts
 
 /// Entry point. `--diagnose` prints the app's state as JSON and exits; `--diagnose-out <path>` writes it to a file
 /// (use that when launching with `open --args`, which has no stdout). Debug builds also take `--wake`, which wakes at

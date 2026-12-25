@@ -3,7 +3,7 @@ import Overlay
 import Safety
 import Speaker
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// The settings window, made on first use and kept.
 final class SettingsWindow {

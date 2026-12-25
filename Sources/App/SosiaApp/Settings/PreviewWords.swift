@@ -1,7 +1,7 @@
 import Foundation
 import Safety
 import Speaker
-import Widgets
+import WidgetFacts
 
 /// What the preview says about the settings (plan 46): one line, and a quieter one under it. VoiceOver reads these in
 /// place of the picture.

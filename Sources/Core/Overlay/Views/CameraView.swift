@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// A card at the width of what it holds: a camera's is wider (plan 84).
 struct SizedWidget: View {

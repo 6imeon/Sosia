@@ -6,7 +6,7 @@ import Overlay
 import Safety
 import Synchronization
 import Testing
-import Widgets
+import WidgetFacts
 
 @testable import SosiaApp
 

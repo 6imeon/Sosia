@@ -5,7 +5,7 @@ import Synchronization
 import Testing
 
 @testable import SosiaApp
-@testable import Widgets
+@testable import WidgetFacts
 
 /// Sosia's side of a widget (plan 57): what is asked before anything is fetched, and what the owner's clicks do.
 @Suite struct WidgetHostTests {

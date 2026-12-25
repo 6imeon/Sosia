@@ -4,7 +4,7 @@
 
 #if DEBUG
   import AppKit
-  import Widgets
+  import WidgetFacts
 
   /// Plays the mockup's 22.5 s story on the real overlay:
   /// `Sosia --debug-story [--at ms] [--pause] [--quiet] [--dark | --light] [--widgets]`. `--quiet` shows replies on screen, with

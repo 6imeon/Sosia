@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Widgets
+@testable import WidgetFacts
 
 /// The widgets about the owner's own day (plan 59).
 @Suite struct OwnerWidgetTests {

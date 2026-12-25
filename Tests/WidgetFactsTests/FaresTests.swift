@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Widgets
+@testable import WidgetFacts
 
 /// Flight prices the owner's model finds on the web (plan 60).
 @Suite struct FaresTests {

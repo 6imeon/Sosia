@@ -3,7 +3,7 @@ import Foundation
 import Overlay
 import Safety
 import Speaker
-import Widgets
+import WidgetFacts
 
 /// The owner's settings. Defaults live here and only here.
 struct SosiaSettings: Codable, Equatable, Sendable {

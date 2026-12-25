@@ -1,5 +1,5 @@
 import SwiftUI
-import Widgets
+import WidgetFacts
 
 /// The ways to get somewhere, side by side, and the one in view with its map and steps (plan 58).
 struct TripView: View {

@@ -48,14 +48,14 @@ let package = Package(
       ],
       swiftSettings: strict),
     // What a widget holds, and where its facts come from (plan 57). It draws nothing.
-    .target(name: "Widgets", path: "Sources/Base/Widgets", swiftSettings: strict),
-    .target(name: "Overlay", dependencies: ["Safety", "Widgets"], path: "Sources/Core/Overlay", swiftSettings: ui),
+    .target(name: "WidgetFacts", path: "Sources/Base/WidgetFacts", swiftSettings: strict),
+    .target(name: "Overlay", dependencies: ["Safety", "WidgetFacts"], path: "Sources/Core/Overlay", swiftSettings: ui),
     // The app and its features: two folders, one target (plan 86).
     .target(
       name: "SosiaApp",
       dependencies: [
         "AudioIO", "SpeechModels", "Listener", "Speaker", "Brain", "AXKit", "Eyes", "Hands", "Safety", "Overlay",
-        "Widgets",
+        "WidgetFacts",
       ],
       path: "Sources", exclude: ["App/Sosia", "Base", "Core", "DevTools"], sources: ["App/SosiaApp", "Features"],
       swiftSettings: ui),
@@ -103,13 +103,13 @@ let package = Package(
     .testTarget(
       name: "HandsTests", dependencies: ["AXKit", "Eyes", "Hands", "Safety", "SosiaFixture"], swiftSettings: strict),
     .testTarget(name: "BrainTests", dependencies: ["Brain"], swiftSettings: strict),
-    .testTarget(name: "WidgetsTests", dependencies: ["Widgets"], swiftSettings: strict),
-    .testTarget(name: "OverlayTests", dependencies: ["Overlay", "Safety", "Widgets"], swiftSettings: ui),
+    .testTarget(name: "WidgetFactsTests", dependencies: ["WidgetFacts"], swiftSettings: strict),
+    .testTarget(name: "OverlayTests", dependencies: ["Overlay", "Safety", "WidgetFacts"], swiftSettings: ui),
     .testTarget(
       name: "SosiaAppTests",
       dependencies: [
         "SosiaApp", "AudioIO", "Brain", "Listener", "Overlay", "Speaker", "AXKit", "Eyes", "Hands", "Safety",
-        "Widgets", "SpeechModels",
+        "WidgetFacts", "SpeechModels",
       ],
       swiftSettings: ui),
   ],

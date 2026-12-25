@@ -1,7 +1,7 @@
 import AppKit
 import Safety
 import SwiftUI
-import Widgets
+import WidgetFacts
 import os
 
 /// The overlay other modules drive, in the Edge look (docs/research/edge-look.md §8.3). It shows what it is told and

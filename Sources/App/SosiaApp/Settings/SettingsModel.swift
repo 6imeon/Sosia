@@ -6,7 +6,7 @@ import Observation
 import Overlay
 import Safety
 import Speaker
-import Widgets
+import WidgetFacts
 
 /// What the settings window edits (plans 09, 10 and 46): how Sosia reaches its model, the model, effort, API
 /// keys, fast mode, voice and starting at login, with the permissions' state. Each change is saved at once. Brain changes apply
