@@ -102,6 +102,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 83 | `83-only-my-voice.md` | Sosia learns the owner's voice and takes no notice of anyone else's | 03, 35, 69 | Built |
 | 84 | `84-cameras.md` | "Show me the front door": a live picture from the home's cameras on a card | 57, 82 | Built |
 | 85 | `85-connectors-window.md` | A window of connectors: a logo, a Connect button, a sign-in in the browser. Six services come ready | 74, 82 | Built |
+| 86 | `86-clean-folders.md` | The code in five folders: App, Features, Core, Base, DevTools. Nothing changes for the owner | — | Being built |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.
