@@ -14,11 +14,11 @@ One short line.
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
-## 0.1.1-beta
+## 0.1.1-beta, 26 December 2026
 Your apps, your home, your voice.
 
 ### New
-- **Your other apps, connected.** Notion, Todoist, Linear, GitHub, Granola and Evernote. Press Connect, sign in in your browser, and say what you want. It looks things up without asking. Changes ask first, unless you say otherwise. Deleting and sharing always ask.
+- **Your other apps, connected.** Notion, Todoist, Linear, GitHub, Granola and Evernote. Press Connect, sign in in your browser, and say what you want. It looks things up without asking. Changes ask first, unless you say otherwise. Deleting and sharing always ask. GitHub and Notion are tried and tested; the other four are new, so tell me if one misbehaves.
 - **“Show me the front door.”** Your camera, live on a card. The model never sees the picture.
 - **Your home.** Lights, speakers, heating and locks, through your own Home Assistant. Say “tell me when the washing is done” and it does.
 - **“Tell me if Bob messages me.”** Sosia tells you when a message comes. Say what to answer, and carry on with what you were doing. The app it comes in has to be open.
