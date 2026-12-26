@@ -185,10 +185,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func buildStatusItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = StatusIcon.image()
-    // The colour orb, drawn once by the overlay's shader (plan 13). The template disc stays if Metal is missing.
-    Task { [weak self, weak item] in
-      if let orb = await self?.overlay.menuBarOrb(points: Self.menuBarOrbPoints) { item?.button?.image = orb }
-    }
     let menu = NSMenu()
     let wake = NSMenuItem(title: "Wake", action: #selector(toggleFromMenu), keyEquivalent: "")
     wake.target = self
@@ -212,6 +208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     statusItem = item
     wakeItem = wake
     transcriptItem = transcript
+    // The colour orb, drawn once by the overlay's shader (plan 13). The template disc stays if Metal is missing.
+    drawOrb()
   }
 
   @objc private func toggleTranscript() {
@@ -229,9 +227,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Shows a new orb colour from Settings at once, and draws the menu bar orb again in it (plan 22).
   private func setOrbColour(_ colour: OrbColour) {
     overlay.setOrbColour(colour)
+    drawOrb()
+  }
+
+  /// For the menu bar, and for the page a sign-in ends on.
+  private func drawOrb() {
     Task { [weak self] in
-      guard let self, let orb = await self.overlay.menuBarOrb(points: Self.menuBarOrbPoints) else { return }
-      self.statusItem?.button?.image = orb
+      guard let self, let orb = await overlay.menuBarOrb(points: Self.menuBarOrbPoints) else { return }
+      statusItem?.button?.image = orb
+      if let picture = await overlay.orbPicture(pixels: 380) { AnswerDesk.orb.withLock { $0 = picture } }
     }
   }
 

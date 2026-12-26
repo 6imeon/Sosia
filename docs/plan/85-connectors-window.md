@@ -56,6 +56,7 @@ that is why it asks at first.
 ## Check by hand
 
 1. Connect each service you use. Does the window say so without a click? GitHub: yes, 25 December.
+   Notion: yes, 26 December, once a pop-up blocker was off (see below).
 2. "What's due today?" with Todoist connected: no question, and the right tasks?
 3. "Add oat milk to my shopping list": does the card show just what will be added?
 4. Ask for something in a service you haven't connected. Press Connect. Does Sosia carry on?
@@ -100,3 +101,12 @@ that is why it asks at first.
 - The client reading the line's own words from a field: a line carries text only, and a server can't write that field
 - `HomeSignIn` and `ServiceSignIn` share their helpers but not their steps: Home Assistant registers nothing and has no
   sender to check
+
+## After the owner's try, 26 December
+
+Notion's page said "Return to your AI tool", and Sosia waited on. That is what the page says when nothing happened for 30
+seconds. Its Continue presses a link of its own making to another site, and the pop-up blocker Poper Blocker cancels such a
+press without a word. Safari, and Chrome without the blocker, came through.
+
+- [x] The waiting screen says a pop-up blocker can stop the page, and so does the message when no answer comes in five minutes
+- [x] The page the browser ends on shows Sosia's own orb, in the owner's colour, drawn by the app; it had a plain blue ball

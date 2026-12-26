@@ -183,6 +183,14 @@ public final class Overlay {
     return image
   }
 
+  /// The orb in its colour with room for its glow, as a PNG `pixels` square: for a page in the browser.
+  public func orbPicture(pixels: Int) async -> Data? {
+    guard let renderer = await rendererLoading?.value,
+      let orb = OrbStill.render(renderer, pixels: pixels, halo: 1.9, palette: Theme.day.tinted(orbColour).orbPalette)
+    else { return nil }
+    return NSBitmapImageRep(cgImage: orb).representation(using: .png, properties: [:])
+  }
+
   private func rendererLoaded(_ renderer: OverlayRenderer) {
     self.renderer = renderer
     renderer.configure(orbSurface.metal)

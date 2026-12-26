@@ -90,6 +90,8 @@ nonisolated final class AnswerDesk: Sendable {
   }
   private let service: String
   private let state = Mutex(State())
+  /// The owner's orb, for the page the browser ends on: a PNG with its glow. Nil until it is drawn.
+  static let orb = Mutex<Data?>(nil)
   private let listener: NWListener
   private let queue = DispatchQueue(label: "app.sosia.signin")
 
@@ -122,7 +124,10 @@ nonisolated final class AnswerDesk: Sendable {
     state.withLock { ($0.expected, $0.sender) = (expected, sender) }
     let clock = Task {
       try await Task.sleep(for: limit)
-      end(.failure(.failed("nobody signed in within five minutes")))
+      end(
+        .failure(
+          .failed(
+            "no answer came within five minutes. If the page got stuck, turn off your pop-up blocker and try again")))
     }
     defer { clock.cancel() }
     return try await withTaskCancellationHandler {
@@ -162,7 +167,7 @@ nonisolated final class AnswerDesk: Sendable {
         case .success:
           Self.page("Sosia is connected to \(Self.plain(service))", "You can close this page and go back to Sosia.")
         case .failure: Self.page("Sosia wasn’t connected", "You can close this page and try again from Sosia.")
-        case nil: Self.page("Not here", "")
+        case nil: Self.page("Not here", "", "")
         }
       let head =
         "HTTP/1.1 \(result == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: text/html; charset=utf-8\r\n"
@@ -180,13 +185,18 @@ nonisolated final class AnswerDesk: Sendable {
     text.replacing("&", with: "&amp;").replacing("<", with: "&lt;")
   }
 
-  private static func page(_ title: String, _ words: String) -> String {
+  static func page(_ title: String, _ words: String) -> String {
+    let orb = orb.withLock { $0 }.map { "<img alt='' src='data:image/png;base64,\($0.base64EncodedString())'>" } ?? ""
+    return page(title, words, orb)
+  }
+
+  private static func page(_ title: String, _ words: String, _ orb: String) -> String {
     "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Sosia</title>"
       + "<style>:root{color-scheme:light dark}body{font:17px/1.5 -apple-system,system-ui;margin:0;min-height:100vh;display:"
       + "grid;place-content:center;justify-items:center;text-align:center;background:light-dark(#F6F7FB,#1E2027);color:"
-      + "light-dark(#14171F,#F1F3F8)}i{width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 34% 30%,"
-      + "#CFE3FF,#5E93E8 45%,#1C3F86)}h1{font-size:24px;font-weight:650;margin:26px 0 4px}p{margin:0;opacity:.75}</style>"
-      + "<i></i><h1>\(title)</h1><p>\(words)</p>"
+      + "light-dark(#14171F,#F1F3F8)}img{width:190px;height:190px}h1{font-size:24px;font-weight:650;margin:0 0 4px}p{margin:0;"
+      + "opacity:.75}@media(prefers-reduced-motion:no-preference){img{animation:b 7s ease-in-out infinite}"
+      + "@keyframes b{50%{transform:scale(1.03)}}}</style>\(orb)<h1>\(title)</h1><p>\(words)</p>"
   }
 
   /// The browser's first line. Nil: something else came by, such as a request for an icon or without the right mark.

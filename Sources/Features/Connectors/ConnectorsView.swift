@@ -283,6 +283,15 @@ private struct ConnectorPage: View {
       .frame(maxWidth: 360)
       ProgressView().controlSize(.small).padding(.top, 4)
       if model.page != .home { Button("Open the page again") { model.openAgain() }.padding(.top, 6) }
+      if code == nil {
+        Text("Page stuck? A pop-up blocker can stop it coming back here. Turn it off for a moment and try again.")
+          .font(.system(size: 12.5))
+          .foregroundStyle(look.ink2)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: 360)
+          .padding(.top, 10)
+      }
     }
     .font(.system(size: 14))
     .frame(maxWidth: .infinity)
