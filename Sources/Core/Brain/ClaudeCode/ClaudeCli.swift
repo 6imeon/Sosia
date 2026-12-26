@@ -16,7 +16,7 @@ public enum ClaudeCli {
   /// choice; the settings offer whatever the account has (research model-list.md §4).
   public static let standardModel = "claude-opus-5-5"
   /// Who answers, for a sentence.
-  static let maker = "Claude"
+  public static let maker = "Claude"
 
   /// The in-process MCP server Sosia's tools sit behind. Its tools reach the model as `mcp__sosia__<name>`.
   public static let serverName = "sosia"
@@ -32,9 +32,13 @@ public enum ClaudeCli {
     environment: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory(),
     isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
   ) -> String? {
-    let fixed = ["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+    let fixed = folders(home: home).map { "\($0)/claude" }
     let onPath = (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/claude" }
     return (fixed + onPath).first(where: isExecutable)
+  }
+
+  public static func folders(home: String = NSHomeDirectory()) -> [String] {
+    ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
   }
 
   /// -1, 0 or 1, over dotted numbers.
@@ -163,14 +167,17 @@ public enum ClaudeCli {
   }
 
   /// Whether the CLI is signed in. `auth status --json` exits with an error when signed out, so its output is read
-  /// either way. Only `loggedIn` and the plan's kind are kept.
+  /// either way, and one that says neither, or nothing in time, throws: that isn't signed out. Only `loggedIn` and the plan's
+  /// kind are kept.
   public static func signIn(
     _ cli: String, directory: String, parent: [String: String] = ProcessInfo.processInfo.environment
-  ) async -> PlanSignIn {
-    let output = try? await ChildProcess.output(
+  ) async throws -> PlanSignIn {
+    let output = try await ChildProcess.output(
       of: cli, ["auth", "status", "--json"], environment: environment(parent: parent, cli: cli), directory: directory,
-      timeout: .seconds(15))
-    return PlanSignIn(statusOutput: output?.text ?? "")
+      timeout: .seconds(15)
+    ).text
+    guard JSONValue.parse(output)?["loggedIn"]?.bool != nil else { throw BrainFailure(PlanWords.notStarting) }
+    return PlanSignIn(statusOutput: output)
   }
 
   /// Everything that must hold before the brain starts: installed, new enough, signed in. Returns the CLI's path,
@@ -179,15 +186,26 @@ public enum ClaudeCli {
     let directory = try folder.workingDirectory().path
     return try await verify(
       cli: find(), version: { try await version(of: $0, directory: directory) },
-      signedIn: { await signIn($0, directory: directory).signedIn })
+      signedIn: { try await signIn($0, directory: directory).signedIn })
+  }
+
+  /// Why it can't take a job now; nil when it can.
+  public static func jobTrouble() async -> JobTrouble? {
+    switch await state() {
+    case .ready: nil
+    case .notInstalled: JobTrouble(PlanWords.missing, need: .install)
+    case .tooOld(let version): JobTrouble(PlanWords.tooOld(version), need: .update)
+    case .signedOut: JobTrouble(PlanWords.signedOut, need: .signIn)
+    case nil: JobTrouble(PlanWords.notStarting)
+    }
   }
 
   /// The checks of `verifiedPath`, with the reads passed in so they can be tested.
   static func verify(
-    cli: String?, version: (String) async throws -> String, signedIn: (String) async -> Bool
+    cli: String?, version: (String) async throws -> String, signedIn: (String) async throws -> Bool
   ) async throws -> String {
     let state = try await check(
-      cli: cli, version: version, signIn: { PlanSignIn(signedIn: await signedIn($0), plan: nil) })
+      cli: cli, version: version, signIn: { PlanSignIn(signedIn: try await signedIn($0), plan: nil) })
     switch state {
     case .ready: break
     case .notInstalled: throw BrainFailure(PlanWords.missing)
@@ -201,12 +219,12 @@ public enum ClaudeCli {
 
   /// The one set of checks, for the brain and for the settings window.
   private static func check(
-    cli: String?, version: (String) async throws -> String, signIn: (String) async -> PlanSignIn
+    cli: String?, version: (String) async throws -> String, signIn: (String) async throws -> PlanSignIn
   ) async throws -> PlanState {
     guard let cli else { return .notInstalled }
     let version = try await version(cli)
     guard compareVersions(version, minimumVersion) >= 0 else { return .tooOld(version: version) }
-    let signIn = await signIn(cli)
+    let signIn = try await signIn(cli)
     return signIn.signedIn ? .ready(plan: signIn.plan) : .signedOut
   }
 
@@ -219,7 +237,33 @@ public enum ClaudeCli {
     guard let directory = try? checkFolder.workingDirectory().path else { return nil }
     return try? await check(
       cli: find(), version: { try await version(of: $0, directory: directory) },
-      signIn: { await signIn($0, directory: directory) })
+      signIn: { try await signIn($0, directory: directory) })
+  }
+
+  /// What `claude agents --json` gave.
+  public enum SessionList: Sendable, Equatable {
+    case notInstalled
+    case listed(String)
+    case failed
+  }
+
+  /// The owner's open sessions, as the CLI lists them (plan 87): its documented way for a program outside it. It starts
+  /// nothing and uses no tokens. The text holds the owner's folders and names: never log it.
+  public static func sessionList() async -> SessionList {
+    guard let cli = find() else { return .notInstalled }
+    guard let directory = try? checkFolder.workingDirectory().path else { return .failed }
+    let parent = ProcessInfo.processInfo.environment
+    let output = try? await ChildProcess.output(
+      of: cli, ["agents", "--json"], environment: environment(parent: parent, cli: cli), directory: directory,
+      timeout: .seconds(5))
+    guard let output, output.status == 0 else { return .failed }
+    return .listed(output.text)
+  }
+
+  /// The version of the CLI on this Mac, for saying which one couldn't be read.
+  public static func installedVersion() async -> String? {
+    guard let cli = find(), let directory = try? checkFolder.workingDirectory().path else { return nil }
+    return try? await version(of: cli, directory: directory)
   }
 
   /// How the brain's process is started: the CLI, under the allowlist, in the empty working directory.

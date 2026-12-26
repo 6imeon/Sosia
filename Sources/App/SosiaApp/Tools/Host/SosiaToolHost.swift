@@ -58,6 +58,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Shows a camera of the owner's home on a card, and takes away those showing by name or room (plan 84).
     var camera: @MainActor @Sendable (HomeThing) async -> CameraEnd = { _ in .gone }
     var hideCameras: @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 }
+    /// Shows the owner's sessions on a card (plan 87). False when it can't.
+    var agents: @MainActor @Sendable ([AgentSession]) -> Bool = { _ in false }
+    /// Offers to get a coding agent ready for what the user asked (plan 92). False when it couldn't be shown.
+    var setUp: @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false }
+    /// It takes jobs: such a card has nothing left to say.
+    var isSetUp: @MainActor @Sendable (CodeAgent) -> Void = { _ in }
     /// Signs in to a service, by its id, and says how it went; and shows the window with the connectors (plan 85).
     var connect: @MainActor @Sendable (String) async -> ConnectEnd = { _ in .failed("it can't be connected here") }
     var showConnectors: @MainActor @Sendable (String?) -> Void = { _ in }
@@ -120,6 +126,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var connectors = ConnectorDesk()
     /// The owner's home (plan 82).
     var home = HomeDesk.none
+    /// The owner's coding agents (plan 87).
+    var agents: [CodeAgent: AgentDesk] = [:]
+    /// Where new projects go, for a job handed over (plan 87).
+    var projects = ProjectHome()
     /// What the user said in this turn and the one before, for "Ask when risky".
     var recentWords: @Sendable () -> String = { "" }
     /// The notes on screen and the ones the user closed, for each turn's note (plan 24).
@@ -229,11 +239,11 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
   /// checklist and the pace. The reply mode is saved, and a task's start and tell set a session working (plan 30),
   /// so `replies` and `task` wait for the turn like a step.
-  static let readOnly = looks.union(marks).union(["plan", "pace", "finish", "history", waitTool])
+  static let readOnly = looks.union(marks).union(["plan", "pace", "finish", "history", "agents", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
     "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", "finish",
-    "history", waitTool,
+    "history", "agents", "hand_over", waitTool,
   ]
   /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
   /// which are never the last thing a turn does, and the wait for the owner, whose turn goes on. Lookups such as
@@ -462,7 +472,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard let task else {
       // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
       // session's question never replaces another's.
-      if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector"].contains(call.name)
+      if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
+        .contains(call.name)
         || (call.name == "routine" && call.arguments["action"]?.string != "run")
         || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
       {
@@ -585,6 +596,8 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "when": return withNotes(try await standing(args))
       case "reply": return withNotes(try await reply(args))
       case "history": return try history(args)
+      case "agents": return try await agents(args)
+      case "hand_over": return try await handOver(args)
       case "voice":
         let choice = try args.required("voice", of: VoiceChoice.self)
         // After Stop, the setting isn't changed.
@@ -691,6 +704,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "remember": return args["forget"] == nil ? "Remembering" : "Forgetting"
     case "finish": return "Checking"
     case "history": return "Looking back"
+    case "agents": return "Checking on your agents"
+    case "hand_over": return "Handing it over"
     case "routine":
       let name = args["name"]?.string.map { String($0.prefix(30)) } ?? "a routine"
       return args["action"]?.string == "run" ? "Doing \(name)" : "Keeping \(name)"

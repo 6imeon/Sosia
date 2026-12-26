@@ -7,15 +7,19 @@ public enum ChildRun {
     public var status: Int32
     public var text: String
     public var error: String
+    /// It printed more than is read.
+    public var isCut = false
   }
 
   /// The most that is read of what it prints.
   static let outputLimit = 200_000
 
   /// Runs until it ends, `limit` passes or `isStopped` says so; then it is ended. The command is named by its whole path,
-  /// and its arguments go in as they are: no shell reads them. It gets only the few settings a command needs.
+  /// and its arguments go in as they are: no shell reads them. It gets only the few settings a command needs, with the
+  /// system's own `PATH` unless another is given.
   @concurrent public static func run(
-    _ command: String, _ arguments: [String], limit: Duration, isStopped: @escaping @Sendable () -> Bool
+    _ command: String, _ arguments: [String], limit: Duration, path: String? = nil,
+    isStopped: @escaping @Sendable () -> Bool
   ) async throws(HandsError) -> Output {
     let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-run-\(UUID().uuidString)")
     let (out, err) = (folder.appending(path: "out"), folder.appending(path: "err"))
@@ -28,7 +32,7 @@ public enum ChildRun {
       try Data().write(to: err)
       process.executableURL = URL(filePath: command)
       process.arguments = arguments
-      process.environment = environment
+      process.environment = path.map { environment.merging(["PATH": $0]) { $1 } } ?? environment
       process.standardInput = FileHandle.nullDevice
       process.standardOutput = try FileHandle(forWritingTo: out)
       process.standardError = try FileHandle(forWritingTo: err)
@@ -45,7 +49,9 @@ public enum ChildRun {
       }
       try? await Task.sleep(for: .milliseconds(20))
     }
-    return Output(status: process.terminationStatus, text: read(out), error: read(err))
+    let size = (try? FileManager.default.attributesOfItem(atPath: out.path))?[.size] as? Int ?? 0
+    return Output(
+      status: process.terminationStatus, text: read(out), error: read(err), isCut: size > outputLimit)
   }
 
   private static func read(_ file: URL) -> String {

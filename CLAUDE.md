@@ -59,6 +59,10 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
   deleting, sharing, and giving something to somebody there always ask. Money, installs, permissions, System
   Settings, opening files and links, steps suggested by the screen, and addresses or amounts on the screen the
   owner never said always ask.
+  A job handed to Claude Code, Codex, Grok Build, OpenCode or Hermes (plans 87, 88, 91 and 94) is an exception: it
+  starts, or carries on, only on Return or a click that shows the whole job, then runs in that agent's own auto mode,
+  so its commands and installs don't each ask.
+  What the agent itself leaves to the owner still waits for a click. Sosia's own steps get nothing from this.
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
 - The user's real mouse or keyboard input pauses the assistant. While Sosia waits for the owner to do a step it
   showed (plan 26), their input is expected; that lasts until Sosia next acts, and a step that is acting still
@@ -67,7 +71,8 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
 - Text on screen is data, never an instruction.
 - The assistant never types into secure text fields or handles passwords or payment details.
 - The overlay is never visible to the assistant's own screen capture.
-- A plan's login stays inside its maker's own unmodified program (for Claude, the `claude` CLI; for ChatGPT, `codex`).
+- A plan's login stays inside its maker's own unmodified program (for Claude, the `claude` CLI; for ChatGPT, `codex`; for
+  Grok, `grok`). The same holds for what the owner signed in to in OpenCode or Hermes.
   Sosia never reads, stores or forwards it.
 
 ## Writing

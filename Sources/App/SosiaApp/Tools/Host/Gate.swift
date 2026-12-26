@@ -472,7 +472,8 @@ nonisolated extension SosiaToolHost {
   func safetyContext() -> SafetyContext {
     SafetyContext(
       secureInputOn: IsSecureEventInputEnabled(), excluded: parts.excluded(), userWords: parts.userWords(),
-      screenText: state.withLock { $0.routineText + "\n" + $0.screenText }, turnConfirmed: true,
+      screenText: state.withLock { $0.routineText + "\n" + $0.screenText } + "\n" + parts.jobs.current.agentsWords,
+      turnConfirmed: true,
       approvals: parts.approvals.current,
       recentWords: parts.recentWords(), otherAI: task != nil, typedJustBefore: state.withLock { $0.typedLast },
       never: parts.notebook?.nevers ?? [])

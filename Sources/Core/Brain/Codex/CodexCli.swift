@@ -3,8 +3,8 @@ import Synchronization
 
 /// Finds and starts the owner's own, unmodified `codex` program (plan 48, docs/research/openai-and-any-model.md §1,
 /// §3). Sosia never opens its login file or its keychain entry.
-enum CodexCli {
-  static let maker = "ChatGPT"
+public enum CodexCli {
+  public static let maker = "ChatGPT"
   /// The first model, before the owner chooses. Every plan has it.
   static let standardModel = "gpt-6-luna"
 
@@ -34,11 +34,15 @@ enum CodexCli {
 
   /// Where the program may be: one the owner installed first, then the one inside the ChatGPT app.
   static func candidates(home: String = NSHomeDirectory(), exists: (String) -> Bool = isProgram) -> [String] {
+    folders(home: home).map { "\($0)/codex" }.filter(exists)
+  }
+
+  public static func folders(home: String = NSHomeDirectory()) -> [String] {
     [
-      "\(home)/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-      "\(home)/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-    ].filter(exists)
+      "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin",
+      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
+      "\(home)/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
+    ]
   }
 
   static func isProgram(_ path: String) -> Bool { FileManager.default.isExecutableFile(atPath: path) }
@@ -70,13 +74,24 @@ enum CodexCli {
       "notify=[]",
     ]
     if !fence.mustBeIsolated {
-      for name in mcpServers {
-        guard name.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else { return nil }
-        settings.append("mcp_servers.\(name).enabled=false")
-      }
+      guard let more = switchedOff(mcpServers) else { return nil }
+      settings += more
     }
     for setting in settings { arguments += ["-c", setting] }
     return arguments
+  }
+
+  /// The settings that switch these MCP servers off. Nil for a name that can't be written safely.
+  static func switchedOff(_ mcpServers: [String]) -> [String]? {
+    let isSafe = { (name: String) in name.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil }
+    return mcpServers.allSatisfy(isSafe) ? mcpServers.map { "mcp_servers.\($0).enabled=false" } : nil
+  }
+
+  /// The names of the MCP servers in the owner's Codex settings, read at each start: they may have added one since.
+  static func mcpServers(of cli: String) async throws -> [String] {
+    let reader = try await isolatedServer(cli)
+    defer { reader.kill() }
+    return try await CodexSession.mcpServers(reader)
   }
 
   /// The names in `codex features list`: the first word of each line.

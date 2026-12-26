@@ -310,7 +310,7 @@ struct ConversationTests {
     let long =
       "First, here is a sentence you will hear. Second, here is another one that goes on for a while longer. "
       + "Third, this one is never heard at all because you cut in."
-    let rig = Rig(speakerPause: .milliseconds(8)) { input, continuation in
+    let rig = Rig(speakerPause: .milliseconds(40)) { input, continuation in
       if input.text == "Tell me something" {
         continuation.yield(.words(long))  // Never completes: still going when cut off.
       } else {
@@ -481,7 +481,7 @@ struct ConversationTests {
     await rig.until("three lines") { rig.voice.all.count == 3 }
     try? await Task.sleep(for: .milliseconds(200))
     #expect(rig.voice.all == Array(repeating: "Still opening Mail.", count: 3))
-    #expect(rig.updates.contains(.phase(.working, step: "Opening Mail")))
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Opening Mail")) }
     await rig.close()
   }
 
@@ -520,20 +520,24 @@ struct ConversationTests {
     var timing = Conversation.Timing()
     timing.progressAfter = .milliseconds(30)
     timing.toolQuiet = .milliseconds(60)
+    let (wait, waiting) = AsyncStream.makeStream(of: Void.self)
     let rig = Rig(timing: timing) { input, continuation in
       guard input.text == "Show me how to record" else { return }
       continuation.yield(
         .toolStarted(ToolCall(id: "1", name: SosiaToolHost.waitTool, arguments: [:]), summary: SosiaToolHost.yourTurn))
       Task {
-        try? await Task.sleep(for: .milliseconds(300))
+        for await _ in wait {}
         continuation.yield(.toolFinished(id: "1", ok: true))
       }
     }
     await rig.conversation.wake()
     rig.say("Show me how to record")
     await rig.until("the owner's turn") { rig.updates.contains(.phase(.waiting, step: "Your turn")) }
-    await rig.until("the wait over") { rig.phases.last == .working }
+    // Many times as long as it is quiet for otherwise. The wait ends only after the look, however busy the Mac is.
+    try? await Task.sleep(for: .milliseconds(300))
     #expect(rig.voice.all.isEmpty)
+    waiting.finish()
+    await rig.until("the wait over") { rig.phases.last == .working }
     await rig.close()
   }
 
@@ -945,7 +949,7 @@ struct SteeringTests {
     let long =
       "First, here is a sentence you will hear. Second, here is another one that goes on for a while longer. "
       + "Third, this one is never heard at all because you cut in."
-    let rig = Rig(gate: Self.quickGate(), speakerPause: .milliseconds(8)) { input, continuation in
+    let rig = Rig(gate: Self.quickGate(), speakerPause: .milliseconds(40)) { input, continuation in
       guard input.text == "Write an email" else { return }
       continuation.yield(.words(long))
       continuation.yield(.toolStarted(ToolCall(id: "1", name: "type", arguments: [:]), summary: "Typing"))

@@ -103,6 +103,14 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 84 | `84-cameras.md` | "Show me the front door": a live picture from the home's cameras on a card | 57, 82 | Built |
 | 85 | `85-connectors-window.md` | A window of connectors: a logo, a Connect button, a sign-in in the browser. Six services come ready | 74, 82 | Built |
 | 86 | `86-clean-folders.md` | The code in five folders: App, Features, Core, Base, DevTools. Nothing changes for the owner | — | Built |
+| 87 | `87-agents.md` | "What's Claude working on?", "Claude needs you", and a new project handed to Claude Code | 30, 31 | Built, tried once by the owner |
+| 88 | `88-codex-jobs.md` | The same with Codex: jobs handed to it, and its conversations in the list | 48, 87 | Built, to be tried by the owner |
+| 89 | `89-past-projects.md` | “Go back to Tide and…”: a project from before, by its name | 87, 88 | Built, to be tried by the owner |
+| 90 | `90-owners-repositories.md` | Agents in the owner's own repositories: a new branch, or a commit at their word | 89 | Built, to be tried by the owner |
+| 91 | `91-grok-build-jobs.md` | Jobs handed to Grok Build, and its conversations in the list | 87, 88 | Built. A job on the owner's free account made a working app, then reached the day's limit; the rest is to be tried |
+| 92 | `92-agent-setup-card.md` | A card that installs a coding agent and signs in to it, then starts the job | 87, 88, 91 | Built, tried once by the owner with Grok Build |
+| 93 | `93-what-it-does-now.md` | What a coding agent did last, on its card | 87, 88, 91 | Built, to be tried by the owner |
+| 94 | `94-opencode-and-hermes.md` | Jobs handed to OpenCode and to Hermes, and OpenCode's conversations in the list | 87, 88, 91, 92 | Built, to be tried by the owner |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

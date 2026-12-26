@@ -390,15 +390,15 @@ struct ConnectionTests {
     let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources")
     let own = [
-      "/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/Brain/OpenAI/", "/Brain/Added/",
-      "/Features/Coding/", "/sosia-chat/",
+      "/Brain/ClaudeCode/", "/Brain/ClaudeAPI/", "/Brain/Codex/", "/Brain/Grok/", "/Brain/OpenAI/",
+      "/Brain/Added/", "/Features/Coding/", "/sosia-chat/",
     ]
     let exceptions = ["Connection.swift", "Settings.swift", "ModelCatalog.swift"]
     let codingApps = [
       "Claude Code"
     ]
     let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
-    let names = ["claude", "anthropic", "openai", "chatgpt"]
+    let names = ["claude", "anthropic", "openai", "chatgpt", "x.ai"]
     var read = 0
     for case let file as URL in files where ["swift", "md"].contains(file.pathExtension) {
       guard !own.contains(where: file.path.contains), !exceptions.contains(file.lastPathComponent) else { continue }

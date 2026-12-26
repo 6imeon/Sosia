@@ -88,7 +88,11 @@ nonisolated struct HookNotice: Sendable, Equatable {
   var folderName: String { URL(filePath: folder).lastPathComponent }
 
   /// Sosia's own brain runs in a `sosia-brain-…` folder; its notices are never a task's.
-  var isSosiasBrain: Bool { folder.split(separator: "/").contains { $0.hasPrefix("sosia-brain-") } }
+  var isSosiasBrain: Bool { Self.isSosiasBrain(folder: folder) }
+
+  static func isSosiasBrain(folder: String) -> Bool {
+    folder.split(separator: "/").contains { $0.hasPrefix("sosia-brain-") }
+  }
 
   /// One line, without control characters, at most `wordLimit` characters.
   static func shortened(_ words: String) -> String {

@@ -4,7 +4,10 @@ Contents/Info.plist
 Contents/MacOS/Sosia
 Contents/Resources/AppIcon.icns
 Contents/Resources/Assets.car
+Contents/Resources/Licences/Hermes Agent (MIT).txt
 Contents/Resources/Licences/LICENSE
+Contents/Resources/Licences/Lobe Icons (MIT).txt
+Contents/Resources/Licences/OpenCode (MIT).txt
 Contents/Resources/Licences/Parakeet (CC BY 4.0).txt
 Contents/Resources/Licences/Phonon (Apache 2.0).txt
 Contents/Resources/Licences/Silero VAD.txt

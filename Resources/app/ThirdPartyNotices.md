@@ -18,5 +18,14 @@ approved or supported by any of them. Sosia is not created by, affiliated with, 
 shapes come from Simple Icons 16.41.0 (13 December 2026, CC0, <https://simpleicons.org>), but Granola's, which is its site's
 own icon.
 
+Claude's logo on the cards of your coding agents is Anthropic's trademark, Codex's is OpenAI's, Grok's is X.AI's, OpenCode's
+is its maker's and Hermes's is Nous Research's. They aren't covered by
+Sosia's licence and show only whose work it is: Sosia isn't made, approved or supported by any of them. Claude's shape comes from
+Simple Icons 16.41.0 (CC0). Codex's and Grok's come from Lobe Icons 1.107.0 (30 November 2026, MIT, Copyright (c) 2023 LobeHub,
+<https://github.com/lobehub/lobe-icons>), Codex's without its white tile. OpenCode's
+comes from <https://github.com/anomalyco/opencode> at v2.6.1 (17 December 2026, MIT, Copyright (c) 2025 opencode), and
+Hermes's from <https://github.com/NousResearch/hermes-agent> at v1.0.7 (18 December 2026, MIT, Copyright (c) 2025 Nous Research),
+both without their tiles; Hermes's numbers are rounded.
+
 The exact files and their SHA-256 hashes are listed in `Sosia_SpeechModels.bundle/Models/manifest.json`. Parakeet and
 Phonon are downloaded into Application Support; they aren't inside the app.

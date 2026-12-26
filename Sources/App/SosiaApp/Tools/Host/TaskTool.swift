@@ -72,6 +72,10 @@ nonisolated extension SosiaToolHost {
           throw Failure(JobBoard.Failure.unknown(name).words)
         }
         try refuseResearchCard(name)
+        if job.work != nil, !job.state.isOpen {
+          throw Failure(
+            "not_running: \(job.name) isn't at work; hand_over carry_on, with their words as job, goes on with it")
+        }
         let words = parts.latestWords()
         guard !words.isEmpty, let runner = parts.runner, await runner.tell(job.id, words) else {
           throw Failure("not_running: task \(job.name) isn't running on its own; start a new one if the user wants")
@@ -84,6 +88,7 @@ nonisolated extension SosiaToolHost {
         let question = try args.string("question")
         let answers = try args.strings("answers") ?? []
         try refuseResearchCard(name)
+        try refuseHandedCard(name)
         let job = try jobs.change { board throws(JobBoard.Failure) in
           try board.update(name, step: step, state: state, question: question, answers: answers)
         }
@@ -102,6 +107,7 @@ nonisolated extension SosiaToolHost {
         let name = try args.requiredString("id")
         let step = try args.string("step")
         try refuseResearchCard(name)
+        try refuseHandedCard(name)
         let job = try jobs.change { board throws(JobBoard.Failure) in try board.finish(name, step: step) }
         await parts.runner?.end(job.id)
         return .text("ok: task \(job.name) is done; its icon ticks, then leaves")
@@ -120,6 +126,12 @@ nonisolated extension SosiaToolHost {
   private func refuseResearchCard(_ name: String) throws {
     guard let job = parts.jobs.current.job(named: name), parts.researcher?.isResearching(job.id) == true else { return }
     throw Failure("refused: \(name) is a research card; it reports on its own. Stop it with stop if the user asks")
+  }
+
+  /// A handed-over job says for itself how it is (plan 87): it is only told and stopped.
+  private func refuseHandedCard(_ name: String) throws {
+    guard parts.jobs.current.job(named: name)?.work != nil else { return }
+    throw Failure("refused: \(name) is a job handed over; it reports on its own. Use tell or stop")
   }
 
   /// Asks once whether to add a coding program's hook, holding the hands as every question does (plan 31). Nil when Stop

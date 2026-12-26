@@ -210,7 +210,11 @@ final class IslandModel {
       rects.append(
         onScreen(CGRect(x: spot.centre.x - outer / 2, y: spot.centre.y - outer / 2, width: outer, height: outer)))
     }
-    if let card = layout.card { rects.append(onScreen(card)) }
+    if let card = layout.card {
+      // An agent's card has its × half over the corner (plan 87).
+      let over = jobs.contains { $0.id == openJob && $0.work != nil } ? Tokens.Agents.closeOver : 0
+      rects.append(onScreen(card).insetBy(dx: -over, dy: -over))
+    }
     return rects
   }
 }

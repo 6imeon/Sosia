@@ -63,10 +63,19 @@ struct IslandView: View {
       if let open = model.openJob, let job = model.jobs.first(where: { $0.id == open }), let card = layout.card,
         let spot = layout.spots.first(where: { $0.id == open })
       {
-        JobCardView(
-          job: job, theme: theme, glass: AnyView(glass(radius: Tokens.Job.cardRadius)),
-          caretX: spot.centre.x - card.minX, close: model.onJobClose
-        ) { model.onJobAction(open, $0) }
+        Group {
+          if let face = job.work {
+            WorkCardView(
+              job: job, face: face, theme: theme, isContrasty: model.display.increaseContrast,
+              caretX: spot.centre.x - card.minX, close: model.onJobClose
+            ) { model.onJobAction(open, $0) }
+          } else {
+            JobCardView(
+              job: job, theme: theme, glass: AnyView(glass(radius: Tokens.Job.cardRadius)),
+              caretX: spot.centre.x - card.minX, close: model.onJobClose
+            ) { model.onJobAction(open, $0) }
+          }
+        }
         .frame(width: card.width, height: card.height, alignment: .top)
         .offset(x: card.midX, y: card.minY)
         .transition(.opacity.combined(with: .offset(y: motion ? -6 : 0)))

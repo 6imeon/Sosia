@@ -102,11 +102,11 @@ private final class FakePlayer: CameraPlaying {
       return isSo()
     }
 
-    /// Up to a live picture.
-    func play(_ door: HomeThing) async -> CameraEnd {
+    /// Up to a live picture. `isAsked`: its card has a player already, and gets no other.
+    func play(_ door: HomeThing, isAsked: Bool = false) async -> CameraEnd {
       async let end = cameras.show(door, patience: .seconds(5))
       let count = players.count
-      _ = await until { players.count > count }
+      if !isAsked { _ = await until { players.count > count } }
       players.last?.heard(.offer("mine"))
       let sent = line.sent.count
       _ = await until { line.sent.count > sent || line.sent.last == "offer mine" }
@@ -164,7 +164,7 @@ private final class FakePlayer: CameraPlaying {
     first.heard(.playing)
     first.heard(.ended)
     #expect(rig.words == "Asking the camera for its picture…")
-    #expect(await rig.play(door) == .live)
+    #expect(await rig.play(door, isAsked: true) == .live && rig.players.count == 2)
 
     rig.cameras.endAll("It ended when the screen went off.")
     #expect(rig.words == "It ended when the screen went off." && rig.players.allSatisfy(\.isClosed))

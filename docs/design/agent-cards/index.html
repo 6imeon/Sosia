@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sosia: agent cards</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.42 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#171A21;background:#E7EAEF;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}img{display:block}
+:focus-visible{outline:2px solid #2F62B5;outline-offset:2px}
+.top{position:sticky;top:0;z-index:9;background:#F8F9FB;border-bottom:1px solid #D3D8E0;padding:12px 28px;display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}
+h1{font-size:17px;font-weight:650;margin-right:auto}
+.steps{display:flex;align-items:center;gap:11px;font-size:13px;color:#424A59}.steps input{width:190px;accent-color:#2F62B5}.steps output{min-width:44px;font-variant-numeric:tabular-nums}
+main{max-width:1330px;margin:auto;padding:26px 28px 70px}
+.names{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-bottom:26px}
+.names h2{font-size:19px;font-weight:650;letter-spacing:-.01em}.names p{color:#525A69;max-width:44ch;margin-top:3px}
+section{margin-bottom:34px}section>h3{font-size:15px;font-weight:650;margin-bottom:10px}section>h3 span{font-weight:400;color:#525A69;margin-left:8px}
+.row{border-radius:16px;padding:46px 22px 34px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px;justify-items:center;align-items:start;
+ background:radial-gradient(90% 120% at 15% 0,#C9D6E8 0,transparent 60%),radial-gradient(80% 120% at 95% 100%,#8C9DB6 0,transparent 65%),linear-gradient(160deg,#B4C3D8,#DADDE4 55%,#A2B0C6)}
+.tag{display:none}
+@media(max-width:1190px){.names{display:none}.row{grid-template-columns:1fr;gap:12px;padding-top:20px}.tag{display:block;font-weight:600;font-size:13px;color:#14203A;margin:12px 0 22px}}
+.c{width:min(360px,100%);border-radius:18px;position:relative;box-shadow:0 14px 34px rgba(8,14,34,.34);font-variant-numeric:tabular-nums}
+.c h4{font-size:19px;font-weight:650;letter-spacing:-.015em;line-height:1.25}.c .sub{font-size:12.5px}
+.c .now{font-size:16px;font-weight:600;line-height:1.3;text-wrap:balance}
+.b{display:flex;flex-wrap:wrap;gap:8px}.b button,.go{font-size:13px;font-weight:600;border-radius:99px;padding:7px 14px}
+.amber{filter:hue-rotate(178deg) saturate(1.9) brightness(1.25)}
+/* 1 moonrise */
+.m{background:#050608;color:#F3F6FC;overflow:hidden}.m .sub{color:#B7C2D6}
+.m .night{height:232px;position:relative;overflow:hidden}
+.m .moon{position:absolute;width:168px;height:168px;right:26px;border-radius:50%;box-shadow:0 0 60px 6px rgba(90,150,240,.4);transition:top .7s cubic-bezier(.3,.8,.3,1)}
+.m .moon.amb{box-shadow:0 0 60px 6px rgba(240,160,70,.38)}
+.m .sky{position:absolute;inset:0 0 66px;overflow:hidden}
+.m .grass{position:absolute;left:0;right:0;bottom:0;height:78px;background:url(field.jpg) 100% 100%/660px auto;-webkit-mask:linear-gradient(transparent,#000 14px,#000 60%,transparent);mask:linear-gradient(transparent,#000 14px,#000 60%,transparent)}
+.m .rab{position:absolute;left:24px;bottom:20px;height:96px;-webkit-mask:linear-gradient(#000 82%,transparent);mask:linear-gradient(#000 82%,transparent)}
+.m .up{position:absolute;left:18px;top:15px;z-index:2}
+.m .num{position:absolute;left:18px;top:62px;z-index:2;font-size:14px;color:#D5DEEE}.m .num b{font-size:34px;font-weight:650;letter-spacing:-.03em;color:#fff;margin-right:5px}
+.m .low{padding:6px 18px 18px;display:grid;gap:13px;background:#050608;position:relative}
+.m .b button,.m .go{background:rgba(255,255,255,.14)}.m .b button:hover{background:rgba(255,255,255,.24)}.m .b .main{background:#8FB8FF;color:#0C1526}.m .b .main:hover{background:#A9C8FF}.m .b .ask,.m .go{background:#FFB463;color:#241300}.m .b .ask:hover,.m .go:hover{background:#FFC587}
+.m .pic{height:150px;background:url(field.jpg) 50% 58%/cover;position:relative}.m .pic:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 55%,#050608)}
+.m ul{list-style:none;padding:0 18px 12px}.m li{display:grid;grid-template-columns:24px 1fr auto;gap:12px;align-items:center;padding:9px 0}.m li+li{border-top:1px solid rgba(255,255,255,.1)}.m li b{display:block;font-weight:600}
+.m li img{width:24px;height:24px;border-radius:50%}.m li .busy{box-shadow:0 0 12px 2px rgba(110,165,255,.6)}.m li .amber{box-shadow:0 0 12px 2px rgba(60,120,240,.7)}.m li .idle{opacity:.35;filter:grayscale(.7)}
+.m .cap{position:absolute;left:18px;top:14px;z-index:2}
+/* 2 stickers */
+.k{background:#F7F9FD;color:#14171F}.k .sub{color:#4A5263}
+.k .in{padding:17px 18px 18px;display:grid;gap:13px;position:relative}
+.k .st{position:absolute;right:8px;top:-34px;height:168px;filter:drop-shadow(0 5px 9px rgba(15,25,55,.32))}
+.k .head{min-height:112px;padding-right:158px}.k .head .now{margin-top:12px}
+.k .orbs{display:flex;gap:7px;align-items:center}.k .orbs img{width:24px;height:24px}.k .orbs .no{width:24px;height:24px;border-radius:50%;background:#DFE5F0}.k .orbs .cur{opacity:.5;animation:pulse 1.8s ease-in-out infinite}.k .orbs span{margin-left:auto;font-weight:600}
+@keyframes pulse{50%{opacity:1}}
+.k .b button,.k .go{background:#E4E9F3}.k .b button:hover{background:#D6DDEB}.k .b .main{background:#2456B0;color:#fff}.k .b .main:hover{background:#1D478F}.k .b .ask,.k .go{background:#FFA646;color:#241300}.k .b .ask:hover,.k .go:hover{background:#FFB96E}
+.k ul{list-style:none}.k li{display:grid;grid-template-columns:58px 1fr auto;gap:12px;align-items:center;min-height:62px}.k li+li{border-top:1px solid #E1E6EF}.k li b{display:block;font-weight:600}.k li img{height:54px;max-width:58px;object-fit:contain;justify-self:center;filter:drop-shadow(0 2px 3px rgba(15,25,55,.28))}
+/* 3 hops */
+.h{background:linear-gradient(165deg,#2C63B8,#173470 75%);color:#fff;overflow:hidden}.h .sub{color:#D3E1F9}
+.h .in{padding:16px 18px 18px;display:grid;gap:14px}
+.h .way{height:128px;position:relative;margin:0 -18px}
+.h .way .o{position:absolute;bottom:8px;width:38px;height:38px;border-radius:50%;transform:translateX(-50%)}
+.h .way .o.did{box-shadow:0 0 14px 1px rgba(170,205,255,.55)}.h .way .o.todo{border:1.5px dashed rgba(255,255,255,.5)}
+.h .way .r{position:absolute;transition:left .55s cubic-bezier(.35,0,.3,1),bottom .55s}
+.h .way .leap{height:80px;bottom:42px;transform:translateX(-52%);animation:bob 2.2s ease-in-out infinite}
+.h .way .sit{height:80px;bottom:34px;transform:translateX(-50%)}
+@keyframes bob{50%{margin-bottom:5px}}
+.h .b button,.h .go{background:rgba(255,255,255,.18)}.h .b button:hover{background:rgba(255,255,255,.28)}.h .b .main{background:#fff;color:#173470}.h .b .main:hover{background:#E3ECFB}.h .b .ask,.h .go{background:#FFB463;color:#241300}.h .b .ask:hover,.h .go:hover{background:#FFC587}
+.h .four{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;margin:0 -10px;font-size:12.5px;line-height:1.3}.h .four>div{display:flex;flex-direction:column;align-items:center}.h .four b{font-weight:600;margin-top:8px}.h .four .sub{font-size:12px}
+.h .spot{height:108px;width:80px;position:relative}.h .spot .o{position:absolute;left:18px;bottom:0;width:44px;height:44px;border-radius:50%}.h .spot .l{position:absolute;height:58px;bottom:39px;left:2px}.h .spot .t{position:absolute;height:66px;bottom:38px;left:16px}.h .spot .z{position:absolute;height:62px;bottom:0;left:11px;opacity:.75}
+.h .foot{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid rgba(255,255,255,.22);padding-top:13px}
+@media(prefers-reduced-motion:reduce){.k .orbs .cur,.h .way .leap{animation:none}.h .way .r,.m .moon{transition:none}}
+</style>
+</head>
+<body>
+<div class="top"><h1>Agent cards</h1><a href="moonrise.html" style="color:#2456B0;font-size:13px">Three takes on Moonrise</a>
+<label class="steps">Steps done <input id="n" type="range" min="0" max="6" value="4"><output id="o">4 of 7</output></label></div>
+<main>
+<div class="names">
+<div><h2>1. Moonrise</h2><p>The orb comes up over the field as the job gets done. It turns amber when Claude needs you.</p></div>
+<div><h2>2. Stickers</h2><p>The rabbit’s pose says how it’s going: leaping, up from its hole with a question, asleep, or handing you the orb.</p></div>
+<div><h2>3. Hops</h2><p>Each step is an orb, and the rabbit hops along them. It sits and waits on an amber one.</p></div>
+</div>
+<div id="rows"></div>
+</main>
+<script>
+const NOW=['Making the project','Drawing the menu bar icon','Fetching the tide times','Working out high and low water','Drawing the tide curve','Building the settings','Testing it']
+const btn=(...b)=>`<div class="b">${b.map(([w,k])=>`<button class="${k||''}">${w}</button>`).join('')}</div>`
+const ASK=[['Where I am','ask'],['Let me pick'],['Open']],DONE=[['Try it for me','main'],['Open app'],['Show folder']],WORK=[['Open'],['Stop']]
+const Q='Which coast should Tide start with?',SAYS='Claude says it runs and all 9 tests pass.'
+const orb=(c)=>`<img src="orb.png" alt="" class="${c}">`
+// 1
+const night=(n,sub,amb)=>`<div class="night"><div class="up"><h4>Tide</h4><span class="sub">${sub}</span></div><div class="num"><b>${n}</b>of 7</div>
+ <div class="sky"><div class="moon ${amb?'amb':''}" style="top:${152-n*19}px">${orb(amb?'amber':'').replace('<img','<img style="width:103%;max-width:none;margin:-1.5%"')}</div></div><div class="grass"></div><img class="rab" src="rabbit.png" alt=""></div>`
+const moon={
+ list:()=>`<div class="pic"><div class="cap"><h4>Claude Code</h4><span class="sub">2 busy, 1 waiting</span></div></div><ul>
+ <li>${orb('amber')}<div><b>Invoice export</b><span class="sub">Which date format?</span></div><button class="go">Open</button></li>
+ <li>${orb('busy')}<div><b>Tide</b><span class="sub">Drawing the tide curve</span></div><span>4 of 7</span></li>
+ <li>${orb('busy')}<div><b>Recipe site</b><span class="sub">Busy in VS Code</span></div><span>12 min</span></li>
+ <li>${orb('idle')}<div><b>Notes sync</b><span class="sub">Idle in Terminal</span></div><span>1 hr</span></li></ul>`,
+ work:n=>night(n,'Claude Code, 12 min')+`<div class="low"><div class="now">${NOW[n]}</div>${btn(...WORK)}</div>`,
+ ask:()=>night(4,'Claude Code, 14 min',1)+`<div class="low"><div class="now">${Q}</div>${btn(...ASK)}</div>`,
+ done:()=>`<div class="night"><div class="up"><h4>Tide</h4><span class="sub">Claude Code, 31 min</span></div><div class="num"><b>7</b>of 7</div><img src="ontop.png" alt="" style="position:absolute;right:42px;top:14px;height:212px;filter:drop-shadow(0 0 26px rgba(90,150,240,.55))"><div class="grass" style="height:40px"></div></div><div class="low"><div><div class="now">Tide is ready.</div><span class="sub">${SAYS}</span></div>${btn(...DONE)}</div>`}
+// 2
+const st=(p,h)=>`<img class="st" src="sticker-${p}.png" alt="" ${h?`style="height:${h}px"`:''}>`
+const orbs=(n,done)=>`<div class="orbs">${Array.from({length:7},(_,i)=>i<n?orb(''):i==n&&!done?orb('cur'):'<i class="no"></i>').join('')}<span>${n} of 7</span></div>`
+const card=(pose,h,time,line,more,buttons)=>`<div class="in">${st(pose,h)}<div class="head"><h4>Tide</h4><span class="sub">Claude Code, ${time}</span><div class="now">${line}</div></div>${more}${btn(...buttons)}</div>`
+const stick={
+ list:()=>`<div class="in" style="gap:6px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h4>Claude Code</h4><span class="sub">2 busy, 1 waiting</span></div><ul>
+ <li><img src="sticker-hole.png" alt=""><div><b>Invoice export</b><span class="sub">Which date format?</span></div><button class="go">Open</button></li>
+ <li><img src="sticker-leap.png" alt=""><div><b>Tide</b><span class="sub">Drawing the tide curve</span></div><span>4 of 7</span></li>
+ <li><img src="sticker-leap.png" alt=""><div><b>Recipe site</b><span class="sub">Busy in VS Code</span></div><span>12 min</span></li>
+ <li><img src="sticker-asleep.png" alt=""><div><b>Notes sync</b><span class="sub">Idle in Terminal</span></div><span>1 hr</span></li></ul></div>`,
+ work:n=>card('leap',166,'12 min',NOW[n],orbs(n),WORK),
+ ask:()=>card('hole',156,'14 min',Q,orbs(4),ASK),
+ done:()=>card('holding-front',188,'31 min','Here you go. Tide is ready.',`<div class="sub">${SAYS}</div>`,DONE)}
+// 3
+const X=i=>30+i*50
+const way=(n,s)=>`<div class="way">${Array.from({length:7},(_,i)=>`<${i<n||(s&&i==n)?`img src="orb.png" alt=""`:'div'} class="o ${i<n?'did':s=='ask'&&i==n?'amber':'todo'}" style="left:${X(i)}px">${i<n||(s&&i==n)?'':'</div>'}`).join('')}
+ <img class="r ${s?'sit':'leap'}" src="${s?'sitting':'leaping'}.png" alt="" style="left:${s?X(Math.min(n,6)):Math.min(Math.max(X(n)-22,56),300)}px"></div>`
+const top3=(t,n)=>`<div style="display:flex;justify-content:space-between"><div><h4>Tide</h4><span class="sub">Claude Code, ${t}</span></div><b style="font-size:16px;font-weight:600">${n} of 7</b></div>`
+const hops={
+ list:()=>`<div class="in"><div><h4>Claude Code</h4><span class="sub">2 busy, 1 waiting</span></div><div class="four">
+ <div><div class="spot">${orb('o amber')}<img class="t" src="sitting.png" alt=""></div><b>Invoice export</b><span class="sub">Asks you</span></div>
+ <div><div class="spot">${orb('o')}<img class="l" src="leaping.png" alt=""></div><b>Tide</b><span class="sub">4 of 7</span></div>
+ <div><div class="spot">${orb('o')}<img class="l" src="leaping.png" alt=""></div><b>Recipe site</b><span class="sub">Busy</span></div>
+ <div><div class="spot"><img class="z" src="asleep.png" alt=""></div><b>Notes sync</b><span class="sub">Idle</span></div></div>
+ <div class="foot"><span>Invoice export: which date format?</span><button class="go">Open</button></div></div>`,
+ work:n=>`<div class="in">${top3('12 min',n)}${way(n)}<div class="now">${NOW[n]}</div>${btn(...WORK)}</div>`,
+ ask:()=>`<div class="in">${top3('14 min',4)}${way(4,'ask')}<div class="now">${Q}</div>${btn(...ASK)}</div>`,
+ done:()=>`<div class="in">${top3('31 min',7)}${way(7,'done')}<div><div class="now">Tide is ready.</div><span class="sub">${SAYS}</span></div>${btn(...DONE)}</div>`}
+const MOMENTS=[['list','“What’s Claude working on?”','Every session on this Mac, yours and Sosia’s'],['work','Working','Move “Steps done” above'],['ask','It has a question','You click an answer, or open the session'],['done','Done','“Try it for me” is Sosia opening the app and checking it']]
+const LOOKS=[['m','1. Moonrise',moon],['k','2. Stickers',stick],['h','3. Hops',hops]]
+rows.innerHTML=MOMENTS.map(([k,t,d])=>`<section><h3>${t}<span>${d}</span></h3><div class="row">${LOOKS.map(([c,name,l])=>`<div class="tag">${name}</div><div class="c ${c}" data-k="${k}" data-l="${c}">${l[k](4)}</div>`).join('')}</div></section>`).join('')
+n.oninput=()=>{const v=+n.value;o.textContent=v+' of 7'
+ const get=c=>document.querySelector(`[data-k=work][data-l=${c}]`)
+ const m=get('m');m.querySelector('.moon').style.top=152-v*19+'px';m.querySelector('.num b').textContent=v;m.querySelector('.now').textContent=NOW[v]
+ get('k').innerHTML=stick.work(v)
+ const h=get('h'),r=h.querySelector('.r'),t=document.createElement('div');t.innerHTML=hops.work(v);const nr=t.querySelector('.r'),left=nr.style.left;nr.replaceWith(r);h.replaceChildren(...t.childNodes);r.offsetWidth;r.style.left=left}
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sosia: five simple cards</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#171A21;background:#ECEEF2;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid #2F62B5;outline-offset:2px}
+.top{position:sticky;top:0;z-index:9;background:#fff;border-bottom:1px solid #D3D8E0;padding:12px 28px;display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}
+h1{font-size:17px;font-weight:650;margin-right:auto}
+.steps{display:flex;align-items:center;gap:11px;font-size:13px;color:#424A59}.steps input{width:190px;accent-color:#2F62B5}.steps output{min-width:44px;font-variant-numeric:tabular-nums}
+main{max-width:1330px;margin:auto;padding:24px 28px 60px}
+section{margin-bottom:30px}h2{font-size:17px;font-weight:650;margin-bottom:9px}h2 span{font-weight:400;font-size:14px;color:#525A69;margin-left:8px}
+.row{border-radius:16px;background:#C3CCDA;padding:18px 24px 30px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px 22px;align-items:start}
+.row>div{width:min(288px,100%)}.when{font-size:12.5px;color:#36415A;margin-bottom:10px}
+@media(max-width:1230px){.row{grid-template-columns:repeat(2,1fr)}}@media(max-width:650px){.row{grid-template-columns:1fr}}
+.c{font-variant-numeric:tabular-nums;box-shadow:0 6px 18px rgba(15,22,42,.16);position:relative;overflow:hidden}
+.c b{font-weight:600}.r{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.b{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.b button{font-size:13px;font-weight:600;border-radius:99px;padding:6px 13px}
+/* Stop and Open only show when the pointer is on the card */
+.more{position:absolute;right:0;top:0;bottom:0;display:flex;align-items:center;gap:14px;padding:0 16px 0 34px;font-size:13px;font-weight:600;opacity:0;transition:opacity .15s}.c:hover .more,.more:focus-within{opacity:1}
+
+/* 1 */
+.one{background:#1C1F26;color:#F2F4F8;border-radius:21px;padding:11px 17px}.one i{font-style:normal;color:#AEB6C5}
+.one .r{white-space:nowrap}.one .r>span:first-child{overflow:hidden;text-overflow:ellipsis}.one .more{background:linear-gradient(90deg,transparent,#1C1F26 28px)}
+.one .b button{background:#343944}.one .b .go,.one .mini{background:#FFB95C;color:#241500}.one .mini{font-size:12.5px;font-weight:600;border-radius:99px;padding:3px 11px;margin:-3px -7px -3px 0}.one .mini.blue{background:#8DB4FF;color:#0D1A33}
+.one.l{padding:13px 17px}.one.l .r+.r{margin-top:9px}
+/* 2 */
+.fill{background:#F4F7FC;border-radius:14px;padding:13px 16px}.fill .lvl{position:absolute;inset:0 auto 0 0;background:#BFD3F7;transition:width .5s cubic-bezier(.3,.8,.3,1)}.fill>:not(.lvl):not(.more){position:relative}
+.fill .now{color:#39435A;font-size:13px}.fill .more{background:linear-gradient(90deg,transparent,#F4F7FC 28px)}
+.fill.am{background:#FFCB80}.fill.am .b button{background:rgba(70,40,0,.13)}.fill.am .now,.fill.am .b{color:#3B2300}.fill.am .b .go{background:#3B2300;color:#fff}
+.fill.ok{background:#2F62B5;color:#fff}.fill.ok .now{color:#E2EBFB}.fill.ok .b button{background:rgba(255,255,255,.2)}.fill.ok .b .go{background:#fff;color:#1D478F}
+.fill.l{padding:0}.fill.l .x{position:relative;padding:9px 16px}.fill.l .x+.x{border-top:1px solid #fff}.fill.l .x>.r{position:relative}.fill.l .am{background:#FFCB80}.fill.l .off{color:#5B6476}
+/* 3 */
+.ink{background:#fff;border-radius:18px;padding:16px 18px}.ink p{font-size:21px;font-weight:650;line-height:1.2;letter-spacing:-.018em;text-wrap:balance}.ink .dry{color:#8A93A3}
+.ink .now{font-size:13px;color:#525A69;margin-top:9px}.ink .more{top:auto;height:42px;background:linear-gradient(90deg,transparent,#fff 28px)}
+.ink .b button{background:#ECEEF2}.ink .b .go{background:#171A21;color:#fff}.ink .ask{color:#A34E00}
+.ink.l p{font-size:18px;line-height:1.3}.ink.l .r+.r{margin-top:7px}.ink.l .r>span{font-size:13px;color:#525A69;white-space:nowrap}.ink.l .r .ask{color:#A34E00;font-weight:600}
+/* 4 */
+.next{background:#12382E;color:#F0F8F4;border-radius:16px;padding:14px 17px}.next .q{color:#A9CDBF;font-size:13px}.next .cur{font-size:16px;font-weight:600;line-height:1.3;margin:5px 0}
+.next .q.did:before{content:"✓";margin-right:7px}.next .more{top:auto;height:42px;background:linear-gradient(90deg,transparent,#12382E 28px)}
+.next .b button{background:rgba(255,255,255,.15)}.next .b .go{background:#D3F3E4;color:#0E2D25}.next .ask{color:#FFC97D}.next .b .go.am{background:#FFC070;color:#241500}
+.next.l .x+.x{margin-top:10px}.next.l .x b{display:block}
+/* 5 */
+.sq{border-radius:22px;width:138px;height:138px;padding:13px 15px;background:#2F62B5;color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+.sq .big{font-size:62px;font-weight:600;line-height:.95;letter-spacing:-.05em}.sq .big small{font-size:20px;font-weight:500;letter-spacing:0;margin-left:4px;color:#DCE8FC}
+.sq .nm{font-weight:600;line-height:1.25}.sq .more{inset:auto 0 0;padding:0 15px 13px;background:#2F62B5;gap:16px}
+.sq.am{background:#FFB44F;color:#2A1800}.sq.ok{background:#fff;color:#171A21}.sq.off{background:#8390A6}.sq.am .big small,.sq.off .big small{color:inherit}.sq.off{background:#67748B}
+.wide{display:flex;border-radius:22px;background:#FFB44F;color:#2A1800;min-height:138px}.wide .sq{box-shadow:none;flex:none;width:92px;height:auto}.wide .say{padding:14px 15px 13px 0;display:flex;flex-direction:column;justify-content:space-between;font-weight:600;line-height:1.3}
+.wide .b{margin:8px 0 0}.wide .b button{background:rgba(70,40,0,.14)}.wide .b .go{background:#2A1800;color:#fff}.wide.ok,.wide.ok .sq{background:#fff;color:#171A21}.wide.ok .b button{background:#E9EDF4}.wide.ok .b .go{background:#2F62B5;color:#fff}
+.grid{display:grid;grid-template-columns:138px 138px;gap:10px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="top"><h1>Five simple cards</h1><label class="steps">Steps done <input id="n" type="range" min="0" max="6" value="4"><output id="out">4 of 7</output></label></div>
+<main id="all"></main>
+<script>
+const NOW=['Making the project','Drawing the menu bar icon','Fetching the tide times','Finding high and low water','Drawing the tide curve','Building the settings','Testing it']
+const more='<div class="more"><button>Open</button><button>Stop</button></div>'
+const b=(...w)=>`<div class="b">${w.map((x,i)=>`<button class="${i?'':'go'}">${x}</button>`).join('')}</div>`
+const Q='Which coast should it start with?'
+const ink=(t,f)=>{const k=Math.round(t.length*f);return t.slice(0,k)+(k<t.length?`<span class="dry">${t.slice(k)}</span>`:'')}
+const JOB='Make Tide, a menu bar app that shows the tide times.'
+const D=[
+['1. One line','A single line, whatever it’s doing. It only opens up when it needs you.',{
+ list:()=>`<div class="c one l"><div class="r"><span>Invoice export</span><button class="mini">Asks you</button></div><div class="r"><span>Tide</span><i>4 of 7</i></div><div class="r"><span>Recipe site</span><i>Busy</i></div><div class="r"><i>Notes sync</i><i>Idle</i></div></div>`,
+ work:n=>`<div class="c one"><div class="r"><span><b>Tide</b>&ensp;<i>${NOW[n]}</i></span><span>${n}/7</span></div>${more}</div>`,
+ ask:()=>`<div class="c one" style="padding-bottom:15px"><b>Tide</b>&ensp;${Q}${b('Where I am','Let me pick')}</div>`,
+ done:()=>`<div class="c one"><div class="r"><span><b>Tide</b>&ensp;<i>Ready</i></span><button class="mini blue">Try it for me</button></div></div>`}],
+['2. Fill','The card is the progress bar. It fills with blue, and goes all amber when it’s waiting for you.',{
+ list:()=>{const x=(n,w,f,c='')=>`<div class="x ${c}"><div class="lvl" style="width:${f*100}%"></div><div class="r"><b>${n}</b><span>${w}</span></div></div>`
+  return `<div class="c fill l">${x('Invoice export','Asks you',0,'am')}${x('Tide','4 of 7',4/7)}${x('Recipe site','Busy',0)}${x('Notes sync','Idle',0,'off')}</div>`},
+ work:n=>`<div class="c fill"><div class="lvl" style="width:${n/7*100}%"></div><div class="r"><b>Tide</b><span>${n} of 7</span></div><div class="now">${NOW[n]}</div>${more}</div>`,
+ ask:()=>`<div class="c fill am"><b>Tide</b><div class="now">${Q}</div>${b('Where I am','Let me pick')}</div>`,
+ done:()=>`<div class="c fill ok"><b>Tide is ready</b><div class="now">Claude says all 9 tests pass.</div>${b('Try it for me','Show folder')}</div>`}],
+['3. Ink','What you asked for, in your words. The ink runs along it as the work gets done.',{
+ list:()=>{const x=(t,f,w,c='')=>`<div class="r"><p>${ink(t,f)}</p><span class="${c}">${w}</span></div>`
+  return `<div class="c ink l">${x('Invoice export',1,'Asks you','ask')}${x('Tide',4/7,'4 of 7')}${x('Recipe site',1,'Busy')}${x('Notes sync',0,'Idle')}</div>`},
+ work:n=>`<div class="c ink"><p>${ink(JOB,n/7)}</p><div class="now">${NOW[n]}, ${n} of 7</div>${more}</div>`,
+ ask:()=>`<div class="c ink"><p class="ask">${Q}</p><div class="now">Tide, 4 of 7</div>${b('Where I am','Let me pick')}</div>`,
+ done:()=>`<div class="c ink"><p>${JOB}</p><div class="now">Done. Claude says all 9 tests pass.</div>${b('Try it for me','Show folder')}</div>`}],
+['4. Now and next','What it just did, what it’s doing, and what comes after.',{
+ list:()=>{const x=(n,w,c='')=>`<div class="x"><b>${n}</b><span class="q ${c}">${w}</span></div>`
+  return `<div class="c next l">${x('Invoice export','Which date format?','ask')}${x('Tide','Drawing the tide curve')}${x('Recipe site','Busy in VS Code')}${x('Notes sync','Idle')}</div>`},
+ work:n=>`<div class="c next"><div class="r q"><span class="${n?'q did':''}">${n?NOW[n-1]:'Just started'}</span><span>Tide</span></div><div class="cur">${NOW[n]}</div><div class="q">${n<6?'Next: '+NOW[n+1].replace(/^./,c=>c.toLowerCase()):'Then it’s ready'}</div>${more}</div>`,
+ ask:()=>`<div class="c next"><div class="r q"><span class="q did">${NOW[3]}</span><span>Tide</span></div><div class="cur ask">${Q}</div>${b('Where I am','Let me pick').replace('"go"','"go am"')}</div>`,
+ done:()=>`<div class="c next"><div class="q did">All 7 steps</div><div class="cur">Tide is ready</div>${b('Try it for me','Show folder')}</div>`}],
+['5. Tile','One small square, one big number. You can read it from across the room.',{
+ list:()=>{const x=(g,s,n,c='')=>`<div class="c sq ${c}"><div class="big">${g}<small>${s}</small></div><div class="nm">${n}</div></div>`
+  return `<div class="grid">${x('?','','Invoice export','am')}${x('4','of 7','Tide')}${x('12','m','Recipe site')}${x('–','','Notes sync','off')}</div>`},
+ work:n=>`<div class="c sq"><div class="big">${n}<small>of 7</small></div><div class="nm">Tide</div>${more}</div>`,
+ ask:()=>`<div class="c wide"><div class="sq am"><div class="big">?</div><div class="nm">Tide</div></div><div class="say">${Q}${b('Where I am','Let me pick')}</div></div>`,
+ done:()=>`<div class="c wide ok"><div class="sq ok"><div class="big">✓</div><div class="nm">Tide</div></div><div class="say">Ready to try${b('Try it for me','Folder')}</div></div>`}]]
+const W=[['list','“What’s Claude working on?”'],['work','Working. Point at it for Open and Stop'],['ask','It has a question'],['done','Done']]
+all.innerHTML=D.map(([t,d,f],i)=>`<section><h2>${t}<span>${d}</span></h2><div class="row">${W.map(([k,w])=>`<div><div class="when">${w}</div><div id="${k}${i}">${f[k](4)}</div></div>`).join('')}</div></section>`).join('')
+const set=v=>{out.textContent=v+' of 7';D.forEach(([,,f],i)=>{const e=document.getElementById('work'+i),old=e.querySelector('.lvl')?.style.width;e.innerHTML=f.work(v);const l=e.querySelector('.lvl');if(l){const to=l.style.width;l.style.width=old;l.offsetWidth;l.style.width=to}})}
+n.oninput=()=>set(+n.value)
+if(location.hash){n.value=location.hash.slice(1);set(+n.value)}
+</script>
+</body>
+</html>

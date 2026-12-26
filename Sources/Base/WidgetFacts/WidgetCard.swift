@@ -40,6 +40,15 @@ public struct WidgetCard: Sendable, Equatable {
     if case .camera(let camera)? = blocks.first { camera } else { nil }
   }
 
+  public var agents: Agents? {
+    if case .agents(let agents)? = blocks.first { agents } else { nil }
+  }
+
+  /// An agent's own card, in its colours.
+  public var ask: AgentAsk? {
+    if case .asks(let ask)? = blocks.first { ask } else { nil }
+  }
+
   /// Every button on it now, the ones of the way in view too.
   public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
 
@@ -114,6 +123,8 @@ public struct WidgetCard: Sendable, Equatable {
     case fares([Fare])
     case departures([Departure])
     case camera(Camera)
+    case agents(Agents)
+    case asks(AgentAsk)
     case words(String)
   }
 
@@ -130,6 +141,59 @@ public struct WidgetCard: Sendable, Equatable {
     /// Its width by its height.
     public var shape: Double
     public init(_ state: State, shape: Double = 16 / 9) { (self.state, self.shape) = (state, shape) }
+  }
+
+  /// What is at work for the owner: their coding agents' sessions and Sosia's own tasks (plan 87).
+  public struct Agents: Sendable, Equatable {
+    public var rows: [Agent]
+    /// How many more there are than the card has room for.
+    public var more: Int
+    public init(_ rows: [Agent], more: Int = 0) { (self.rows, self.more) = (rows, more) }
+  }
+
+  public struct Agent: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var line: String
+    /// It waits for the owner.
+    public var asks: Bool
+    /// Whose work it is; nil for Sosia's own.
+    public var mark: AgentMark?
+    /// What a click opens, such as Terminal; nil when there is nothing to open.
+    public var opens: String?
+
+    public init(id: String, name: String, line: String, asks: Bool, mark: AgentMark?, opens: String?) {
+      (self.id, self.name, self.line, self.asks) = (id, name, line, asks)
+      (self.mark, self.opens) = (mark, opens)
+    }
+  }
+
+  /// One of the owner's sessions that waits for them (plan 87). The card's buttons are drawn on it.
+  public struct AgentAsk: Sendable, Equatable {
+    public var name: String
+    public var line: String
+    public var face: AgentFace
+    public init(name: String, line: String, face: AgentFace) { (self.name, self.line, self.face) = (name, line, face) }
+  }
+
+  /// An agent's logo, as an image's file in its maker's own colours, and the tints it sits on, with their darker shade, by day and night.
+  public struct AgentMark: Sendable, Equatable {
+    public var name: String
+    public var logo: Data
+    /// Its maker's own for a dark ground, when that is another.
+    public var nightLogo: Data?
+    public var day: UInt32
+    public var night: UInt32
+    /// How far a job is, on each.
+    public var dayBar: UInt32
+    public var nightBar: UInt32
+
+    public init(
+      name: String, logo: Data, nightLogo: Data? = nil, day: UInt32, night: UInt32, dayBar: UInt32, nightBar: UInt32
+    ) {
+      (self.name, self.logo, self.nightLogo, self.day, self.night) = (name, logo, nightLogo, day, night)
+      (self.dayBar, self.nightBar) = (dayBar, nightBar)
+    }
   }
 
   /// A price someone was shown for a flight.
@@ -205,6 +269,8 @@ public struct WidgetCard: Sendable, Equatable {
       case timer(Countdown.Ask)
       /// Asks the camera on the card for its picture again.
       case camera
+      /// Opens what this row of the agents' card stands for.
+      case agent(String)
     }
 
     public var title: String

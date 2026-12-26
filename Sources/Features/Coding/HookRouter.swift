@@ -80,14 +80,21 @@ nonisolated final class HookDesk: Sendable {
   private let deliver: @Sendable (Int, HookNotice) -> Void
   private let gatherTime: Duration
   private let conversations: TaskConversations?
+  /// Sessions of jobs handed over, which Sosia hears from directly (plan 87).
+  private let isHandedOver: @Sendable (String) -> Bool
+  /// A notice of a program whose windows name the project, that is no task's (plan 87).
+  private let unclaimed: @Sendable (HookNotice) -> Void
   /// The notices each program's tasks will be told of next, one a conversation.
   private let next = Mutex<[CodingTool: [String: HookNotice]]>([:])
 
   init(
     tasks: @escaping @Sendable () -> [Running], titles: @escaping @Sendable (pid_t) -> [String] = HookDesk.windowTitles,
     deliver: @escaping @Sendable (Int, HookNotice) -> Void, conversations: TaskConversations? = nil,
-    gatherTime: Duration = .seconds(2)
+    isHandedOver: @escaping @Sendable (String) -> Bool = { _ in false },
+    unclaimed: @escaping @Sendable (HookNotice) -> Void = { _ in }, gatherTime: Duration = .seconds(2)
   ) {
+    self.isHandedOver = isHandedOver
+    self.unclaimed = unclaimed
     self.conversations = conversations
     self.tasks = tasks
     self.titles = titles
@@ -102,7 +109,7 @@ nonisolated final class HookDesk: Sendable {
       conversations?.sent(mark, in: notice.session)
       return
     }
-    guard notice.meaning != .ignored, !notice.isSosiasBrain else { return }
+    guard notice.meaning != .ignored, !notice.isSosiasBrain, !isHandedOver(notice.session) else { return }
     guard notice.tool.noticesMatchOneTask else {
       if notice.event == "Stop" { conversations?.heardEnd() }
       return gather(notice)
@@ -121,7 +128,7 @@ nonisolated final class HookDesk: Sendable {
       return HookRouter.Candidate(
         id: task.id, session: bound[task.id], titles: shown.map { HookRouter.withoutApp($0, names: appNames) })
     }
-    guard let route = HookRouter.route(notice, among: candidates) else { return }
+    guard let route = HookRouter.route(notice, among: candidates) else { return unclaimed(notice) }
     if route.binds { bindings.withLock { $0[route.id] = notice.session } }
     deliver(route.id, notice)
   }

@@ -67,6 +67,10 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var routines = false
   /// The owner's standing orders may tell them things (plan 75). Off until the owner turns them on.
   var orders = false
+  /// A card says when a coding session of the owner's waits for them (plan 87). Off until the owner turns it on.
+  var agentWaits = false
+  /// Where jobs handed over make their folders; nil for the usual place.
+  var projects: String?
   /// What each routine's file was when the owner kept it, so one changed since can be told.
   var routineMarks: [String: String] = [:]
 
@@ -116,7 +120,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, hiddenApps,
       notebook, diary,
       routines,
-      routineMarks, orders, doors
+      routineMarks, orders, doors, agentWaits, projects
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -190,6 +194,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     notebook = (try? container.decodeIfPresent(Bool.self, forKey: .notebook)) ?? defaults.notebook
     diary = (try? container.decodeIfPresent(Bool.self, forKey: .diary)) ?? defaults.diary
     orders = (try? container.decodeIfPresent(Bool.self, forKey: .orders)) ?? defaults.orders
+    agentWaits = (try? container.decodeIfPresent(Bool.self, forKey: .agentWaits)) ?? defaults.agentWaits
+    projects = try? container.decodeIfPresent(String.self, forKey: .projects)
     routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
     routineMarks =
       (try? container.decodeIfPresent([String: String].self, forKey: .routineMarks)) ?? defaults.routineMarks

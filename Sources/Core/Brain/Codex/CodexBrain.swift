@@ -95,13 +95,7 @@ actor CodexBrain: Brain {
     let fence = configuration.fence
     return CodexBrain(configuration: configuration, host: host) {
       let features = try await CodexCli.features(of: cli)
-      var servers: [String] = []
-      if !fence.mustBeIsolated {
-        // Read at each start: the owner may have added one since.
-        let reader = try await CodexCli.isolatedServer(cli)
-        defer { reader.kill() }
-        servers = try await CodexSession.mcpServers(reader)
-      }
+      let servers = fence.mustBeIsolated ? [] : try await CodexCli.mcpServers(of: cli)
       guard let arguments = CodexCli.arguments(fence, features: features, mcpServers: servers) else {
         throw AppServer.Failure(message: "an MCP server's name can't be written safely")
       }
@@ -337,6 +331,7 @@ actor CodexBrain: Brain {
       session?.server.refuse(id, "Not supported by Sosia.")
       if method.hasSuffix("Approval") { breach() }
     case .notice(let method, let params): notice(method, params)
+    case .answer: break
     }
   }
 

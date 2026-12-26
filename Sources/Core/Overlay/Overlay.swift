@@ -391,8 +391,8 @@ public final class Overlay {
   private var jobCardShownAt = ContinuousClock.now
 
   /// The tasks beside the island. With speech off, a task that has just come to need the owner opens its card by
-  /// itself; with speech on, Sosia says the question instead. An open card that changes is armed afresh, so a
-  /// click aimed at its old buttons can't press its new ones.
+  /// itself; with speech on, Sosia says the question instead. An open card whose buttons change is armed afresh, so a
+  /// click aimed at the old ones can't press the new. Any other change, such as what an agent does now, leaves Stop working.
   public func setJobs(_ jobs: [JobCard]) {
     let before = model.jobs
     let openBefore = model.openJob.flatMap { open in before.first { $0.id == open } }
@@ -410,7 +410,7 @@ public final class Overlay {
     {
       openJob(asks)
     } else if let open = model.openJob,
-      jobs.first(where: { $0.id == open }) != openBefore || model.jobLayout.card != placeBefore
+      JobCardMetrics.changesAClick(openBefore, jobs.first { $0.id == open }) || model.jobLayout.card != placeBefore
     {
       jobCardShownAt = .now
     }
@@ -596,6 +596,7 @@ public final class Overlay {
       stages[index].view.apply(theme, contrast: model.display.increaseContrast)
       stages[index].themed = true
     }
+    redrawWidgets()
     lightPill()
   }
 

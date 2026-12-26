@@ -14,6 +14,20 @@ One short line.
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
+## 0.1.2-beta
+Your coding agents.
+
+### New
+- **“Make me an app that shows the tide times.”** Press Return, and your own Claude Code builds it in a new folder while you get on with something else. A card shows how far it is and asks if it needs to know something. When it says it is done, Sosia can open it and try it for you. It uses your Claude plan.
+- **“Get Codex to make it.”** The same with your own Codex, on your ChatGPT plan. macOS keeps it to its folder, unless Codex’s own reviewer lets a step out. It writes its own commit messages, and Sosia commits for it. If Claude Code isn’t set up, Codex gets the job anyway, or the next one that is, and the card says so.
+- **“Get Grok to make it.”** And with your own Grok Build, on your Grok plan. It hasn’t been tried much, so tell me if it misbehaves.
+- **OpenCode and Hermes too.** “Get OpenCode to make it” needs no account: it has free models, though some may learn from what they’re given. Hermes uses the model you chose there. Both are brand new here.
+- **Not installed? One click.** Ask for an agent that isn’t on your Mac, and a card offers its maker’s own installer. It runs in Terminal, you sign in there if it needs that, and the card turns to “Start” when it’s ready.
+- **“Go back to Tide and add a dark mode.”** Days later, with its card long gone, the agent goes on in the same folder, and in the same conversation while it still has it. It works for your own projects in your projects folder too: if you have work there that isn’t committed, Sosia offers a new branch in a separate copy. Add “and commit it”, and it does; anything of yours that wasn’t committed goes first, as its own version. Ask “what have you built?” for the list.
+- **How it’s going.** The card says what the agent did last, such as “Wrote TideModel.swift 20 sec ago”, and how many tokens it has used.
+- **“What’s Claude working on?”** A card of your Claude Code sessions: which are busy, and which wait for you. Click one to go to it. Codex, Grok Build and OpenCode conversations of the last hour are there too, though those don’t say whether they work or wait.
+- **“Claude needs you.”** A card when one of your sessions has waited a while for your answer. Off until you turn it on in Settings, under Model.
+
 ## 0.1.1-beta, 26 December 2026
 Your apps, your home, your voice.
 

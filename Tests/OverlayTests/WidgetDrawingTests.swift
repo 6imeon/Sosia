@@ -43,7 +43,30 @@ import Testing
     WidgetCard(
       "Front Door", blocks: [.camera(.init(.words("The picture stopped."), shape: 0.75))],
       buttons: [.init("Show again", .camera, isMain: true)]),
+    WidgetCard("", blocks: [.agents(agents)]),
   ].compactMap { $0 }
+
+  /// A session that waits, one at work with a long name, and a task of Sosia's own. The logo stands in for a real one.
+  static let agents: WidgetCard.Agents = {
+    let shape = ProcessInfo.processInfo.environment["SOSIA_AGENT_LOGO"].flatMap {
+      FileManager.default.contents(atPath: $0)
+    }
+    let square =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><path fill='#D97757' d='M4 4h16v16H4z'/></svg>"
+    let mark = WidgetCard.AgentMark(
+      name: "Agent", logo: shape ?? Data(square.utf8), day: 0xFAE6DC, night: 0x351B12,
+      dayBar: 0xB4502C, nightBar: 0xE08360)
+    return .init(
+      [
+        .init(
+          id: "a", name: "Invoice export", line: "Asks you, in Visual Studio Code", asks: true, mark: mark, opens: "A"),
+        .init(
+          id: "b", name: "Move every recipe on the site to the new layout", line: "Busy in Terminal", asks: false,
+          mark: mark, opens: "Terminal"),
+        .init(id: "c", name: "Tide", line: "Idle", asks: false, mark: mark, opens: nil),
+        .init(id: "own 3", name: "Book the train", line: "Sosia, looking at times", asks: false, mark: nil, opens: "S"),
+      ], more: 2)
+  }()
 
   /// With a button, as a real one has, under another sky.
   static func sky(_ card: WidgetCard, _ symbol: WidgetCard.Symbol, isDay: Bool = true) -> WidgetCard {
@@ -99,12 +122,108 @@ import Testing
   @Test func everyBlockDraws() {
     for widget in Self.examples + Self.skies {
       let host = NSHostingView(rootView: WidgetPicture(widget))
-      #expect(host.fittingSize.width == (widget.camera == nil ? Tokens.Widget.width : Tokens.Widget.cameraWidth))
+      #expect(host.fittingSize.width == Tokens.Widget.width(of: widget))
       #expect((90...700).contains(host.fittingSize.height), "\(widget.title): \(host.fittingSize)")
       for block in widget.blocks {
         let one = NSHostingView(rootView: WidgetPicture(WidgetCard("", blocks: [block])))
         #expect(one.fittingSize.height > 40, "\(block)")
       }
+    }
+  }
+
+  private static let mark =
+    agents.rows.compactMap(\.mark).first
+    ?? .init(name: "Agent", logo: Data(), day: 0, night: 0, dayBar: 0, nightBar: 0)
+
+  private static func job(
+    _ state: JobLook, _ line: String, steps: Int = 7, answers: [String] = [], latest: AgentFace.Latest? = nil
+  ) -> JobCard {
+    let now = Date.now
+    return JobCard(
+      id: 1, title: "Tide", app: "Claude Code", bundleID: nil, state: state, line: line, answers: answers,
+      work: AgentFace(
+        mark: mark, began: now - 840, ended: state == .done || state == .stopped ? now : nil,
+        done: state == .done ? steps : min(4, steps), steps: steps, tokens: steps == 0 ? 0 : 212_400, latest: latest))
+  }
+
+  /// A handed-over job's card in each of its states, and one with the most that can be on it (plan 87).
+  private static let jobs = [
+    job(
+      .working, "Drawing the tide curve",
+      latest: .init(doing: "Writing TideModel.swift", did: "Wrote TideModel.swift", began: .now - 60, ended: .now - 24)),
+    job(
+      .working, "Starting", steps: 0,
+      latest: .init(
+        doing: "Reading a-file-with-a-very-long-name-that-goes-on-and-on.swift", did: "", began: .now - 130)),
+    job(.working, "Starting", steps: 0),
+    job(
+      .needsYou, "Which places should it have at first?", answers: ["Only the nearest", "Let me pick a few"],
+      latest: .init(doing: "Running a command", did: "Ran a command", began: .now)),
+    job(.done, "Claude Code says: Tide shows today’s tides for three places. Open Tide.app in its folder."),
+    job(.stopped, "Stopped"),
+    job(
+      .needsYou, "Let it run this? " + String(repeating: "xcodebuild -scheme Tide ", count: 7),
+      answers: ["Allow", "Don’t allow"]),
+  ]
+
+  /// Stop works while the agent is busy. Only other buttons, or the same elsewhere, make a click wait.
+  @Test func whatItDoesLeavesItsButtonsWorking() {
+    let does = { (words: String) in AgentFace.Latest(doing: words, did: words, began: .now) }
+    let before = Self.job(.working, "Drawing", latest: does("Writing a.swift"))
+    #expect(!JobCardMetrics.changesAClick(before, Self.job(.working, "Drawing", latest: does("Running a command"))))
+    #expect(!JobCardMetrics.changesAClick(before, Self.job(.working, "Testing", latest: does("Running a command"))))
+    #expect(JobCardMetrics.changesAClick(before, Self.job(.working, "Drawing")))
+    #expect(JobCardMetrics.changesAClick(before, Self.job(.done, "Drawing")))
+    let asks = { (line: String) in Self.job(.needsYou, line, answers: ["Allow", "Don’t allow"]) }
+    #expect(
+      JobCardMetrics.changesAClick(asks("Run a?"), asks("Run b?"))
+        && !JobCardMetrics.changesAClick(asks("Run a?"), asks("Run a?")))
+  }
+
+  /// The island makes room for a card before it draws it, so the two must agree.
+  @Test func aJobsCardIsAsTallAsTheIslandThinks() throws {
+    for job in Self.jobs {
+      let view = Self.work(job, try #require(job.work), theme: .day)
+      let size = NSHostingView(rootView: view).fittingSize
+      #expect(abs(size.height - JobCardMetrics.size(job).height) <= 1, "\(job.line)")
+    }
+  }
+
+  private static func work(_ job: JobCard, _ face: AgentFace, theme: Theme) -> WorkCardView {
+    WorkCardView(job: job, face: face, theme: theme, isContrasty: false, caretX: 60, close: {}, action: { _ in })
+  }
+
+  private static var faces: [AnyView] {
+    [false, true].flatMap { isNight in
+      let asks = WidgetModel(
+        WidgetCard(
+          "",
+          blocks: [
+            .asks(
+              .init(
+                name: "invoices", line: "Which currency should the totals be in?",
+                face: AgentFace(mark: mark, place: "Terminal")))
+          ], buttons: [.init("Open", .agent("a"), isMain: true)]))
+      asks.isNight = isNight
+      let theme: Theme = isNight ? .night : .day
+      let setup = WidgetModel(
+        WidgetCard(
+          "",
+          blocks: [
+            .asks(
+              .init(
+                name: "Not installed",
+                line:
+                  "This is its terminal program. The Grok Build app doesn’t bring it. Its maker’s own installer puts it on "
+                  + "this Mac, then you sign in:\ncurl -fsSL https://x.ai/cli/unified/install.sh | bash",
+                face: AgentFace(mark: mark)))
+          ],
+          buttons: [.init("Install in Terminal", .agent("a"), isMain: true), .init("Not now", .agent("b"))]))
+      setup.isNight = isNight
+      return [asks, setup].map { AnyView(WidgetView(model: $0, close: {}).frame(width: Tokens.Widget.agentsWidth)) }
+        + jobs.compactMap { job in
+          job.work.map { AnyView(work(job, $0, theme: theme)) }
+        }
     }
   }
 
@@ -121,7 +240,12 @@ import Testing
         return AnyView(WidgetView(model: model, close: {}).frame(width: Tokens.Widget.width))
       }
     }
-    for (index, view) in (plain + real).enumerated() {
+    let agents = [(false, nil), (true, nil), (true, "b")].map { isNight, pointed in
+      let model = WidgetModel(WidgetCard("", blocks: [.agents(Self.agents)]))
+      (model.isNight, model.pointed) = (isNight, pointed)
+      return AnyView(WidgetView(model: model, close: {}).frame(width: Tokens.Widget.agentsWidth))
+    }
+    for (index, view) in (agents + Self.faces + plain + real).enumerated() {
       let host = NSHostingView(rootView: view.padding(16).background(Color(white: 0.45)))
       host.frame = CGRect(origin: .zero, size: host.fittingSize)
       host.layoutSubtreeIfNeeded()

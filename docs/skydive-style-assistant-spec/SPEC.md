@@ -360,6 +360,11 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   - A research session (plan 32) is one exception: `--tools WebSearch,WebFetch` and
     `--allowedTools WebSearch,WebFetch,mcp__sosia__*`, with a limit of 30 turns. It has no screen tools.
     A search for flight prices (plan 60) is the other: `WebSearch` alone, with a limit of 5.
+  - A job handed over (plan 87) isn't a brain. It is the owner's own Claude Code at work, with its own tools and in its auto
+    mode, in the project's folder (`ClaudeJob`). Its flags are kept apart from these. With Codex (plan 88) it is a `codex app-server` of its own
+    (`CodexJob`), with Codex's tools and two of Sosia's, for its steps and its questions. With Grok Build (plan 91) it is a
+    `grok agent stdio` of its own (`GrokJob`), with Grok's tools. With OpenCode or Hermes (plan 94) it is an `opencode acp` or
+    a `hermes acp` of its own (`AcpJob`), with their tools.
 - **No extra round after a silent step (plan 33).** When a turn ends without words after a step, the CLI adds a
   "no visible output" prompt, which costs a model round of about a second. The conductor's CLI gets
   `CLAUDE_CODE_TERMINAL_MCP_TOOLS`, naming every Sosia tool but the two looks and `wait_for_user`, so a turn may
@@ -445,6 +450,8 @@ Claude Console.
 | `when(action, say?, at?, repeats?, folder?, file?, from?, device?, becomes?, …, because)` | Something to tell the owner later: at a time, when a new file is in a folder, when somebody writes (plan 81), or when a device at home changes (plan 82). Kept on Return |
 | `home(action, names?, room?, kinds?, to?, …, because)` | Looks at or changes the owner's home through their Home Assistant: lights, blinds, speakers, heating, locks. Speaks on a speaker, or passes words to an Echo. Off until turned on; locks, doors, plugs and the like ask (plan 82). Shows a camera's live picture on a card, which the model never sees (plan 84) |
 | `connector(action, name?, tool?, arguments?, because)` | What a connected service can do (`tools`, `about`), one thing done with it (`call`), the rest of a long answer (`more`), or the window where they are (`show`). Offers to connect one it is ready for. Looks go at once in those; the rest asks (plan 85) |
+| `agents()` | Which Claude Code sessions run on this Mac, and the Codex, Grok Build and OpenCode conversations of the last hour, with Grok Build's that are open, and how each is, with Sosia's own tasks, and a card of them. Only when asked; reads no conversation (plans 87, 88, 91, 94) |
+| `hand_over(action, name?, job?, agent?, id?, commit?, uncommitted?, because)` | Gives a new coding project to the owner's own Claude Code, Codex, Grok Build, OpenCode or Hermes (`start`), or goes on with one, on the board or from before (`carry_on`). Both always wait for Return. From then on it is a task on the board. `projects` lists those from before, and asks nothing. When the agent isn't ready, a card offers to get it ready (`not_ready`). Not a task tool (plans 87 to 94) |
 | `shortcut(name, input?)` | Runs one of the Shortcuts the owner added. Always waits for Return |
 | `script(source)` | Runs an AppleScript that the question shows whole. Always waits for Return. Never presses keys, clicks or holds a password |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
@@ -657,6 +664,10 @@ Shared rules, whichever look:
   A typed turn is answered on screen, and what was pasted into it counts as text from the screen, not as the owner's words.
   A question that comes up meanwhile gets no key until Return or Esc closes the field. No step goes while it is open, and its
   keys aren't a takeover.
+- **A coding agent's card (plan 87)**: the agent's logo, large and whole, on a pale tint of its colour, or a deep one at
+  night; amber all over while it asks. The logo is never recoloured or cropped. Steps are counted only once the agent has
+  listed them. A small line says what it did last and how long ago, never the command or the search itself (plan 93). Nothing
+  on it moves by itself.
 - **Hold to talk (plan 69)**: while ⌃⌥H is down everything heard is one turn, however soft, muted or not; letting go
   ends it. Both keys wake Sosia with the microphone muted.
 - **Confirm**: the question appears next to the thing it's about, with `↩ Send` and `esc Cancel`.
@@ -770,8 +781,69 @@ This thing can click anything you can. Treat that as the main design problem, no
   the network, money, restarting, a password, a key or a token, or `sudo` always asks. Esc twice and Stop end
   every task, locally. Tasks run on while Sosia sleeps after a quiet spell or the shortcut (plan 37): Sosia dozes,
   the input tap and Esc twice stay on, so the owner's input still pauses a task and Stop is always on screen.
+- **Jobs handed over (plan 87).** One starts, or carries on, only on Return or a click, and the question shows the whole job,
+  the folder and that it uses the owner's plan. It runs in the owner's own Claude Code, in its auto mode: it runs commands
+  without asking about each, and nothing locks it inside its folder. The folder is one Sosia made, or one the owner went back to (below). The
+  owner's connectors stay out of it. It has no part of the screen, the mouse or Sosia's tools. What its own rules leave to
+  the owner is shown whole on the card, for a click: words never let a step through. A command that can't be shown whole is
+  refused. Stop on the card ends that job and all it started; Esc twice ends it with everything else, and so does quitting. Its words are data. Sosia keeps only the
+  name, the folder, the agent, the session's number, when it was last used and whether Sosia made the folder, in a file the
+  owner can delete.
+- **Going back to a project (plan 89).** By its name, long after its card is gone, and again only on Return or a click that
+  shows the job, the folder and which conversation. When the agent no longer has the conversation it begins a new one in the
+  same folder. A folder right inside the projects folder that Sosia has no note of making can be named too: the question says
+  so, and that the agent will trust what is in it. So does one that stands where Sosia's folder was. The names of the folders there go to the model's maker when the owner asks
+  for their projects, or gives a name that fits none or several. They are data.
+- **In the owner's own repository (plan 90).** When something there isn't committed Sosia asks first: a new branch, in a copy of
+  its own that leaves the folder as it is, or the same folder. In the owner's folder nothing is committed unless they ask: Claude
+  Code, Grok Build, OpenCode and Hermes do it themselves; for Codex Sosia runs Git, when the branch is where it
+  was, and Codex says when and under which words. If something of theirs wasn't committed when the job began, the question lists it and says that it is committed first, as
+  a version of its own. What no version keeps, such as `.build` and `.DS_Store`, doesn't count as theirs. What they change in that folder while the
+  agent works can't be told apart from its work. For its own commits Sosia runs no hooks and signs nothing, and it never
+  pushes. Before their click it only looks, and runs nothing that the project's own settings name.
+- **The same with Codex (plan 88).** Only when the owner names it, or Claude Code can't be used, and the question names it.
+  macOS keeps it to its folder and the temporary folders, with no network, whatever the owner's own Codex settings allow;
+  Sosia checks the fence Codex says it is behind before it gives it a word. What it needs beyond that goes to Codex's own
+  reviewer, not to the owner, and a rule the owner saved in Codex still lets its command through. Should Codex ask the
+  owner after all, the card shows the command, or the files, and where, for a click; one that doesn't say is refused. The
+  owner's MCP servers, plugins, apps, and browser and computer use are off in it. Only a plan's sign-in will do. What it
+  left running ends with it. It can't write `.git`: what is written there could run later, outside the fence. So it has
+  a tool of Sosia's to commit with, under its own message, in that folder's own repository and without running Git's hooks. In a
+  folder of the owner's the tool does nothing unless they asked for a commit. What is left when a run ends Sosia commits under
+  Codex's last words.
+- **The same with Grok Build (plan 91).** Only when the owner names it, or neither of the two before it can be used, and the question
+  names it. It runs in its own auto mode, in which a check of its own refuses commands it finds risky. Nothing of Sosia's
+  locks it inside its folder, and the question says that it runs commands by itself. Should it ask the owner about a step, the card
+  shows it whole, for a click, and a yes counts once. A no goes to it with its reason, and the job goes on. Every call to a tool of the owner's MCP servers
+  is refused; version 2.0 can still read the documents such a server offers. Helpers, work set for
+  later, its telemetry, and other coding tools' hooks are off. Only a plan's sign-in will do, but a model the
+  owner gave a key of its own in Grok Build bills that key, and Grok Build doesn't say so: the question names it as possible.
+  What it left running ends with it.
+- **The same with OpenCode and Hermes (plan 94).** Only when the owner names one, or none before it can be used, and the
+  question names it. Nothing of Sosia's locks them inside their folder. OpenCode runs every command without a check, and asks
+  only before it reads a `.env`; the question says that nothing checks them. Hermes asks about commands its own check finds
+  risky, and about edits outside the folder. What they ask, the card shows whole, for a click, and a yes counts once. A no goes to it with the
+  reason, and the job goes on. The model is the one the owner chose in the program, which Sosia can't tell: the question
+  says that some of OpenCode's free ones may keep what they are given. No key in the owner's shell reaches the program Sosia starts; a Hermes
+  already at work in the background has what the owner began it with. The owner's MCP servers and helpers are off in OpenCode;
+  Hermes has no way to leave them out of one job. Hermes hides keys in a command before it asks about it, so the card shows it that way.
+  At a limit that OpenCode would wait at for over two minutes, the job ends and says so; it can be carried on.
+  **Stop ends OpenCode with all it started. Hermes works in a background program of its own, which other windows of the
+  owner's may use:** Stop tells that program to end the job, at once and without the model, and kills nothing. If Sosia is
+  cut off before it can say so, a Hermes job goes on. A background program begun for a job doesn't wake the owner's Hermes bots or timed tasks.
+- **Getting an agent ready (plan 92).** When the one asked for, or every one when none was named, isn't installed, isn't
+  signed in or is too old, a card offers to put that right. Nothing runs before the owner clicks it, never by voice, and it
+  shows each command whole. That is
+  its maker's own installer or sign-in, in a Terminal window the owner sees. Sosia never sees the sign-in: it only asks the
+  program whether it is ready. The job then starts as any other does, with its own question. A job that came from the
+  screen gets no card.
+- **The owner's own coding sessions (plan 87).** Sosia lists them only when asked, through `claude agents`, and never reads
+  what is said in them. With "Tell me when Claude Code needs me" on (off at first), a card says that one has waited 20
+  seconds and isn't in front. It offers "Open" and never answers for the owner. Codex's are the saved conversations of the
+  last hour, by name or folder, never by what was said (plan 88), and Grok Build's the same, with those open in a terminal
+  (plan 91), and OpenCode's (plan 94). Hermes's aren't listed. Grok Build may name one that has no name by its first words.
 - **A plan's login stays with its maker (plan 47).** It lives inside the maker's own unmodified program: for Claude,
-  the `claude` CLI; for ChatGPT, `codex`. Sosia never reads, stores or forwards it. An API key lives in the
+  the `claude` CLI; for ChatGPT, `codex`; for Grok, `grok`. The same holds for what OpenCode and Hermes keep. Sosia never reads, stores or forwards it. An API key lives in the
   Keychain, one entry per connection.
 - **Claude Code's hook (plan 31).** The first task in a Claude Code app (VS Code, the Claude app, Terminal or
   iTerm) asks once, on the confirm row, whether to add Sosia's hook to `~/.claude/settings.json`; only Return or
@@ -818,10 +890,10 @@ This thing can click anything you can. Treat that as the main design problem, no
   the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
   currency codes to Frankfurter (plan 57), the two ends of a trip and its time, or a stop, to Apple and to TfL or Transitous, and where the
-  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). While their home is connected (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. What Sosia sends a connected service goes to that service, and what it reads there goes to the model's maker (plan 85). Those services also see the Mac's internet address and that Sosia is asking. Audio never leaves the Mac. Nothing is stored locally beyond the
+  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). While their home is connected (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. What Sosia sends a connected service goes to that service, and what it reads there goes to the model's maker (plan 85). Those services also see the Mac's internet address and that Sosia is asking. The names and folders of the owner's coding sessions go to the model's maker when they ask about them; a job handed over goes to the maker of that agent, on the owner's plan (plan 87). Audio never leaves the Mac. Nothing is stored locally beyond the
   action log and app guides unless you turn it on: recording; the notebook (plan 68), which goes to the model's maker with
   each conversation while it is on; routines (plan 71), whose names go with each turn; and the diary (plan 70), one line for each job, which goes to them only when you ask
-  what Sosia did; and the numbers that describe your voice (plan 83), which go nowhere. API keys live in the Keychain.
+  what Sosia did; the numbers that describe your voice (plan 83), which go nowhere; and, without a switch, the names of jobs handed over (plans 87 and 89). API keys live in the Keychain.
 
 ## 12. Testing
 

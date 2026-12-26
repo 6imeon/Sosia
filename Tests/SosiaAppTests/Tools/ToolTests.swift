@@ -12,7 +12,7 @@ import Testing
 @testable import SosiaApp
 
 @Suite struct ToolSchemaTests {
-  @Test func thereAreFortyOneToolsAndNoneTakesUnknownArguments() {
+  @Test func theseAreTheToolsAndNoneTakesUnknownArguments() {
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
@@ -22,7 +22,7 @@ import Testing
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
         "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
         "home",
-        "history",
+        "history", "agents", "hand_over",
         "diagram",
         "ask_confirm",
         "screenshot",
@@ -190,11 +190,14 @@ final class HostRig {
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
     orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil,
     peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil },
-    replyWays: SosiaToolHost.ReplyWays? = nil, home: HomeDesk = .none,
+    replyWays: SosiaToolHost.ReplyWays? = nil, home: HomeDesk = .none, agents: AgentDesk = .none,
+    desks: [CodeAgent: AgentDesk]? = nil,
+    projects: ProjectHome = ProjectHome(),
     camera: @escaping @MainActor @Sendable (HomeThing) async -> CameraEnd = { _ in .gone },
     hideCameras: @escaping @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 },
     connect: @escaping @MainActor @Sendable (String) async -> ConnectEnd = { _ in .failed("no") },
-    showConnectors: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+    showConnectors: @escaping @MainActor @Sendable (String?) -> Void = { _ in },
+    setUp: @escaping @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false }
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -256,13 +259,15 @@ final class HostRig {
             return !words.isEmpty
           },
           cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") },
-          camera: camera, hideCameras: hideCameras, connect: connect, showConnectors: showConnectors),
+          camera: camera, hideCameras: hideCameras, setUp: setUp, connect: connect,
+          showConnectors: showConnectors),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals), notebook: notebook, diary: diary, routines: routines,
         doors: self.doors, ways: ways, putBack: putBack, orders: orders, connectors: connectors, home: home,
+        agents: desks ?? [.claudeCode: agents], projects: projects,
         recentWords: { recentWords }, notes: notes,
         busyMap: { _ in
           seen.add("map")

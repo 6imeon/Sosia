@@ -698,6 +698,44 @@ nonisolated enum ToolSchemas {
         "words": ["type": "string", "maxLength": 100, "description": "Words to look for"],
       ])),
     ToolSpec(
+      name: "agents",
+      description:
+        "What the user's own coding agents are doing now: their open Claude Code sessions, in any app, and the Codex, Grok Build and OpenCode conversations of the last hour, with Grok Build's that are open, each with its name, folder and how it is, and your own tasks. Hermes's own can't be listed: say so if asked about it. For \"what's Claude Code working on?\", \"is Codex done?\" or \"does anything need me?\". It only looks, and uses no screen.",
+      inputSchema: object([:])),
+    ToolSpec(
+      name: "hand_over",
+      description:
+        "Hands a coding project to the user's own coding agent, Claude Code, Codex, Grok Build, OpenCode or Hermes, which builds it by itself in the background, in its own folder, while you and the user do other things: for \"make a new app called Tide that shows the tide times\", a script, a website. start (name, job, and agent only when the user named one; otherwise the first of these that can be used gets it): job is what the user asked for, in their words, with every wish they said and nothing you made up; ask first only if you can't tell what they want made. Sosia asks them before it starts. carry_on (id, and job for new words): a job on the board that stopped, failed or is done and should go on. carry_on (name and job, no id; agent only when the user named one): goes back to a project from before whose card is gone, by its name: \"go back to Tide and add a dark mode\". projects: lists the ones there are, for \"what have you built?\" or when a name isn't clear. For a project anywhere else, or when the user wants another coding app, use task in that app. While it works, it is a task on the board: pass words on with task tell, stop it with task stop.",
+      inputSchema: object(
+        [
+          "action": oneOf(HandOverAction.self),
+          "name": [
+            "type": "string", "maxLength": 300,
+            "description":
+              "start: the new project's name, such as Tide. carry_on: a past project's name, or its whole path",
+          ],
+          "job": [
+            "type": "string", "maxLength": .number(Double(SosiaToolHost.handOverLimit)),
+            "description": "What to make, or what to do next",
+          ],
+          "agent": [
+            "type": "string", "enum": .array(CodeAgent.allCases.map { .string($0.name) }),
+            "description": "The one the user named; leave it out otherwise",
+          ],
+          "id": [
+            "type": "string", "pattern": "^[tT]?[0-9]+$", "description": "carry_on: the job on the board, such as t1",
+          ],
+          "commit": [
+            "type": "boolean", "description": "carry_on: true only when the user asked for the change to be committed",
+          ],
+          "uncommitted": [
+            "type": "string", "enum": .array(UncommittedChoice.allCases.map { .string($0.rawValue) }),
+            "description":
+              "carry_on: where to work, only as the user said: asked for a branch, or when this tool told you to ask",
+          ],
+          "because": because,
+        ], required: ["action", "because"])),
+    ToolSpec(
       name: "diagram",
       description:
         "Draw a diagram of boxes and arrows, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen. Give everything you know in one call: every box and every arrow of what the user just described, or the whole diagram when they ask for one. Sosia draws it a piece at a time, each box then its arrows, as the user watches, in seconds; several calls in a row only make it slower. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. clear takes away everything Sosia drew, first, so a new diagram can go in the same call; never select all and delete instead. Never redraw what is there. Returns every box by name.",

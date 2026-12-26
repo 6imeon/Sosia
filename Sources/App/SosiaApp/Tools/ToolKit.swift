@@ -43,6 +43,8 @@ struct ToolKit {
   let jobs: JobDesk
   /// The background tasks' sessions (plan 30).
   let runner: JobRunner
+  /// Where new projects go, for a job handed over (plan 87).
+  let projects: ProjectHome
   /// The conductor's turn and the tasks working in front: a background task waits for the conductor's turn, and
   /// switches apps only once the foreground is quiet (plans 30 and 34).
   let foreground: Foreground
@@ -64,7 +66,7 @@ struct ToolKit {
     replies: ReplyModeSetting = ReplyModeSetting(), calling: CallSetting = CallSetting(),
     voice: VoiceSetting = VoiceSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(), hiddenApps: HiddenAppsSetting = HiddenAppsSetting(),
-    doors: DoorsSetting = DoorsSetting(),
+    doors: DoorsSetting = DoorsSetting(), projects: ProjectHome = ProjectHome(),
     notebook: NotebookSetting? = nil, diary: JobDiary = JobDiary(),
     routines: RoutineBook? = nil, orders: OrderBook? = nil,
     makeTaskBrain:
@@ -171,6 +173,9 @@ struct ToolKit {
       clearWidgets: { [weak overlay] in overlay?.clearWidgets() },
       camera: { camera in await presenter.cameras?.show(camera) ?? .gone },
       hideCameras: { names, room in presenter.cameras?.hide(names, room: room) ?? 0 },
+      agents: { sessions in presenter.agents?.show(sessions) ?? false },
+      setUp: { agent, need, wish in presenter.setup?.offer(agent, need, wish: wish) ?? false },
+      isSetUp: { presenter.setup?.isReady($0) },
       connect: { id in await presenter.connect?(id) ?? .failed("it can't be connected here") },
       showConnectors: { name in presenter.showConnectors?(name) },
       receipt: { job in presenter.widgets?.receipt(job) })
@@ -209,8 +214,19 @@ struct ToolKit {
       guard taskUsage.note(usage, maker: maker) else { return }
       Task { @MainActor in presenter.notice(TalkWords.tasksUsage(maker)) }
     }
+    let handovers = Handovers(
+      desk: jobs, records: HandedRecords(),
+      trouble: { agent in await agent.trouble() },
+      isOpen: { agent, session in await agent.isOpen(session) },
+      prepare: { folder in
+        try ProjectFolder.make(folder)
+        await Repository.begin(folder)
+      }, keep: { folder, words in await Repository.keep(folder, words) },
+      usage: { agent, usage in noteUsage(usage, agent.maker) }, left: tasksLeft,
+      make: { start in try await start.agent.start(start) })
+    let agents = AgentDesk.real.mapValues { $0.without(handovers.isOwn) }
     let runner = JobRunner(
-      researched: { spec, end in researcher.researched(spec, end) }, leaving: tasksLeft
+      researched: { spec, end in researcher.researched(spec, end) }, leaving: tasksLeft, handovers: handovers
     ) { spec, ended in
       let record = OwnerRecord(spec.words)
       let taskStop = StopController()
@@ -263,7 +279,11 @@ struct ToolKit {
         let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
         return app.map(excluded().contains) == true ? [] : HookDesk.windowTitles(pid)
       }, deliver: { id, notice in noticeFeed.yield((id: id, notice: notice)) },
-      conversations: conversations)
+      conversations: conversations,
+      isHandedOver: handovers.owns,
+      unclaimed: { notice in
+        Task { @MainActor in presenter.waits?.heard(notice) }
+      })
     // A first notice says that the program runs the hook: the offer keeps that (plan 50).
     let (cameFrom, cameFeed) = AsyncStream.makeStream(of: CodingTool.self)
     let hookOffers = CodingTool.allCases.map { tool in
@@ -305,7 +325,8 @@ struct ToolKit {
         turnConfirmed: { await gate.confirmed() }, typingEnds: { await gate.typingEnds() }, turnSeen: { gate.seen() },
         pace: pace, replies: replies,
         calling: calling, voice: voice, approvals: approvals, notebook: notebook, diary: diary, routines: routines,
-        doors: doors, orders: orders, home: homeDesk,
+        doors: doors, orders: orders, home: homeDesk, agents: agents,
+        projects: projects,
         recentWords: { heard.recent },
         notes: notes,
         ownerTurn: ownerTurn,
@@ -318,6 +339,7 @@ struct ToolKit {
     overlay.screenHolds = { [host] in host.screenHolds() }
     self.hookOffers = hookOffers
     self.runner = runner
+    self.projects = projects
     self.foreground = foreground
     self.ownerTurn = ownerTurn
     self.gate = gate
@@ -347,6 +369,11 @@ final class ToolPresenter {
   var conversation: Conversation?
   weak var widgets: WidgetHost?
   weak var cameras: CameraCards?
+  weak var agents: AgentCards?
+  /// Gets a coding agent ready (plan 92).
+  weak var setup: AgentSetup?
+  /// Says that a session of the owner's waits for them (plan 87).
+  weak var waits: AgentWaits?
   /// Signs in to a service, and shows the connectors' window (plan 85).
   var connect: ((String) async -> ConnectEnd)?
   var showConnectors: ((String?) -> Void)?

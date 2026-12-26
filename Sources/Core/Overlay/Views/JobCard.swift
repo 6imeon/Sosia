@@ -1,4 +1,5 @@
 import AppKit
+import WidgetFacts
 
 /// How a task looks beside the island (plan 29, docs/design/task-icons.html design 1).
 nonisolated public enum JobLook: String, Sendable, Equatable, CaseIterable {
@@ -30,9 +31,12 @@ nonisolated public struct JobCard: Sendable, Equatable, Identifiable {
   public var line: String
   /// The answers the card offers while it needs the owner.
   public var answers: [String]
+  /// Set for a job handed over to a coding agent: it has a card of its own (plan 87).
+  public var work: AgentFace?
 
   public init(
-    id: Int, title: String, app: String, bundleID: String?, state: JobLook, line: String, answers: [String] = []
+    id: Int, title: String, app: String, bundleID: String?, state: JobLook, line: String, answers: [String] = [],
+    work: AgentFace? = nil
   ) {
     self.id = id
     self.title = title
@@ -41,6 +45,13 @@ nonisolated public struct JobCard: Sendable, Equatable, Identifiable {
     self.state = state
     self.line = line
     self.answers = answers
+    self.work = work
+  }
+
+  /// Whether a handed-over job's card shows all of this line. One row is kept back, as text is drawn a hair wider than it is
+  /// measured.
+  nonisolated public static func showsWhole(_ line: String) -> Bool {
+    AgentFaceMetrics.rows(line) < AgentFaceMetrics.mostLines
   }
 }
 
@@ -54,8 +65,24 @@ nonisolated public enum JobAction: Sendable, Equatable {
   case clear
   /// One of the answers the card offered.
   case answer(String)
+  /// An answer on a handed-over job's card, with the question it stood under: by the time of the click, another may have
+  /// come up.
+  case reply(String, to: String)
+  /// Opens what a handed-over job made, and looks at it.
+  case tryIt
+  /// Shows its folder.
+  case folder
+  /// Opens its conversation in the agent's own program.
+  case openAgent
+  /// Goes on with one that stopped.
+  case carryOn
 
-  var isAnswer: Bool { if case .answer = self { true } else { false } }
+  var isAnswer: Bool {
+    switch self {
+    case .answer, .reply: true
+    default: false
+    }
+  }
 }
 
 /// Where the task icons and the open card go, from the top centre of the island's group, y down (plan 29). Pure
@@ -171,10 +198,24 @@ enum JobCardMetrics {
 
   /// The buttons the card shows for its state, in order.
   static func buttons(_ job: JobCard) -> [(title: String, action: JobAction)] {
-    switch job.state {
+    if let work = job.work { return workButtons(job, work) }
+    return switch job.state {
     case .queued, .working, .waiting: [("Show", .show), ("Stop this task", .stop)]
     case .needsYou: job.answers.map { ($0, JobAction.answer($0)) } + [("Show me", .show), ("Stop this task", .stop)]
     case .done, .stopped, .failed: [("Show", .show), ("Clear", .clear)]
+    }
+  }
+
+  private static func workButtons(_ job: JobCard, _ work: AgentFace) -> [(title: String, action: JobAction)] {
+    switch job.state {
+    case .queued, .working, .waiting: [("Stop", .stop)]
+    case .needsYou: job.answers.map { ($0, JobAction.reply($0, to: job.line)) } + [("Stop", .stop)]
+    case .done:
+      [
+        ("Try it for me", .tryIt), ("Show folder", .folder), ("Open in \(work.mark.name)", .openAgent),
+        ("Clear", .clear),
+      ]
+    case .stopped, .failed: [("Carry on", .carryOn), ("Show folder", .folder), ("Clear", .clear)]
     }
   }
 
@@ -199,7 +240,18 @@ enum JobCardMetrics {
     return min(max(bounds.height.rounded(.up), line), 3 * line)
   }
 
+  /// Whether a click aimed at a card as it was could now press another button, or answer another question.
+  static func changesAClick(_ before: JobCard?, _ after: JobCard?) -> Bool {
+    guard let before, let after else { return true }
+    return before.state != after.state || buttons(before).map(\.action) != buttons(after).map(\.action)
+      || size(before) != size(after) || (after.state == .needsYou && before.line != after.line)
+  }
+
   static func size(_ job: JobCard) -> CGSize {
+    if let work = job.work {
+      return AgentFaceMetrics.size(
+        work, line: job.line, asks: job.state == .needsYou, buttons: buttons(job).map(\.title))
+    }
     let rows = CGFloat(buttonRows(job))
     let buttons = rows * Tokens.Job.buttonHeight + (rows - 1) * Tokens.Job.buttonGap
     let height =

@@ -254,6 +254,9 @@ extension Overlay {
     widget.model.widget = card
     widget.model.isOpen = isOpen
     applyDisplay(to: widget)
+    if card.agents?.rows.contains(where: { $0.mark == nil }) == true, widget.model.orb == nil {
+      Task { [weak self] in widget.model.orb = await self?.menuBarOrb(points: Tokens.Agents.logo) }
+    }
     // Asleep, there is no look at the screen to wait for.
     if widget.isLooked || widget.corner != nil || !isAwake {
       place(widget)
@@ -275,6 +278,7 @@ extension Overlay {
   private func applyDisplay(to widget: WidgetPanel) {
     widget.model.increaseContrast = model.display.increaseContrast
     widget.model.reduceMotion = model.display.reduceMotion
+    widget.model.isNight = model.theme.isNight
   }
 
   private func place(_ widget: WidgetPanel) {
@@ -329,6 +333,8 @@ extension Overlay {
   }
 
   private func startLife(of widget: WidgetPanel) {
+    // News of the agents is no reason to stay longer: nobody asked again.
+    if widget.model.widget.agents != nil, widget.ending != nil { return }
     widget.ending?.cancel()
     guard !widget.model.isOpen, widget.model.widget.stay == .glance else { return }
     let id = widget.id
@@ -375,7 +381,10 @@ extension Overlay {
   func openWidgets(mouse: CGPoint, isOwners: Bool) {
     for widget in widgets {
       let isCarried = widget.isHeld && NSEvent.pressedMouseButtons & 1 == 1
-      let isUnder = !widget.model.isOpen && widget.box?.contains(mouse) == true
+      // The agents' close button hangs over the corner.
+      let over = Tokens.Widget.isAgents(widget.model.widget) ? -Tokens.Agents.closeOver : 0
+      let isUnder = !widget.model.isOpen && widget.box?.insetBy(dx: over, dy: over).contains(mouse) == true
+      if !isUnder, widget.model.pointed != nil { widget.model.pointed = nil }
       widget.setOpen(isOwners && (isCarried || isUnder))
     }
   }

@@ -341,8 +341,30 @@ private struct ModelPane: View {
             }
           }
         }
+        SettingsSwitch(
+          "Tell me when Claude Code needs me", look,
+          detail: model.canHearWaits
+            ? "A card, when one of your own sessions has waited 20 seconds and isn't in front."
+            : "Add Claude Code's notices first.",
+          isOn: Binding(get: { model.agentWaits && model.canHearWaits }, set: { model.setAgentWaits($0) })
+        ).disabled(!model.canHearWaits)
+        SettingsRow(
+          "Projects folder", look,
+          detail: "\(ProjectFolder.shown(model.projects)). New projects go here, and Sosia finds yours here by name."
+        ) {
+          Button("Choose…") { chooseProjects() }
+        }
       }
     }
+  }
+
+  private func chooseProjects() {
+    let panel = NSOpenPanel()
+    panel.directoryURL = model.projects
+    (panel.canChooseFiles, panel.canChooseDirectories, panel.canCreateDirectories) = (false, true, true)
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let folder = panel.url else { return }
+    model.setProjects(folder)
   }
 }
 

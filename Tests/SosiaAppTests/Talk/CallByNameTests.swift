@@ -266,20 +266,23 @@ struct CallByNameConversationTests {
   }
 
   @Test func talkOverTheVoiceCutsItOnlyOnceTheNameIsHeard() async {
-    let rig = Rig(calling: CallSetting(Calling(byName: true))) { input, continuation in
+    let rig = Rig(calling: CallSetting(Calling(byName: true)), speakerPause: .milliseconds(40)) { input, continuation in
       // Never completes: still going when cut off.
       if input.text.hasPrefix("Sosia") { continuation.yield(.words(Self.long)) }
     }
     await rig.conversation.wake()
     rig.say("Sosia, tell me something")
     await rig.until("the first chunk to play") { rig.voice.all.count >= 2 && rig.playback.played > 2_400 * 9 }
+    // Its news comes a moment later than its voice.
+    await rig.until("the voice to show") { rig.phases.last == .speaking }
+    let before = rig.phases.filter { $0 == .hearing }.count
     rig.listen.yield(.speechStarted(atMs: 0))
     rig.listen.yield(.interrupted(atMs: 0))
     rig.listen.yield(.words(atMs: 0, text: "yeah I know what", ms: 1))
     try? await Task.sleep(for: .milliseconds(100))
     #expect(rig.brain.interrupts == 0)
     // Someone else's talk didn't show as Sosia hearing.
-    #expect(rig.phases.filter { $0 == .hearing }.count == 1)
+    #expect(rig.playback.isPlaying && rig.phases.filter { $0 == .hearing }.count == before)
     rig.listen.yield(.words(atMs: 0, text: "Sosia wait", ms: 1))
     await rig.until("the interrupt") { rig.brain.interrupts == 1 }
     await rig.close()

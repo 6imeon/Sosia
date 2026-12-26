@@ -19,6 +19,7 @@ final class SettingsWindow {
   private let hookOffers: () -> [HookOffer]
   private let calling: (Calling) -> Void
   private let conversationChanged: () -> Void
+  private let codingChanged: () -> Void
   private let guides: AppGuides?
   private let notebook: () -> NotebookSetting?
   private let diary: () -> JobDiary?
@@ -47,7 +48,8 @@ final class SettingsWindow {
     voice: @escaping (VoiceChoice) -> Void, approvals: @escaping (Approvals) -> Void,
     hidden: @escaping ([HiddenApp]) -> Void, doors: @escaping (Doors) -> Void = { _ in },
     calling: @escaping (Calling) -> Void = { _ in },
-    conversationChanged: @escaping () -> Void = {}, hookOffers: @escaping () -> [HookOffer] = { [] },
+    conversationChanged: @escaping () -> Void = {}, codingChanged: @escaping () -> Void = {},
+    hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil },
     diary: @escaping () -> JobDiary? = { nil }, routines: @escaping () -> RoutineBook? = { nil },
     orders: @escaping () -> OrderBook? = { nil }, showConnectors: @escaping () -> Void = {},
@@ -66,6 +68,7 @@ final class SettingsWindow {
     self.catalog = catalog
     self.calling = calling
     self.conversationChanged = conversationChanged
+    self.codingChanged = codingChanged
     self.hookOffers = hookOffers
     self.guides = guides
     self.notebook = notebook
@@ -126,7 +129,7 @@ final class SettingsWindow {
       store: store, shortcut: shortcut, muteFailed: muteFailed, quietFailed: quietFailed, changed: changed,
       transcript: transcript,
       colour: colour, voice: voice, approvals: approvals, hidden: hidden, doors: doors, calling: calling,
-      conversationChanged: conversationChanged,
+      conversationChanged: conversationChanged, codingChanged: codingChanged,
       hookOffers: hookOffers,
       guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders,
       showConnectors: showConnectors, ownVoice: ownVoice, catalog: catalog,

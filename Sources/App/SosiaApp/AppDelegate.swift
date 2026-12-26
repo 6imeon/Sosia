@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     doors: { [weak self] doors in self?.talk.setDoors(doors) },
     calling: { [weak self] calling in self?.talk.callChanged(calling) },
     conversationChanged: { [weak self] in self?.talk.conversationSettingsChanged() },
+    codingChanged: { [weak self] in self?.talk.codingSettingsChanged() },
     hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard,
     notebook: { [weak self] in self?.talk.notebook }, diary: { [weak self] in self?.talk.diary },
     routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
@@ -86,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     permissionWalk.willQuit()
     talk.diary.closeAll()
     talk.endConnectors()
+    talk.endHandovers()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

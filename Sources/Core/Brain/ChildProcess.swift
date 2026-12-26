@@ -31,6 +31,8 @@ public final class ChildProcess: LineTransport {
     var errorText = ""
     var status: Int32?
     var waiting: [CheckedContinuation<Int32, Never>] = []
+    /// What it started, once `followAll` was called.
+    var tree: ProgramTree?
   }
 
   private let state: Mutex<State>
@@ -221,6 +223,13 @@ public final class ChildProcess: LineTransport {
     writer.async { [self] in closeInputNow() }
   }
 
+  /// The same, and waits a moment for it, so that the last line is on its way even when Sosia itself is quitting.
+  func closeInputAtOnce() {
+    let work = DispatchWorkItem { [self] in closeInputNow() }
+    writer.async(execute: work)
+    _ = work.wait(timeout: .now() + .milliseconds(300))
+  }
+
   private func closeInputNow() {
     state.withLock { state in
       if state.inputEnd >= 0 { close(state.inputEnd) }
@@ -233,5 +242,30 @@ public final class ChildProcess: LineTransport {
   /// else while a process remains in that group.
   public func kill() {
     _ = Foundation.kill(-pid, SIGKILL)
+  }
+
+  /// `kill`, and all it started, in groups of their own or left behind by a shell (plan 87). `followAll` must have been
+  /// called.
+  func killAll() {
+    kill()
+    // Twice: one may have started another in between.
+    for _ in 0..<2 {
+      let programs = state.withLock { state in
+        state.tree?.look(ProgramTree.all())
+        return state.tree.map { Array($0.programs.values) } ?? []
+      }
+      for one in programs { _ = Foundation.kill(one.pid, SIGKILL) }
+    }
+  }
+
+  /// Keeps count of what it starts, for `killAll`, until it ends.
+  func followAll() {
+    state.withLock { $0.tree = ProgramTree(root: pid) }
+    Task.detached { [weak self] in
+      while let self, !self.hasExited {
+        self.state.withLock { $0.tree?.look(ProgramTree.all()) }
+        guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+      }
+    }
   }
 }

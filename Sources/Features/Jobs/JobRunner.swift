@@ -76,6 +76,8 @@ nonisolated final class JobRunner: Sendable {
 
   private let state = Mutex(State())
   private let make: Make
+  /// The job handed over to a coding agent (plan 87). It has no session here, but is told, stopped and counted as one.
+  let handovers: Handovers?
   /// Called when a research session ends, however it ends (plan 32). It gives what the task that asked is told.
   private let researched: @Sendable (JobSpec, ResearchEnd) -> String
   /// Told after a session leaves, with its id and whether it ended by itself rather than being stopped (plan 37).
@@ -83,8 +85,10 @@ nonisolated final class JobRunner: Sendable {
 
   init(
     researched: @escaping @Sendable (JobSpec, ResearchEnd) -> String = { _, _ in "" },
-    leaving: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }, make: @escaping Make
+    leaving: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }, handovers: Handovers? = nil,
+    make: @escaping Make
   ) {
+    self.handovers = handovers
     self.researched = researched
     self.leaving = leaving
     self.make = make
@@ -93,7 +97,8 @@ nonisolated final class JobRunner: Sendable {
   var running: [Int] { state.withLock { $0.sessions.keys.sorted() } }
   /// What runs on while Sosia sleeps (plan 37): what has a session, one being made, or waits its turn for one.
   var ids: Set<Int> {
-    state.withLock { Set($0.sessions.keys).union($0.starting.keys).union($0.waiting.map(\.id)) }
+    let handed = handovers?.id.map { Set([$0]) } ?? []
+    return state.withLock { Set($0.sessions.keys).union($0.starting.keys).union($0.waiting.map(\.id)).union(handed) }
   }
   var hasRoomForTask: Bool { state.withLock { $0.hasRoomForTask } }
   /// Whether this is a research that runs, is being made or waits its turn.
@@ -176,6 +181,7 @@ nonisolated final class JobRunner: Sendable {
   /// Passes the owner's words to a task. False if it isn't running.
   @discardableResult
   func tell(_ id: Int, _ words: String) async -> Bool {
+    if let handovers, handovers.id == id { return handovers.tell(id, words) }
     guard let session = session(id) else { return false }
     await session.tell(words)
     return true
@@ -207,6 +213,7 @@ nonisolated final class JobRunner: Sendable {
   /// A card's Stop: the task's step halts and its question is cancelled at once and locally, then its session
   /// ends. One still being made, or waiting its turn, never runs.
   func halt(_ id: Int) {
+    if let handovers, handovers.id == id { return handovers.halt(id) }
     let dropped = drop(id)
     if let session = session(id) {
       session.stop.stop()
@@ -217,6 +224,7 @@ nonisolated final class JobRunner: Sendable {
 
   /// Ends one task's session, or the start or the wait for one.
   func end(_ id: Int) async {
+    if let handovers, handovers.id == id { return handovers.halt(id) }
     await end(id, dropped: drop(id))
   }
 
@@ -250,6 +258,7 @@ nonisolated final class JobRunner: Sendable {
   /// Esc twice, Stop or sleep, first: every task's step halts and its confirm is cancelled, at once and locally,
   /// before the sessions end. What is being made or waits its turn is dropped, so none starts as they leave.
   func haltAll() {
+    handovers?.haltAll()
     let sessions = state.withLock { state in
       state.starting = [:]
       state.waiting = []

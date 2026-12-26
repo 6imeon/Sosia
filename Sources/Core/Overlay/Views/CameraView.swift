@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 import WidgetFacts
 
-/// A card at the width of what it holds: a camera's is wider (plan 84).
+/// A card at the width of what it holds: a camera's is wider (plan 84), the agents' narrower (plan 87).
 struct SizedWidget: View {
   let model: WidgetModel
   let content: WidgetView
 
   var body: some View {
-    content.frame(width: model.widget.camera == nil ? Tokens.Widget.width : Tokens.Widget.cameraWidth)
+    content.frame(width: Tokens.Widget.width(of: model.widget))
   }
 }
 

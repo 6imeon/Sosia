@@ -34,6 +34,7 @@ final class SettingsModel {
   private let useDoors: (Doors) -> Void
   /// "Remember after sleep" or "Sleep when quiet" changed (plans 36 and 37): Talk applies them at once.
   private let useConversation: () -> Void
+  private let useCoding: () -> Void
   /// Another voice was chosen: the talk loop loads it.
   private let useVoice: (VoiceChoice) -> Void
   /// The coding programs' hooks (plan 31); none hides their section.
@@ -406,6 +407,32 @@ final class SettingsModel {
   private(set) var welcome: Bool
   /// Each coding program's hook as it last stood (plans 31 and 50).
   private(set) var hookRows: [HookRow] = []
+  /// A card says when a session of the owner's waits for them, and where new projects go (plan 87).
+  private(set) var agentWaits = false
+  private(set) var projects = ProjectHome.standard
+
+  /// It hears of a wait from the app's own notices.
+  var canHearWaits: Bool { hookRows.contains { $0.tool == CodeAgent.waiting.tool && $0.state == .added } }
+
+  func setAgentWaits(_ on: Bool) {
+    store.settings.agentWaits = on
+    codingChanged()
+  }
+
+  func setProjects(_ folder: URL) {
+    store.settings.projects = folder == ProjectHome.standard ? nil : folder.path
+    codingChanged()
+  }
+
+  private func codingChanged() {
+    readCoding()
+    useCoding()
+  }
+
+  private func readCoding() {
+    agentWaits = store.settings.agentWaits
+    projects = ProjectHome.url(store.settings.projects)
+  }
 
   struct HookRow: Identifiable, Equatable {
     var tool: CodingTool
@@ -450,6 +477,7 @@ final class SettingsModel {
     doors useDoors: @escaping (Doors) -> Void = { _ in },
     calling useCalling: @escaping (Calling) -> Void = { _ in },
     conversationChanged useConversation: @escaping () -> Void = {},
+    codingChanged useCoding: @escaping () -> Void = {},
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     notebook: @escaping () -> NotebookSetting? = { nil }, diary: @escaping () -> JobDiary? = { nil },
     routines: @escaping () -> RoutineBook? = { nil }, orders: @escaping () -> OrderBook? = { nil },
@@ -482,6 +510,7 @@ final class SettingsModel {
     self.showConnectors = showConnectors
     self.ownVoice = ownVoice
     self.useConversation = useConversation
+    self.useCoding = useCoding
     self.keys = keys
     self.loginItem = loginItem
     self.checkPermission = checkPermission
@@ -652,6 +681,7 @@ final class SettingsModel {
   }
 
   private func readNotebook() {
+    readCoding()
     routinesOn = store.settings.routines
     routineList = routines()?.written ?? []
     ordersOn = store.settings.orders

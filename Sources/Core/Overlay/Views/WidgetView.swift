@@ -20,6 +20,12 @@ final class WidgetModel {
   static let legs = 7
   /// What plays a camera's live picture.
   var player: NSView?
+  /// The agents' card follows the system's day and night (plan 87).
+  var isNight = false
+  /// Sosia's orb in the owner's colour, for its own tasks, once drawn.
+  var orb: NSImage?
+  /// The agent the pointer is on.
+  var pointed: String?
 
   init(_ widget: WidgetCard = WidgetCard("")) { self.widget = widget }
 
@@ -63,7 +69,7 @@ struct WidgetView: View {
       ForEach(Array(widget.blocks.enumerated()), id: \.offset) { _, block in
         BlockView(block: block, model: model, act: act, refit: refit).transition(.opacity)
       }
-      if !widget.buttons.isEmpty { WidgetButtons(buttons: widget.buttons, act: act) }
+      if !widget.buttons.isEmpty, widget.ask == nil { WidgetButtons(buttons: widget.buttons, act: act) }
       if let source = widget.source { SourceView(source: source, page: widget.sourcePage, act: act) }
     }
     .font(.system(size: 14))
@@ -144,18 +150,22 @@ struct WidgetView: View {
   @ViewBuilder private var closeButton: some View {
     if let close {
       let isOnMap = mapped != nil
+      let isOnAgents = Look.isAgents(model.widget)
       Button(action: close) {
         Image(systemName: "xmark")
           .font(.system(size: 9, weight: .bold))
           .foregroundStyle((scene.band?.ink ?? inks.soft).color)
           .frame(width: Look.closeSize, height: Look.closeSize)
           // Solid, over a map or a clock's marks.
-          .background { if isOnMap || scene == .clock { plate(Circle()) } else { Circle().fill(inks.button.color) } }
+          .background {
+            if isOnMap || isOnAgents || scene == .clock { plate(Circle()) } else { Circle().fill(inks.button.color) }
+          }
           .contentShape(Circle())
       }
       .buttonStyle(.plain)
-      .padding(isOnMap ? 15 : 12)
-      .accessibilityLabel(model.widget.stay == .own ? "Stop" : "Close")
+      .padding(isOnAgents ? 0 : isOnMap ? 15 : 12)
+      .offset(x: isOnAgents ? Tokens.Agents.closeOver : 0, y: isOnAgents ? -Tokens.Agents.closeOver : 0)
+      .accessibilityLabel(model.widget.stay == .own && model.widget.ask == nil ? "Stop" : "Close")
     }
   }
 }
@@ -267,8 +277,21 @@ private struct BlockView: View {
     case .fares(let fares): FaresView(fares: fares)
     case .departures(let departures): DeparturesView(departures: departures)
     case .camera(let camera): CameraView(camera: camera, player: model.player)
+    case .agents(let agents): AgentsView(agents: agents, model: model, act: act)
+    case .asks(let ask): asks(ask)
     case .words(let words): Text(words).foregroundStyle(inks.soft.color)
     }
+  }
+
+  /// An agent's own card fills this one, and draws its buttons.
+  private func asks(_ ask: WidgetCard.AgentAsk) -> some View {
+    let buttons = model.widget.buttons
+    return AgentFaceView(
+      title: ask.name, line: ask.line, face: ask.face, asks: true, isNight: model.isNight,
+      isContrasty: model.increaseContrast, buttons: buttons.map(\.title)
+    ) { act(buttons[$0].action) }
+    .padding(.horizontal, -Tokens.Widget.padding.left)
+    .padding(.vertical, -Tokens.Widget.padding.top)
   }
 
   private func small(_ words: String) -> some View {

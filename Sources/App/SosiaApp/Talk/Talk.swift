@@ -24,6 +24,9 @@ final class Talk {
   /// Makes the widgets in the model's reply (plan 57).
   private let widgets: WidgetHost
   private let cameras: CameraCards
+  private let agents: AgentCards
+  private let waits: AgentWaits
+  private let setup: AgentSetup
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private let inputStream: AsyncStream<ListenerInput>
   private var listening: ListeningLoop?
@@ -126,7 +129,7 @@ final class Talk {
     let tools = ToolKit(
       overlay: overlay, transcript: transcript, replies: replies, calling: calling, voice: voice,
       approvals: ApprovalsSetting(settings.approvals), hiddenApps: HiddenAppsSetting(settings.hiddenApps),
-      doors: DoorsSetting(settings.doors),
+      doors: DoorsSetting(settings.doors), projects: ProjectHome(settings.projects),
       notebook: NotebookSetting(
         on: settings.notebook,
         saved: { on in
@@ -195,6 +198,33 @@ final class Talk {
     cameras.endWhenAway()
     self.cameras = cameras
     tools.presenter.cameras = cameras
+    let agentScreen = AgentCards.Screen(
+      start: { overlay.startWidget() }, show: { id, card in overlay.showWidget(id, card) },
+      close: { overlay.closeWidget($0) })
+    let desks = tools.host.parts.agents
+    let hidden: () -> Set<String> = { [host = tools.host] in host.parts.excluded() }
+    let agents = AgentCards(
+      screen: agentScreen, desk: AgentDesk.all(desks),
+      own: { [jobs = tools.jobs] in jobs.current.jobs.filter(\.state.isOpen).map(\.agentRow) },
+      open: { target in
+        switch target {
+        case .session(let session): Task { [hidden = hidden()] in await AgentDesk.open(session, hidden: hidden) }
+        case .own(let id): overlay.onJobAction?(id, .show)
+        }
+      })
+    self.agents = agents
+    tools.presenter.agents = agents
+    let waits = AgentWaits(
+      screen: agentScreen, desk: desks[CodeAgent.waiting] ?? .none, isOn: { store.settings.agentWaits },
+      isInFront: { session in await AgentDesk.isInFront(session, hidden: hidden()) },
+      // One soft bell: a timer's three are an alarm.
+      ring: { NSSound(named: "Glass")?.play() },
+      open: { session in Task { [hidden = hidden()] in await AgentDesk.open(session, hidden: hidden) } })
+    self.waits = waits
+    tools.presenter.waits = waits
+    let setup = AgentSetup(screen: agentScreen, ring: { NSSound(named: "Glass")?.play() })
+    self.setup = setup
+    tools.presenter.setup = setup
     conversation = Conversation(
       brain: brain, speaker: speaker, playback: playback, heard: tools.heard, gate: tools.gate,
       timingLog: TimingLog(folder: ActionLog.standardFolder()), pace: tools.pace,
@@ -213,12 +243,22 @@ final class Talk {
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
-    overlay.onWidgetAction = { [widgets, cameras] id, action in
-      if action == .camera { cameras.again(id) } else { widgets.clicked(id, action) }
+    overlay.onWidgetAction = { [widgets, cameras, agents, waits, setup] id, action in
+      switch action {
+      case .camera: cameras.again(id)
+      case .agent(let row):
+        agents.clicked(id, row)
+        waits.clicked(id)
+        setup.clicked(id, row)
+      default: widgets.clicked(id, action)
+      }
     }
-    overlay.onWidgetClosed = { [widgets, cameras] id in
+    overlay.onWidgetClosed = { [widgets, cameras, agents, waits, setup] id in
       widgets.closed(id)
       cameras.closed(id)
+      agents.closed(id)
+      waits.closed(id)
+      setup.closed(id)
     }
     widgets.tell = { [conversation] words in await conversation.chose(words) }
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
@@ -230,6 +270,9 @@ final class Talk {
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
     overlay.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
+    setup.resume = { [weak self] agent, wish in await self?.goOn(TalkWords.agentReady(agent, wish)) ?? false }
+    // Jobs Sosia was quit in the middle of (plan 87).
+    tools.runner.handovers?.restore()
     Task { [weak self] in
       for await call in called { self?.heardName(call) }
     }
@@ -276,7 +319,7 @@ final class Talk {
   /// turn's note. Asleep, the card opens by itself and the wake note says where each task is (plan 37).
   private func taskNewsArrived(_ news: [JobNews]) async {
     // A task's words may come from the app or the web: an address in them still asks.
-    news.compactMap(\.tell).forEach(tools.host.pasted)
+    news.flatMap { [$0.tell, $0.question].compactMap { $0 } }.forEach(tools.host.pasted)
     guard wanted else { return }
     await conversation.taskNews(news)
   }
@@ -381,6 +424,7 @@ final class Talk {
   }
 
   private let launcher = AppLauncher()
+  private var trying: Task<Bool, Never>?
 
   /// The owner clicked a button on a task's card. Show brings its app to the front; Stop ends that task: its session
   /// (plan 30), or for a task without one, the step under way if it was working, as its work ran in Sosia's turn
@@ -389,6 +433,7 @@ final class Talk {
   private func jobClicked(_ id: Int, _ action: JobAction) {
     let jobs = tools.jobs
     guard let job = jobs.current.jobs.first(where: { $0.id == id }) else { return }
+    if let work = job.work, handedClicked(job, work, action) { return }
     switch action {
     case .show:
       let url =
@@ -422,7 +467,79 @@ final class Talk {
       let conversation = conversation
       let words = TalkWords.choseAnswer(task: job.name, title: job.title, answer: answer)
       Task { await conversation.chose(words) }
+    // A handed-over job's, done above.
+    case .tryIt, .folder, .openAgent, .carryOn, .reply: break
     }
+  }
+
+  /// A button on a handed-over job's card (plan 87). False for one that works as any task's does.
+  private func handedClicked(_ job: Job, _ work: HandedWork, _ action: JobAction) -> Bool {
+    let handovers = tools.runner.handovers
+    switch action {
+    case .show, .folder: NSWorkspace.shared.open(work.folder)
+    case .openAgent:
+      Task {
+        do { try await work.agent.open(work.session.text, in: work.folder) } catch {
+          Self.log.error("a job's conversation didn't open")
+        }
+      }
+    case .carryOn: Task { try? await handovers?.carryOn(job.id) }
+    case .reply(let answer, let question): handovers?.answer(job.id, answer, to: question)
+    case .tryIt: tryIt(job, work)
+    case .clear:
+      handovers?.cleared(job)
+      return false
+    case .stop, .answer: return false
+    }
+    return true
+  }
+
+  /// "Try it for me": what was made opens at once, as the owner's click asked, and the conversation is told to try it, awake
+  /// or not. Sleep and Stop end it.
+  private func tryIt(_ job: Job, _ work: HandedWork) {
+    if !wanted { wakeByName?() }
+    let conversation = conversation
+    trying?.cancel()
+    trying = Task {
+      let built = await Task.detached { ProjectFolder.built(in: work.folder) }.value
+      guard !Task.isCancelled else { return false }
+      let isOpen = built.map { NSWorkspace.shared.open($0) } ?? false
+      return await Self.ask(
+        conversation,
+        TalkWords.tryIt(
+          job, folder: ProjectFolder.shown(work.folder), opened: isOpen ? built?.lastPathComponent : nil))
+    }
+  }
+
+  /// "Start", on the card of an agent that is ready at last (plan 92). As with "Try it for me", Sosia wakes for it.
+  private func goOn(_ words: String) async -> Bool {
+    if !wanted { wakeByName?() }
+    trying?.cancel()
+    let work = Task { [conversation] in await Self.ask(conversation, words) }
+    trying = work
+    return await work.value
+  }
+
+  /// Waking takes a moment, and a question on the screen comes first.
+  private static func ask(_ conversation: Conversation, _ words: String) async -> Bool {
+    let end = ContinuousClock.now + tryingWait
+    while ContinuousClock.now < end, !Task.isCancelled {
+      if await conversation.chose(words) { return true }
+      try? await Task.sleep(for: .milliseconds(250))
+    }
+    if !Task.isCancelled { log.error("a click on a card found no moment to be asked") }
+    return false
+  }
+
+  private static let tryingWait: Duration = .seconds(20)
+
+  /// Sosia is quitting: the job handed over ends, and can be carried on after the next start.
+  func endHandovers() { tools.runner.handovers?.haltAll() }
+
+  /// "Tell me when Claude Code needs me", or where new projects go, changed (plan 87).
+  func codingSettingsChanged() {
+    tools.projects.set(store.settings.projects)
+    if !store.settings.agentWaits { waits.end() }
   }
 
   // MARK: - Dozing (plan 37)
@@ -834,6 +951,7 @@ final class Talk {
     muted = false
     (held, holdDown) = (false, false)
     calledWith = nil
+    trying?.cancel()
     let why = sleepReason
     sleepReason = .other
     let running = tools.runner.ids

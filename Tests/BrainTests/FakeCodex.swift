@@ -16,6 +16,10 @@ final class FakeCodex: LineTransport {
     var mcpTools: JSONValue = [:]
     /// The answer to `config/read`.
     var settings: JSONValue = ["config": ["mcp_servers": [:]]]
+    /// The conversation's number.
+    var thread = "t1"
+    /// The fence it says it is behind.
+    var sandbox: JSONValue = ["type": "workspaceWrite", "networkAccess": false, "writableRoots": []]
     /// Never answered.
     var silent: String?
   }
@@ -62,7 +66,12 @@ final class FakeCodex: LineTransport {
       if let error = opening.threadError {
         emit(["id": message["id"] ?? .null, "error": ["code": -32_600, "message": .string(error)]])
       } else {
-        reply(message, ["thread": ["id": "t1"], "isolatedDynamicTools": opening.isolated])
+        reply(
+          message,
+          [
+            "thread": ["id": .string(opening.thread)], "isolatedDynamicTools": opening.isolated,
+            "sandbox": opening.sandbox,
+          ])
       }
     case "mcpServerStatus/list": reply(message, ["data": [["name": "extra", "tools": opening.mcpTools]]])
     case "config/read": reply(message, opening.settings)
@@ -85,7 +94,7 @@ final class FakeCodex: LineTransport {
 
   func notice(_ method: String, _ params: [String: JSONValue]) {
     var params = params
-    params["threadId"] = "t1"
+    params["threadId"] = .string(opening.thread)
     emit(["method": .string(method), "params": .object(params)])
   }
 

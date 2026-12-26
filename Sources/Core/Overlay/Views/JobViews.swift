@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WidgetFacts
 
 /// A task's round app icon with its state ring (plan 29, docs/design/task-icons.html design 1): a turning arc while
 /// working, a dim ring while waiting on the app, orange with a "?" while it needs the owner, green with a tick when
@@ -36,7 +37,13 @@ struct JobIconView: View {
 
   /// The app's icon, round; or its first letter on a tint when the app isn't found.
   @ViewBuilder private var face: some View {
-    if let icon {
+    if let work = job.work, let logo = AgentLogo.image(work.mark, isNight: theme.isNight) {
+      // Whole, in its own colours, on its tint.
+      Image(nsImage: logo).resizable().interpolation(.high)
+        .frame(width: size * 0.64, height: size * 0.64)
+        .frame(width: size, height: size)
+        .background(Circle().fill(RGBA(theme.isNight ? work.mark.night : work.mark.day).color))
+    } else if let icon {
       Image(nsImage: icon)
         .resizable()
         .interpolation(.high)
@@ -52,12 +59,15 @@ struct JobIconView: View {
     }
   }
 
+  /// Nothing on an agent's job moves by itself (plan 87).
+  private var turns: Bool { motion && job.work == nil }
+
   @ViewBuilder private var ring: some View {
     let width = Tokens.Job.ringWidth
     let circle = Tokens.Job.outer(size) - width
     switch job.state {
     case .working:
-      if motion {
+      if turns {
         TimelineView(.animation(minimumInterval: 1 / 30)) { context in
           arc(circle, width).rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate * 257))
         }
@@ -65,7 +75,7 @@ struct JobIconView: View {
         arc(circle, width)
       }
     case .needsYou:
-      if motion {
+      if turns {
         TimelineView(.animation(minimumInterval: 1 / 30)) { context in
           let phase = (sin(context.date.timeIntervalSinceReferenceDate * .pi / 0.8) + 1) / 2
           Circle()
@@ -219,6 +229,46 @@ struct JobCardView: View {
         .contentShape(Capsule())
     }
     .buttonStyle(.plain)
+  }
+}
+
+/// A handed-over job's card, under its icon as the others are (plan 87).
+struct WorkCardView: View {
+  let job: JobCard
+  let face: AgentFace
+  let theme: Theme
+  let isContrasty: Bool
+  let caretX: CGFloat
+  let close: () -> Void
+  let action: (JobAction) -> Void
+
+  var body: some View {
+    let buttons = JobCardMetrics.buttons(job)
+    let view = AgentFaceView(
+      title: job.title, line: job.line, face: face, asks: job.state == .needsYou, isNight: theme.isNight,
+      isContrasty: isContrasty, buttons: buttons.map(\.title), hasMain: buttons.first?.action != .stop
+    ) { action(buttons[$0].action) }
+    view
+      .clipShape(RoundedRectangle(cornerRadius: Tokens.Widget.radius, style: .continuous))
+      .background(alignment: .topLeading) {
+        Rectangle().fill(view.tint).frame(width: Tokens.Job.caret, height: Tokens.Job.caret)
+          .rotationEffect(.degrees(45))
+          .offset(x: caretX - Tokens.Job.caret / 2, y: -Tokens.Job.caret / 2)
+      }
+      .shadow(color: .black.opacity(0.28), radius: 12, y: 8)
+      .overlay(alignment: .topTrailing) {
+        Button(action: close) {
+          Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(white: 0.24))
+            .frame(width: Tokens.Widget.closeSize, height: Tokens.Widget.closeSize)
+            .background(Circle().fill(.white).shadow(color: .black.opacity(0.22), radius: 2, y: 1))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .offset(x: Tokens.Agents.closeOver, y: -Tokens.Agents.closeOver)
+        .accessibilityLabel("Close")
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("\(job.title), \(job.state.words)")
   }
 }
 

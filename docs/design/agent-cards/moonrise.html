@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sosia: three takes on Moonrise</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.42 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#171A21;background:#E7EAEF;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}img,svg{display:block}
+:focus-visible{outline:2px solid #2F62B5;outline-offset:2px}
+.top{position:sticky;top:0;z-index:9;background:#F8F9FB;border-bottom:1px solid #D3D8E0;padding:12px 28px;display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}
+h1{font-size:17px;font-weight:650}.top a{color:#2456B0;font-size:13px;margin-right:auto}
+.steps{display:flex;align-items:center;gap:11px;font-size:13px;color:#424A59}.steps input{width:190px;accent-color:#2F62B5}.steps output{min-width:44px;font-variant-numeric:tabular-nums}
+main{max-width:1330px;margin:auto;padding:26px 28px 70px}
+.names{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-bottom:26px}
+.names h2{font-size:19px;font-weight:650;letter-spacing:-.01em}.names p{color:#525A69;max-width:44ch;margin-top:3px}
+section{margin-bottom:34px}section>h3{font-size:15px;font-weight:650;margin-bottom:10px}section>h3 span{font-weight:400;color:#525A69;margin-left:8px}
+.row{border-radius:16px;padding:36px 22px 40px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px;justify-items:center;align-items:start;
+ background:radial-gradient(90% 120% at 15% 0,#C9D6E8 0,transparent 60%),radial-gradient(80% 120% at 95% 100%,#8C9DB6 0,transparent 65%),linear-gradient(160deg,#B4C3D8,#DADDE4 55%,#A2B0C6)}
+.row>div{width:min(360px,100%)}.tag{display:none}
+@media(max-width:1190px){.names{display:none}.row{grid-template-columns:1fr;gap:12px;padding-top:20px}.tag{display:block;font-weight:600;font-size:13px;color:#14203A;margin:12px 0 4px}}
+.c{border-radius:18px;position:relative;overflow:hidden;color:#F4F7FD;box-shadow:0 14px 34px rgba(8,14,34,.34);font-variant-numeric:tabular-nums}
+.c h4{font-size:19px;font-weight:650;letter-spacing:-.015em;line-height:1.25}.c .sub{font-size:12.5px;color:#C3CEE2}
+.c .now{font-size:16px;font-weight:600;line-height:1.3;text-wrap:balance}
+.b{display:flex;flex-wrap:wrap;gap:8px}.b button,.go{font-size:13px;font-weight:600;border-radius:99px;padding:7px 14px;background:rgba(255,255,255,.16)}
+.b button:hover{background:rgba(255,255,255,.27)}.b .main{background:#fff;color:#12295C}.b .main:hover{background:#DFE9FB}.b .ask,.go{background:#FFB463;color:#241300}.b .ask:hover,.go:hover{background:#FFC98F}
+.amber{filter:hue-rotate(178deg) saturate(1.9) brightness(1.25)}
+.head{position:absolute;left:18px;right:18px;top:15px;z-index:3;display:flex;justify-content:space-between}
+.count{font-size:13px;color:#C3CEE2}.count b{font-size:26px;font-weight:650;letter-spacing:-.03em;color:#fff;margin-right:4px;line-height:1}
+.c li{list-style:none}.c li b{display:block;font-weight:600}
+.a>*,.s>*,.p>*{position:absolute}
+
+/* A. Riding up */
+.a{background:#030406;height:356px}
+.a .ball{width:640px;height:640px;left:-140px;border-radius:50%;background:url(orb-large.jpg) center/101.5%;filter:brightness(1.35)}.a .ball.amber{filter:hue-rotate(178deg) saturate(1.9) brightness(1.5)}
+.a .halo{width:640px;height:640px;left:-140px;border-radius:50%;box-shadow:0 0 70px 8px rgba(80,150,250,.55)}.a .halo.am{box-shadow:0 0 70px 8px rgba(245,160,60,.5)}
+.a .rab{left:180px;height:132px;transform:translateX(-46%);-webkit-mask:linear-gradient(#000 84%,transparent 88%);mask:linear-gradient(#000 84%,transparent 88%)}
+.a .fade{inset:auto 0 0;height:150px;background:linear-gradient(transparent,rgba(3,8,26,.66) 42%,rgba(3,8,26,.86))}
+.a .low{left:18px;right:18px;bottom:18px;display:grid;gap:12px}
+.a.list{height:auto}.a.list>*{position:relative}.a.list .head{padding-top:0;align-items:baseline;left:0;right:0;top:0;margin:16px 18px 10px}
+.a.list li{height:74px;position:relative;overflow:hidden;border-top:1px solid rgba(255,255,255,.13);padding:0 18px;display:flex;flex-direction:column;justify-content:center}
+.a.list li>.t{position:relative;z-index:2}
+.a.list .hill{position:absolute;right:62px;width:230px;height:230px;margin-right:-115px;border-radius:50%;background:url(orb-large.jpg) center/101.5%;box-shadow:0 0 30px 3px rgba(80,150,250,.45)}
+.a.list .hill.am{box-shadow:none}.a.list li:first-child{height:92px}
+.a.list .sm{position:absolute;right:62px;height:42px;transform:translateX(54%);z-index:1;-webkit-mask:linear-gradient(#000 84%,transparent 88%);mask:linear-gradient(#000 84%,transparent 88%)}
+.a.list .sl{position:absolute;right:62px;height:48px;bottom:9px;transform:translateX(50%);opacity:.6}
+.a.list .go{position:absolute;right:62px;bottom:8px;transform:translateX(50%);z-index:2;padding:4px 14px}
+
+/* B. One sky */
+.s{height:372px;background:#060A1C}
+.s .sky{inset:0;background:linear-gradient(#060A1C,#0F2154 55%,#2B4C92 78%)}
+.s .day{inset:0;background:linear-gradient(#17397F,#2F66BE 48%,#8DB9F5 74%)}
+.s .ground{left:0;right:0;top:208px;bottom:0;background:linear-gradient(transparent,#050812 34px)}
+.s .grass{left:0;right:0;top:190px;height:86px;background:url(field.jpg) 100% 100%/700px auto;mix-blend-mode:screen;-webkit-mask:linear-gradient(transparent,#000 22px,#000 62%,transparent);mask:linear-gradient(transparent,#000 22px,#000 62%,transparent)}
+.s .rab{height:88px;top:168px;right:22px;transform:scaleX(-1);-webkit-mask:linear-gradient(#000 80%,transparent);mask:linear-gradient(#000 80%,transparent)}
+.s .o{width:62px;height:62px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 34px 5px rgba(130,185,255,.6)}.s .o.am{box-shadow:0 0 34px 5px rgba(60,120,240,.6)}
+.s .clip{inset:0 0 auto;height:222px;overflow:hidden}.s .clip>*{position:absolute}
+.s .star{width:6px;height:6px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);opacity:.38}.s .star.on{opacity:1;box-shadow:0 0 8px 2px rgba(190,215,255,.8)}
+.s .low{left:18px;right:18px;bottom:18px;display:grid;gap:12px}
+.s .lab{transform:translateX(-50%);text-align:center;font-size:12.5px;line-height:1.3;width:92px}.s .lab b{display:block;font-weight:600}.s .lab span{color:#D3DEF2}
+.s .foot{left:18px;right:18px;bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+
+/* C. Phases */
+.p{background:linear-gradient(#0A1330,#101E4A);height:320px}.p[data-at=donep]{height:338px}
+.p .orb{right:-28px;top:-8px;width:218px;height:218px;filter:drop-shadow(0 0 22px rgba(90,150,250,.45))}
+.p .orb.am{filter:drop-shadow(0 0 22px rgba(250,165,70,.4))}
+.p .rab{right:74px;top:62px;height:150px}
+.p .line{left:0;right:0;top:211px;bottom:0;background:#101E4A;border-top:1px solid rgba(255,255,255,.16)}
+.p .head{right:auto;display:block}.p .count{left:18px;top:74px;z-index:3}.p .count b{font-size:40px}
+.p .low{left:18px;right:18px;bottom:18px;display:grid;gap:12px}
+.p.list{height:auto;padding:0 18px 8px}.p.list>*{position:relative}.p.list .hd{height:92px;position:relative}.p.list .head{left:0;top:18px}.p.list .rab{position:absolute;right:14px;top:auto;bottom:0;height:80px}
+.p.list ul{border-top:1px solid rgba(255,255,255,.2);background:#0D183D;margin:0 -18px;padding:0 18px}
+.p.list li{display:grid;grid-template-columns:36px 1fr auto;gap:13px;align-items:center;min-height:64px}.p.list li+li{border-top:1px solid rgba(255,255,255,.13)}.p.list li svg{width:36px;height:36px}
+.turn{animation:turn 5s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.turn{animation:none}}
+</style>
+</head>
+<body>
+<div class="top"><h1>Three takes on Moonrise</h1><a href="index.html">The first Moonrise</a>
+<label class="steps">Steps done <input id="n" type="range" min="0" max="6" value="4"><output id="out">4 of 7</output></label></div>
+<main>
+<div class="names">
+<div><h2>A. Riding up</h2><p>Close to the orb, so close it fills the card. The rabbit sits on top and rides it up. When the job’s done, it leaps.</p></div>
+<div><h2>B. One sky</h2><p>The orb crosses the sky from star to star, and night turns to morning. Every job shares the same sky.</p></div>
+<div><h2>C. Phases</h2><p>The orb fills like the moon: a sliver at the start, full when it’s done. It still reads when it’s tiny.</p></div>
+</div>
+<div id="rows"></div>
+</main>
+<script>
+const NOW=['Making the project','Drawing the menu bar icon','Fetching the tide times','Working out high and low water','Drawing the tide curve','Building the settings','Testing it']
+const btn=b=>`<div class="b">${b.map(([w,k])=>`<button class="${k||''}">${w}</button>`).join('')}</div>`
+const ASK=[['Where I am','ask'],['Let me pick'],['Open']],DONE=[['Try it for me','main'],['Open app'],['Show folder']],WORK=[['Open'],['Stop']]
+const Q='Which coast should Tide start with?',SAYS='Claude says it runs and all 9 tests pass.'
+const KIND={work:{t:'12 min',b:WORK},ask:{t:'14 min',b:ASK,line:Q},done:{t:'31 min',b:DONE,line:'Tide is ready.'}}
+const head=(k,right='')=>`<div class="head"><div><h4>Tide</h4><span class="sub">Claude Code, ${KIND[k].t}</span></div>${right}</div>`
+const count=n=>`<div class="count"><b>${n}</b>of 7</div>`
+const low=(k,s)=>`<div class="low"><div><div class="now">${KIND[k].line||NOW[s]}</div>${k=='done'?`<span class="sub">${SAYS}</span>`:''}</div>${btn(KIND[k].b)}</div>`
+const HEAD='<div class="head"><h4>Claude Code</h4><span class="sub">2 busy, 1 waiting</span></div>'
+
+// A: v is how many steps are done; it can be part way between two while the card moves.
+const hillTop=v=>238-v*13
+const A={
+ card:(k,v)=>{const s=Math.round(v),y=k=='done'?166:hillTop(v),am=k=='ask'
+  const rab=k=='done'?`<img src="leaping.png" alt="" style="left:78px;top:46px;height:124px;clip-path:polygon(0 0,100% 0,100% 100%,80% 100%,80% 76%,28% 78%,28% 100%,0 100%)">`:`<img class="rab" src="sitting.png" alt="" style="top:${y-110}px">`
+  return `<div class="halo ${am?'am':''}" style="top:${y}px"></div><div class="ball ${am?'amber':''}" style="top:${y}px"></div>${rab}<div class="fade"></div>${head(k,count(k=='done'?7:s))}${low(k,s)}`},
+ list:()=>{const row=(n,w,top,cls='',x='')=>`<li>${top==null?'<img class="sl" src="asleep.png" alt="">':`<div class="hill ${cls}" style="top:${top}px"></div><img class="sm" src="sitting.png" alt="" style="top:${top-35}px">`}<div class="t"><b>${n}</b><span class="sub">${w}</span></div>${x}</li>`
+  return HEAD+`<ul>${row('Invoice export','Which date format?',40,'amber am','<button class="go">Open</button>')}${row('Tide','Drawing the tide curve, 4 of 7',46)}${row('Recipe site','Busy in VS Code, 12 min',46)}${row('Notes sync','Idle in Terminal, 1 hr',null)}</ul>`}}
+
+// B
+const spot=v=>{const a=(v/7)*Math.PI/2;return[306-262*Math.cos(a),216-122*Math.sin(a)]}
+const B={
+ card:(k,v)=>{const s=k=='done'?7:Math.round(v),p=k=='done'?7:v,[x,y]=spot(p)
+  const stars=Array.from({length:8},(_,i)=>{const[a,b]=spot(i);return i?`<i class="star ${i<=p?'on':''}" style="left:${a}px;top:${b}px"></i>`:''}).join('')
+  return `<div class="sky"></div><div class="day" style="opacity:${k=='done'?1:p/7*.85}"></div><div class="clip">${stars}<img src="orb.png" alt="" class="o ${k=='ask'?'amber am':''}" style="left:${x}px;top:${y}px"></div><div class="ground"></div><div class="grass"></div><img class="rab" src="rabbit.png" alt="">${head(k,count(s))}${low(k,s)}`},
+ list:()=>{const o=(x,y,d,n,w,cls='',st='')=>`<img src="orb.png" alt="" class="o ${cls}" style="left:${x}px;top:${y}px;width:${d}px;height:${d}px;${st}"><div class="lab" style="left:${x}px;top:${y+d/2+7}px"><b>${n}</b><span>${w}</span></div>`
+  return `<div class="sky"></div><div class="day" style="opacity:.25"></div>${o(62,98,62,'Invoice export','Asks you','amber am')}${o(160,118,46,'Tide','4 of 7')}${o(252,96,46,'Recipe site','Busy')}<div class="ground"></div><div class="grass"></div><img src="asleep.png" alt="" style="right:20px;top:196px;height:62px"><div class="lab" style="left:312px;top:262px"><b>Notes sync</b><span>Idle</span></div>${HEAD}<div class="foot"><div><b style="font-weight:600">Invoice export</b><br><span class="sub">Which date format?</span></div><button class="go">Open</button></div>`}}
+
+// C: the lit part of the orb, from the right, f of it.
+let id=0
+const phase=(f,cls='')=>{const i='m'+id++,rx=Math.abs(1-2*f)*50
+ return `<svg viewBox="0 0 100 100" class="${cls}" aria-hidden="true"><clipPath id="${i}"><path d="M50 0A50 50 0 0 1 50 100A${rx} 50 0 0 ${f<.5?0:1} 50 0"/></clipPath><circle cx="50" cy="50" r="49.4" fill="#1B2A5C" stroke="#5570B4" stroke-width="1"/><image href="orb.png" width="100" height="100" opacity=".16"/><image href="orb.png" width="100" height="100" clip-path="url(#${i})" ${/am/.test(cls)?'class="amber"':'style="filter:brightness(1.2)"'}/></svg>`}
+const C={
+ card:(k,v)=>{const s=k=='done'?7:Math.round(v),f=k=='done'?1:Math.max(v/7,.03)
+  return phase(f,'orb '+(k=='ask'?'am':''))+`<img class="rab" src="rabbit.png" alt="">${head(k)}${count(s)}<div class="line"></div>${low(k,s)}`},
+ list:()=>{const row=(m,n,w,r)=>`<li>${m}<div><b>${n}</b><span class="sub">${w}</span></div>${r}</li>`
+  return `<div class="hd">${HEAD}<img class="rab" src="rabbit.png" alt=""></div><ul>${row(phase(1,'am'),'Invoice export','Which date format?','<button class="go">Open</button>')}${row(phase(4/7),'Tide','Drawing the tide curve','<span>4 of 7</span>')}${row(phase(.2,'turn'),'Recipe site','Busy in VS Code','<span>12 min</span>')}${row(phase(0),'Notes sync','Idle in Terminal','<span>1 hr</span>')}</ul>`}}
+
+const MOMENTS=[['list','“What’s Claude working on?”','Every session on this Mac, yours and Sosia’s'],['work','Working','Move “Steps done” above'],['ask','It has a question','You click an answer, or open the session'],['done','Done','“Try it for me” is Sosia opening the app and checking it']]
+const LOOKS=[['a','A. Riding up',A],['s','B. One sky',B],['p','C. Phases',C]]
+rows.innerHTML=MOMENTS.map(([k,t,d])=>`<section><h3>${t}<span>${d}</span></h3><div class="row">${LOOKS.map(([c,name,l])=>`<div><div class="tag">${name}</div><div class="c ${c} ${k=='list'?'list':''}" data-at="${k}${c}">${k=='list'?l.list():l.card(k,4)}</div></div>`).join('')}</div></section>`).join('')
+let at=4,frame
+const draw=v=>LOOKS.forEach(([c,,l])=>document.querySelector(`[data-at=work${c}]`).innerHTML=l.card('work',v))
+n.oninput=()=>{const to=+n.value,from=at,t0=performance.now();out.textContent=to+' of 7';cancelAnimationFrame(frame)
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches){at=to;return draw(to)}
+ const go=t=>{const q=Math.min(Math.max((t-t0)/650,0),1),e=1-(1-q)**3;at=from+(to-from)*e;draw(at);if(q<1)frame=requestAnimationFrame(go)};frame=requestAnimationFrame(go)}
+if(location.hash){n.value=location.hash.slice(1);at=+n.value;out.textContent=at+' of 7';draw(at)}
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import WidgetFacts
 
 /// An sRGB colour with alpha, as the mockup writes it, convertible to each framework's colour type.
 nonisolated struct RGBA: Sendable, Equatable {
@@ -245,6 +246,12 @@ nonisolated enum Tokens {
     /// A camera's card (plan 84), and the most its picture may be high.
     static let cameraWidth: CGFloat = 480
     static let cameraHeight: CGFloat = 440
+    /// The agents' card (plan 87, docs/design/agent-cards/big-mark.html).
+    static let agentsWidth: CGFloat = 294
+    static func isAgents(_ card: WidgetCard) -> Bool { card.agents != nil || card.ask != nil }
+    static func width(of card: WidgetCard) -> CGFloat {
+      card.camera != nil ? cameraWidth : isAgents(card) ? agentsWidth : width
+    }
     static let radius: CGFloat = 18
     static let padding = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
     static let gap: CGFloat = 13
@@ -261,6 +268,25 @@ nonisolated enum Tokens {
     static let closeSize: CGFloat = 22
     /// How far the pointer goes, held down, before the card goes with it.
     static let dragStart: CGFloat = 3
+  }
+
+  /// The agents' card (plan 87). An agent's own tint comes with its logo.
+  enum Agents {
+    static let row: CGFloat = 58
+    static let logo: CGFloat = 36
+    static let inset: CGFloat = 17
+    /// How far the close button hangs over the card's corner, clear of the first logo.
+    static let closeOver: CGFloat = 8
+    static let ink = (day: RGBA(0x1B1D24), night: RGBA(0xF8F3EF))
+    static let soft = (day: RGBA(0x4B4F5C), night: RGBA(0xCFC8C6))
+    /// One that waits for the owner.
+    static let asks = (day: RGBA(0xFFD9A0), night: RGBA(0x573A0A))
+    static let asksBar = RGBA(0xFFC070)
+    static let button = (day: RGBA(0xFFFFFF, alpha: 0.75), night: RGBA(0xFFFFFF, alpha: 0.15))
+    static let onMain = (day: RGBA(0xFFFFFF), night: RGBA(0x1B1D24))
+    /// Sosia's own tasks.
+    static let own = (day: RGBA(0xDFE8F8), night: RGBA(0x14264A))
+    static let line = (day: RGBA(0x141822, alpha: 0.1), night: RGBA(0xFFFFFF, alpha: 0.1))
   }
 
   /// Task icons beside the island and their cards (plan 29, docs/design/task-icons.html design 1).
