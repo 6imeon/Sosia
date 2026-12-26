@@ -5,6 +5,8 @@ import SwiftUI
 /// What the confirm row shows (docs/research/eyes-hands-safety.md §7.3).
 public struct ConfirmCard: Equatable, Sendable {
   public var summary: String
+  /// What it is about, a line for each thing.
+  public var facts: [AskedFact]
   /// The key's action, such as "Send".
   public var button: String
   /// The target's frame (Quartz), to place the row beside it and draw a box round it.
@@ -12,7 +14,8 @@ public struct ConfirmCard: Equatable, Sendable {
   /// Only a click answers: the owner is typing in another app, and keeps the keyboard (plan 81).
   public var isByClick: Bool
 
-  public init(summary: String, button: String, frame: CGRect?, isByClick: Bool = false) {
+  public init(summary: String, facts: [AskedFact] = [], button: String, frame: CGRect?, isByClick: Bool = false) {
+    self.facts = facts
     self.isByClick = isByClick
     self.summary = summary
     self.button = button
@@ -141,32 +144,22 @@ final class ConfirmPanel: NSPanel {
     onAnswer?(yes)
   }
 
-  /// The tag's room for its question, and its size, as `ConfirmTag` lays it out: 11 pt leading, the question (up to
-  /// 240 pt), an 8 pt gap, a key, an 8 pt gap, a key, 8 pt trailing, and 2 pt so rounding never truncates.
-  static let questionWidth: CGFloat = 240
+  /// The tag's room for its question, and its size, as `ConfirmTag` lays it out: 11 pt leading, the question (one line),
+  /// an 8 pt gap, a key, an 8 pt gap, a key, 8 pt trailing, and 2 pt so rounding never truncates. A longer question gets
+  /// a sheet, shown whole: Return approves all of it.
+  static let questionWidth: CGFloat = 320
   static let height: CGFloat = 40
 
   static func size(for card: ConfirmCard) -> CGSize {
-    let question = questionSize(card.summary)
+    guard card.isLine else {
+      let size = NSHostingView(rootView: ConfirmSheet(card: card, theme: .day) { _ in }).fittingSize
+      return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+    }
+    let question = IslandMetrics.textWidth(card.summary, questionFont)
     let keys = keyWidth(KeyCap.Key.returnKey.glyph, card.button) + keyWidth(KeyCap.Key.escape.glyph, "Cancel")
     return CGSize(
-      width: (11 + question.width + 8 + keys + 8 + 8 + 2).rounded(.up),
-      height: max(height, (question.height + 20).rounded(.up)))
+      width: (11 + question + 8 + keys + 8 + 8 + 2).rounded(.up), height: height)
   }
-
-  /// A long question is shown whole, on as many lines as it takes: Return approves all of it.
-  static func questionSize(_ summary: String) -> CGSize {
-    let line = IslandMetrics.textWidth(summary, questionFont)
-    guard line > questionWidth || summary.contains("\n") else { return CGSize(width: line, height: 16) }
-    let width =
-      line > questionWidth
-      ? max(questionWidth, min(line / 2 + 30, longQuestionWidth)) : max(line, 120)
-    let box = (summary as NSString).boundingRect(
-      with: CGSize(width: width - 2, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
-      attributes: [.font: questionFont])
-    return CGSize(width: width, height: box.height)
-  }
-  static let longQuestionWidth: CGFloat = 320
 
   static let questionFont = NSFont.systemFont(ofSize: 13, weight: .medium)
 
@@ -202,19 +195,23 @@ final class ConfirmPanel: NSPanel {
   }
 }
 
-/// The confirm tag: a small glass pill with the question and the two keys, in the Edge look.
+/// The confirm tag: a small glass pill with the question and the two keys, in the Edge look, or a sheet when there is more
+/// to read.
 struct ConfirmTag: View {
   let card: ConfirmCard
   let theme: Theme
   let answer: (Bool) -> Void
 
   var body: some View {
+    if card.isLine { pill } else { ConfirmSheet(card: card, theme: theme, answer: answer) }
+  }
+
+  private var pill: some View {
     HStack(spacing: 8) {
       Text(card.summary)
         .font(.system(size: 13, weight: .medium))
         .foregroundStyle(theme.ink.color)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: ConfirmPanel.questionSize(card.summary).width + 1, alignment: .leading)
+        .fixedSize()
       KeyCap(key: .returnKey, title: card.button, theme: theme, isByClick: card.isByClick) { answer(true) }
       KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: card.isByClick) { answer(false) }
     }

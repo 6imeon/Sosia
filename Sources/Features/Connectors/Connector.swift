@@ -65,6 +65,8 @@ actor ConnectorDesk {
   private var closings = 0
   /// What of the last long answer the model hasn't seen, by connector.
   private var rest: [String: String] = [:]
+  /// What each connector calls its things, by their ids, from its answers: a question shows a name, not an id.
+  private var names: [String: [String: String]] = [:]
   private var open: [String: (connector: Connector, client: ConnectorClient, tools: [ConnectorClient.Tool])] = [:]
 
   init(
@@ -113,7 +115,7 @@ actor ConnectorDesk {
   func close(notIn kept: [Connector]) async {
     closings += 1
     let gone = open.filter { one in !kept.contains { $0.line == one.value.connector.line } }
-    for key in gone.keys { (open[key], rest[key]) = (nil, nil) }
+    for key in gone.keys { (open[key], rest[key], names[key]) = (nil, nil, nil) }
     for one in gone.values { await end(one.client) }
   }
 
@@ -130,6 +132,17 @@ actor ConnectorDesk {
   func nextPiece(for id: String, limit: Int) -> String? { rest[id].map { firstPiece(of: $0, for: id, limit: limit) } }
 
   private static let keptLimit = 400_000
+
+  /// Keeps the names in an answer. `asked`: the id it was asked about, when it is about one thing.
+  func learn(from answer: String, for id: String, asked: String? = nil) {
+    guard answer.utf8.count <= 2_000_000, let value = JSONValue.parse(answer) else { return }
+    var new = SentWords.names(in: value)
+    if let asked, let name = value.object.flatMap(SentWords.name) { new[asked] = name }
+    let old = names[id] ?? [:]
+    names[id] = old.count > 5_000 ? new : old.merging(new) { $1 }
+  }
+
+  func names(for id: String) -> [String: String] { names[id] ?? [:] }
 
   private func end(_ client: ConnectorClient) async {
     alive.withLock { $0[ObjectIdentifier(client)] = nil }

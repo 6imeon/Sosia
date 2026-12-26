@@ -104,7 +104,7 @@ nonisolated extension SosiaToolHost {
       }
       if action == "about" { return came(Self.about(tool), from: connector.name, limit: Self.toolListLimit) }
       let sent = try args.object("arguments") ?? [:]
-      if let no = try await refusal(of: tool.name, sending: sent, to: connector, args) { return no }
+      if let no = try await refusal(of: tool.name, sending: sent, to: connector, by: client, args) { return no }
       // Turned off or taken out while the question waited.
       guard parts.doors.current.connectorsInUse.contains(where: { $0.id == connector.id }) else {
         throw Failure("off: the user has turned this off")
@@ -120,6 +120,7 @@ nonisolated extension SosiaToolHost {
         return .notDone(
           StopController.Halt.stopped.words + " It may have been done all the same: check before trying again.")
       }
+      if !answer.isError { await desk.learn(from: answer.text, for: connector.id) }
       if !answer.isError, !isLook { did("\(tool.name) with \(connector.name)", in: nil) }
       return came(
         await desk.firstPiece(of: answer.text, for: connector.id, limit: Self.answerLimit), from: connector.name,
@@ -134,9 +135,9 @@ nonisolated extension SosiaToolHost {
   }
 
   /// Why a call isn't made: something in it can't be sent, or the owner said no. Nil: it may go.
-  private func refusal(of tool: String, sending sent: JSONValue, to connector: Connector, _ args: ToolArgs) async throws
-    -> ToolResult?
-  {
+  private func refusal(
+    of tool: String, sending sent: JSONValue, to connector: Connector, by client: ConnectorClient, _ args: ToolArgs
+  ) async throws -> ToolResult? {
     let shown = Self.inWords(sent)
     guard !Scripts.hasHidden(shown), !Scripts.hasHidden(tool) else {
       return .error("blocked: there are hidden characters in it")
@@ -154,13 +155,13 @@ nonisolated extension SosiaToolHost {
     case .allow: break
     }
     let isSuggested = try args.because() == .screen
+    let isNever = RiskRules.neverTouched(named: [connector.name, shown], context) != nil
     let isFree =
       switch connector.doing(tool, with: sent) {
       // What a look sends goes to the service alone, and it is often an id from the answer before: that it was on the
       // screen, or in an answer, is no reason to ask. That something else suggested the look is.
       case .look:
-        connector.looksFreely && !isSuggested
-          && RiskRules.neverTouched(named: [connector.name, shown], context) == nil
+        connector.looksFreely && !isSuggested && !isNever
       case .change: try connector.changesFreely && isPlain && !isFromScreen(shown, args)
       case .other: false
       }
@@ -173,23 +174,35 @@ nonisolated extension SosiaToolHost {
       throw Failure("bad_args: arguments are at most \(Self.sentLimit) characters, so the user can read all of them")
     }
     if try isFromScreen(shown, args) { why = "From the screen, not from you. " + why }
+    let names = await names(in: sent, connector, client, mayLook: !isSuggested && !isNever)
+    let (words, rest) = SentWords.title(tool, service: connector.service, sending: sent)
     return await refused(
-      "connector",
-      why + "\(Self.words(tool, connector)) in \(connector.name)" + (shown.isEmpty ? "?" : ", with this?\n\(shown)"),
-      button: "Allow", reason: "it goes to another service",
+      "connector", why + "\(words) in \(connector.name)?", facts: SentWords.facts(rest, names: names), button: "Allow",
+      reason: "it goes to another service",
       hash: [connector.id, connector.command, connector.web?.absoluteString ?? "", tool, sent.line])
   }
 
-  /// A tool's name as words, for a service Sosia knows: "Create pages". Another's is shown as it is.
-  static func words(_ tool: String, _ connector: Connector) -> String {
-    guard let service = connector.service else { return "Use “\(tool)”" }
-    var words = tool.split { $0 == "-" || $0 == "_" }.map { $0.lowercased() }
-    if words.first == service, words.count > 1 { words.removeFirst() }
-    let line = words.joined(separator: " ")
-    return line.prefix(1).uppercased() + line.dropFirst()
+  /// What the things in a question are called. One that hasn't come up yet is looked up, where the owner lets Sosia look
+  /// without asking: "Page: Shopping" says more than an id.
+  private func names(in sent: JSONValue, _ connector: Connector, _ client: ConnectorClient, mayLook: Bool) async
+    -> [String: String]
+  {
+    let known = await parts.connectors.names(for: connector.id)
+    guard mayLook, connector.looksFreely, let tool = connector.service.flatMap(Service.with)?.nameTool,
+      let id = SentWords.ids(sent).first(where: { known[$0] == nil })
+    else { return known }
+    // An answer that is late or odd costs the question only its name.
+    guard
+      let answer = try? await client.call(tool, ["id": .string(id)], limit: .seconds(4), isStopped: isStopped),
+      !answer.isError
+    else { return known }
+    await parts.log.write(
+      ActionLogEntry(kind: "act", tool: "connector", app: connector.name, risk: "allow", result: "sent"))
+    await parts.connectors.learn(from: answer.text, for: connector.id, asked: id)
+    return await parts.connectors.names(for: connector.id)
   }
 
-  /// All that is sent, a line for each thing, nothing left out.
+  /// All that is sent, a line for each thing, nothing left out: what the rules look at.
   static func inWords(_ value: JSONValue) -> String {
     func lines(_ value: JSONValue, _ indent: String) -> [String] {
       if let object = value.object {

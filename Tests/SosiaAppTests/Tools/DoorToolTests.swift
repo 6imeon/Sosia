@@ -256,8 +256,8 @@ struct DoorToolTests {
     #expect(said.firstText?.components(separatedBy: "</result>").count == 2)
     _ = await rig.call("connector", call)
     #expect(
-      rig.asked.list.withLock { $0.map(\.summary) }
-        == Array(repeating: "Use “add_note” in Notes, with this?\ntext: Milk", count: 2))
+      rig.asked.list.withLock { $0.map(\.summary) } == Array(repeating: "Use “add_note” in Notes?", count: 2))
+    #expect(rig.asked.list.withLock { $0.last?.facts } == [AskedFact("Text", "Milk")])
     #expect(done.all.count == 2)
     for bad: JSONValue in [
       ["action": "call", "name": "Other", "tool": "add_note", "because": "user"],
@@ -293,16 +293,19 @@ struct DoorToolTests {
     private let output: AsyncStream<String>.Continuation
     private let done: Done
     private let answer: String
-    init(_ done: Done, _ answer: String = "ok") {
+    private let more: [String]
+    init(_ done: Done, _ answer: String = "ok", _ more: [String] = []) {
       (lines, output) = AsyncStream<String>.makeStream()
-      (self.done, self.answer) = (done, answer)
+      (self.done, self.answer, self.more) = (done, answer, more)
     }
     func writeLine(_ text: String) -> Bool {
       guard let message = JSONValue.parse(text), let id = message["id"] else { return true }
       var result: JSONValue = [:]
       switch message["method"]?.string {
       case "tools/list":
-        let real = ["find-tasks", "add-tasks", "delete-object"].map { name -> JSONValue in ["name": .string(name)] }
+        let real = (["find-tasks", "add-tasks", "delete-object"] + more).map { name -> JSONValue in
+          ["name": .string(name)]
+        }
         let long = (0..<90).map { number -> JSONValue in
           ["name": .string("tool-\(number)"), "description": .string(String(repeating: "word ", count: 80))]
         }
@@ -342,8 +345,9 @@ struct DoorToolTests {
     _ = await rig.call("connector", call("find-tasks", ["query": "today"], because: "screen"))
     #expect(asked().count == 1)
     _ = await rig.call("connector", call("add-tasks", ["tasks": [["content": "Oat milk", "labels": ["shop"]]]]))
+    #expect(asked().last == "Add a task in Todoist?")
     #expect(
-      asked().last == "Add tasks in Todoist, with this?\ntasks:\n  •\n    content: Oat milk\n    labels:\n      • shop")
+      rig.asked.list.withLock { $0.last?.facts } == [AskedFact("Text", "Oat milk"), AskedFact("Labels", "shop")])
     rig.doors.set(todoist(changesFreely: true))
     _ = await rig.call("connector", call("add-tasks", ["content": "Bread"]))
     #expect(asked().count == 2)
@@ -355,6 +359,41 @@ struct DoorToolTests {
     let no = HostRig(answer: .cancelled, doors: todoist(), connectors: desk)
     _ = await no.call("connector", call("add-tasks", ["content": "Bread"]))
     #expect(done.all.count == 7)
+  }
+
+  /// A page that hasn't come up yet is looked up for the question, unless the owner said to ask before each look, or the
+  /// page is something else's idea.
+  @Test(arguments: [true, false]) func aQuestionNamesThePage(looksFreely: Bool) async {
+    let page = "1a9d3f50486844fd9c821049f270c1c2"
+    let done = Done()
+    let desk = ConnectorDesk { _ in
+      ConnectorClient(
+        transport: Tasks(done, #"{"title": "Flat plan", "text": "- [ ] Curtains"}"#, ["notion-update-page"]))
+    }
+    var one = Connector(name: "Notion", web: Service.notion.url, service: "notion")
+    one.looksFreely = looksFreely
+    var doors = Doors()
+    doors.servers = [one]
+    let rig = HostRig(answer: .confirmed, doors: doors, connectors: desk)
+    func add(because: String) async {
+      _ = await rig.call(
+        "connector",
+        [
+          "action": "call", "name": "Notion", "tool": "notion-update-page", "because": .string(because),
+          "arguments": ["command": "insert_content", "content": "- [ ] test", "page_id": .string(page)],
+        ])
+    }
+    await add(because: "screen")
+    #expect(done.all == ["notion-update-page"])
+    #expect(rig.asked.list.withLock { $0.last?.facts.last } == AskedFact("Page", page))
+    await add(because: "user")
+    let asked = rig.asked.list.withLock { $0.last }
+    #expect(asked?.summary == "Add to a page in Notion?")
+    #expect(asked?.facts.last == AskedFact("Page", looksFreely ? "Flat plan" : page))
+    #expect(done.all.count(where: { $0 == "notion-fetch" }) == (looksFreely ? 1 : 0))
+    // Known now, it isn't looked up again.
+    await add(because: "user")
+    #expect(done.all.count(where: { $0 == "notion-fetch" }) == (looksFreely ? 1 : 0))
   }
 
   @Test func aLongListNamesAllAndALongAnswerComesInPieces() async throws {

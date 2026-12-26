@@ -369,7 +369,8 @@ final class ToolPresenter {
       return
     }
     let card = ConfirmCard(
-      summary: request.summary, button: request.button, frame: request.frame, isByClick: isByClick)
+      summary: request.summary, facts: request.facts, button: request.button, frame: request.frame, isByClick: isByClick
+    )
     overlay.showConfirm(card) { [weak self] yes in
       self?.broker?.answer(yes ? .confirmed : .cancelled, to: request.id)
     }

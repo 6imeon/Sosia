@@ -217,14 +217,14 @@ struct IslandView: View {
 
   private func askRow(_ ask: ConfirmCard) -> some View {
     HStack(spacing: 8) {
-      Text(ask.summary)
+      Text(ask.parts.question)
         .font(.system(size: 13, weight: .medium))
         .foregroundStyle(theme.ink.color)
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
       // A question that doesn't show whole here is read, and answered, on its own card.
-      if !ask.summary.contains("\n"), IslandMetrics.textWidth(ask.summary, ConfirmPanel.questionFont) < 290 {
+      if ask.isLine, IslandMetrics.textWidth(ask.summary, ConfirmPanel.questionFont) < 290 {
         KeyCap(key: .returnKey, title: ask.button, theme: theme, isByClick: ask.isByClick) { model.onAnswer(true) }
       }
       KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: ask.isByClick) { model.onAnswer(false) }

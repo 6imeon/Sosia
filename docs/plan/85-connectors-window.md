@@ -110,3 +110,17 @@ press without a word. Safari, and Chrome without the blocker, came through.
 
 - [x] The waiting screen says a pop-up blocker can stop the page, and so does the message when no answer comes in five minutes
 - [x] The page the browser ends on shows Sosia's own orb, in the owner's colour, drawn by the app; it had a plain blue ball
+
+## The question, in plain words, 26 December
+
+The owner asked for a line on a Notion page and was shown `command: insert_content` and a page's id. Every question that
+took more than a line looked as bare.
+
+- [x] One sheet for every longer question: what is asked, what it is about in a box, a warning first when there is one, the
+  keys along the bottom. A short question keeps its one line
+- [x] A service's question is a sentence ("Add to a page in Notion?") with a label for each thing sent. All that is sent is
+  still shown: only what the sentence says already is left out
+- [x] A page is shown by its name. Sosia keeps the names from the service's own answers, and looks up one it hasn't met, if
+  the owner lets it look without asking. Without a name, the id is shown
+- [x] Tests, and pictures in light and dark
+- [x] By hand: the owner asked for something on a Notion page, and says it works well

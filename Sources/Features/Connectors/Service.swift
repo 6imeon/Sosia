@@ -46,6 +46,8 @@ nonisolated struct Service: Equatable, Sendable, Identifiable {
   var changeTools: [String]
   /// These first: they ask whatever the other two lists say.
   var otherTools: [String]
+  /// The one of its looks that says what the thing with an `id` is called.
+  var nameTool: String?
 
   func doing(_ tool: String, with sent: JSONValue = [:]) -> Doing {
     func has(_ list: [String]) -> Bool { list.contains { Self.fits(tool, $0) } }
@@ -107,7 +109,7 @@ nonisolated struct Service: Equatable, Sendable, Identifiable {
       "notion-create-pages", "notion-update-page", "notion-move-pages", "notion-duplicate-page",
       "notion-create-database", "notion-update-data-source", "notion-create-view", "notion-update-view",
       "notion-create-comment",
-    ], otherTools: ["notion-delete-*"])
+    ], otherTools: ["notion-delete-*"], nameTool: "notion-fetch")
 
   static let todoist = Service(
     id: "todoist", name: "Todoist", line: "Tasks, projects and reminders",

@@ -106,7 +106,7 @@ extension Overlay {
     panel.alphaValue = 1
     panel.orderFrontRegardless()
     if takesKeys { panel.makeKey() }
-    announce("Waiting for you. \(card.summary)")
+    announce("Waiting for you. \(card.spoken)")
   }
 
   /// Takes the question away and gives the keyboard back.

@@ -51,15 +51,20 @@ nonisolated extension SosiaToolHost {
 
   /// Shows the question and waits. Nil: the owner said yes, and nothing has stopped Sosia since. These always ask, whatever
   /// Settings → Approvals says: what is inside can't be seen.
-  func refused(_ tool: String, _ summary: String, button: String, reason: String, hash: [String]) async
-    -> ToolResult?
-  {
-    guard Self.linesShown(summary) <= Self.questionLines else {
+  func refused(
+    _ tool: String, _ summary: String, facts: [AskedFact] = [], button: String, reason: String, hash: [String]
+  ) async -> ToolResult? {
+    // In halves of a line: there is half a one between two facts, and a long text goes under its label.
+    let halves = facts.reduce(2 * Self.linesShown(summary)) { halves, fact in
+      halves + (fact.isShort ? 3 : 3 + 2 * Self.linesShown(fact.text))
+    }
+    guard halves <= 2 * Self.questionLines else {
       return .error("bad_args: that is too long for the user to read whole; make it shorter")
     }
     let mark = parts.stop.mark()
     let answer = await parts.broker.ask(
-      summary: summary, button: button, reason: reason, actionHash: ActionHash.of([tool] + hash), frame: nil)
+      summary: summary, facts: facts, button: button, reason: reason, actionHash: ActionHash.of([tool] + hash),
+      frame: nil)
     await parts.log.write(
       ActionLogEntry(
         kind: answer == .confirmed ? "act" : "cancelled", tool: tool, risk: "confirm", confirm: answer.rawValue,

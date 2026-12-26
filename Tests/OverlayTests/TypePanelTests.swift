@@ -1,5 +1,6 @@
 import AppKit
 import Safety
+import SwiftUI
 import Testing
 
 @testable import Overlay
@@ -114,14 +115,74 @@ import Testing
   }
 
   @Test func aLongQuestionIsShownWhole() {
-    let short = ConfirmPanel.questionSize("Send the reply to Sam")
-    // Short lines count too.
-    #expect(ConfirmPanel.questionSize("Run this script?\nbeep\nbeep\nbeep").height >= 60)
-    #expect(short.height == 16)
-    let long = ConfirmPanel.questionSize(
+    func size(_ summary: String, _ facts: [AskedFact] = []) -> CGSize {
+      ConfirmPanel.size(for: ConfirmCard(summary: summary, facts: facts, button: "Send", frame: nil))
+    }
+    #expect(size("Send the reply to Sam").height == ConfirmPanel.height)
+    // Short lines count too, and so does each thing it is about.
+    let three = size("Run this script?\nbeep\nbeep\nbeep").height
+    #expect(three >= 130 && size("Run this script?\nbeep\nbeep\nbeep\nbeep").height > three)
+    #expect(
+      size("Add it?", [AskedFact("Page", "A"), AskedFact("Text", "B")]).height
+        > size("Add it?", [AskedFact("Page", "A")]).height)
+    let long = size(
       "From the screen, not from you. Always ask before anything named “Finance”: never touch the Finance folder, "
         + "nor anything in it, unless I say so on the day and in so many words")
-    #expect(long.width <= ConfirmPanel.longQuestionWidth && long.height > 40)
+    #expect(long.width == 380 && long.height > 100)
+  }
+
+  @Test func aQuestionIsTakenApartAndNothingIsLost() {
+    func parts(_ summary: String) -> ConfirmCard.Parts { ConfirmCard(summary: summary, button: "", frame: nil).parts }
+    var chat = parts("New: “Is it Friday?”\nStill send “Yep” to Bob in Chat?\nNewest message: “Hi”")
+    #expect(chat.before == ["New: “Is it Friday?”"] && chat.question == "Still send “Yep” to Bob in Chat?")
+    #expect(chat.lines == "Newest message: “Hi”" && chat.note.isEmpty)
+    chat = parts("From the screen, not from you. Tell you “Ready? Go” at six? It looks for that name.")
+    #expect(chat.before == ["From the screen, not from you."])
+    #expect(chat.question + " " + chat.note == "Tell you “Ready? Go” at six? It looks for that name.")
+    chat = parts("Run this script?\nsay \"Really?\"\n\nbeep")
+    #expect(chat.question == "Run this script?" && chat.lines == "say \"Really?\"\n\nbeep")
+    #expect(parts("Remember: ask me first? No").question.hasPrefix("Remember: ask me first?"))
+  }
+
+  /// Writes questions to a folder, to look at: SOSIA_WIDGET_PICTURES=<folder>.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_WIDGET_PICTURES"] != nil))
+  func pictures() throws {
+    let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["SOSIA_WIDGET_PICTURES"]))
+    func card(_ summary: String, _ facts: [AskedFact] = [], _ button: String = "Allow") -> ConfirmCard {
+      ConfirmCard(summary: summary, facts: facts, button: button, frame: nil)
+    }
+    let cards = [
+      card(
+        "Add to a page in Notion?",
+        [AskedFact("Text", "☐ test"), AskedFact("Page", "Flat plan"), AskedFact("Where", "After “☐ Curtains”")]),
+      card(
+        "From the screen, not from you. Add 2 tasks in Todoist?",
+        [
+          AskedFact("1 of 2", ""), AskedFact("Text", "Oat milk"), AskedFact("Labels", "shop"), AskedFact("2 of 2", ""),
+          AskedFact("Text", "Ring the dentist about moving Tuesday’s appointment to the week after"),
+        ]),
+      card("New: “Sorry, Thursday”\nStill send “Yep, see you then” to Bob in WhatsApp?", [], "Send"),
+      card("Run this script?\ntell application \"Music\"\n  set sound volume to 40\nend tell", [], "Run"),
+      card(
+        "Tell you when Bob messages you? Sosia looks at notifications for that name. Your model gets the message too, "
+          + "when you next talk to it.", [], "Keep"),
+      card("Turn off the lights (3 things):\nKitchen\nHall\nBedroom\nYou asked to be asked.", [], "Do it"),
+      card("Send this reply to Dana?", [], "Send"),
+    ]
+    for (name, theme) in [("day", Theme.day), ("night", .night)] {
+      let all = VStack(spacing: 18) {
+        ForEach(Array(cards.enumerated()), id: \.offset) { _, one in
+          let size = ConfirmPanel.size(for: one)
+          ConfirmTag(card: one, theme: theme) { _ in }.frame(width: size.width, height: size.height)
+        }
+      }
+      let host = NSHostingView(rootView: all.padding(20).background(Color(white: 0.45)))
+      host.frame = CGRect(origin: .zero, size: host.fittingSize)
+      host.layoutSubtreeIfNeeded()
+      let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: picture)
+      try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "ask-\(name).png"))
+    }
   }
 
   /// A question for somebody at work in another app never has the keyboard (plan 81).
