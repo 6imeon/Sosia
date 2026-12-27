@@ -19,6 +19,7 @@ Sosia learnt to draw.
 
 ### New
 - **“Draw a rabbit on my screen.”** Real curves and colours, straight on your screen, growing as you watch. Say “make it bigger”, “move it left” or “clear it”.
+- **“Tell me Little Red Riding Hood in two minutes.”** It tells the whole story and draws it as it goes, from “Once upon a time” to “The end”. You pick the story, and how long it lasts.
 - **In your whiteboard too.** With Excalidraw or draw.io in front, it draws real shapes you can move and change. In another drawing app, it uses the pencil.
 - **“Draw me how tides work.”** It opens Excalidraw and talks you through it, drawing each part as it explains it. Then say “move the Moon up”.
 
