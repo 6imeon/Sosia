@@ -108,6 +108,11 @@ nonisolated extension Handbook {
       what: "Boxes and arrows, drawn as you talk: in Excalidraw or draw.io when one is in front, else on the screen.",
       say: ["Draw how a login works"], words: "chart flowchart whiteboard sketch map architecture excalidraw"),
     HelpEntry(
+      topic: .pictures, title: "Drawing pictures",
+      what: "A picture with curves and colours: in Excalidraw or draw.io when one is in front, else on your screen.",
+      say: ["Draw a rabbit on my screen", "Make it bigger"],
+      words: "sketch doodle cartoon animal illustration art pencil paint picture logo icon excalidraw"),
+    HelpEntry(
       topic: .undo, title: "Taking it back",
       what: "Puts back the fields, switches and text that the last job changed, and says what it can't.",
       say: ["Undo that"],

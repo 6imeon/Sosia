@@ -23,7 +23,7 @@ import Testing
         "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
         "home",
         "history", "help", "agents", "hand_over",
-        "diagram",
+        "diagram", "sketch",
         "ask_confirm",
         "screenshot",
         "click", "type",
@@ -622,7 +622,7 @@ struct ChangeMarksToolTests {
       (["changes": [["id": "4", "color": "red"]]], "bad_args: a mark's id looks like m4"),
       (
         ["changes": [["id": "m1"]]],
-        "bad_args: say what to change about m1: color, text_color, font, bold, italic, text, size, move, to, sticky "
+        "bad_args: say what to change about m1: color, text_color, font, bold, italic, text, size, move, to, scale, sticky "
           + "or remove"
       ),
       (["changes": [["id": "m1", "text": "  "]]], "bad_args: text is empty; to take words away, remove the mark"),

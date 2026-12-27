@@ -8,6 +8,10 @@ import Safety
 public enum Gesture: Sendable, Equatable {
   case click(CGPoint, count: Int = 1)
   case drag(from: CGPoint, to: CGPoint)
+  /// One pencil stroke through these places, in order (plan 97).
+  case stroke([CGPoint])
+  /// Moves the pointer without pressing: where the next paste goes.
+  case move(CGPoint)
   case keys([KeyChord])
   case type(String)
   /// ⌘V with `text` on the pasteboard; the user's own contents go back after it.
@@ -16,13 +20,27 @@ public enum Gesture: Sendable, Equatable {
 }
 
 extension Gesture {
-  /// Every place the gesture presses or drags through on screen.
+  /// Every place the gesture presses, drags through or moves to on screen.
   public var points: [CGPoint] {
     switch self {
     case .click(let point, _): [point]
     case .drag(let from, let to): [from, to]
+    case .stroke(let places): places
+    case .move(let point): [point]
     case .keys, .type, .paste, .pause: []
     }
+  }
+}
+
+extension Gesture {
+  /// How many places of a stroke go by between two that are looked at before it starts.
+  private static let stride = 6
+
+  /// The places looked at just before the gesture: every one, but only some of a stroke's, as each look asks the window
+  /// server and a stroke has many close together.
+  var landings: [CGPoint] {
+    guard case .stroke(let places) = self else { return points }
+    return places.enumerated().compactMap { $0.offset % Self.stride == 0 ? $0.element : nil } + places.suffix(1)
   }
 }
 
@@ -46,12 +64,16 @@ extension Hands {
         for (index, gesture) in gestures.enumerated() {
           if index > 0 { try await Task.sleep(for: gap) }
           try check()
-          guard gesture.points.allSatisfy(lands) else { throw Self.movedAway }
+          guard gesture.landings.allSatisfy(lands) else { throw Self.movedAway }
           switch gesture {
           case .click(let point, let count):
             try await synth.click(at: point, count: count, check: check)
           case .drag(let from, let to):
             try await synth.drag(from: from, to: to, check: check)
+          case .stroke(let places):
+            try await synth.stroke(along: places, check: check)
+          case .move(let point):
+            synth.move(to: point)
           case .keys(let chords):
             try await synth.keys(chords, gap: gap, check: check)
           case .type(let text):

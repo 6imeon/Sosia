@@ -67,8 +67,8 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
 
 - **Sees and does.** It reads the window in front, then clicks, types, scrolls and opens things in any app. A second pointer
   shows each move.
-- **Points and draws.** Arrows, circles, notes and callouts on the screen, in any colour, font or size. Diagrams too, in
-  Excalidraw, draw.io or on the screen, as you explain.
+- **Points and draws.** Arrows, circles, notes and callouts on the screen, in any colour, font or size. Diagrams as you
+  explain, and pictures with real curves and colours: in Excalidraw, in draw.io or straight on the screen.
 - **Skips the clicking.** It can add reminders and events, find files, and run your Shortcuts or a short script you have
   read, without opening an app.
 - **Takes a steer.** Talk while it works and it changes course. Say "go faster" or "slow down".
@@ -270,6 +270,7 @@ Sources/
 │   ├── Coding        jobs for your coding agents, and what their sessions are doing
 │   ├── Connectors    Notion, Todoist, Linear, GitHub, Granola, Evernote and your own
 │   ├── Diagram       diagrams on a whiteboard or on the screen
+│   ├── Sketching     pictures with curves, there too
 │   ├── Help          its handbook, "What can you do?" and the first hints
 │   ├── Home          your home, through Home Assistant, and its cameras
 │   ├── Jobs          tasks in the background

@@ -17,6 +17,9 @@ nonisolated protocol WhiteboardDriver: Sendable {
   /// Whether new boxes go on one at a time, each arrow drawn as soon as its two boxes are there (plan 39), rather
   /// than in one paste.
   var drawsOneAtATime: Bool { get }
+  /// What clears an empty canvas's own menu away before the first thing is drawn, by a press at `spot`, which has
+  /// nothing on it; nothing in most apps.
+  func opening(at spot: CGPoint) -> [Gesture]
   /// Draws `boxes` (already laid out) and `links`, which join only boxes among them.
   func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture]
   /// Joins two boxes already drawn.
@@ -30,6 +33,8 @@ nonisolated protocol WhiteboardDriver: Sendable {
 }
 
 nonisolated extension WhiteboardDriver {
+  func opening(at spot: CGPoint) -> [Gesture] { [] }
+
   /// One edit as this app's gestures.
   func gestures(for edit: DiagramEdit) -> [Gesture] {
     switch edit {
@@ -126,6 +131,23 @@ nonisolated enum Whiteboards {
     CGRect(
       x: canvas.minX + insets.left, y: canvas.minY + insets.top, width: canvas.width - insets.left - insets.right,
       height: canvas.height - insets.top - insets.bottom)
+  }
+
+  /// Where to press to clear away a menu in the middle of an empty canvas: a place with no control on it, that is still
+  /// `clear` of other windows. Nil when there is no such menu, or no such place (plan 97).
+  static func spotBesideMenu(
+    in snapshot: UISnapshot, area: CGRect, clear: (CGPoint) -> Bool = { _ in true }
+  ) -> CGPoint? {
+    let controls = snapshot.nodes.filter { Hands.controlRoles.contains($0.axRole) }.compactMap(\.frame)
+    let middle = area.insetBy(dx: area.width * 0.3, dy: area.height * 0.2)
+    guard controls.contains(where: { middle.contains($0) }) else { return nil }
+    for x in [0.08, 0.92, 0.2, 0.8] {
+      for y in [0.5, 0.75, 0.25] {
+        let spot = CGPoint(x: area.minX + area.width * x, y: area.minY + area.height * y)
+        if !controls.contains(where: { $0.insetBy(dx: -8, dy: -8).contains(spot) }), clear(spot) { return spot }
+      }
+    }
+    return nil
   }
 
   /// How far outside the drawable part a gesture may still press: a connection arrow beside a box.

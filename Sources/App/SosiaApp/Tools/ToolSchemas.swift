@@ -384,6 +384,10 @@ nonisolated enum ToolSchemas {
                 "text": ["type": "string", "maxLength": .number(Double(NoteRequest.limit))],
                 "size": textSize,
                 "move": pair, "to": id, "to_rect": rect,
+                "scale": [
+                  "type": "number", "minimum": 0.1, "maximum": 10,
+                  "description": "A picture or drawing: 2 is twice as big, 0.5 half",
+                ],
                 "sticky": ["type": "boolean"], "remove": ["type": "boolean"],
               ].merging(textStyle) { old, _ in old }),
           ],
@@ -788,6 +792,53 @@ nonisolated enum ToolSchemas {
           "because": because,
         ], required: ["because"])),
     ToolSpec(
+      name: "sketch",
+      description:
+        "Draw a picture, with real curves, fills and colours, all in one call: an animal, a face, a map, a logo, an icon, a cartoon. Think of the whole picture first, in its own box (400 by 400 unless you say), then give its parts back to front. Each part is an SVG path (M L H V C S Q T A Z), or a few words. Draw it well: round things with C or A curves, never short straight lines; close (Z) what has a fill; there are no holes, so put what is inside on top as its own part; make parts meet or overlap; build it from the big shapes down to eyes, whiskers and highlights. It goes in Excalidraw or draw.io when one is in front, as real shapes; else on the screen itself. For boxes and arrows use diagram.",
+      inputSchema: object(
+        [
+          "name": markName,
+          "parts": [
+            "type": "array", "minItems": 1, "maxItems": .number(Double(PictureRequest.partLimit)),
+            "items": object(
+              [
+                "path": [
+                  "type": "string", "maxLength": .number(Double(PictureRequest.pathLimit)),
+                  "description": "SVG path data in the box, such as M20 80 C20 20 80 20 80 80 Z",
+                ],
+                "stroke": [
+                  "type": "string", "description": "The outline's colour, or the words': a hex, or none. Default black",
+                ],
+                "fill": ["type": "string", "description": "A hex, or none (the default)"],
+                "width": ["type": "number", "description": "The outline's width in the box. Default 2"],
+                "text": [
+                  "type": "string", "maxLength": .number(Double(PictureRequest.wordsLimit)),
+                  "description": "Words in place of a path, with at and size",
+                ],
+                "at": pair, "size": ["type": "number", "description": "The words' height in the box. Default 24"],
+              ]),
+          ],
+          "box": [
+            "type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2,
+            "description": "[width, height] the parts are drawn in. Default [400,400]",
+          ],
+          "at": [
+            "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4,
+            "description": "Where it goes on the screen, [x,y,w,h]: clear of what is there. Default the middle",
+          ],
+          "how": [
+            "type": "string", "enum": .array(PictureRequest.How.allCases.map { .string($0.rawValue) }),
+            "description":
+              "auto; pencil: outlines only, with the mouse, in any other drawing app in front, once you have picked its pencil (leave out lines that another part would hide); screen: on the screen though a whiteboard is in front",
+          ],
+          "together": [
+            "type": "boolean",
+            "description":
+              "In Excalidraw: true puts it there at once as one group, easy to move. Otherwise it grows a part at a time as the user watches",
+          ],
+          "display": display, "because": because,
+        ], required: ["parts", "because"])),
+    ToolSpec(
       name: "ask_confirm",
       description:
         "Stop and wait for the user to press Return (or Esc) before something irreversible. Never by voice: a spoken yes is not an answer. Give `action` and it runs only on Return, with no second question; when the user's settings let that kind of step through, Sosia checks the action and runs it without asking.",
@@ -828,6 +879,11 @@ nonisolated enum ToolSchemas {
           "count": ["type": "integer", "minimum": 1, "maximum": 3, "default": 1],
           "modifiers": ["type": "array", "items": ["type": "string", "enum": ["cmd", "shift", "alt", "ctrl", "fn"]]],
           "drag_to": ["type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2],
+          "path": [
+            "type": "array", "items": pair, "minItems": 1, "maxItems": .number(Double(SosiaToolHost.pathLimit)),
+            "description":
+              "Drag on from the start through these [x,y] points in one smooth curve; give a point twice for a sharp corner. For a stroke, a lasso or a signature; for a picture use sketch",
+          ],
           "because": because,
         ], required: ["because"])),
     ToolSpec(

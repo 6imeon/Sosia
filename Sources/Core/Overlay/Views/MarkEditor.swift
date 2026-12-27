@@ -56,15 +56,18 @@ nonisolated public struct MarkChange: Sendable, Equatable {
   /// A new target, in Quartz points (plan 25): a note is placed again near it, a writing centred on it, a
   /// highlight takes it, anything else moves its centre there.
   public var to: CGRect?
+  /// How many times as big a drawing or picture becomes, its words with it (plan 97).
+  public var scale: CGFloat?
   public var sticky: Bool?
   public var remove: Bool
 
   public init(
     _ target: Target, ink: Ink? = nil, textInk: Ink? = nil, autoColour: Bool = false, text: String? = nil,
     size: Writing.Size? = nil, style: MarkTextStyle? = nil, move: CGVector? = nil, to: CGRect? = nil,
-    sticky: Bool? = nil, remove: Bool = false
+    scale: CGFloat? = nil, sticky: Bool? = nil, remove: Bool = false
   ) {
     self.to = to
+    self.scale = scale
     self.target = target
     self.ink = ink
     self.textInk = textInk
@@ -195,6 +198,11 @@ nonisolated enum MarkEditor {
           wrote = change.text != nil || wrote
           rewritten = true
         }
+        if let scale = change.scale, let first = group.first {
+          // Every part of one picture grows from the same middle, so they stay together.
+          let bounds = group.dropFirst().reduce(first.rect) { $0.union($1.rect) }
+          mark = mark.scaled(by: scale, from: CGPoint(x: bounds.midX, y: bounds.midY))
+        }
         if let move = change.move { mark = mark.offsetBy(dx: move.dx, dy: -move.dy) }
         if let to = change.to {
           if let together, !mark.isScreenNote {
@@ -251,13 +259,16 @@ nonisolated enum MarkEditor {
         if resized, let shrunk = note.shrunk { notes.append("\(target): " + NotePlaced.shrunkWords(shrunk)) }
       case .note(let note):
         if resized, let shrunk = note.shrunk { notes.append("\(target): " + NotePlaced.shrunkWords(shrunk)) }
-      case .box, .pointer, .sketch: break
+      case .box, .pointer, .sketch, .picture: break
       }
     }
     if change.size != nil || change.style != nil, !marks.contains(where: \.takesSize) {
       notes.append(
         "\(target) has one size and font (only notes and writing change them); to change them, remove it "
           + "and put a note with the same id or rect in that size and font")
+    }
+    if change.scale != nil, !marks.contains(where: \.scales) {
+      notes.append("\(target) keeps its size (only pictures, drawings and writing take scale)")
     }
     if kept {
       notes.append(
@@ -304,7 +315,8 @@ nonisolated extension Mark {
     switch kind {
     case .note(let note): note.ink
     case .sketch(let sketch): sketch.ink
-    case .box, .pointer, .screenNote: nil
+    // A picture has many colours of its own.
+    case .box, .pointer, .screenNote, .picture: nil
     }
   }
 
@@ -318,7 +330,7 @@ nonisolated extension Mark {
       if let style = note.style.summary { parts.append(style) }
     case .note(let note):
       if let style = note.style.summary { parts.append(style) }
-    case .box, .pointer, .sketch: break
+    case .box, .pointer, .sketch, .picture: break
     }
     return parts.isEmpty ? nil : parts.joined(separator: ", ")
   }
@@ -328,7 +340,7 @@ nonisolated extension Mark {
     switch kind {
     case .note(let note): note.text
     case .screenNote(let note): note.text
-    case .box, .pointer, .sketch: label
+    case .box, .pointer, .sketch, .picture: label
     }
   }
 
@@ -350,7 +362,7 @@ nonisolated extension Mark {
       if let ink { note.fill = ink }
       if let text { note.ink = text }
       kind = .screenNote(note)
-    case .box, .pointer: return false
+    case .box, .pointer, .picture: return false
     }
     return true
   }
@@ -406,8 +418,45 @@ nonisolated extension Mark {
       let frame = CGRect(x: rect.minX, y: rect.maxY - fits.height, width: fits.width, height: fits.height)
       rect = screen.map { NoteLayout.keep(frame, on: $0) } ?? frame
       return true
-    case .sketch: return false
+    case .sketch, .picture: return false
     }
+  }
+
+  /// Whether `scaled` changes it.
+  var scales: Bool {
+    switch kind {
+    case .sketch, .picture, .note: true
+    case .box, .pointer, .screenNote: false
+    }
+  }
+
+  /// As many times as big, from `centre`: a drawing, a picture or written words (plan 97). Highlights, pointers and notes
+  /// stay as they are.
+  func scaled(by scale: CGFloat, from centre: CGPoint) -> Mark {
+    func put(_ point: CGPoint) -> CGPoint {
+      CGPoint(x: centre.x + (point.x - centre.x) * scale, y: centre.y + (point.y - centre.y) * scale)
+    }
+    var mark = self
+    switch kind {
+    case .sketch(var sketch):
+      sketch.strokes = sketch.strokes.map { $0.map(put) }
+      mark.kind = .sketch(sketch)
+    case .picture(var picture):
+      picture.parts = picture.parts.map { part in
+        var part = part.mapped(put)
+        part.width *= scale
+        return part
+      }
+      mark.kind = .picture(picture)
+    case .note(var note):
+      note.style.points = min(FontChoice.largest, max(FontChoice.smallest, note.points * scale))
+      note.shrunk = nil
+      mark.kind = .note(note)
+    case .box, .pointer, .screenNote: return self
+    }
+    let corner = put(rect.origin)
+    mark.rect = CGRect(x: corner.x, y: corner.y, width: rect.width * scale, height: rect.height * scale)
+    return mark
   }
 
   /// Moved onto a new target, given in Quartz points (plan 25). A note only takes the target as its anchor: the
@@ -428,7 +477,7 @@ nonisolated extension Mark {
       mark.rect = screens.first { $0.contains(centre) }.map { NoteLayout.keep(frame, on: $0) } ?? frame
     case .box:
       mark.rect = target
-    case .pointer, .sketch:
+    case .pointer, .sketch, .picture:
       mark = offsetBy(dx: target.midX - rect.midX, dy: target.midY - rect.midY)
     }
     return mark

@@ -185,6 +185,7 @@ import WidgetFacts
       "shortcut": .shortcuts, "planner": .reminders, "find_files": .findFiles, "script": .scripts,
       "connector": .connectors,
       "home": .home, "history": .diary, "agents": .agentSessions, "hand_over": .codingAgents, "diagram": .diagrams,
+      "sketch": .pictures,
       "ask_confirm": .approvals,
     ]
     let partOfHowItWorks: Set<String> = ["plan", "finish", "help"]

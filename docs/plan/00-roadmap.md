@@ -113,6 +113,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 94 | `94-opencode-and-hermes.md` | Jobs handed to OpenCode and to Hermes, and OpenCode's conversations in the list | 87, 88, 91, 92 | Built, to be tried by the owner |
 | 95 | `95-help-about-itself.md` | A handbook Sosia looks itself up in, and opening the right place with a ring round it | 46, 57, 85 | Built, tried by the owner |
 | 96 | `96-what-can-you-do.md` | The "What can you do?" card, and a gentle start for somebody new | 95 | Built, tried by the owner; somebody new still to try it |
+| 97 | `97-drawing-curves.md` | Pictures with real curves: in Excalidraw, draw.io, another app's pencil, or on the screen | 11, 14, 20, 39 | Built, to be tried by the owner |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

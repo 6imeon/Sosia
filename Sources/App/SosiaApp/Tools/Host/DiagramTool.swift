@@ -79,7 +79,8 @@ nonisolated extension SosiaToolHost {
     }
     let plan: DiagramPlanner.Plan
     do {
-      plan = try DiagramPlanner.plan(request, on: board, area: area, driver: driver)
+      let opening = Whiteboards.spotBesideMenu(in: snapshot, area: area) { WindowOwner.at($0)?.pid == app.pid }
+      plan = try DiagramPlanner.plan(request, on: board, area: area, driver: driver, opening: opening)
     } catch {
       throw Failure(note + error.words)
     }

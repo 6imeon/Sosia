@@ -47,6 +47,16 @@ nonisolated public struct Ink: Sendable, Hashable, CustomStringConvertible {
 
   public var description: String { rawValue }
 
+  /// As `#RRGGBB` for another app, less any see-through; blue is the day theme's.
+  public var hex: String {
+    let colour = fixed ?? Theme.day.body
+    let digits = [colour.red, colour.green, colour.blue].map { part in
+      let byte = String(Int((part * 255).rounded()), radix: 16)
+      return byte.count == 1 ? "0" + byte : byte
+    }
+    return "#" + digits.joined()
+  }
+
   public static func == (a: Ink, b: Ink) -> Bool { a.rawValue == b.rawValue }
   public func hash(into hasher: inout Hasher) { hasher.combine(rawValue) }
 }
@@ -63,6 +73,8 @@ nonisolated public struct Drawing: Sendable, Equatable {
     case cross(CGRect)
     /// A line through 2 to 50 points.
     case line([CGPoint])
+    /// A whole picture (plan 97).
+    case picture([PicturePart])
   }
 
   public enum Target: Sendable, Equatable {
@@ -95,7 +107,81 @@ nonisolated public struct Drawing: Sendable, Equatable {
     case .tick: "tick"
     case .cross: "cross"
     case .line: "line"
+    case .picture: "picture"
     }
+  }
+}
+
+/// One part of a picture (plan 97): lines sharing an outline and a fill. In the coordinates of what holds it.
+nonisolated public struct PicturePart: Sendable, Equatable {
+  public var lines: [[CGPoint]]
+  /// The outline's colour; nil for none.
+  public var ink: Ink?
+  /// What it is filled with; nil for nothing.
+  public var fill: Ink?
+  public var width: CGFloat
+
+  public init(_ lines: [[CGPoint]], ink: Ink?, fill: Ink? = nil, width: CGFloat = 2) {
+    self.lines = lines
+    self.ink = ink
+    self.fill = fill
+    self.width = width
+  }
+
+  func mapped(_ change: (CGPoint) -> CGPoint) -> PicturePart {
+    PicturePart(lines.map { $0.map(change) }, ink: ink, fill: fill, width: width)
+  }
+
+  var path: CGPath {
+    let path = CGMutablePath()
+    for line in lines where line.count > 1 {
+      path.addLines(between: line)
+      if line.first == line.last { path.closeSubpath() }
+    }
+    return path
+  }
+}
+
+/// A picture as the overlay keeps it: its parts, back to front, in AppKit points.
+nonisolated struct Picture: Equatable, Sendable {
+  var parts: [PicturePart]
+
+  /// Round everything drawn, the lines' own widths too.
+  var bounds: CGRect {
+    parts.reduce(.null) { all, part in
+      let path = part.path
+      guard !path.isEmpty else { return all }
+      let room = part.ink == nil ? 0 : part.width / 2
+      return all.union(path.boundingBoxOfPath.insetBy(dx: -room, dy: -room))
+    }
+  }
+
+  func offsetBy(dx: CGFloat, dy: CGFloat) -> Picture {
+    Picture(parts: parts.map { $0.mapped { CGPoint(x: $0.x + dx, y: $0.y + dy) } })
+  }
+
+  /// The same but for rounding: a picture that only moved.
+  func isSame(as other: Picture) -> Bool {
+    parts.count == other.parts.count
+      && zip(parts, other.parts).allSatisfy { a, b in
+        a.ink == b.ink && a.fill == b.fill && a.width == b.width && a.lines.count == b.lines.count
+          && zip(a.lines, b.lines).allSatisfy { one, two in
+            one.count == two.count && zip(one, two).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) < 0.01 }
+          }
+      }
+  }
+
+  /// The longest a whole picture takes to draw itself on, in seconds.
+  static let longest = 6.0
+
+  /// How long a part takes to draw on: its lines at a sketch's pace, quicker when the picture has many.
+  func duration(of part: PicturePart) -> Double {
+    let all = parts.reduce(0) { $0 + Self.pace($1) }
+    return Self.pace(part) * min(1, Self.longest / max(all, 0.01))
+  }
+
+  private static func pace(_ part: PicturePart) -> Double {
+    SketchGeometry.duration(of: part.lines.max { SketchGeometry.length($0) < SketchGeometry.length($1) } ?? [])
   }
 }
 

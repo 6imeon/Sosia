@@ -25,6 +25,8 @@ nonisolated extension SosiaToolHost {
     var aim: CGPoint?
     /// Quartz: where a drag ends.
     var drop: CGPoint? = nil
+    /// Quartz: other places it touches, for what the owner said never to touch (plan 97).
+    var touches: [CGPoint] = []
     /// The step presses what it aims at, so the pointer shows a press and a ripple there.
     var presses = false
     /// A background task's text or keys that the owner's words don't back: why the owner is asked first (plan 40).
@@ -158,11 +160,22 @@ nonisolated extension SosiaToolHost {
     var target = try await pointer(args, hands)
     var dragTo: CGPoint?
     var kind = ActionKind.click(count: count, button: buttonName)
-    if let to = try args.numbers("drag_to", count: 2) {
-      let drop = Geometry.toQuartz(CGPoint(x: to[0], y: to[1]), on: target.display)
-      guard target.display.frame.contains(drop) else {
-        throw Failure("bad_args: drag_to is off display \(target.display.number)")
+    // A drag to one place, or through several in a smooth line (plan 97): judged by where it begins and ends.
+    let through = try args.pairs("path", count: 1...Self.pathLimit)
+    guard through == nil || (!args.has("drag_to") && plainDrag(button, count, modifiers)) else {
+      throw Failure("bad_args: path is a plain drag of its own; give it without drag_to, button, count or modifiers")
+    }
+    let stops = try (through ?? args.pair("drag_to").map { [$0] } ?? []).map { stop in
+      let place = Geometry.toQuartz(stop, on: target.display)
+      guard target.display.frame.contains(place) else {
+        throw Failure("bad_args: \(through == nil ? "drag_to" : "path") is off display \(target.display.number)")
       }
+      return place
+    }
+    let path = through.map { _ in
+      StrokePath.walked(StrokePath.thinned(StrokePath.smooth(through: [target.at] + stops)))
+    }
+    if let drop = stops.last {
       dragTo = drop
       // The drop target is checked too: a drag onto the Bin deletes.
       var dropFacts = await hands.facts(at: drop).facts
@@ -177,23 +190,37 @@ nonisolated extension SosiaToolHost {
       to.onWhiteboardCanvas = false
       kind = .drag(to: to)
     }
-    let (at, held, to) = (target.at, modifiers, dragTo)
+    // Let go on the control it began on, a drag is a press of that control, and is judged as one.
+    if case .drag(let to) = kind, to == target.facts, Hands.controlRoles.contains(to.role ?? "") {
+      kind = .click(count: 1, button: buttonName)
+    }
+    let (at, held, to, way) = (target.at, modifiers, dragTo, path)
     let place = target.id?.description ?? "\(Int(at.x)),\(Int(at.y))"
     let mods = modifiers.sorted().map(\.rawValue).joined(separator: "+")
     return Step(
       tool: "click", action: dragTo == nil ? "click" : "drag", kind: kind, facts: target.facts, app: target.app,
       id: target.id, frame: target.frame, because: because,
-      hashParts: ["click", place, buttonName, String(count), mods, dragTo.map { "\(Int($0.x)),\(Int($0.y))" } ?? ""],
+      hashParts: [
+        "click", place, buttonName, String(count), mods,
+        stops.map { "\(Int($0.x)),\(Int($0.y))" }.joined(separator: " "),
+      ],
       aim: at, drop: dragTo, presses: true
     ) { () throws(HandsError) in
-      try await hands.click(at: at, button: button, count: count, modifiers: held, dragTo: to)
+      try await hands.click(at: at, button: button, count: count, modifiers: held, dragTo: to, along: way)
     }
+  }
+
+  /// The most places one drag goes through.
+  static let pathLimit = 200
+
+  private func plainDrag(_ button: MouseButton, _ count: Int, _ modifiers: Set<KeyModifier>) -> Bool {
+    button == .left && count == 1 && modifiers.isEmpty
   }
 
   /// Whether a press at `point` lands on the drawing of a whiteboard Sosia knows: on its drawable canvas as the
   /// latest look saw it, in `app`'s window on top there, and not on a control such as a menu item or a panel's
   /// button. ⌘Z takes back whatever a click or drag does there (plan 39's owner test).
-  private func onWhiteboardCanvas(_ point: CGPoint, _ facts: TargetFacts, in app: AppInfo?) -> Bool {
+  func onWhiteboardCanvas(_ point: CGPoint, _ facts: TargetFacts, in app: AppInfo?) -> Bool {
     guard let app, !Hands.controlRoles.contains(facts.role ?? ""),
       let snapshot = state.withLock({ $0.latest }), snapshot.app.pid == app.pid,
       let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)),

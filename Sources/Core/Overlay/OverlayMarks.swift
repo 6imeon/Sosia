@@ -44,6 +44,12 @@ extension Overlay {
     case .cross(let rect): strokes = SketchGeometry.cross(in: MarkGeometry.cocoa(rect, primaryHeight: h))
     case .line(let points):
       strokes = SketchGeometry.line(through: points.map { ScreenSpace.appKit(fromAX: $0, primaryHeight: h) })
+    case .picture(let parts):
+      let picture = Picture(parts: parts.map { $0.mapped { ScreenSpace.appKit(fromAX: $0, primaryHeight: h) } })
+      guard !picture.bounds.isNull else { return }
+      add(
+        .picture(picture), picture.bounds, label: nil, sticky: drawing.sticky, tag: drawing.tag, made: drawing.made)
+      return
     }
     let sketch = Sketch(strokes: strokes, ink: drawing.ink)
     guard !sketch.bounds.isNull else { return }
@@ -321,6 +327,9 @@ extension Overlay {
     case .arrow(.point(let point), _): first = point
     case .arrow(.rect(let rect), _), .circle(let rect), .underline(let rect), .tick(let rect), .cross(let rect):
       first = CGPoint(x: rect.midX, y: rect.midY)
+    case .picture(let parts):
+      guard let point = parts.first?.lines.first?.first else { return nil }
+      first = point
     case .line(let points):
       guard let point = points.first else { return nil }
       first = point

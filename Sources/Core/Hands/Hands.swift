@@ -133,12 +133,14 @@ public actor Hands {
 
   public func click(
     at point: CGPoint, button: MouseButton = .left, count: Int = 1, modifiers: Set<KeyModifier> = [],
-    dragTo: CGPoint? = nil
+    dragTo: CGPoint? = nil, along path: [CGPoint]? = nil
   ) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
       try await withPointer(check) {
-        if let dragTo {
+        if let path {
+          try await synth.stroke(along: path, check: check)
+        } else if let dragTo {
           try await synth.drag(from: point, to: dragTo, check: check)
         } else {
           try await synth.click(at: point, button: button, count: count, flags: KeyMap.flags(modifiers), check: check)

@@ -74,6 +74,26 @@ public final class EventSynth {
     }
   }
 
+  /// Down at the first of `places`, through each of them at `StrokePath.pace`, up at the last (plan 97). The up is sent
+  /// whatever happens. Each wait is at least the pace, so no two places fall in one frame of the app's.
+  public func stroke(along places: [CGPoint], check: HaltCheck) async throws {
+    guard let first = places.first else { return }
+    try check()
+    move(to: first)
+    try await pause(.milliseconds(25))
+    post(mouse(.leftMouseDown, at: first, button: .left, clickState: 1, flags: []))
+    var last = first
+    defer { post(mouse(.leftMouseUp, at: last, button: .left, clickState: 1, flags: [])) }
+    for place in places.dropFirst() {
+      try await pause(StrokePath.pace)
+      try check()
+      last = place
+      post(mouse(.leftMouseDragged, at: last, button: .left, clickState: 1, flags: []))
+    }
+    // The last place gets its own frame too, before the button goes up.
+    try await pause(StrokePath.pace)
+  }
+
   /// Scrolls the window under `point` by `notches`, each about 60 points, in small steps.
   public func scroll(at point: CGPoint, dx: Int, dy: Int, check: HaltCheck) async throws {
     try check()

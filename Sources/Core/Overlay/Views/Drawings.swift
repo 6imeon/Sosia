@@ -9,6 +9,8 @@ nonisolated struct Mark: Equatable {
     case box
     /// Strokes in AppKit global points, like `rect`.
     case sketch(Sketch)
+    /// A picture of filled and outlined parts (plan 97), in AppKit global points too.
+    case picture(Picture)
     /// Text filling `rect`.
     case note(Note)
     /// A note in a box the owner can close, drawn in its own panel, not on the stage (plan 24).
@@ -47,10 +49,20 @@ nonisolated struct Mark: Equatable {
           return nil
         }
       }
+    case (.picture(let a), .picture(let b)):
+      guard a.isSame(as: b) else { return nil }
     default:
       guard moved.kind == other.kind else { return nil }
     }
     return CGVector(dx: dx, dy: dy)
+  }
+
+  /// Strokes that draw themselves on when they come.
+  var drawsItselfOn: Bool {
+    switch kind {
+    case .sketch, .picture: true
+    case .pointer, .box, .note, .screenNote: false
+    }
   }
 
   /// A note in its own panel, which the stage views leave out.
@@ -67,13 +79,14 @@ nonisolated struct Mark: Equatable {
   var takesSize: Bool {
     switch kind {
     case .note, .screenNote: true
-    case .pointer, .box, .sketch: false
+    case .pointer, .box, .sketch, .picture: false
     }
   }
 
   func offsetBy(dx: CGFloat, dy: CGFloat) -> Mark {
     var moved = self
     if case .sketch(let sketch) = kind { moved.kind = .sketch(sketch.offsetBy(dx: dx, dy: dy)) }
+    if case .picture(let picture) = kind { moved.kind = .picture(picture.offsetBy(dx: dx, dy: dy)) }
     moved.rect = rect.offsetBy(dx: dx, dy: dy)
     return moved
   }
@@ -217,7 +230,7 @@ final class MarksView: NSView {
         continue
       }
       guard animated, before[mark.serial].map({ $0.shift(to: mark) == nil }) ?? true else { continue }
-      if case .sketch = mark.kind, !reduceMotion, !changed.contains(mark.serial) {
+      if mark.drawsItselfOn, !reduceMotion, !changed.contains(mark.serial) {
         drawOn(drawn)
         continue
       }
@@ -413,6 +426,35 @@ final class MarksView: NSView {
         pair.addSublayer(line)
         group.addSublayer(pair)
       }
+    case .picture(let picture):
+      // A thin halo behind it all keeps a dark line readable on a dark screen; it comes last, once the picture is there.
+      let halo = CALayer()
+      halo.frame = bounds
+      halo.name = Self.haloName
+      for part in picture.parts {
+        guard let ink = part.ink else { continue }
+        halo.addSublayer(strokeLayer(part.path, color: theme.halo(for: ink).opacity(0.4), width: part.width + 2))
+      }
+      group.addSublayer(halo)
+      // Back to front, each part once the one behind it is there. A picture keeps its own colours, so no glow.
+      for part in picture.parts {
+        let layer = CALayer()
+        layer.frame = bounds
+        layer.setValue(picture.duration(of: part), forKey: Self.durationKey)
+        let path = part.path
+        if let fill = part.fill {
+          let shape = CAShapeLayer()
+          shape.frame = bounds
+          shape.path = path
+          shape.fillColor = theme.color(of: fill).cgColor
+          shape.strokeColor = nil
+          layer.addSublayer(shape)
+        }
+        if let ink = part.ink {
+          layer.addSublayer(strokeLayer(path, color: theme.color(of: ink), width: part.width))
+        }
+        group.addSublayer(layer)
+      }
     case .note(let note):
       group.addSublayer(text(note, in: mark.rect))
     case .screenNote:
@@ -424,6 +466,7 @@ final class MarksView: NSView {
   }
 
   private static let durationKey = "sosia.duration"
+  private static let haloName = "sosia.halo"
 
   private static func path(_ stroke: [CGPoint]) -> CGPath {
     let path = CGMutablePath()
@@ -449,9 +492,20 @@ final class MarksView: NSView {
   /// the render server: nothing here ticks per frame.
   private func drawOn(_ group: CALayer) {
     var start = CACurrentMediaTime()
-    for pair in group.sublayers ?? [] {
+    for pair in group.sublayers ?? [] where pair.name != Self.haloName {
       let duration = pair.value(forKey: Self.durationKey) as? Double ?? 0.3
       for case let shape as CAShapeLayer in pair.sublayers ?? [] {
+        // A fill comes in as its outline is drawn round it.
+        if shape.strokeColor == nil {
+          let appear = CABasicAnimation(keyPath: "opacity")
+          appear.fromValue = 0
+          appear.toValue = 1
+          appear.beginTime = start + duration / 2
+          appear.duration = duration / 2
+          appear.fillMode = .backwards
+          shape.add(appear, forKey: "draw")
+          continue
+        }
         let draw = CABasicAnimation(keyPath: "strokeEnd")
         draw.fromValue = 0
         draw.toValue = 1
@@ -463,6 +517,15 @@ final class MarksView: NSView {
         shape.add(draw, forKey: "draw")
       }
       start += duration
+    }
+    for halo in group.sublayers ?? [] where halo.name == Self.haloName {
+      let appear = CABasicAnimation(keyPath: "opacity")
+      appear.fromValue = 0
+      appear.toValue = 1
+      appear.beginTime = start
+      appear.duration = Tokens.Time.markFade
+      appear.fillMode = .backwards
+      halo.add(appear, forKey: "draw")
     }
   }
 

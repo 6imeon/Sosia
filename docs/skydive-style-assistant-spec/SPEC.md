@@ -429,7 +429,7 @@ Claude Console.
 | `<note at? name? size? display? sticky?>words</note>` in the reply | Not a tool: how the model writes any note that needs no colour, font, exact size or `rect` (plan 54). Sosia takes it out of what is said and shows it as it is written. A line starting `# ` is a title, one starting `- ` an item. Its id comes with the next tool result, or the next turn's note |
 | `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`, `from` and `to`, `departures`, `timer`, `calendar`, `mac`, `flight`, `fares`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
-| `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
+| `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, scale?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
 | `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
@@ -457,8 +457,9 @@ Claude Console.
 | `script(source)` | Runs an AppleScript that the question shows whole. Always waits for Return. Never presses keys, clicks or holds a password |
 | `call(name?, by_name?)` | A new name for Sosia, and whether it answers only when called by it, when the owner says so in their own words; saved to the settings. Not a task tool (plan 35) |
 | `diagram(add?, link?, change?, remove?, clear?, because)` | Boxes and arrows drawn while the user explains, changed by name: in the whiteboard app in front when Sosia knows it (Excalidraw, draw.io), else on the overlay (plan 20). `clear` takes away only what Sosia drew (plan 39) |
+| `sketch(parts[{path or text and at, stroke?, fill?, width?, size?}], name?, box?, at?, how?, together?, because)` | A whole picture in one call, each part an SVG path with its line and fill, or a few words. As real shapes in Excalidraw or draw.io when one is in front, else one mark on the overlay. `how: pencil` draws the outlines with the mouse in the app in front; `how: screen` keeps to the overlay (plan 97) |
 | `ask_confirm(summary, risk)` | Stop and wait for Return before an irreversible step. When the owner's settings let the named kind through, no row shows and the step goes ahead (plan 23) |
-| `screenshot`, `click`, `type`, `key`, `scroll` | Every connection but path B, in place of the API's `computer_toolset` |
+| `screenshot`, `click`, `type`, `key`, `scroll` | Every connection but path B, in place of the API's `computer_toolset`. `click` drags to a place with `drag_to`, or through several in a smooth line with `path` (plan 97) |
 
 ### 7.5 Not doing: speech-to-speech
 
@@ -551,6 +552,7 @@ Where Skydive gets speed from the model, we get it from not waiting:
    call while the task runs. In Excalidraw each box goes on in turn, followed by its arrows, as a person draws; in
    draw.io new boxes go in with one paste; on the overlay they go straight on. A change touches only its box.
    Before each call Sosia checks its boxes are still on screen, and forgets a drawing that was taken away.
+   Pictures (plan 97) go on a part at a time in Excalidraw too, and draw themselves on when they are on the overlay.
 13. **The screen in the first message (plan 33).** The conductor's turn note ends with a snapshot of the front
    window, taken when the user stopped speaking, inside a `<screen>` fence marked as data. The model can act on
    its ids at once instead of looking first: measured, the first real step came 1.1–1.4 s sooner and quality rose

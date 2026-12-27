@@ -21,7 +21,7 @@ nonisolated extension SosiaToolHost {
       context.around = place.map { [FileManager.default.displayName(atPath: $0.path)] } ?? []
     } else if let hands = parts.hands {
       let around = await hands.surroundings(
-        of: step.id, at: [step.aim, step.drop].compactMap { $0 }, in: step.app)
+        of: step.id, at: [step.aim, step.drop].compactMap { $0 } + step.touches, in: step.app)
       (context.around, context.aroundCut) = (around.texts, around.isCut)
     }
     return context

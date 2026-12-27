@@ -6,7 +6,8 @@ nonisolated enum HelpTopic: String, CaseIterable, Sendable {
   case wake, stop, mute, typing, name, voice, onlyMyVoice = "only_my_voice", replies, captions, sleep, carryOn =
     "carry_on"
   // Your screen and apps
-  case explain, operate, point, teach, appGuides = "app_guides", diagrams, undo, music, pace, screens, hiddenApps =
+  case explain, operate, point, teach, appGuides = "app_guides", diagrams, pictures, undo, music, pace, screens,
+    hiddenApps =
     "hidden_apps"
   // Quick answers: a topic for each kind of widget
   case weather, money, trip, flight, fares, location, written, timer, list, time, mac, day
@@ -29,7 +30,9 @@ nonisolated extension HelpTopic {
   var group: HelpGroup {
     switch self {
     case .wake, .stop, .mute, .typing, .name, .voice, .onlyMyVoice, .replies, .captions, .sleep, .carryOn: .talking
-    case .explain, .operate, .point, .teach, .appGuides, .diagrams, .undo, .music, .pace, .screens, .hiddenApps: .screen
+    case .explain, .operate, .point, .teach, .appGuides, .diagrams, .pictures, .undo, .music, .pace, .screens,
+      .hiddenApps:
+      .screen
     case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: .answers
     case .backgroundTasks, .codingAgents, .agentSessions, .projectsFolder, .codingNotices, .standingOrders, .messages:
       .work

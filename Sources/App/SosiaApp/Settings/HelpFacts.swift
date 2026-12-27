@@ -94,7 +94,8 @@ nonisolated struct HelpFacts {
     if let kind = topic.widget { return onOff(settings.widgets.isOn(kind)) }
     switch topic {
     case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: return nil
-    case .stop, .explain, .operate, .point, .teach, .diagrams, .undo, .music, .backgroundTasks, .agentSessions,
+    case .stop, .explain, .operate, .point, .teach, .diagrams, .pictures, .undo, .music, .backgroundTasks,
+      .agentSessions,
       .privacy,
       .codingAgents:
       return nil

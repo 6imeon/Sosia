@@ -165,19 +165,22 @@ nonisolated enum DiagramPlanner {
     }
   }
 
-  /// The request as one app's gestures.
+  /// The request as one app's gestures. `opening` is where to press first, when the canvas has its own menu up.
   static func plan(
-    _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, driver: some WhiteboardDriver
+    _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, driver: some WhiteboardDriver,
+    opening: CGPoint? = nil
   ) throws(Refused) -> Plan {
     let steps = try apply(request, on: board, area: area, in: driver.name, oneAtATime: driver.drawsOneAtATime)
-    var gestures: [Gesture] = []
+    var gestures = steps.isEmpty ? [] : opening.map(driver.opening) ?? []
+    let ready = gestures.count
     var checkpoints: [(done: Int, board: DiagramBoard)] = [(0, board)]
     for step in steps {
       gestures += driver.gestures(for: step.edit)
       checkpoints.append((gestures.count, step.board))
     }
     return Plan(
-      gestures: gestures, board: steps.last?.board ?? board, aim: gestures.lazy.flatMap(\.points).first,
+      gestures: gestures, board: steps.last?.board ?? board,
+      aim: gestures.dropFirst(ready).lazy.flatMap(\.points).first,
       checkpoints: checkpoints)
   }
 

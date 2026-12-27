@@ -14,6 +14,13 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
   /// the zoom, so every box is where Sosia put it and every arrow lands inside its boxes.
   let drawsOneAtATime = true
 
+  /// An empty Excalidraw has a menu in its middle ("Open", "Help", "Live collaboration"): a click there would press it,
+  /// and a paste over it is ignored. It goes when any other tool is picked, and the paste puts the pointer tool back
+  /// (plan 97).
+  func opening(at spot: CGPoint) -> [Gesture] {
+    [.click(spot), .keys([Whiteboards.escape]), .keys([KeyChord("h")])]
+  }
+
   func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture] {
     guard !boxes.isEmpty else { return [] }
     let group = boxes.bounds

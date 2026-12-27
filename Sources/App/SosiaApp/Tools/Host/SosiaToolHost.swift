@@ -620,6 +620,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "ask_confirm": return try await askConfirm(args)
       case "wait_for_user": return try await waitForUser(args)
       case "diagram": return try await diagram(args)
+      case "sketch": return try await sketch(args)
       case "screens": return try await screens(args)
       case "task": return try await task(args)
       case "research": return try await research(args)
@@ -668,7 +669,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "scroll": return "Scrolling"
     case "point", "highlight", "draw", "write": return "Showing you"
     case "note": return "Writing a note"
-    case "diagram": return "Drawing"
+    case "diagram", "sketch": return "Drawing"
     case "change_marks": return "Changing it"
     case "clear_marks": return "Clearing"
     case "media":

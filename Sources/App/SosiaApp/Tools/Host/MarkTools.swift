@@ -190,7 +190,8 @@ nonisolated extension SosiaToolHost {
   }
 
   private static let changeKeys: Set<String> = [
-    "id", "name", "color", "text_color", "font", "bold", "italic", "text", "size", "move", "to", "to_rect", "sticky",
+    "id", "name", "color", "text_color", "font", "bold", "italic", "text", "size", "move", "to", "scale", "to_rect",
+    "sticky",
     "remove",
   ]
 
@@ -244,20 +245,22 @@ nonisolated extension SosiaToolHost {
       default: throw Failure("bad_args: give to or to_rect, not both")
       }
       if to != nil, move != nil { throw Failure("bad_args: give move or to, not both") }
+      let scale = try change.number("scale")
+      if let scale, !(0.1...10).contains(scale) { throw Failure("bad_args: scale is from 0.1 to 10") }
       let sticky = try change.bool("sticky")
       let remove = try change.bool("remove") ?? false
       guard
         ink != nil || auto || textInk != nil || text != nil || size != nil || !style.isDefault || move != nil
-          || to != nil || sticky != nil || remove
+          || to != nil || scale != nil || sticky != nil || remove
       else {
         throw Failure(
-          "bad_args: say what to change about \(target): color, text_color, font, bold, italic, text, size, move, to, "
+          "bad_args: say what to change about \(target): color, text_color, font, bold, italic, text, size, move, to, scale, "
             + "sticky or remove")
       }
       changes.append(
         MarkChange(
           target, ink: ink, textInk: textInk, autoColour: auto, text: text, size: size, style: style, move: move,
-          to: to, sticky: sticky, remove: remove))
+          to: to, scale: scale.map { CGFloat($0) }, sticky: sticky, remove: remove))
       if let toWords { moveWords.append((target, toWords)) }
     }
     // Quiet space by each new target, for a note moved there.
