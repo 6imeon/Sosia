@@ -77,6 +77,16 @@ nonisolated struct TurnTiming: Sendable, Equatable {
   var end: End?
   /// The pace as the turn ended (plan 18).
   var pace: Pace?
+  /// What hearing the end of the turn took (plan 100).
+  var hearing: Hearing?
+
+  /// The listener's own work after the last word, which its audio times leave out: the words, and whether it was the end.
+  struct Hearing: Equatable, Sendable {
+    var words: Double?
+    var decision: Double?
+    /// How sure Smart Turn was, 0–1.
+    var sureness: Float?
+  }
 
   init(speechEnd: ContinuousClock.Instant) {
     self.speechEnd = speechEnd
@@ -166,6 +176,9 @@ nonisolated struct TurnTiming: Sendable, Equatable {
     var wasted: Bool
     var pace: String?
     var rounds: [Round]?
+    var wordsMs: Int?
+    var decisionMs: Int?
+    var sureness: Int?
   }
 
   func line(at date: Date, session: Int) -> Line {
@@ -176,7 +189,9 @@ nonisolated struct TurnTiming: Sendable, Equatable {
       firstAudioMs: ms(.firstAudio), firstToolMs: ms(.firstTool), firstActionMs: ms(.firstAction),
       firstWidgetMs: ms(.firstWidget), doneMs: ms(.done), tools: tools, toolMs: toolTime.wholeMilliseconds,
       end: (end ?? .completed).rawValue,
-      wasted: wasted, pace: pace?.rawValue, rounds: rounds.isEmpty ? nil : rounds)
+      wasted: wasted, pace: pace?.rawValue, rounds: rounds.isEmpty ? nil : rounds,
+      wordsMs: hearing?.words.map { Int($0.rounded()) }, decisionMs: hearing?.decision.map { Int($0.rounded()) },
+      sureness: hearing?.sureness.map { Int(($0 * 100).rounded()) })
   }
 }
 

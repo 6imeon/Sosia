@@ -4,7 +4,7 @@ import os
 /// The microphone side of `AudioEngine`. The input tap copies channel 0 into a ring and sets the input level; a timer
 /// on its own queue drains the ring, converts to 16 kHz and publishes the frames.
 final class Capture: @unchecked Sendable {
-  // @unchecked Sendable: `ring` and `level` are Sendable. `resampler`, `scratch` and `timer` are touched only on
+  // @unchecked Sendable: `ring` and `level` are Sendable. `resampler`, `scratch`, `pieces` and `timer` are touched only on
   // `queue` (the timer's handler, `start` and `stop` all run there), so no two threads use them at once.
   let ring: SampleRing
   private let level: Level
@@ -14,6 +14,8 @@ final class Capture: @unchecked Sendable {
   private var scratch: [Float]
   private var timer: DispatchSourceTimer?
   private var failing = false
+  /// How many pieces have come, and the biggest: said once in the log, as a big one is a wait before every word (plan 100).
+  private var pieces = (count: 0, most: 0)
   private let log = Logger(subsystem: "app.sosia", category: "audio")
 
   init(rate: Double, level: Level, continuation: AsyncStream<[Float]>.Continuation) throws(Resampler.Failure) {
@@ -58,6 +60,12 @@ final class Capture: @unchecked Sendable {
   private func drain() {
     let n = scratch.withUnsafeMutableBufferPointer { ring.read(into: $0) }
     if n == 0 { return }
+    if pieces.count < 100 {
+      pieces = (pieces.count + 1, max(pieces.most, n))
+      if pieces.count == 100 {
+        log.notice("The microphone comes in pieces of up to \(self.pieces.most, privacy: .public) samples")
+      }
+    }
     do {
       let frames = try scratch.withUnsafeBufferPointer { (all) throws(Resampler.Failure) in
         try resampler.process(UnsafeBufferPointer(rebasing: all[..<n]))

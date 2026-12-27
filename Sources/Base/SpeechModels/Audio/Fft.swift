@@ -103,19 +103,24 @@ struct Fft: Sendable {
     let step = length / n
     withUnsafeTemporaryAllocation(of: Double.self, capacity: 2 * p) { y in
       for k in 0..<m {
+        // The table's place goes up by the same amount each time, round and round: no division (plan 100).
+        var t = 0
         for r in 0..<p {
           let i = outOffset + r * m + k
-          let t = r * k * step % length
           y[r] = outRe[i] * cosines[t] - outIm[i] * sines[t]
           y[p + r] = outRe[i] * sines[t] + outIm[i] * cosines[t]
+          t += k * step
+          if t >= length { t -= length }
         }
         for q in 0..<p {
           var sumRe = 0.0
           var sumIm = 0.0
+          var t = 0
           for r in 0..<p {
-            let t = r * q * m * step % length
             sumRe += y[r] * cosines[t] - y[p + r] * sines[t]
             sumIm += y[r] * sines[t] + y[p + r] * cosines[t]
+            t += q * m * step
+            if t >= length { t -= length }
           }
           outRe[outOffset + q * m + k] = sumRe
           outIm[outOffset + q * m + k] = sumIm

@@ -263,6 +263,8 @@ public final class Overlay {
       self.clock.stop()
       self.allPanels.forEach { $0.orderOut(nil) }
       self.spareNote?.panel.orderOut(nil)
+      // The edge light's surfaces are about 29 MB, and nobody sees them (plan 100). The next wake adds them again.
+      self.stages.forEach { $0.view.removeStrips() }
     }
   }
 
@@ -644,6 +646,9 @@ public final class Overlay {
   private func stageIndex(ofAX point: CGPoint) -> Int? {
     ScreenSpace.screenIndex(ofAX: point, frames: stages.map(\.frame), primaryHeight: primaryHeight)
   }
+
+  /// How many surfaces the edge light has now, for tests.
+  var edgeStrips: Int { stages.reduce(0) { $0 + $1.view.stripRects.count } }
 
   private func buildStages() {
     let screens = NSScreen.screens

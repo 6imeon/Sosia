@@ -1,4 +1,5 @@
-// Ported from Spark: backend/src/Spark.Speech/Models/SmartTurn.cs. Same padding, features and output.
+// Ported from Spark: backend/src/Spark.Speech/Models/SmartTurn.cs. Same padding, features and output; four threads, not
+// one, which answers the same and sooner (plan 100).
 import Foundation
 
 /// Smart Turn v3.2 (BSD-2-Clause), int8 for CPU: the last 8 s of the turn, zeros before a shorter one, as Whisper's
@@ -10,8 +11,8 @@ final class SmartTurn {
   private let features: OrtTensor<Float>
   private var padded = [Float](repeating: 0, count: WhisperFeatures.samples)
 
-  init(model: URL) throws {
-    session = try OrtSession(model: model, threads: 1)
+  init(model: URL, threads: Int) throws {
+    session = try OrtSession(model: model, threads: threads)
     features = try OrtTensor(shape: [1, WhisperFeatures.mels, WhisperFeatures.frames], filledWith: 0)
   }
 

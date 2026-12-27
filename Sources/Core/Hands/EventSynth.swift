@@ -94,16 +94,16 @@ public final class EventSynth {
     try await pause(StrokePath.pace)
   }
 
-  /// Scrolls the window under `point` by `notches`, each about 60 points, in small steps.
+  /// Scrolls the window under `point` by `notches`, each about 60 points and one event (plan 100: two of 30 took twice as long).
   public func scroll(at point: CGPoint, dx: Int, dy: Int, check: HaltCheck) async throws {
     try check()
     move(to: point)
     try await pause(.milliseconds(25))
-    let steps = max(abs(dx), abs(dy)) * 2
+    let steps = max(abs(dx), abs(dy))
     for _ in 0..<steps {
       try check()
-      let wheelY = Int32(dy == 0 ? 0 : (dy > 0 ? -30 : 30))
-      let wheelX = Int32(dx == 0 ? 0 : (dx > 0 ? -30 : 30))
+      let wheelY = Int32(dy == 0 ? 0 : (dy > 0 ? -60 : 60))
+      let wheelX = Int32(dx == 0 ? 0 : (dx > 0 ? -60 : 60))
       post(
         CGEvent(
           scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0))

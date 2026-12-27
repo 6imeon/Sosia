@@ -7,6 +7,8 @@
 // plays scenes of two people through the real Listener, with and without "Only my voice" (see VoiceBench.swift).
 //   swift run -c release SpeechBench --readings <folder>
 // says how alike the parts of a reading are, for one voice and for two.
+//   swift run -c release SpeechBench --turns [speech-folder]
+// asks Smart Turn about each clip, whole and cut short, on one thread and on more: the answers must be the same.
 // Prints one line per clip and the totals. Clip names and words go to the terminal only.
 import AVFoundation
 import Foundation
@@ -224,9 +226,19 @@ if arguments.count > 2, ["--voices", "--readings"].contains(arguments[1]) {
     exit(1)
   }
 }
+let clipsFolder = NSString(string: "~/Downloads/speechy/scenarios/speech").expandingTildeInPath
+if arguments.count > 1, arguments[1] == "--turns" {
+  do {
+    try TurnBench.run(folder: URL(fileURLWithPath: arguments.count > 2 ? arguments[2] : clipsFolder))
+    exit(0)
+  } catch {
+    print("TurnBench failed: \(error)")
+    exit(1)
+  }
+}
 let folder = URL(
   fileURLWithPath: arguments.count > 1
-    ? arguments[1] : NSString(string: "~/Downloads/speechy/scenarios/speech").expandingTildeInPath)
+    ? arguments[1] : clipsFolder)
 let runs = arguments.count > 2 ? Int(arguments[2]) ?? 3 : 3
 
 do {

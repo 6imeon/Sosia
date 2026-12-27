@@ -33,6 +33,9 @@ enum WhisperFeatures {
     let scale = 1 / (variance / Double(audio.count) + 1e-7).squareRoot()
     let normalised = audio.map { (Double($0) - mean) * scale }
 
+    // A turn shorter than 8 s starts with zeros: the frames wholly inside them are all the same, so one is worked out and
+    // the rest copied (plan 100; not in Spark).
+    let quiet = audio.firstIndex { $0 != 0 } ?? audio.count
     // The reference makes 801 frames and drops the last.
     var logs = [Double](repeating: 0, count: mels * frames)
     var frame = [Double](repeating: 0, count: fftLength)
@@ -43,6 +46,11 @@ enum WhisperFeatures {
       power.withUnsafeMutableBufferPointer { power in
         scratch.withUnsafeMutableBufferPointer { scratch in
           for f in 0..<frames {
+            // The first two reach over the edge, which reflects, and the last of the zeros is before sample `quiet`.
+            if f > 2, f * hop + fftLength / 2 <= quiet {
+              for m in 0..<mels { logs[m * frames + f] = logs[m * frames + f - 1] }
+              continue
+            }
             for j in 0..<fftLength {
               frame[j] = normalised[reflect(f * hop + j - fftLength / 2, normalised.count)] * window[j]
             }

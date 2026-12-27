@@ -109,6 +109,8 @@ actor Conversation {
   private var confirmWords = TalkWords.confirmByKey
   /// The listener's last "speech stopped", in its audio milliseconds, to date the end of the user's words.
   private var speechStoppedMs: Int64?
+  /// What the listener's last words and decision took, for the turn's timing (plan 100).
+  private var hearing = TurnTiming.Hearing()
   /// Talk over the voice that would cut it, waiting for the name to be heard first (plan 35).
   private var cutWaitsForName = false
   /// Speech has started, but isn't the owner's until the name is heard (plan 35).
@@ -696,7 +698,8 @@ actor Conversation {
       } else {
         ownerStartedSpeaking()
       }
-    case .words(_, let text, _):
+    case .words(_, let text, let ms):
+      hearing.words = ms
       userWords = userWords.isEmpty ? text : userWords + " " + text
       // With the option on, words without the name aren't for Sosia (yet): nothing shows or changes (plan 35).
       guard turnAddressed || addressed(userWords) else { return }
@@ -761,6 +764,8 @@ actor Conversation {
       }
       var turnTiming = TurnTiming(speechEnd: speechEnd)
       turnTiming.mark(.turnEnd, at: arrived)
+      turnTiming.hearing = hearing
+      hearing = TurnTiming.Hearing()
       await take(said, timing: turnTiming)
     case .interrupted:
       // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
@@ -789,8 +794,8 @@ actor Conversation {
       await release()
     case .speechStopped(let atMs):
       speechStoppedMs = atMs
-    case .turnDecision:
-      break
+    case .turnDecision(_, _, let sureness, let ms):
+      (hearing.sureness, hearing.decision) = (sureness, ms)
     case .someoneElse(_, let text, let mayBeOwner):
       guard confirming == nil else { return }
       if SteerWords.isPlainStop(text) {

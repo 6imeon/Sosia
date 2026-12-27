@@ -53,6 +53,14 @@ struct TurnTimingTests {
     #expect(timing.line(at: Date(), session: 1).toolMs == 800)
   }
 
+  @Test func theLineSaysWhatHearingTheEndTook() {
+    var timing = TurnTiming(speechEnd: .now)
+    #expect(timing.line(at: Date(), session: 1).decisionMs == nil)
+    timing.hearing = TurnTiming.Hearing(words: 63.6, decision: 14.2, sureness: 0.876)
+    let line = timing.line(at: Date(), session: 1)
+    #expect(line.wordsMs == 64 && line.decisionMs == 14 && line.sureness == 88)
+  }
+
   @Test func looksAndClearingMarksAreNotTheFirstThingSeen() {
     #expect(!TurnTiming.isSeen("ui_snapshot"))
     #expect(!TurnTiming.isSeen("screenshot"))

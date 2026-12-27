@@ -2,6 +2,7 @@
 # Builds, assembles and signs build/Sosia.app. See docs/plan/01-foundation.md.
 #   scripts/build-app.sh            release build
 #   SOSIA_CONFIG=debug scripts/build-app.sh
+#   SOSIA_CONFIG=quick scripts/build-app.sh       optimised, but file by file: 7 s after an edit, not 60 (plan 100)
 #   SOSIA_SIGN_IDENTITY="name" scripts/build-app.sh
 #   SOSIA_APP_FOLDER=name scripts/build-app.sh    into build/name/Sosia.app
 set -euo pipefail
@@ -10,9 +11,12 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 config="${SOSIA_CONFIG:-release}"
 
-echo "==> swift build -c $config"
-swift build -c "$config" --product Sosia
-bin="$(swift build -c "$config" --show-bin-path)"
+echo "==> swift build ($config)"
+flags=(-c "$config")
+# Its own folder: the same one with other flags would be built again from nothing each time.
+if [ "$config" = quick ]; then flags=(-c debug --scratch-path .build/quick -Xswiftc -O); fi
+swift build "${flags[@]}" --product Sosia
+bin="$(swift build "${flags[@]}" --show-bin-path)"
 
 # The scorecard's copy goes beside the real one (plan 66).
 app="$root/build/${SOSIA_APP_FOLDER:+$SOSIA_APP_FOLDER/}Sosia.app"
@@ -58,7 +62,13 @@ if otool -l "$app/Contents/MacOS/Sosia" | grep -q "path @loader_path "; then
 fi
 
 # The table for debuggers names every source file by its path on this Mac: not for a copy that is given out (plan 78).
-if [ -n "${SOSIA_STRIP:-}" ]; then strip -S "$app/Contents/MacOS/Sosia"; fi
+# The names of private symbols go too: 26 MB between the two (plan 100). A copy with them all stays beside, for crash
+# reports.
+if [ -n "${SOSIA_STRIP:-}" ]; then
+  cp "$app/Contents/MacOS/Sosia" "$(dirname "$app")/Sosia-with-symbols"
+  strip -Sx "$app/Contents/MacOS/Sosia"
+  for lib in "$app"/Contents/Frameworks/*.dylib; do strip -x "$lib"; done
+fi
 
 # Licences and credits for what the app carries (plan 03).
 mkdir -p "$app/Contents/Resources/Licences"

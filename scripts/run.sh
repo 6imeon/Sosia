@@ -1,13 +1,14 @@
 #!/bin/bash
 # Builds, signs and launches Sosia.app through `open`, so macOS treats it as its own app for permissions.
 #   scripts/run.sh [--no-build] [-- extra app arguments]
+#   SOSIA_CONFIG=release scripts/run.sh    as it is given out
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 build=1
 if [ "${1:-}" = "--no-build" ]; then build=0; shift; fi
 if [ "${1:-}" = "--" ]; then shift; fi
 
-[ "$build" = 1 ] && "$sosia_root/scripts/build-app.sh"
+[ "$build" = 1 ] && SOSIA_CONFIG="${SOSIA_CONFIG:-quick}" "$sosia_root/scripts/build-app.sh"
 "$sosia_root/scripts/quit.sh"
 
 # -n: always this build, never a running copy of the same bundle id from somewhere else.

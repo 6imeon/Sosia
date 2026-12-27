@@ -46,6 +46,22 @@ import Testing
     try expectClose(Fixtures.floats("calendar.whisper"), features, tolerance: 1e-4)
   }
 
+  /// Plan 100: the zeros before a short turn are worked out once. A first sample too small to change anything makes them
+  /// all be worked out, and every number is the same.
+  @Test(arguments: [0, 1, 300, 16_000, 57_321, 128_000]) func theZerosBeforeAShortTurnMayBeCopied(_ length: Int) {
+    func features(_ first: Float) -> [Float] {
+      var audio = [Float](repeating: 0, count: WhisperFeatures.samples)
+      for i in 0..<length { audio[audio.count - length + i] = Float(sin(Double(i * i % 7_919))) * 0.3 }
+      if length < audio.count { audio[0] = first }
+      var out = [Float](repeating: 0, count: WhisperFeatures.mels * WhisperFeatures.frames)
+      audio.withUnsafeBufferPointer { audio in
+        out.withUnsafeMutableBufferPointer { WhisperFeatures.compute(audio, into: $0) }
+      }
+      return out
+    }
+    #expect(features(0) == features(1e-30))
+  }
+
   @Test(.enabled(if: Fixtures.available, "run scripts/fetch-fixtures.sh"))
   func parakeetsFeaturesMatchOnnxAsrs() throws {
     let audio = try Fixtures.samples("calendar")

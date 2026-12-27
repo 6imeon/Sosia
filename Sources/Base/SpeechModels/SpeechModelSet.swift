@@ -1,8 +1,10 @@
-// Ported from Spark: backend/src/Spark.Speech/Models/SpeechModels.cs. Same threads and warm-up.
+// Ported from Spark: backend/src/Spark.Speech/Models/SpeechModels.cs. Same threads and warm-up,
+// but for Smart Turn's threads (plan 100).
 import Foundation
 import os
 
-/// The three models, loaded once. Threads as speechy measured them: Parakeet four, the rest one each. Not shared between
+/// The three models, loaded once. Threads as speechy measured them: Parakeet four, the voice detector
+/// one. Smart Turn has four too: the owner waits for it after every turn, and nothing else runs then (plan 100). Not shared between
 /// threads: the listening loop owns it.
 public final class SpeechModelSet: ListeningModels {
   private let silero: SileroVad
@@ -11,20 +13,20 @@ public final class SpeechModelSet: ListeningModels {
   private let store: ModelStore
   private static let log = Logger(subsystem: "app.sosia", category: "speech")
 
-  private init(store: ModelStore, parakeetThreads: Int) throws {
+  private init(store: ModelStore, parakeetThreads: Int, turnThreads: Int) throws {
     self.store = store
     silero = try SileroVad(model: store.silero)
-    smartTurn = try SmartTurn(model: store.smartTurn)
+    smartTurn = try SmartTurn(model: store.smartTurn, threads: turnThreads)
     parakeet = try Parakeet(folder: store.parakeet, threads: parakeetThreads)
   }
 
   /// Checks the files (sizes always, hashes once: `ModelStore.verifyOnce`), loads the models and runs each once, Parakeet on every length a turn has: the first run
   /// pages the weights in and each new input length is slow once (speechy measured 0.6–1.7 s, then 0.1–0.2 s), so no
   /// turn pays for it. Takes a few seconds: call it off the main thread.
-  public static func load(store: ModelStore, parakeetThreads: Int = 4) throws -> SpeechModelSet {
+  public static func load(store: ModelStore, parakeetThreads: Int = 4, turnThreads: Int = 4) throws -> SpeechModelSet {
     let started = ContinuousClock.now
     try store.verifyOnce()
-    let models = try SpeechModelSet(store: store, parakeetThreads: parakeetThreads)
+    let models = try SpeechModelSet(store: store, parakeetThreads: parakeetThreads, turnThreads: turnThreads)
     let loaded = ContinuousClock.now
     // Fixed noise at ±0.01, the same every launch (Spark used .NET's Random(0); any fixed noise will do).
     var seed: UInt64 = 0
