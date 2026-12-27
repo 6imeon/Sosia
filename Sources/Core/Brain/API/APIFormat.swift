@@ -71,6 +71,8 @@ protocol APIReader: Sendable {
   var acted: Bool { get }
   /// Words were said in this reply.
   var spoke: Bool { get }
+  /// How many of the reply's calls, from its first, are known to be whole.
+  var wholeCalls: Int { get }
   var usage: APIUsage { get }
   func reply() -> APIReply
 }
@@ -97,6 +99,9 @@ struct APILimits: Sendable {
   var waitingRounds = 60
   /// Tools that wait for the user.
   var waitTools: Set<String> = ["wait_for_user"]
+  /// Tools whose calls run as soon as they are written, while the model writes the rest of its reply (plan 98): a
+  /// picture's first piece is drawn at once. Only those at the start of a reply, so the order stays the model's.
+  var earlyTools: Set<String> = ["sketch"]
   /// The waits before each retry, when the API doesn't say how long. Their count is the number of retries.
   var retryDelays: [Duration]
 }
@@ -177,5 +182,8 @@ enum APINotes {
   static let notRunCut = "Not run: the response was cut off before this call could run."
   static let cutShort =
     "I ran out of room before I could answer. Please ask again, or choose a lower effort in Settings."
+  /// For calls that ran in a reply that never came whole, so the conversation doesn't hold them (plan 98).
+  static let ranBefore =
+    "Your last reply broke off and isn't in this conversation, but these calls in it had already run. Don't do them again; go on from there:"
   static let invalidInput = "The input wasn't valid JSON, so this wasn't run. Send the call again."
 }

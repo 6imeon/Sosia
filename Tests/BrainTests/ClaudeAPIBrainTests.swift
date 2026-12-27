@@ -452,6 +452,152 @@ struct ClaudeAPIBrainTests {
     #expect(!transport.messages(1).description.contains("late"))
   }
 
+  // MARK: - Calls run while the reply arrives (plan 98)
+
+  private static func piece(_ index: Int, _ name: String = "sketch") -> [String] {
+    SSE.toolUse(index, id: "t\(index)", name: name, input: ["piece": .number(Double(index))])
+  }
+
+  @Test func aPicturesPiecesAreDrawnBeforeTheReplyEnds() async throws {
+    // The reply never ends, and both pieces run.
+    let transport = FakeAPI([.hang(SSE.start() + Self.piece(0) + Self.piece(1))])
+    let host = APITestHost()
+    let brain = brain(transport, host: host)
+    let events = await collectActing(
+      brain.send(TurnInput(text: "Draw")), when: { $0 == .toolFinished(id: "t1", ok: true) }
+    ) { await brain.interrupt() }
+    #expect(events.last == .done(.interrupted))
+    #expect(host.received.map(\.id) == ["t0", "t1"])
+  }
+
+  @Test func eachPieceRunsOnceAndIsAnswered() async throws {
+    let transport = FakeAPI([
+      .ok(SSE.start() + Self.piece(0) + Self.piece(1) + Self.piece(2, "ui_act") + SSE.end("tool_use")),
+      .ok(SSE.reply("There.")),
+    ])
+    let host = APITestHost()
+    let events = await collect(brain(transport, host: host).send(TurnInput(text: "Draw")))
+    #expect(events.last == .done(.completed))
+    #expect(host.received.map(\.id) == ["t0", "t1", "t2"])
+    #expect(events.filter { if case .toolStarted = $0 { true } else { false } }.count == 3)
+    #expect(events.filter { if case .toolFinished = $0 { true } else { false } }.count == 3)
+    #expect(lastUser(transport, 1).map { $0["tool_use_id"]?.string } == ["t0", "t1", "t2"])
+  }
+
+  @Test func aPieceThatFailsEndsThePicture() async throws {
+    let transport = FakeAPI([
+      .ok(SSE.start() + Self.piece(0) + Self.piece(1) + Self.piece(2) + SSE.end("tool_use")), .ok(SSE.reply("Hm.")),
+    ])
+    let host = APITestHost { $0.id == "t1" ? .error("covered") : .text("ok") }
+    _ = await collect(brain(transport, host: host).send(TurnInput(text: "Draw")))
+    #expect(host.received.map(\.id) == ["t0", "t1"])
+    #expect(lastUser(transport, 1).map { $0["is_error"] == true }.prefix(2) == [false, true])
+    #expect(lastUser(transport, 1).count == 3)
+  }
+
+  /// Stopped while the reply still came: the conversation hasn't got it, so the model is told what was drawn.
+  @Test func aStoppedPictureIsRememberedNextTurn() async throws {
+    let transport = FakeAPI([.hang(SSE.start() + Self.piece(0) + Self.piece(1)), .ok(SSE.reply("Going on."))])
+    let host = APITestHost { call in
+      if call.id == "t1" { try? await Task.sleep(for: .seconds(30)) }
+      return .text("ok")
+    }
+    let brain = brain(transport, host: host)
+    let events = await collectActing(
+      brain.send(TurnInput(text: "Draw")),
+      when: { if case .toolStarted(let call, _) = $0 { call.id == "t1" } else { false } }
+    ) { await brain.interrupt() }
+    #expect(events.suffix(2) == [.toolFinished(id: "t1", ok: false), .done(.interrupted)])
+    #expect(events.filter { if case .toolFinished = $0 { true } else { false } }.count == 2)
+    _ = await collect(brain.send(TurnInput(text: "Carry on")))
+    let note = lastUser(transport, 1).compactMap { $0["text"]?.string }.joined(separator: "\n")
+    #expect(note.contains(APINotes.ranBefore) && note.contains("\"piece\":0") && note.contains("stopped part-way"))
+  }
+
+  /// Stopped while a cut reply's piece still draws: every call of it is answered, once.
+  @Test func stoppingACutReplyLeavesNoCallUnanswered() async throws {
+    let transport = FakeAPI([
+      .ok(SSE.start() + SSE.text(0, ["Here."]) + Self.piece(1) + Self.piece(2) + SSE.end("max_tokens")),
+      .ok(SSE.reply("More.")),
+    ])
+    let host = APITestHost { call in
+      if call.id == "t2" { try? await Task.sleep(for: .seconds(30)) }
+      return .text("drawn")
+    }
+    let brain = brain(transport, host: host)
+    let stream = brain.send(TurnInput(text: "Draw"))
+    let stopping = Task {
+      while host.received.count < 2 { try? await Task.sleep(for: .milliseconds(2)) }
+      try? await Task.sleep(for: .milliseconds(100))
+      await brain.interrupt()
+    }
+    let events = await collect(stream)
+    await stopping.value
+    #expect(events.filter { if case .toolFinished = $0 { true } else { false } }.count == 2)
+    _ = await collect(brain.send(TurnInput(text: "Go on")))
+    let next = lastUser(transport, 1)
+    #expect(next.compactMap { $0["tool_use_id"]?.string } == ["t1", "t2"])
+    #expect(next[0].line.contains("drawn") && next[1].line.contains("while it ran"))
+  }
+
+  /// The user spoke as a cut reply ended: the reply that follows draws early too.
+  @Test func theNextReplyStartsEarlyAfterACutOne() async throws {
+    let transport = FakeAPI([
+      .ok(SSE.start() + SSE.text(0, ["Here."]) + Self.piece(1) + SSE.end("max_tokens")),
+      .hang(SSE.start() + Self.piece(5)),
+    ])
+    let steered = Mutex(false)
+    let host = APITestHost { call in
+      while call.id == "t1", !steered.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(2)) }
+      return .text("ok")
+    }
+    let brain = brain(transport, host: host)
+    var events: [BrainEvent] = []
+    for await event in brain.send(TurnInput(text: "Draw")) {
+      events.append(event)
+      if case .toolStarted(let call, _) = event, call.id == "t1" {
+        #expect(await brain.steer(TurnInput(text: "And a hat")))
+        steered.withLock { $0 = true }
+      }
+      if event == .toolFinished(id: "t5", ok: true) { await brain.interrupt() }
+    }
+    #expect(host.received.map(\.id) == ["t1", "t5"] && events.last == .done(.interrupted))
+  }
+
+  @Test func otherToolsAndWhatFollowsThemWaitForTheReply() async throws {
+    let transport = FakeAPI([.hang(SSE.start() + Self.piece(0, "ui_act") + Self.piece(1))])
+    let host = APITestHost()
+    let brain = brain(transport, host: host)
+    let stream = brain.send(TurnInput(text: "Go"))
+    let stopping = Task {
+      try? await Task.sleep(for: .milliseconds(150))
+      await brain.interrupt()
+    }
+    _ = await collect(stream)
+    await stopping.value
+    #expect(host.received.isEmpty)
+  }
+
+  @Test func aReplyThatBreaksOffAfterAPieceIsNotAskedAgain() async throws {
+    let transport = FakeAPI([.ok(SSE.start() + Self.piece(0)), .ok(SSE.reply("Again."))])
+    let events = await collect(brain(transport).send(TurnInput(text: "Draw")))
+    #expect(transport.bodies.count == 1)
+    guard case .done(.failed)? = events.last else {
+      Issue.record("not a failure")
+      return
+    }
+  }
+
+  @Test func piecesDrawnBeforeTheReplyWasCutAreSaidToBeDrawn() async throws {
+    let transport = FakeAPI([
+      .ok(SSE.start() + SSE.text(0, ["Here."]) + Self.piece(1) + SSE.end("max_tokens")), .ok(SSE.reply("More.")),
+    ])
+    let brain = brain(transport, host: APITestHost { _ in .text("drawn") })
+    _ = await collect(brain.send(TurnInput(text: "Draw")))
+    _ = await collect(brain.send(TurnInput(text: "Go on")))
+    #expect(lastUser(transport, 1).first?.line.contains("drawn") == true)
+  }
+
   // MARK: - Steering (plan 17)
 
   @Test func aSteerDuringAToolGoesAfterItsResult() async throws {

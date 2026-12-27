@@ -11,10 +11,17 @@ import Synchronization
 /// Pictures with curves (plan 97): in the whiteboard in front, with the pencil of the app in front, or on the screen.
 nonisolated extension SosiaToolHost {
   func sketch(_ args: ToolArgs) async throws -> ToolResult {
+    // A picture begun anew, even one whose call turns out wrong: what follows must not join the one before.
+    if !["more", "last"].contains(try args.string("piece")) { forgetPicture() }
     let because = try args.because()
-    let request = try PictureRequest(args)
+    var request = try PictureRequest(args)
     let place = try args.rect("at")
     let app = try? frontApp()
+    let begun = request.piece?.goesOn == true ? state.withLock { $0.picture } : nil
+    if request.piece?.goesOn == true, begun == nil {
+      throw Failure("not_begun: no picture to add to; send the picture again from piece first")
+    }
+    if let begun { try begun.carryOn(&request, isPlaced: place != nil, hasBox: args.has("box"), in: app) }
     var snapshot: UISnapshot?
     if request.how != .screen, AXIsProcessTrusted(), let app { snapshot = try? await look(app) }
     if let app, let snapshot, request.how != .screen {
@@ -24,8 +31,19 @@ nonisolated extension SosiaToolHost {
           throw Failure("not_found: \(app.name) has no window to draw in")
         }
         let area = surface.map { Whiteboards.drawable(canvas, $0.insets) } ?? canvas
-        let display = args.has("display") ? try self.display(try args.display()) : snapshot.display
-        let rect = place.map { Geometry.toQuartz($0, on: display) } ?? request.middle(of: area)
+        if let begun, begun.surface != surface?.name || begun.area != area && place == nil {
+          throw Failure(BegunPicture.moved)
+        }
+        let display =
+          args.has("display") ? try self.display(try args.display()) : begun?.display ?? snapshot.display
+        let rect = place.map { Geometry.toQuartz($0, on: display) } ?? begun?.rect ?? request.middle(of: area)
+        if begun == nil {
+          state.withLock {
+            $0.picture = BegunPicture(
+              name: request.name, box: request.box, how: request.how, rect: rect, display: display, app: app,
+              surface: surface?.name, area: area)
+          }
+        }
         let spot = Spot(app: app, surface: surface, area: area, rect: rect, display: display)
         let drawn = Drawn()
         let step =
@@ -42,8 +60,44 @@ nonisolated extension SosiaToolHost {
     guard request.how != .pencil else {
       throw Failure("not_found: open the app to draw in first, and pick its pencil")
     }
-    return withNotes(try await pictureOnScreen(request, place, args, on: snapshot?.display))
+    // The rest of a picture in an app never goes on the screen instead.
+    guard begun?.app == nil else { throw Failure(BegunPicture.moved) }
+    return withNotes(try await pictureOnScreen(request, place, args, begun, on: snapshot?.display))
   }
+
+  /// A picture that was begun: where it is, so its later pieces go there without saying so again (plan 98).
+  struct BegunPicture {
+    var name: String?
+    var box: CGSize
+    var how: PictureRequest.How
+    /// Quartz.
+    var rect: CGRect
+    var display: DisplayInfo
+    /// The app it is in; nil for the screen.
+    var app: AppInfo?
+    /// The whiteboard there, and the part of its window to draw in.
+    var surface: String?
+    var area: CGRect?
+
+    static let moved =
+      "moved: that isn't the canvas the picture was begun on, or its window moved; look, then sketch the rest with at"
+
+    /// Makes a later piece part of it. A piece that names another picture, or a place of its own, keeps what it says.
+    func carryOn(_ request: inout PictureRequest, isPlaced: Bool, hasBox: Bool, in front: AppInfo?) throws {
+      if let asked = request.name, let name, asked != name {
+        throw Failure("not_begun: the picture begun is “\(name)”; use its name, or begin “\(asked)” with piece first")
+      }
+      if let app, app.pid != front?.pid {
+        throw Failure("not_in_front: the picture is in \(app.name); bring it to the front, then sketch the rest")
+      }
+      request.name = name ?? request.name
+      if !hasBox { request.box = box }
+      request.how = app == nil ? .screen : how
+    }
+  }
+
+  /// The next piece must begin a picture.
+  func forgetPicture() { state.withLock { $0.picture = nil } }
 
   /// Where a picture goes in an app.
   private struct Spot {
@@ -171,13 +225,18 @@ nonisolated extension SosiaToolHost {
     drawn.begin(runs.map(\.count))
     let (app, isPencil) = (spot.app, request.how == .pencil)
     let place = Geometry.toModel(spot.rect, on: spot.display)
+    let isFollowed = request.piece?.isFollowed == true
+    let leftOut =
+      isPencil && request.items.contains(where: \.isMoreThanOutline)
+      ? "The pencil draws outlines only: fills and words were left out. " : ""
     let said =
-      "Picture\(request.name.map { " “\($0)”" } ?? "") drawn in \(spot.surface?.name ?? app.name) at "
-      + "[\(Int(place.minX)),\(Int(place.minY)),\(Int(place.width)),\(Int(place.height))]. "
-      + (isPencil && request.items.contains(where: \.isMoreThanOutline)
-        ? "The pencil draws outlines only: fills and words were left out. " : "")
-      + (ScreenCapture.allowed ? Self.checkThePicture : "")
-    return Step(
+      isFollowed
+      ? leftOut + Self.pieceDrawn
+      : "Picture\(request.name.map { " “\($0)”" } ?? "") drawn in \(spot.surface?.name ?? app.name) at "
+        + "[\(Int(place.minX)),\(Int(place.minY)),\(Int(place.width)),\(Int(place.height))]. "
+        + leftOut
+        + (ScreenCapture.allowed ? Self.checkThePicture : "")
+    var step = Step(
       tool: "sketch", kind: kind, facts: facts, app: app, because: because,
       hashParts: ["sketch", app.bundleID ?? app.name, String(describing: request), "\(spot.rect)"], aim: aim,
       presses: true
@@ -189,7 +248,11 @@ nonisolated extension SosiaToolHost {
       result.said = said
       return result
     }
+    step.isFollowed = isFollowed
+    return step
   }
+
+  static let pieceDrawn = "ok: this piece is drawn; go on with the next."
 
   static let checkThePicture =
     "Look at the screenshot once: if a part is plainly wrong, click it, press delete, and sketch that part again; else "
@@ -214,25 +277,28 @@ nonisolated extension SosiaToolHost {
       let (parts, all) = count.withLock { count in (count.ends.count { $0 <= count.done }, count.ends.count) }
       guard parts > 0, parts < all else { return nil }
       return
-        "The first \(parts) of its \(all) parts are drawn. To finish, sketch only the rest, with the same at and box."
+        "The first \(parts) of this call's \(all) parts are drawn. To finish the picture, sketch only the rest, with piece last."
     }
   }
 
   /// On Sosia's overlay: one mark that draws itself on, and its words. It only draws, as `draw` does, so it doesn't pass
   /// the gate. A picture with the name of one already there takes its place.
   private func pictureOnScreen(
-    _ request: PictureRequest, _ place: CGRect?, _ args: ToolArgs, on seen: DisplayInfo?
+    _ request: PictureRequest, _ place: CGRect?, _ args: ToolArgs, _ begun: BegunPicture?, on seen: DisplayInfo?
   ) async throws -> ToolResult {
     if let halt = parts.stop.halted { return .notDone(halt.words) }
-    let display = try args.has("display") ? self.display(try args.display()) : try seen ?? self.display(0)
+    let display =
+      try args.has("display")
+      ? self.display(try args.display()) : try begun?.display ?? seen ?? self.display(0)
     let rect =
-      place.map { Geometry.toQuartz($0, on: display) } ?? request.middle(of: Whiteboards.drawable(display.frame))
+      place.map { Geometry.toQuartz($0, on: display) } ?? begun?.rect
+      ?? request.middle(of: Whiteboards.drawable(display.frame))
     let items = request.placed(in: rect)
     guard display.frame.intersects(items.frame) else { throw Failure("bad_args: that place is off the screen") }
     if parts.fence.current != nil {
       for item in items { try checkFence(rect: item.frame, "that place") }
     }
-    if let name = request.name {
+    if let name = request.name, begun == nil {
       // Only a picture's name: a note or a box that happens to share it stays.
       let marks = await parts.screen.changeMarks([], []).marks
       if marks.contains(where: { $0.made == "picture" && MarkChange.Target.name(name).names($0) }) {
@@ -241,6 +307,11 @@ nonisolated extension SosiaToolHost {
     }
     // One of its own for a picture without a name, so changing one never changes another.
     let name = request.name ?? "picture \(state.withLock { $0.lastMark } + 1)"
+    if begun == nil {
+      state.withLock {
+        $0.picture = BegunPicture(name: name, box: request.box, how: .screen, rect: rect, display: display)
+      }
+    }
     var ids: [String] = []
     // Runs of shapes are one mark each; words between them go on in their turn, so what is behind stays behind.
     var shapes: [PicturePart] = []
@@ -268,6 +339,7 @@ nonisolated extension SosiaToolHost {
       }
     }
     await flush()
+    if request.piece?.isFollowed == true { return .text(Self.pieceDrawn) }
     return .text(
       "ok: drawn on the screen as “\(name)” (\(ids.joined(separator: ", "))), until cleared. change_marks with its name "
         + "moves, scales or removes it whole; sketch with the same name draws it anew.")

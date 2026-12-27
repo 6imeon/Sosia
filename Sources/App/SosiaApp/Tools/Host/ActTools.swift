@@ -40,6 +40,9 @@ nonisolated extension SosiaToolHost {
     /// A task's step: how long it waited for its turn, and where it is done, for the log.
     var waited: Duration? = nil
     var place: String? = nil
+    /// The same thing goes on in the next call, which looks for itself: nothing is waited for or looked at after it
+    /// (plan 98).
+    var isFollowed = false
     /// A message's step the owner already said yes to (`ask_confirm`): the chat as it was in the question (plan 80).
     var chat: ChatView? = nil
     var run: @Sendable () async throws(HandsError) -> StepResult

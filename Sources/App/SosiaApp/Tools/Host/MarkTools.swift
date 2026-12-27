@@ -274,6 +274,8 @@ nonisolated extension SosiaToolHost {
       if let map = await (parts.busyMap ?? screenBusyMap)(display) { maps.append(map) }
     }
     let busy = maps
+    // A picture that was moved, scaled or removed isn't where its later pieces would go.
+    if !changes.isEmpty, state.withLock({ $0.picture.map { $0.app == nil } ?? false }) { forgetPicture() }
     var report = await parts.screen.changeMarks(changes, busy)
     if report.missing.isEmpty {
       // Only for marks still there: one removed later in the same change wasn't moved.

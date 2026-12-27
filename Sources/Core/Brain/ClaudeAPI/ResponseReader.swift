@@ -38,6 +38,7 @@ struct ResponseReader: APIReader {
   /// `message_stop` came: the response is whole.
   private(set) var finished = false
   var acted: Bool { blocks.values.contains { $0.type != "thinking" && $0.type != "redacted_thinking" } }
+  var wholeCalls: Int { blocks.values.count { $0.type == "tool_use" && $0.stopped } }
   /// Words were said in this response.
   private(set) var spoke = false
   private var lastWordsEndInSpace: Bool

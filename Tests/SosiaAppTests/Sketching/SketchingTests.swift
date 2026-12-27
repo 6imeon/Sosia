@@ -247,6 +247,44 @@ import Testing
     #expect(rig.shown.changes.withLock { $0.last } == [MarkChange(.name("rabbit"), remove: true)])
   }
 
+  @Test func laterPiecesJoinThePictureWhereItIs() async throws {
+    let rig = HostRig(answer: .confirmed)
+    let first: JSONValue = [
+      "name": "rabbit", "piece": "first", "how": "screen", "box": [100, 100], "at": [100, 100, 200, 200],
+      "because": "user", "parts": [["path": "M0 0L100 0L100 100Z", "fill": "red"]],
+    ]
+    let last: JSONValue = ["piece": "last", "because": "user", "parts": [["path": "M50 50L60 50"]]]
+    #expect(await rig.call("sketch", first).firstText == SosiaToolHost.pieceDrawn)
+    rig.shown.report.withLock {
+      $0 = MarkReport(marks: [MarkSummary(id: 1, name: "rabbit", made: "picture", text: nil, ink: nil, sticky: true)])
+    }
+    #expect(await rig.call("sketch", last).firstText?.contains("“rabbit”") == true)
+    let drawn = rig.shown.drawings.withLock { $0 }
+    guard drawn.count == 2, case .picture(let body) = drawn[0].shape, case .picture(let eye) = drawn[1].shape else {
+      Issue.record("not two pieces")
+      return
+    }
+    // The same name and place, and the first piece stays.
+    #expect(drawn[1].tag?.name == "rabbit")
+    let (corner, start) = (try #require(body[0].lines[0].first), try #require(eye[0].lines[0].first))
+    #expect(
+      Self.close(
+        start, corner.x + (body[0].lines[0][1].x - corner.x) / 2, corner.y + (body[0].lines[0][1].x - corner.x) / 2))
+    #expect(rig.shown.changes.withLock { $0.allSatisfy(\.isEmpty) })
+
+    let stray: JSONValue = ["name": "cat", "piece": "more", "because": "user", "parts": [["path": "M0 0L9 9"]]]
+    #expect(await rig.call("sketch", stray).firstText?.contains("not_begun") == true)
+
+    // A beginning that failed, or marks cleared away, leaves nothing to add to.
+    for wrong: (String, JSONValue) in [
+      ("sketch", ["piece": "first", "because": "user", "parts": [["path": "nonsense"]]]), ("clear_marks", [:]),
+    ] {
+      _ = await rig.call("sketch", first)
+      _ = await rig.call(wrong.0, wrong.1)
+      #expect(await rig.call("sketch", last).firstText?.contains("not_begun") == true)
+    }
+  }
+
   @Test func aPathIsADragOfItsOwn() async {
     let rig = HostRig(answer: .confirmed)
     for more: [String: JSONValue] in [["drag_to": [5, 5]], ["button": "right"], ["count": 2], ["modifiers": ["cmd"]]] {

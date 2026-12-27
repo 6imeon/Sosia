@@ -45,7 +45,7 @@ Sosia told its owner why its rabbits were made of straight lines. The measuremen
 - [x] The tool, its safety, what the model is told, the handbook
 - [x] Tried in the real Excalidraw (headless): the paste Sosia makes
 - [x] Tests, documents, review
-- [ ] Tried by the owner: a rabbit in Excalidraw, and one on the screen
+- [x] Tried by the owner: "the drawings are very good", but slow to begin (plan 98)
 
 ## Code review — 27 December 2026, against 06db284
 

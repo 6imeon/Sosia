@@ -35,6 +35,17 @@ nonisolated struct PictureRequest: Equatable, Sendable {
     case screen
   }
 
+  /// Which piece of a picture this call is (plan 98). The model writes a picture for many seconds, so it comes in pieces,
+  /// and the first is drawn while the rest is written.
+  enum Piece: String, CaseIterable, Sendable {
+    case first, more, last
+
+    /// It adds to a picture already begun.
+    var goesOn: Bool { self != .first }
+    /// Another comes after it.
+    var isFollowed: Bool { self != .last }
+  }
+
   var name: String?
   var items: [Item]
   /// The size of the box the parts are drawn in.
@@ -42,6 +53,8 @@ nonisolated struct PictureRequest: Equatable, Sendable {
   var how = How.auto
   /// In a whiteboard, all in one paste, grouped.
   var together = false
+  /// Nil for a whole picture.
+  var piece: Piece?
 
   static let partLimit = 80
   static let pathLimit = 6000
@@ -60,6 +73,7 @@ nonisolated struct PictureRequest: Equatable, Sendable {
     }
     how = try args.choice("how", of: How.self) ?? .auto
     together = try args.bool("together") ?? false
+    piece = try args.choice("piece", of: Piece.self)
     items = []
     for (index, value) in (try args.objects("parts", limit: Self.partLimit) ?? []).enumerated() {
       do {

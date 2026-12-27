@@ -222,7 +222,7 @@ final class MarksView: NSView {
       fadeOut(old, animated: animated)
     }
     for mark in marks where layers[mark.serial] == nil {
-      let drawn = draw(mark)
+      let drawn = draw(mark, over: Self.behind(mark, in: marks))
       layers[mark.serial] = drawn
       layer.addSublayer(drawn)
       if let shift = slides[mark.serial] {
@@ -384,7 +384,17 @@ final class MarksView: NSView {
     CATransaction.commit()
   }
 
-  private func draw(_ mark: Mark) -> CALayer {
+  /// The fills of the earlier pieces of the same picture (plan 98). A halo over one would show as a pale edge, round an
+  /// eye or along a whisker, so it is left out there.
+  static func behind(_ mark: Mark, in marks: [Mark]) -> [CGPath] {
+    guard case .picture = mark.kind, let name = mark.tag?.name else { return [] }
+    return marks.prefix { $0.serial != mark.serial }.flatMap { earlier -> [CGPath] in
+      guard case .picture(let picture) = earlier.kind, earlier.tag?.name == name else { return [] }
+      return picture.parts.filter { $0.fill != nil }.map(\.path)
+    }
+  }
+
+  private func draw(_ mark: Mark, over behind: [CGPath] = []) -> CALayer {
     let group = CALayer()
     group.frame = bounds
     switch mark.kind {
@@ -434,6 +444,13 @@ final class MarksView: NSView {
       for part in picture.parts {
         guard let ink = part.ink else { continue }
         halo.addSublayer(strokeLayer(part.path, color: theme.halo(for: ink).opacity(0.4), width: part.width + 2))
+      }
+      let covered = behind.filter { picture.bounds.intersects($0.boundingBoxOfPath) }
+      if !covered.isEmpty {
+        let clear = CAShapeLayer()
+        clear.frame = bounds
+        clear.path = covered.reduce(CGPath(rect: bounds, transform: nil)) { $0.subtracting($1) }
+        halo.mask = clear
       }
       group.addSublayer(halo)
       // Back to front, each part once the one behind it is there. A picture keeps its own colours, so no glow.

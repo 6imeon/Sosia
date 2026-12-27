@@ -794,7 +794,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "sketch",
       description:
-        "Draw a picture, with real curves, fills and colours, all in one call: an animal, a face, a map, a logo, an icon, a cartoon. Think of the whole picture first, in its own box (400 by 400 unless you say), then give its parts back to front. Each part is an SVG path (M L H V C S Q T A Z), or a few words. Draw it well: round things with C or A curves, never short straight lines; close (Z) what has a fill; there are no holes, so put what is inside on top as its own part; make parts meet or overlap; build it from the big shapes down to eyes, whiskers and highlights. It goes in Excalidraw or draw.io when one is in front, as real shapes; else on the screen itself. For boxes and arrows use diagram.",
+        "Draw a picture, with real curves, fills and colours: an animal, a face, a map, a logo, an icon, a cartoon. The user sees nothing until a call is written, so begin at once and send the picture in pieces, one call each, all in the same reply without waiting for results: piece first has the two or three biggest shapes, each piece more about four parts, piece last the finest details. Plan as you go, not before. Parts go back to front, across the pieces too, in one box (400 by 400 unless you say). Each part is an SVG path (M L H V C S Q T A Z), or a few words. Draw it well: round things with C or A curves, never short straight lines; close (Z) what has a fill; there are no holes, so put what is inside on top as its own part; make parts meet or overlap; build it from the big shapes down to eyes, whiskers and highlights. It goes in Excalidraw or draw.io when one is in front, as real shapes; else on the screen itself. For boxes and arrows use diagram.",
       inputSchema: object(
         [
           "name": markName,
@@ -817,6 +817,11 @@ nonisolated enum ToolSchemas {
                 ],
                 "at": pair, "size": ["type": "number", "description": "The words' height in the box. Default 24"],
               ]),
+          ],
+          "piece": [
+            "type": "string", "enum": .array(PictureRequest.Piece.allCases.map { .string($0.rawValue) }),
+            "description":
+              "Which piece of the picture this is. more and last add to the one begun, in its place: name, box, at and how go in the first only. Leave piece out for a picture of up to four parts, or with together",
           ],
           "box": [
             "type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2,

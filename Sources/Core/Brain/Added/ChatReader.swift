@@ -6,6 +6,8 @@ struct ChatReader: APIReader {
   var acted: Bool { spoke || !calls.isEmpty }
   private(set) var spoke = false
   private(set) var usage = APIUsage()
+  /// Nothing says a call is over but the next one. One with no id gets it at the end.
+  var wholeCalls: Int { calls.allSatisfy { !$0.id.isEmpty } ? max(0, calls.count - 1) : 0 }
   /// The reply gave its reason for ending.
   private(set) var finished = false
 

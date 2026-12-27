@@ -170,9 +170,10 @@ final class APITestHost: ToolHost {
   init(answer: @escaping Answer = { _ in .text("done") }) { self.answer = answer }
 
   var tools: [ToolSpec] {
-    ["ui_snapshot", "ui_act", "ask_confirm", "screenshot", "click", "type", "key", "scroll", "wait_for_user"].map {
-      ToolSpec(name: $0, description: "The \($0) tool.")
-    }
+    ["ui_snapshot", "ui_act", "ask_confirm", "screenshot", "click", "type", "key", "scroll", "wait_for_user", "sketch"]
+      .map {
+        ToolSpec(name: $0, description: "The \($0) tool.")
+      }
   }
 
   var received: [ToolCall] { calls.withLock { $0 } }

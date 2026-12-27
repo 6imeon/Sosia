@@ -7,6 +7,7 @@ struct ResponsesReader: APIReader {
   private(set) var acted = false
   private(set) var spoke = false
   private(set) var usage = APIUsage()
+  var wholeCalls: Int { items.values.count { $0["type"] == "function_call" } }
 
   /// Finished items by their place in the reply.
   private var items: [Int: JSONValue] = [:]

@@ -348,6 +348,7 @@ nonisolated extension SosiaToolHost {
     made(step, held, job: state.withLock { $0.job })
     // A player's state is the whole answer: no snapshot of the app is needed.
     if step.tool == "media" { return .text(result.words) }
+    if step.isFollowed { return .text(result.words) }
     let done = DoneStep(step: step, before: before, end: end, events: result.via == .events)
     if state.withLock({ $0.listing }) {
       if task == nil {

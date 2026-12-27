@@ -72,3 +72,28 @@ judgement.
 1. A drag through points, for any app: a smooth line, closer points on the bends, 17 ms apart.
 2. A tool for a whole picture in one call, in SVG paths in a box of its own, so the model thinks about the picture and not the screen.
 3. Where Sosia knows the whiteboard, paste shapes. In another drawing app, use its pencil. Otherwise draw on the screen.
+
+## 6. Why the first line came so late
+
+The owner's first four pictures on 0.1.4, from Sosia's own timing file, in seconds after their last word:
+
+| | The model began to write | First line drawn | Tokens written |
+|---|---|---|---|
+| 1 | 1.3 | 15.0 | 2,004 |
+| 2 | 3.9 | 18.4 | 2,401 |
+| 3 | 4.8 | 22.7 | 2,855 |
+| 4 | 5.2 | 23.1 | 3,156 |
+
+Drawing itself took 3 to 7 ms to begin. The wait is the model writing the whole picture, at 150 to 180 tokens a second, and before that up to
+4 s of thinking.
+
+**A call runs when it is written, not when the reply ends.** In all 29 recent turns with three or more calls in the first reply, the first
+tool started 0.4 to 4.1 s before that reply was over. So a picture sent as several calls is drawn while it is being written.
+
+| Way | First line | Needs |
+|---|---|---|
+| Read the call while it is being written | About as soon | The maker must send the call in bits. A whiteboard's step must pass the gate, and that needs a whole call |
+| **Several calls, the big shapes first** | After about three parts | Nothing new with Claude Code. Codex also hands over each call by itself, not timed. With an API key, Sosia's own loop must start them early |
+| Ask for a simpler picture | After all of it | Worse pictures |
+
+The first three parts of the two sample rabbits are about a fifth of the whole. At the pace above that is 2 to 4 s of writing where it was 14 to 18.

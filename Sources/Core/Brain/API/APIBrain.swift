@@ -55,6 +55,21 @@ actor APIBrain<Format: APIFormat>: Brain {
 
   private var batch: Batch?
 
+  /// Calls of the reply still arriving that run already (plan 98), in order, one after another.
+  private var early: [Early] = []
+  /// The one of them running now.
+  private var earlyRunning: String?
+  /// The reply has a call that must wait, so no more of it starts early.
+  private var earlyClosed = false
+  /// What ran early in a reply that was lost: the model is told at the next turn.
+  private var ranBefore: String?
+
+  private struct Early {
+    let use: ToolUse
+    let task: Task<ToolResult, Never>
+    var result: ToolResult?
+  }
+
   init(format: Format, host: any ToolHost, key: @escaping KeySource, transport: any APITransport) {
     maker = format.maker
     limits = format.limits
@@ -124,13 +139,20 @@ actor APIBrain<Format: APIFormat>: Brain {
     log.info("interrupt")
     current.task?.cancel()
     if let batch {
+      // One that ran early may be done though its answer isn't taken yet.
+      let running = earlyRunning ?? batch.running.flatMap { result(ofEarly: $0) == nil ? $0 : nil }
       for (index, use) in batch.uses.enumerated() {
         // The running call may already have acted, so the model is told to look before doing it again.
-        let words = use.id == batch.running ? APINotes.interruptedWhileRunning : APINotes.interrupted
-        owed.append(batch.results[index] ?? format.notRun(use, words))
+        let words = use.id == running ? APINotes.interruptedWhileRunning : APINotes.interrupted
+        owed.append(
+          batch.results[index] ?? result(ofEarly: use.id).map { format.answer(use, $0) } ?? format.notRun(use, words))
       }
-      if let running = batch.running { current.continuation.yield(.toolFinished(id: running, ok: false)) }
+      if let running, running != earlyRunning {
+        current.continuation.yield(.toolFinished(id: running, ok: false))
+      }
       self.batch = nil
+    } else {
+      noteEarly()
     }
     endTurn(.interrupted)
   }
@@ -145,6 +167,7 @@ actor APIBrain<Format: APIFormat>: Brain {
 
   private func endTurn(_ end: TurnEnd) {
     guard let current = turn else { return }
+    letGoOfEarly()
     turn = nil
     batch = nil
     // Steers still queued here go with the turn: it ended on Stop, a refusal, a failure or the step limit, and the
@@ -165,6 +188,8 @@ actor APIBrain<Format: APIFormat>: Brain {
     var input = input
     if lostConversation { input.addRecap() }
     lostConversation = false
+    if let ranBefore { input.note = [ranBefore, input.note].compactMap { $0 }.joined(separator: "\n") }
+    ranBefore = nil
     format.add(answers: owed, inputs: [input])
     owed = []
     wordsNeedSpace = false
@@ -188,12 +213,14 @@ actor APIBrain<Format: APIFormat>: Brain {
         // The partial isn't kept. For Claude the turn's user message stays last, and the next turn joins it
         // (research §5).
         log.info("refused")
+        noteEarly(withInputs: false)
         if format.dropsWhatWasRefused { startAfresh() }
         return endTurn(.refused)
       case .calls where !reply.calls.isEmpty:
         format.add(reply: reply.content)
         guard rounds < limit else {
-          owed = reply.calls.map { format.notRun($0, APINotes.notRunLimit) }
+          guard let answers = await unrun(reply.calls, APINotes.notRunLimit, sequence: sequence) else { return }
+          owed = answers
           return endTurn(.failed(APINotes.tooManySteps))
         }
         let answers = await runBatch(reply.calls, invalid: reply.invalid, sequence: sequence)
@@ -206,7 +233,7 @@ actor APIBrain<Format: APIFormat>: Brain {
       case .finished, .calls, .cutShort:
         // Finished, or cut off. A tool call cut short is answered next turn.
         format.add(reply: reply.content)
-        let cut = reply.calls.map { format.notRun($0, APINotes.notRunCut) }
+        guard let cut = await unrun(reply.calls, APINotes.notRunCut, sequence: sequence) else { return }
         // The user spoke as the model finished: their words are its next message, in the same turn, even at the step
         // limit, so they are never dropped unread. Only the user's speech adds a round this way, so it can't run on.
         guard !steers.isEmpty else {
@@ -253,6 +280,7 @@ actor APIBrain<Format: APIFormat>: Brain {
         return .failed(spoken.noKey)
       }
       guard isCurrent(sequence) else { return .failed(APINotes.interrupted) }
+      letGoOfEarly()
       let sentFit = format.fit
       let body = format.body()
       var reader = format.reader(wordsNeedSpace: wordsNeedSpace)
@@ -310,8 +338,13 @@ actor APIBrain<Format: APIFormat>: Brain {
         verdict = .retry(spoken.lost)
       }
       guard isCurrent(sequence) else { return .failed(APINotes.interrupted) }
+      // Some of it was done already: asking again would do it twice.
+      let acted = !early.isEmpty
+      if case .refused = verdict { noteEarly(withInputs: false) } else { noteEarly() }
+      letGoOfEarly()
       let failure: String
       switch verdict {
+      case .stepDown where acted: return .failed(spoken.lost)
       case .stepDown(let next):
         // The model may not take one of the request's parts (plan 42): ask again at once with less, from the step
         // this request went at.
@@ -326,7 +359,7 @@ actor APIBrain<Format: APIFormat>: Brain {
       case .retry(let words): failure = words
       }
       // Never retried once words were said: the reply would start again.
-      guard !reader.spoke, retries < limits.retryDelays.count else { return .failed(failure) }
+      guard !reader.spoke, !acted, retries < limits.retryDelays.count else { return .failed(failure) }
       // A long wait would leave the user in silence: better to say so now.
       if let retryAfter, retryAfter > longestWait { return .failed(failure) }
       let wait = retryAfter ?? limits.retryDelays[retries]
@@ -343,6 +376,7 @@ actor APIBrain<Format: APIFormat>: Brain {
       wordsNeedSpace = !(words.last?.isWhitespace ?? true)
       emit(.words(words))
     }
+    startEarly(reader, sequence: sequence)
   }
 
   /// The longest `retry-after` Sosia waits for in a turn.
@@ -368,6 +402,9 @@ actor APIBrain<Format: APIFormat>: Brain {
   /// meanwhile (the interrupt has answered them).
   private func runBatch(_ uses: [ToolUse], invalid: Set<String>, sequence: Int) async -> [JSONValue]? {
     batch = Batch(uses: uses, results: Array(repeating: nil, count: uses.count))
+    // Another model may have taken over part-way through the reply: what the first one began ends before anything runs.
+    for stray in early where !uses.contains(where: { $0.id == stray.use.id }) { _ = await stray.task.value }
+    guard isCurrent(sequence) else { return nil }
     var failed = false
     var acted = false
     for (index, use) in uses.enumerated() {
@@ -381,13 +418,19 @@ actor APIBrain<Format: APIFormat>: Brain {
         result = format.answer(use, .error("There is no tool called \(use.name)."))
         failed = true
       } else {
-        let call = use.call
-        emit(.toolStarted(call, summary: host.summary(for: call)))
         batch?.running = use.id
-        let outcome = await runTool(call)
-        guard isCurrent(sequence) else { return nil }
+        let outcome: ToolResult
+        if let begun = early.first(where: { $0.use.id == use.id }) {
+          outcome = await begun.task.value
+          guard isCurrent(sequence) else { return nil }
+        } else {
+          let call = use.call
+          emit(.toolStarted(call, summary: host.summary(for: call)))
+          outcome = await runTool(call)
+          guard isCurrent(sequence) else { return nil }
+          emit(.toolFinished(id: use.id, ok: !outcome.endsBatch))
+        }
         batch?.running = nil
-        emit(.toolFinished(id: use.id, ok: !outcome.endsBatch))
         if outcome.endsBatch { failed = true }
         // A wait that ran, not one refused, earns the turn its longer limit.
         if limits.waitTools.contains(use.name), !outcome.endsBatch { waited = true }
@@ -406,7 +449,79 @@ actor APIBrain<Format: APIFormat>: Brain {
       if !shot.isError, let shown = format.answer(answer, showing: shot) { results[results.count - 1] = shown }
     }
     batch = nil
+    letGoOfEarly()
     return results
+  }
+
+  // MARK: - Calls run while the reply arrives (plan 98)
+
+  /// Starts the calls that are now whole, while every one from the reply's first may start early.
+  private func startEarly(_ reader: Format.Reader, sequence: Int) {
+    guard !earlyClosed, reader.wholeCalls > early.count, isCurrent(sequence) else { return }
+    let reply = reader.reply()
+    let whole = reply.calls.prefix(reader.wholeCalls)
+    guard whole.count >= early.count, zip(whole, early).allSatisfy({ $0.id == $1.use.id }) else {
+      return earlyClosed = true
+    }
+    for use in whole.dropFirst(early.count) {
+      guard limits.earlyTools.contains(use.name), !use.isComputer, format.toolNames.contains(use.name),
+        !reply.invalid.contains(use.id), !early.contains(where: { $0.use.id == use.id })
+      else { return earlyClosed = true }
+      let previous = early.last?.task
+      early.append(Early(use: use, task: Task { await self.runEarly(use, after: previous, sequence: sequence) }))
+    }
+  }
+
+  private func runEarly(_ use: ToolUse, after previous: Task<ToolResult, Never>?, sequence: Int) async -> ToolResult {
+    if let previous, await previous.value.endsBatch { return .skipped }
+    guard isCurrent(sequence) else { return .skipped }
+    emit(.toolStarted(use.call, summary: host.summary(for: use.call)))
+    earlyRunning = use.id
+    let outcome = await runTool(use.call)
+    // Let go of meanwhile: its end is said already.
+    guard isCurrent(sequence), earlyRunning == use.id else { return outcome }
+    earlyRunning = nil
+    if let place = early.firstIndex(where: { $0.use.id == use.id }) { early[place].result = outcome }
+    emit(.toolFinished(id: use.id, ok: !outcome.endsBatch))
+    return outcome
+  }
+
+  private func result(ofEarly id: String) -> ToolResult? { early.first { $0.use.id == id }?.result }
+
+  /// The answers to calls that won't run now: those that did already say what came of them. Nil if the turn was stopped
+  /// meanwhile (the interrupt has answered them).
+  private func unrun(_ uses: [ToolUse], _ words: String, sequence: Int) async -> [JSONValue]? {
+    guard !uses.isEmpty else { return [] }
+    batch = Batch(uses: uses, results: uses.map { format.notRun($0, words) })
+    for (index, use) in uses.enumerated() {
+      guard let begun = early.first(where: { $0.use.id == use.id }) else { continue }
+      batch?.results[index] = nil
+      let outcome = await begun.task.value
+      guard isCurrent(sequence) else { return nil }
+      batch?.results[index] = format.answer(use, outcome)
+    }
+    defer { batch = nil }
+    return batch?.results.compactMap { $0 }
+  }
+
+  /// The reply is lost, and these calls of it ran: kept for the next turn. A maker that declined them isn't sent them
+  /// again.
+  private func noteEarly(withInputs: Bool = true) {
+    let ran = early.filter { $0.result != nil || $0.use.id == earlyRunning }
+    guard !ran.isEmpty else { return }
+    let lines = ran.map { call in
+      let end = call.result.map { $0.endsBatch ? "failed" : "done" } ?? "stopped part-way, so look"
+      return "- \(call.use.name)" + (withInputs ? " \(call.use.input.line.prefix(4_000))" : "") + ": \(end)"
+    }
+    ranBefore = ([APINotes.ranBefore] + lines).joined(separator: "\n")
+  }
+
+  private func letGoOfEarly() {
+    for call in early { call.task.cancel() }
+    if let running = earlyRunning { emit(.toolFinished(id: running, ok: false)) }
+    early = []
+    earlyRunning = nil
+    earlyClosed = false
   }
 
   /// Runs one call off this actor, so a slow tool doesn't hold the brain, and cancels it with the turn.

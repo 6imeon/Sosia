@@ -307,6 +307,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var lastKey: (pid: pid_t, chord: KeyChord)?
     /// Sosia pressed ⌘A then Delete in the app being drawn in since the last diagram call (plan 39).
     var whiteboardKeysCleared = false
+    /// The picture last begun, for its later pieces (plan 98).
+    var picture: BegunPicture?
     /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
     var overlayDiagram: DiagramBoard?
     /// The chat as the model last looked at it, and as it was at the look a message was written on (plan 80). Screen
@@ -582,6 +584,7 @@ nonisolated final class SosiaToolHost: ToolHost {
         await parts.screen.transcript(show)
         return .text(show ? "ok: the transcript is showing" : "ok: the transcript is hidden")
       case "clear_marks":
+        forgetPicture()
         await parts.screen.clearMarks()
         await parts.screen.clearWidgets()
         return .text("ok")
