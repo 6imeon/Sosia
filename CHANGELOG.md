@@ -14,7 +14,7 @@ One short line.
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
-## 0.1.4-beta
+## 0.1.4-beta, 27 December 2026
 Sosia learnt to draw.
 
 ### New

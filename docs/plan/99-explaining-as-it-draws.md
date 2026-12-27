@@ -39,7 +39,7 @@ Every piece still goes through the gate, Stop, the pause on the owner's input an
 - [x] What the model is told
 - [x] The benchmark
 - [x] Looked at in the real Excalidraw: the tides, then the Moon moved
-- [ ] Tried by the owner: "Draw me how tides work", then "move the Moon up"
+- [x] Tried by the owner: "Draw me how tides work", then "move the Moon up"
 
 ## Code review — 27 December 2026, against f6e2429
 
