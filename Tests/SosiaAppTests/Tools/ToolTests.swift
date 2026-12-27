@@ -199,7 +199,8 @@ final class HostRig {
     showConnectors: @escaping @MainActor @Sendable (String?) -> Void = { _ in },
     setUp: @escaping @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false },
     helpNow: HelpNow = HelpNow(), showHelp: @escaping @MainActor @Sendable (HelpPlace) -> Void = { _ in },
-    helpCard: @escaping @MainActor @Sendable () -> Bool = { false }
+    helpCard: @escaping @MainActor @Sendable () -> Bool = { false },
+    tell: @escaping @Sendable (String) async -> Told = { _ in .begun }
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -266,7 +267,7 @@ final class HostRig {
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()
-        }, turnSeen: { seen.add("seen") }, pace: pace, replies: replies, calling: calling, voice: voice,
+        }, turnSeen: { seen.add("seen") }, tell: tell, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals), notebook: notebook, diary: diary, routines: routines,
         doors: self.doors, ways: ways, putBack: putBack, orders: orders, connectors: connectors, home: home,
         agents: desks ?? [.claudeCode: agents], projects: projects,

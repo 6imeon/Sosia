@@ -27,6 +27,11 @@ actor Conversation {
     var idleAfter: Duration = .seconds(30)
     /// How long a finished message shown on screen stays (plan 19).
     var readingTime: @Sendable (String) -> Duration = ReplyMode.readingTime
+    /// How long a piece of a drawing waits for its sentence to be heard, and for the owner to finish speaking (plan 99).
+    var sentenceWait: Duration = .seconds(30)
+    var ownerWait: Duration = .seconds(20)
+    /// With replies on screen, how long a sentence of an explanation is up before the next takes its place (plan 99).
+    var captionTime: @Sendable (String) -> Duration = { .seconds(1) + .milliseconds(45 * $0.count) }
   }
 
   enum Update: Sendable, Equatable {
@@ -76,6 +81,10 @@ actor Conversation {
   /// The user spoke to Sosia, as a new turn or to steer this one: a wait for their step ends (plan 26).
   private let onUserSpoke: @Sendable () -> Void
   private let onUserBegan: @Sendable () -> Void
+  /// The reply was cut or failed: what it was drawing stops (plan 99).
+  private let onCut: @Sendable () -> Void
+  /// The brain has finished: returns once what it asked to be drawn is.
+  private let onFinish: @Sendable () async -> Void
   /// A piece of a note the brain writes in its reply (plan 54). Returns whether the note shows.
   private let onNote: @Sendable (TagPiece) async -> Bool
   /// A piece of a widget the brain writes in its reply (plan 57). Returns what became of it.
@@ -170,9 +179,21 @@ actor Conversation {
   private var quietSince = ContinuousClock.now
   private var retrying = false
   private var slowSaid = false
+  // An explanation with its drawing (plan 99).
+  /// The sentences waiting to be heard, by id: each gets where its audio begins, or ends when its reply does.
+  private var sentences: [Int: AsyncStream<Int>.Continuation] = [:]
+  private var sentenceSerial = 0
+  /// The last one said, so a piece sent again isn't explained twice. Never log it.
+  private var lastTold: String?
+  /// With replies on screen, when the next sentence may take the last one's place.
+  private var captionUntil = ContinuousClock.now
+  /// Steers on their way to the brain, and how many reached it.
+  private var steersComing = 0
+  private var steers = 0
 
   private enum Voiced {
     case text(String)
+    case sentence(String, id: Int)
     case cue(Cue)
     case endOfMessage
     case endOfReply
@@ -278,6 +299,7 @@ actor Conversation {
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
     onUserSpoke: @escaping @Sendable () -> Void = {}, onUserBegan: @escaping @Sendable () -> Void = {},
     isPaused: @escaping @Sendable () -> Bool = { false },
+    onCut: @escaping @Sendable () -> Void = {}, onFinish: @escaping @Sendable () async -> Void = {},
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() }
   ) {
@@ -285,6 +307,8 @@ actor Conversation {
     self.onUserSpoke = onUserSpoke
     self.onUserBegan = onUserBegan
     self.isPaused = isPaused
+    self.onCut = onCut
+    self.onFinish = onFinish
     self.onNote = onNote
     self.onCard = onCard
     self.brain = brain
@@ -1026,6 +1050,8 @@ actor Conversation {
     quietSince = .now
     retrying = false
     slowSaid = false
+    lastTold = nil
+    captionUntil = .now
     idleTask?.cancel()
     replyLine = nil
     replyLineFrom = 0
@@ -1058,6 +1084,8 @@ actor Conversation {
   private func steer(_ text: String, said: Bool = true, own: String? = nil, typed: Bool = false) async -> Bool {
     if said { replies.answer(typed: typed) }
     let mine = turns
+    steersComing += 1
+    defer { steersComing -= 1 }
     let pointed = await onSteer(text)
     // The turn may have ended, or another begun, while the screen was read.
     guard mine == turns, awake, replyActive else { return false }
@@ -1067,6 +1095,7 @@ actor Conversation {
     // turn lifts it, as before.
     guard await brain.steer(TurnInput(text: text, note: note)), mine == turns, awake, replyActive else { return false }
     Self.log.info("steered")
+    steers += 1
     onUserSpoke()
     cutOffNote = nil
     // The user has spoken past it. One still being written goes on.
@@ -1112,6 +1141,7 @@ actor Conversation {
     keepHeardLine(heardWords, unheard: unheard)
     endMessage()
     let reply = await speaker.beginReply()
+    letGoOfSentences()
     guard replyActive else { return }
     self.reply = reply
     chunks = HeardReply()
@@ -1204,7 +1234,8 @@ actor Conversation {
       endMessage()
       await voice(.endOfMessage, reply: reply)
       step = summary
-      talking = false
+      // One that explains goes on talking as it draws (plan 99).
+      if call.arguments["say"] == nil { talking = false }
       begun = true
       publish()
     case .toolFinished(let id, let ok):
@@ -1234,6 +1265,14 @@ actor Conversation {
         await self.slowCheck(reply: reply)
       }
     case .done(let end):
+      if end == .completed {
+        // A last piece still being explained is part of the reply.
+        await onFinish()
+        guard turn == turns, replyActive else { return }
+      } else {
+        onCut()
+      }
+      let reply = self.reply
       markFirstSeen()
       mark(.done)
       turnTiming?.end = TurnTiming.End(end)
@@ -1388,6 +1427,72 @@ actor Conversation {
     await voice(.text(text), reply: reply)
   }
 
+  /// Says a sentence that goes with a piece of a drawing, after what is being said, and returns as it begins to be heard,
+  /// so the piece is drawn as it is explained (plan 99). While the owner speaks it waits: their words may change it.
+  func tell(_ words: String) async -> Told {
+    let (mine, before) = (turns, steers)
+    guard await ownerIsDone(in: mine) else { return .over }
+    guard steers == before else { return .spokenOver }
+    // The reply ended before its last piece was drawn: it is drawn without a word.
+    guard replyActive, words != lastTold else { return .begun }
+    if replies.current == .onScreen {
+      // It is read, not heard, so the one before has its time.
+      try? await Task.sleep(until: captionUntil)
+      guard mine == turns, replyActive, !Task.isCancelled else { return .over }
+      captionUntil = .now + timing.captionTime(words)
+    }
+    lastTold = words
+    mark(.firstWord)
+    endMessage()
+    (saidAnything, brainSpoke, messageIsOwnLine) = (true, true, false)
+    replyWords += replyWords.isEmpty ? words : " " + words
+    narration.sosiaSpoke()
+    quietSince = .now
+    if held == nil {
+      showWords()
+      endMessage()
+    }
+    sentenceSerial += 1
+    let (began, sink) = AsyncStream.makeStream(of: Int.self)
+    sentences[sentenceSerial] = sink
+    let reply = reply
+    // A voice that has stopped for some other reason, such as headphones pulled out, doesn't hold the drawing for ever.
+    let limit = Task {
+      try? await Task.sleep(for: timing.sentenceWait)
+      if !Task.isCancelled { sink.finish() }
+    }
+    await voice(.sentence(words, id: sentenceSerial), reply: reply)
+    if let start = await began.first(where: { _ in true }) {
+      let end = ContinuousClock.now + timing.sentenceWait
+      while playback.played < start, reply == self.reply, playback.isPlaying, .now < end, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(10))
+      }
+    }
+    limit.cancel()
+    guard await ownerIsDone(in: mine) else { return .over }
+    guard steers == before else {
+      lastTold = nil
+      return .spokenOver
+    }
+    return .begun
+  }
+
+  /// Waits while the owner speaks, or while what they said is on its way to the brain. False once the turn is over.
+  private func ownerIsDone(in turn: Int) async -> Bool {
+    let end = ContinuousClock.now + timing.ownerWait
+    while turn == turns, awake, !Task.isCancelled {
+      guard replyActive, userSpeaking || steersComing > 0, .now < end else { return true }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return false
+  }
+
+  /// The reply they were in is over: nobody waits for them.
+  private func letGoOfSentences() {
+    sentences.values.forEach { $0.finish() }
+    sentences = [:]
+  }
+
   /// Sosia's own words in the reply, said and shown as if the brain had said them.
   /// `ahead`: before what a held reply still keeps, as it belongs to what was just let go.
   private func say(_ words: String, reply: Int, ahead: Bool = false) async {
@@ -1532,6 +1637,9 @@ actor Conversation {
     case .text(let text):
       await matchVoice()
       await speaker.text(text, reply: reply)
+    case .sentence(let words, let id):
+      await matchVoice()
+      await speaker.sentence(words, id: id, reply: reply)
     case .cue(let cue): await speaker.cue(cue, reply: reply)
     case .endOfMessage: await speaker.endOfMessage(reply: reply)
     case .endOfReply: await speaker.endOfReply(reply: reply)
@@ -1566,6 +1674,7 @@ actor Conversation {
   /// where the user cut in. `why` goes in the timing line.
   private func cutReply(_ why: TurnTiming.End) async {
     guard replyActive else { return }
+    onCut()
     turnTiming?.end = why
     pace.turnCut()
     markFirstSeen()
@@ -1599,6 +1708,7 @@ actor Conversation {
 
   private func endReply() {
     finishTiming()
+    letGoOfSentences()
     replyActive = false
     talking = false
     held = nil
@@ -1631,6 +1741,7 @@ actor Conversation {
       if voiceOn { talking = true } else { self.mark(.firstAudio) }
       quietSince = .now
       publish()
+    case .sentenceBegan(_, let id, let mark): sentences.removeValue(forKey: id)?.yield(mark)
     case .replyQueued(let reply, let mark) where reply == newsReply:
       let playback = playback
       Task {

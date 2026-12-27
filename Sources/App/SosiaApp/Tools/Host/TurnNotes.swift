@@ -12,7 +12,9 @@ nonisolated extension SosiaToolHost {
   func newTurn(_ words: String = "") async -> String? {
     closeJob()
     turnBegins()
+    dropDrawing()
     let serial = state.withLock { state in
+      (state.isExplaining, state.isSpokenOver, state.isReplyCut) = (false, false, false)
       // The turn before was dropped with its note.
       if let before = state.givenBefore { state.given = before }
       state.givenBefore = state.given
@@ -129,6 +131,7 @@ nonisolated extension SosiaToolHost {
   /// For words said while Sosia works (plan 17): what "this" is now, when they point at something. The last look is the
   /// one its last step came back with.
   func steerNote(_ words: String) async -> String? {
+    spokenOver()
     guard task == nil, Pointing.isSaid(words) else { return nil }
     let front = parts.frontWindow()
     // Limited to one screen, a window on another isn't read.

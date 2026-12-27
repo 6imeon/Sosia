@@ -255,6 +255,8 @@ import Testing
     ]
     let last: JSONValue = ["piece": "last", "because": "user", "parts": [["path": "M50 50L60 50"]]]
     #expect(await rig.call("sketch", first).firstText == SosiaToolHost.pieceDrawn)
+    // Any other call waits until it is there.
+    _ = await rig.call("pace", ["pace": "normal"])
     rig.shown.report.withLock {
       $0 = MarkReport(marks: [MarkSummary(id: 1, name: "rabbit", made: "picture", text: nil, ink: nil, sticky: true)])
     }

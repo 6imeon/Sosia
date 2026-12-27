@@ -143,6 +143,20 @@ nonisolated struct ToolArgs {
     return id
   }
 
+  /// The sentence that goes with a drawing (plan 99).
+  func say() throws(Bad) -> String? {
+    guard let words = try string("say")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else {
+      return nil
+    }
+    guard words.count <= Self.sayLimit else {
+      throw Bad(words: "bad_args: say is one short sentence, at most \(Self.sayLimit) characters")
+    }
+    return words
+  }
+
+  /// About fifteen seconds of speech.
+  static let sayLimit = 240
+
   func because() throws(Bad) -> Provenance {
     let text = try requiredString("because")
     guard let provenance = Provenance(rawValue: text) else {

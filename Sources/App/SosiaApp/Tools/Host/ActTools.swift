@@ -370,6 +370,7 @@ nonisolated extension SosiaToolHost {
         guard let url else { throw .failed("that address isn't valid") }
         let start = ContinuousClock.now
         try await hands.open(url: url, with: appURL, behind: behind)
+        self.opened(url)
         guard screen != nil, let app = await Self.running(openerID) else {
           return StepResult(via: .launch, changed: nil, elapsed: .now - start)
         }

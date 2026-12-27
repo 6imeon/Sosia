@@ -31,7 +31,8 @@ Each is drawn while the next is written.
 - [x] The API brains start pieces while the reply arrives, with tests
 - [x] The halo, looked at on light and dark
 - [x] What the model is told
-- [ ] Tried by the owner: the first line in about 3 to 8 seconds
+- [x] Tried by the owner: the first line in 3.8 to 6.1 seconds, by Sosia's own timings. But the model sends most pieces in a reply of their own, not all in
+  one, so they came about 5 seconds apart. Plan 99 answers it before each is drawn
 
 ## Code review — 27 December 2026, against bfafea2
 

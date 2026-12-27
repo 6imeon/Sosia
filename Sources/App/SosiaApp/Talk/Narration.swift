@@ -1,3 +1,13 @@
+/// What became of a sentence that goes with a drawing (plan 99).
+nonisolated enum Told: Sendable, Equatable {
+  /// It is being heard, or is on the screen: draw now.
+  case begun
+  /// The owner spoke meanwhile, and the model has their words: they come first.
+  case spokenOver
+  /// The turn is over.
+  case over
+}
+
 /// What the brain says between a reply's tool calls (plan 12). Words before the first tool are said at once,
 /// while it runs (SPEC §9.5). After a tool, words are held: the next tool drops them, as talk about the steps,
 /// which the island already shows; the reply's end lets them through, and so does passing `limit`, which makes

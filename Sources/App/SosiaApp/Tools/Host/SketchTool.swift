@@ -11,16 +11,98 @@ import Synchronization
 /// Pictures with curves (plan 97): in the whiteboard in front, with the pencil of the app in front, or on the screen.
 nonisolated extension SosiaToolHost {
   func sketch(_ args: ToolArgs) async throws -> ToolResult {
+    let before = await drawingEnds()
     // A picture begun anew, even one whose call turns out wrong: what follows must not join the one before.
     if !["more", "last"].contains(try args.string("piece")) { forgetPicture() }
     let because = try args.because()
     var request = try PictureRequest(args)
+    let say = try args.say()
     let place = try args.rect("at")
-    let app = try? frontApp()
-    let begun = request.piece?.goesOn == true ? state.withLock { $0.picture } : nil
-    if request.piece?.goesOn == true, begun == nil {
+    let goesOn = request.piece?.goesOn == true
+    let (isCut, isSpokenOver) = state.withLock { state in
+      defer { (state.isSpokenOver, state.isExplaining) = (false, say != nil) }
+      return (state.isReplyCut, state.isSpokenOver)
+    }
+    if isCut { return .notDone(parts.stop.halted?.words ?? Self.superseded) }
+    if isSpokenOver, goesOn { return .notDone(Self.spokenOverWords) }
+    // The piece this one goes on from isn't there.
+    if goesOn, let before, before.endsBatch { return before }
+    let begun = goesOn ? state.withLock { $0.picture } : nil
+    if goesOn, begun == nil {
       throw Failure("not_begun: no picture to add to; send the picture again from piece first")
     }
+    if let begun { try begun.carryOn(&request, isPlaced: place != nil, hasBox: args.has("box"), in: try? frontApp()) }
+    var result: ToolResult
+    if request.piece?.isFollowed == true {
+      // The model hears at once, and writes the next piece while this one is explained and drawn (plan 99). What goes wrong
+      // with it is the next call's answer.
+      let (request, args) = (request, args)
+      state.withLock {
+        $0.drawing = Task {
+          do { return try await self.draw(request, say, args, because, place, begun) } catch {
+            return .error(Failure.words(error))
+          }
+        }
+      }
+      result = .text(Self.pieceDrawn)
+    } else {
+      defer { state.withLock { $0.isExplaining = false } }
+      result = try await draw(request, say, args, because, place, begun)
+    }
+    if let before, !before.endsBatch { result.content += before.content.filter { $0 != .text(Self.pieceDrawn) } }
+    return withNotes(result)
+  }
+
+  /// Waits for the piece being drawn, if there is one, and says how it went.
+  func drawingEnds() async -> ToolResult? {
+    guard
+      let drawing = state.withLock({ state in
+        defer { state.drawing = nil }
+        return state.drawing
+      })
+    else { return nil }
+    return await withTaskCancellationHandler {
+      await drawing.value
+    } onCancel: {
+      drawing.cancel()
+    }
+  }
+
+  /// A piece still to be drawn isn't, and one being drawn stops where it is.
+  func dropDrawing() {
+    state.withLock { state in
+      state.drawing?.cancel()
+      state.drawing = nil
+    }
+  }
+
+  /// Waits for the piece being drawn, and keeps how it went for the next call.
+  func drawingFinishes() async { _ = await state.withLock { $0.drawing }?.value }
+
+  /// The reply was cut, or failed: its picture ends with it. The model had its answer for the piece being drawn, so ending
+  /// its calls doesn't end that. Nothing more is sketched until the next turn.
+  func replyCut() {
+    state.withLock { $0.isReplyCut = true }
+    dropDrawing()
+  }
+
+  /// One call's part of a picture, with its sentence. The sentence first: it may have to wait for the one before, and the
+  /// owner may go elsewhere meanwhile, so where it goes is looked at only then.
+  private func draw(
+    _ request: PictureRequest, _ say: String?, _ args: ToolArgs, _ because: Provenance, _ place: CGRect?,
+    _ begun: BegunPicture?
+  ) async throws -> ToolResult {
+    var request = request
+    if request.how == .auto, begun == nil, await !boardLoads() { request.how = .screen }
+    if state.withLock({ state in
+      defer { state.isSpokenOver = false }
+      return state.isSpokenOver
+    }) {
+      return .notDone(Self.spokenOverWords)
+    }
+    if let untold = await tell(say) { return untold }
+    guard !Task.isCancelled else { return .notDone(Self.superseded) }
+    let app = try? frontApp()
     if let begun { try begun.carryOn(&request, isPlaced: place != nil, hasBox: args.has("box"), in: app) }
     var snapshot: UISnapshot?
     if request.how != .screen, AXIsProcessTrusted(), let app { snapshot = try? await look(app) }
@@ -49,12 +131,13 @@ nonisolated extension SosiaToolHost {
         let step =
           request.how == .pencil
           ? try await pencilStep(request, because, spot, drawn, try await readyHands())
-          : try await pasteStep(request, because, spot, drawn, in: snapshot, try await readyHands())
+          : try await pasteStep(
+            request, because, spot, drawn, in: snapshot, isPlaced: begun != nil || place != nil, try await readyHands())
         var result = await perform(step, approved: false)
         // Stopped part-way, by the owner or by something in the way: the model hears what is there, so it never draws
         // that twice.
         if let left = drawn.unfinished { result.content.append(.text(left)) }
-        return withNotes(result)
+        return result
       }
     }
     guard request.how != .pencil else {
@@ -62,7 +145,7 @@ nonisolated extension SosiaToolHost {
     }
     // The rest of a picture in an app never goes on the screen instead.
     guard begun?.app == nil else { throw Failure(BegunPicture.moved) }
-    return withNotes(try await pictureOnScreen(request, place, args, begun, on: snapshot?.display))
+    return try await pictureOnScreen(request, place, args, begun, on: snapshot?.display)
   }
 
   /// A picture that was begun: where it is, so its later pieces go there without saying so again (plan 98).
@@ -78,6 +161,8 @@ nonisolated extension SosiaToolHost {
     /// The whiteboard there, and the part of its window to draw in.
     var surface: String?
     var area: CGRect?
+    /// On the screen, the marks each named group of parts became, for the model to move one.
+    var groups: [(name: String, marks: [String])] = []
 
     static let moved =
       "moved: that isn't the canvas the picture was begun on, or its window moved; look, then sketch the rest with at"
@@ -119,8 +204,16 @@ nonisolated extension SosiaToolHost {
     }
   }
 
-  static func zoom(in snapshot: UISnapshot) -> CGFloat? {
-    PictureDrivers.zoom(in: snapshot.nodes.flatMap { [$0.label, $0.value].compactMap { $0 } })
+  /// The canvas's zoom. A look the model gets is cut at so many lines, and a browser full of tabs can fill them before the
+  /// page's last button, so a longer one of Sosia's own follows (plan 99).
+  func zoom(in snapshot: UISnapshot) async -> CGFloat? {
+    func read(_ snapshot: UISnapshot) -> CGFloat? {
+      PictureDrivers.zoom(in: snapshot.nodes.flatMap { [$0.label, $0.value].compactMap { $0 } })
+    }
+    if let zoom = read(snapshot) { return zoom }
+    let longer = await window(of: snapshot.app).flatMap(read)
+    Self.log.info("canvas zoom not in the look; in a longer one: \(longer != nil, privacy: .public)")
+    return longer
   }
 
   /// The parts on screen, once it is sure they are on the canvas and on a screen Sosia may use.
@@ -139,13 +232,14 @@ nonisolated extension SosiaToolHost {
   /// In a whiteboard Sosia knows: real shapes, pasted.
   private func pasteStep(
     _ request: PictureRequest, _ because: Provenance, _ spot: Spot, _ drawn: Drawn, in snapshot: UISnapshot,
-    _ hands: Hands
+    isPlaced: Bool, _ hands: Hands
   ) async throws -> Step {
     let items = try placed(request, spot)
     let opening = Whiteboards.spotBesideMenu(in: snapshot, area: spot.area, clear: spot.lands)
+    let zoom = await zoom(in: snapshot)
     guard let surface = spot.surface,
       let runs = PictureDrivers.runs(
-        items, in: surface, opening: opening, zoom: Self.zoom(in: snapshot), together: request.together)
+        items, things: request.things, in: surface, opening: opening, zoom: zoom, together: request.together)
     else { throw Failure("not_found: Sosia can't draw pictures there; try how pencil") }
     let aim = CGPoint(x: items.frame.midX, y: items.frame.midY)
     let words = request.words
@@ -153,8 +247,94 @@ nonisolated extension SosiaToolHost {
       request, because, spot, drawn, runs, kind: .diagram(labels: words), facts: await hands.facts(at: aim).facts,
       aim: aim, hands)
     step.typed = words.isEmpty ? nil : words
+    // An empty Excalidraw has its menu up. Else there may be a drawing where this one would go: the whole picture, not only
+    // its first piece.
+    if surface is ExcalidrawDriver, !isPlaced, opening == nil {
+      let draw = step.run
+      step.run = { () throws(HandsError) in
+        let isClear = try await self.turnToClear(spot, hands)
+        var result = try await draw()
+        if !isClear { result.said = [result.said, Self.notClear].compactMap { $0 }.joined(separator: " ") }
+        return result
+      }
+    }
     return step
   }
+
+  /// Moves Excalidraw's canvas on by a page until there is room for the picture, so no picture lands on the owner's own
+  /// drawing (plan 99). Without Screen Recording it can't be seen, and the canvas stays. False when there was no room on any page.
+  private func turnToClear(_ spot: Spot, _ hands: Hands) async throws(HandsError) -> Bool {
+    for page in 0...Self.pagesAtMost {
+      guard let map = await (parts.busyMap ?? screenBusyMap)(spot.display), !Self.isClear(spot.rect, in: map)
+      else { return true }
+      if page == Self.pagesAtMost { break }
+      _ = try await hands.perform(
+        [.keys([Whiteboards.pageDown]), .pause(Whiteboards.openDelay)], in: spot.app, gap: .milliseconds(40),
+        lands: spot.lands, done: { _ in })
+    }
+    return false
+  }
+
+  static func isClear(_ place: CGRect, in map: BusyMap) -> Bool { map.busyShare(of: place) <= clearShare }
+
+  static let notClear = "There was no clear canvas, so it may lie over what was there: look, and move it if it does."
+  private static let pagesAtMost = 5
+  /// So little of a place may be busy, and it still counts as clear.
+  private static let clearShare = 0.01
+
+  /// Notes that a whiteboard's page is opening.
+  func opened(_ url: URL) {
+    if Whiteboards.isBoard(url) { state.withLock { $0.boardOpened = .now } }
+  }
+
+  /// Waits for a whiteboard Sosia has just opened, so the model needn't look first (plan 99). False when it didn't come:
+  /// the picture goes on the screen.
+  func boardLoads() async -> Bool {
+    guard
+      let opened = state.withLock({ state in
+        defer { state.boardOpened = nil }
+        return state.boardOpened
+      }), AXIsProcessTrusted()
+    else { return true }
+    while .now - opened < Self.boardLoadsWithin, parts.stop.halted == nil, !Task.isCancelled {
+      if let app = try? frontApp(), let seen = try? await look(app),
+        Whiteboards.isLoaded(seen)
+      {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(150))
+    }
+    return false
+  }
+
+  private static let boardLoadsWithin: Duration = .seconds(12)
+
+  // MARK: - Explaining
+
+  /// Says the sentence that goes with a drawing, and returns as it begins to be heard, or why nothing is to be drawn.
+  func tell(_ words: String?) async -> ToolResult? {
+    guard let words else { return nil }
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    let told = await parts.tell(words)
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    switch told {
+    case .begun: return nil
+    case .over: return .notDone(Self.superseded)
+    case .spokenOver:
+      state.withLock { $0.isSpokenOver = false }
+      return .notDone(Self.spokenOverWords)
+    }
+  }
+
+  /// The owner's words are on their way to the model. The pieces it wrote before them would keep them waiting for an answer
+  /// as long as they take to explain.
+  func spokenOver() {
+    state.withLock { if $0.isExplaining { $0.isSpokenOver = true } }
+  }
+
+  static let spokenOverWords =
+    "spoken_over: the user spoke, so this piece and any after it weren't drawn. Take up what they said first; then, if it "
+    + "still fits, sketch the rest from this piece on, with say."
 
   /// The most strokes in one picture: each is looked at before it is drawn.
   static let strokeLimit = 300
@@ -252,7 +432,7 @@ nonisolated extension SosiaToolHost {
     return step
   }
 
-  static let pieceDrawn = "ok: this piece is drawn; go on with the next."
+  static let pieceDrawn = "ok: Sosia is drawing this piece. Go straight on with the next; don't wait or look."
 
   static let checkThePicture =
     "Look at the screenshot once: if a part is plainly wrong, click it, press delete, and sketch that part again; else "
@@ -306,10 +486,10 @@ nonisolated extension SosiaToolHost {
       }
     }
     // One of its own for a picture without a name, so changing one never changes another.
-    let name = request.name ?? "picture \(state.withLock { $0.lastMark } + 1)"
+    let picture = request.name ?? "picture \(state.withLock { $0.lastMark } + 1)"
     if begun == nil {
       state.withLock {
-        $0.picture = BegunPicture(name: name, box: request.box, how: .screen, rect: rect, display: display)
+        $0.picture = BegunPicture(name: picture, box: request.box, how: .screen, rect: rect, display: display)
       }
     }
     var ids: [String] = []
@@ -317,18 +497,33 @@ nonisolated extension SosiaToolHost {
     var shapes: [PicturePart] = []
     func flush() async {
       guard !shapes.isEmpty else { return }
-      let tag = nextTag(name)
+      let tag = nextTag(picture)
       ids.append(MarkTag.word(tag.id))
       await parts.screen.draw(Drawing(.picture(shapes), sticky: true, tag: tag))
       shapes = []
     }
-    for item in items {
+    var group: (name: String, from: Int)?
+    func endGroup() async {
+      guard let ended = group else { return }
+      await flush()
+      let marks = Array(ids[ended.from...])
+      state.withLock { $0.picture?.groups.append((ended.name, marks)) }
+      group = nil
+    }
+    for (item, name) in zip(items, request.groups) {
+      if name != group?.name {
+        await endGroup()
+        if let name {
+          await flush()
+          group = (name, ids.count)
+        }
+      }
       switch item {
       case .shape(let shape):
         shapes.append(PicturePart(shape.lines.map(\.points), ink: shape.ink, fill: shape.fill, width: shape.width))
       case .words(let words):
         await flush()
-        let tag = nextTag(name)
+        let tag = nextTag(picture)
         ids.append(MarkTag.word(tag.id))
         let size = min(FontChoice.largest, max(FontChoice.smallest, words.size))
         let spot = CGRect(origin: words.at, size: .zero)
@@ -338,11 +533,16 @@ nonisolated extension SosiaToolHost {
             tag: tag))
       }
     }
+    await endGroup()
     await flush()
     if request.piece?.isFollowed == true { return .text(Self.pieceDrawn) }
+    let groups = state.withLock { $0.picture?.groups ?? [] }.map { "\($0.name): \($0.marks.joined(separator: ", "))" }
     return .text(
-      "ok: drawn on the screen as “\(name)” (\(ids.joined(separator: ", "))), until cleared. change_marks with its name "
-        + "moves, scales or removes it whole; sketch with the same name draws it anew.")
+      "ok: drawn on the screen as “\(picture)” (\(ids.joined(separator: ", "))), until cleared. change_marks with its name "
+        + "moves, scales or removes it whole; sketch with the same name draws it anew."
+        + (groups.isEmpty
+          ? "" : " Its groups, to change one by the ids of its marks: \(groups.joined(separator: "; ")).")
+    )
   }
 }
 

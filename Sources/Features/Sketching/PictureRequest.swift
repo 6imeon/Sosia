@@ -48,6 +48,9 @@ nonisolated struct PictureRequest: Equatable, Sendable {
 
   var name: String?
   var items: [Item]
+  /// For each item, what it is a part of: the moon and its word (plan 99). Those side by side with one name stay
+  /// together when it is moved.
+  var groups: [String?]
   /// The size of the box the parts are drawn in.
   var box = CGSize(width: 400, height: 400)
   var how = How.auto
@@ -60,7 +63,7 @@ nonisolated struct PictureRequest: Equatable, Sendable {
   static let pathLimit = 6000
   static let wordsLimit = 80
   static let widest: CGFloat = 60
-  static let partKeys: Set<String> = ["path", "text", "at", "size", "stroke", "fill", "width"]
+  static let partKeys: Set<String> = ["path", "text", "at", "size", "stroke", "fill", "width", "group"]
 
   init(_ args: ToolArgs) throws(ToolArgs.Bad) {
     name = try args.string("name").map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)) }
@@ -74,10 +77,12 @@ nonisolated struct PictureRequest: Equatable, Sendable {
     how = try args.choice("how", of: How.self) ?? .auto
     together = try args.bool("together") ?? false
     piece = try args.choice("piece", of: Piece.self)
-    items = []
+    (items, groups) = ([], [])
     for (index, value) in (try args.objects("parts", limit: Self.partLimit) ?? []).enumerated() {
       do {
-        items.append(try Self.item(ToolArgs(value, known: Self.partKeys)))
+        let part = try ToolArgs(value, known: Self.partKeys)
+        items.append(try Self.item(part))
+        groups.append(try part.string("group").flatMap { $0.isEmpty ? nil : String($0.prefix(40)) })
       } catch {
         // Which of many parts was wrong, so only that one is written again.
         throw ToolArgs.Bad(words: error.words + " (part \(index + 1))")
@@ -128,6 +133,19 @@ nonisolated struct PictureRequest: Equatable, Sendable {
   /// Every word it writes, for the gate's check.
   var words: String {
     items.compactMap { if case .words(let words) = $0 { words.text } else { nil } }.joined(separator: "\n")
+  }
+
+  /// The items that go on together, in order: neighbours of one group, and every other item by itself.
+  var things: [Range<Int>] {
+    var things: [Range<Int>] = []
+    for (index, group) in groups.enumerated() {
+      if let group, let last = things.last, groups[last.lowerBound] == group {
+        things[things.count - 1] = last.lowerBound..<index + 1
+      } else {
+        things.append(index..<index + 1)
+      }
+    }
+    return things
   }
 
   // MARK: - Placing

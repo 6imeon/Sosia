@@ -14,11 +14,14 @@ nonisolated extension SosiaToolHost {
   func diagram(_ args: ToolArgs) async throws -> ToolResult {
     let because = try args.because()
     let request = try DiagramRequest(args)
+    let say = try args.say()
+    let isThere = await boardLoads()
+    if let untold = await tell(say) { return untold }
     let app = try? frontApp()
     var snapshot: UISnapshot?
     if AXIsProcessTrusted(), let app { snapshot = try? await look(app) }
     do {
-      if let app, let snapshot, let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)) {
+      if isThere, let app, let snapshot, let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)) {
         switch try await whiteboardStep(request, because, in: app, snapshot, driver, try await readyHands()) {
         case .step(let step): return withNotes(await perform(step, approved: false))
         case .nothingToDo(let words): return withNotes(.text("ok: " + words))

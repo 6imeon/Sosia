@@ -20,6 +20,7 @@ Sosia learnt to draw.
 ### New
 - **“Draw a rabbit on my screen.”** Real curves and colours, straight on your screen, growing as you watch. Say “make it bigger”, “move it left” or “clear it”.
 - **In your whiteboard too.** With Excalidraw or draw.io in front, it draws real shapes you can move and change. In another drawing app, it uses the pencil.
+- **“Draw me how tides work.”** It opens Excalidraw and talks you through it, drawing each part as it explains it. Then say “move the Moon up”.
 
 ### Fixed
 - **Diagrams in an empty Excalidraw.** The menu in the middle no longer gets in the way.

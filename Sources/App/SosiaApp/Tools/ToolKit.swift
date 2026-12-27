@@ -328,6 +328,7 @@ struct ToolKit {
         excluded: excluded, userWords: { heard.all },
         willAct: { watcher.resetMovement() }, canWatch: { watcher.isRunning }, screen: screen,
         turnConfirmed: { await gate.confirmed() }, typingEnds: { await gate.typingEnds() }, turnSeen: { gate.seen() },
+        tell: { words in await presenter.conversation?.tell(words) ?? .begun },
         pace: pace, replies: replies,
         calling: calling, voice: voice, approvals: approvals, notebook: notebook, diary: diary, routines: routines,
         doors: doors, orders: orders, home: homeDesk, agents: agents,

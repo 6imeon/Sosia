@@ -238,6 +238,8 @@ final class Talk {
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() },
       onUserBegan: { [host = tools.host] in host.ownerBegan() },
       isPaused: { stop.halted == .userTookOver },
+      onCut: { [host = tools.host] in host.replyCut() },
+      onFinish: { [host = tools.host] in await host.drawingFinishes() },
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation

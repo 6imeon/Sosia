@@ -20,6 +20,9 @@ public actor SpeakQueue {
     /// All of one chunk's audio is queued, and it has been heard once playback passes `mark`. `text` is the chunk
     /// as the brain wrote it: it carries what the brain said, so it is never logged.
     case chunkQueued(reply: Int, text: String, mark: Int)
+    /// A `sentence` is heard from `mark` on: its first audio is queued there. One with nothing to hear, as with replies
+    /// shown, begins where the audio before it ends (plan 99).
+    case sentenceBegan(reply: Int, id: Int, mark: Int)
     /// The voice failed on a chunk. That chunk is skipped; the rest of the reply goes on.
     case voiceFailed(reply: Int)
   }
@@ -36,6 +39,8 @@ public actor SpeakQueue {
     let part: Part
     /// Whether its words are said: the mode when the chunk was queued, not when the worker reaches it.
     var spoken = true
+    /// The `sentence` that begins with it.
+    var sentence: Int?
   }
 
   public nonisolated let events: AsyncStream<Event>
@@ -124,6 +129,16 @@ public actor SpeakQueue {
     send(Chunk(reply: reply, part: .sound(cue.samples)))
   }
 
+  /// A whole sentence something waits for (plan 99): says what's held back, then it, and `sentenceBegan` tells when it is
+  /// heard. An interrupt before then sends nothing.
+  public func sentence(_ text: String, id: Int, reply: Int) {
+    guard reply == self.reply else { return }
+    enqueue(chunker.flush())
+    let texts = chunker.push(text) + chunker.flush()
+    send(Chunk(reply: reply, part: .words(texts.first ?? ""), sentence: id))
+    enqueue(Array(texts.dropFirst()))
+  }
+
   /// Whether words are said from here on. Without the voice, each chunk still sends `chunkQueued`, marked where the
   /// audio queued so far ends, so a reply's words count as heard once any sound before them has played.
   public func speakWords(_ on: Bool) {
@@ -180,9 +195,17 @@ public actor SpeakQueue {
         eventSink.yield(.replyQueued(reply: chunk.reply, mark: playback.queued))
         continue
       }
+      let start = playback.queued
+      let began: @Sendable () -> Void = { [eventSink] in
+        if let id = chunk.sentence { eventSink.yield(.sentenceBegan(reply: chunk.reply, id: id, mark: start)) }
+      }
       let spoken = Speakable.from(text)
-      if spoken.isBlank { continue }
+      if spoken.isBlank {
+        began()
+        continue
+      }
       guard chunk.spoken else {
+        began()
         eventSink.yield(.chunkQueued(reply: chunk.reply, text: text, mark: playback.queued))
         continue
       }
@@ -195,6 +218,7 @@ public actor SpeakQueue {
         do {
           try await Self.say(spoken, voice: voice, playback: playback, firstOfReply: first) {
             started = true
+            began()
             if announce { eventSink.yield(.firstAudio(reply: chunk.reply)) }
           }
         } catch {
@@ -210,6 +234,9 @@ public actor SpeakQueue {
         announcedReply = chunk.reply
         // The worker is the only writer, so everything queued so far is this chunk's or earlier.
         if chunk.reply == reply { eventSink.yield(.chunkQueued(reply: chunk.reply, text: text, mark: playback.queued)) }
+      } else {
+        // The voice failed on it: what waits for it goes on.
+        began()
       }
       speaking = nil
     }

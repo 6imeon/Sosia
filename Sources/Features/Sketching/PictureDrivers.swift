@@ -10,10 +10,11 @@ nonisolated enum PictureDrivers {
   typealias Item = PictureRequest.Item
 
   /// The runs for a whiteboard, or nil if Sosia only knows how to draw boxes there. `opening` is where to press first,
-  /// when the canvas has its own menu up. `zoom` is the canvas's, nil when it couldn't be read: then it goes in one paste,
-  /// as parts pasted one by one would drift apart.
+  /// when the canvas has its own menu up. `things` are the items that go in one paste, as a group. `zoom` is the
+  /// canvas's, nil when it couldn't be read: then all go in one paste, as parts pasted one by one would drift apart.
   static func runs(
-    _ items: [Item], in driver: any WhiteboardDriver, opening: CGPoint?, zoom: CGFloat?, together: Bool
+    _ items: [Item], things: [Range<Int>]? = nil, in driver: any WhiteboardDriver, opening: CGPoint?, zoom: CGFloat?,
+    together: Bool
   ) -> [[Gesture]]? {
     guard !items.isEmpty else { return [] }
     let frame = items.frame
@@ -29,9 +30,10 @@ nonisolated enum PictureDrivers {
         ]
       }
       if together || zoom == nil { return [start + paste(items, at: middle)] }
-      return items.enumerated().map { index, item in
-        let frame = item.frame
-        return (index == 0 ? start : []) + paste([item], at: CGPoint(x: frame.midX, y: frame.midY))
+      return (things ?? items.indices.map { $0..<$0 + 1 }).enumerated().map { index, thing in
+        let part = Array(items[thing])
+        let frame = part.frame
+        return (index == 0 ? start : []) + paste(part, at: CGPoint(x: frame.midX, y: frame.midY))
       }
     case is DrawioDriver:
       // Its paste goes with its top left at the pointer.
@@ -100,7 +102,9 @@ nonisolated enum PictureDrivers {
       case .words(let words):
         elements.append([
           "type": "text", "text": words.text, "fontSize": tenth(words.size / zoom), "strokeColor": words.ink.hex,
-          "x": tenth((item.frame.minX - origin.x) / zoom), "y": tenth((item.frame.minY - origin.y) / zoom),
+          // By their middle: Excalidraw measures them itself.
+          "textAlign": "center", "verticalAlign": "middle", "x": tenth((words.at.x - origin.x) / zoom),
+          "y": tenth((words.at.y - origin.y) / zoom),
         ])
       case .shape(let shape):
         for line in shape.lines {

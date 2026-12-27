@@ -109,9 +109,12 @@ nonisolated extension Handbook {
       say: ["Draw how a login works"], words: "chart flowchart whiteboard sketch map architecture excalidraw"),
     HelpEntry(
       topic: .pictures, title: "Drawing pictures",
-      what: "A picture with curves and colours: in Excalidraw or draw.io when one is in front, else on your screen.",
-      say: ["Draw a rabbit on my screen", "Make it bigger"],
-      words: "sketch doodle cartoon animal illustration art pencil paint picture logo icon excalidraw"),
+      what:
+        "A picture with curves and colours: in Excalidraw or draw.io when one is in front, else on your screen. Ask how something works, and it opens Excalidraw and explains it as it draws.",
+      say: ["Draw a rabbit on my screen", "Draw me how tides work"],
+      words:
+        "explain teach show how it works lesson talk through sketch doodle cartoon animal illustration art pencil paint picture logo icon excalidraw"
+    ),
     HelpEntry(
       topic: .undo, title: "Taking it back",
       what: "Puts back the fields, switches and text that the last job changed, and says what it can't.",

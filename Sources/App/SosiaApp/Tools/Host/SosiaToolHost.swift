@@ -105,6 +105,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var typingEnds: @Sendable () async -> Void = {}
     /// The turn did something the user can see, for its timing line.
     var turnSeen: @Sendable () -> Void = {}
+    /// Says a sentence that goes with a drawing, and returns as it begins to be heard (plan 99).
+    var tell: @Sendable (String) async -> Told = { _ in .begun }
     /// How fast steps go (plan 18): the key gap and the settle cap follow it.
     var pace = PaceSetting()
     /// Spoken or on-screen replies (plan 19): the `replies` tool sets it when the user asks.
@@ -309,6 +311,15 @@ nonisolated final class SosiaToolHost: ToolHost {
     var whiteboardKeysCleared = false
     /// The picture last begun, for its later pieces (plan 98).
     var picture: BegunPicture?
+    /// The piece being drawn while the model writes the next (plan 99).
+    var drawing: Task<ToolResult, Never>?
+    /// A picture is being explained; and the owner spoke meanwhile, so its next piece waits for the answer (plan 99).
+    var isExplaining = false
+    var isSpokenOver = false
+    /// The turn's reply was cut or failed: no more of its picture is drawn.
+    var isReplyCut = false
+    /// When Sosia opened a whiteboard's page, which is still loading for a while (plan 99).
+    var boardOpened: ContinuousClock.Instant?
     /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
     var overlayDiagram: DiagramBoard?
     /// The chat as the model last looked at it, and as it was at the look a message was written on (plan 80). Screen
@@ -421,6 +432,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   func halt() {
     let busy = parts.stop.isActing || parts.broker.pending != nil
     parts.stop.stop()
+    dropDrawing()
     // The confirm row is shared with the other sessions (plan 30): a task's own question ends with its tool call,
     // which its brain cancels as it shuts down; the conductor's Stop cancels every question.
     if task == nil { parts.broker.cancelAll() }
@@ -477,18 +489,33 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   func call(_ call: ToolCall) async -> ToolResult {
     guard let task else {
-      // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
-      // session's question never replaces another's.
-      if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
-        .contains(call.name)
-        || (call.name == "routine" && call.arguments["action"]?.string != "run")
-        || Self.opensHelp(call)
-        || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
-      {
-        return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
+      // Whatever else it does comes after the piece being drawn, and hears if that went wrong (plan 99).
+      if call.name != "sketch", let drawn = await drawingEnds(), drawn.endsBatch {
+        // It was written before the model could know, so it isn't done, as with any call after one that failed.
+        return ToolResult(
+          content: [.text("not_done: the last piece of the picture wasn't drawn, so this wasn't done either.")]
+            + drawn.content, isError: drawn.isError, endsBatch: true)
       }
-      return withReplyNotes(await dispatch(call))
+      return await conductorCall(call)
     }
+    return await taskCall(call, task)
+  }
+
+  private func conductorCall(_ call: ToolCall) async -> ToolResult {
+    // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
+    // session's question never replaces another's.
+    if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
+      .contains(call.name)
+      || (call.name == "routine" && call.arguments["action"]?.string != "run")
+      || Self.opensHelp(call)
+      || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
+    {
+      return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
+    }
+    return withReplyNotes(await dispatch(call))
+  }
+
+  private func taskCall(_ call: ToolCall, _ task: TaskRole) async -> ToolResult {
     // A research session reads the web in its brain; here it only saves the guide and reports (plan 32).
     if let research = task.research {
       switch call.name {

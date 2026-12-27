@@ -61,6 +61,12 @@ nonisolated enum ToolSchemas {
   static let nameLimit = 40
   /// The longest playlist name or Spotify link.
   static let playlistLimit = 200
+  /// The sentence that goes with a drawing (plan 99).
+  static let say: JSONValue = [
+    "type": "string", "maxLength": .number(Double(ToolArgs.sayLimit)),
+    "description":
+      "When you explain: one short spoken sentence, at most 14 words, about what this call draws. Sosia says it and draws this as it is heard",
+  ]
   static let markName: JSONValue = [
     "type": "string", "maxLength": .number(Double(nameLimit)),
     "description": "Name of the picture this is part of, such as clock; give every part of one picture the same name",
@@ -789,14 +795,16 @@ nonisolated enum ToolSchemas {
           "clear": [
             "type": "boolean", "description": "true: take away everything Sosia drew before drawing this call's boxes",
           ],
+          "say": say,
           "because": because,
         ], required: ["because"])),
     ToolSpec(
       name: "sketch",
       description:
-        "Draw a picture, with real curves, fills and colours: an animal, a face, a map, a logo, an icon, a cartoon. The user sees nothing until a call is written, so begin at once and send the picture in pieces, one call each, all in the same reply without waiting for results: piece first has the two or three biggest shapes, each piece more about four parts, piece last the finest details. Plan as you go, not before. Parts go back to front, across the pieces too, in one box (400 by 400 unless you say). Each part is an SVG path (M L H V C S Q T A Z), or a few words. Draw it well: round things with C or A curves, never short straight lines; close (Z) what has a fill; there are no holes, so put what is inside on top as its own part; make parts meet or overlap; build it from the big shapes down to eyes, whiskers and highlights. It goes in Excalidraw or draw.io when one is in front, as real shapes; else on the screen itself. For boxes and arrows use diagram.",
+        "Draw a picture, with real curves, fills and colours: an animal, a face, a map, a logo, an icon, a cartoon. The user sees nothing until a call is written, so begin at once and send the picture in pieces, one call each, all in the same reply without waiting for results: piece first has the two or three biggest shapes, each piece more about four parts, piece last the finest details. Plan as you go, not before. Parts go back to front, across the pieces too, in one box (400 by 400 unless you say). Each part is an SVG path (M L H V C S Q T A Z), or a few words. Draw it well: round things with C or A curves, never short straight lines; close (Z) what has a fill; there are no holes, so put what is inside on top as its own part; make parts meet or overlap; build it from the big shapes down to eyes, whiskers and highlights. It goes in Excalidraw or draw.io when one is in front, as real shapes; else on the screen itself. To explain something as you draw it, give each piece its say, and one to three parts: what the sentence is about. For boxes and arrows use diagram.",
       inputSchema: object(
         [
+          "say": say,
           "name": markName,
           "parts": [
             "type": "array", "minItems": 1, "maxItems": .number(Double(PictureRequest.partLimit)),
@@ -816,6 +824,11 @@ nonisolated enum ToolSchemas {
                   "description": "Words in place of a path, with at and size",
                 ],
                 "at": pair, "size": ["type": "number", "description": "The words' height in the box. Default 24"],
+                "group": [
+                  "type": "string", "maxLength": 40,
+                  "description":
+                    "One name for parts next to each other that are one thing, such as the moon and its word: they move together",
+                ],
               ]),
           ],
           "piece": [
@@ -829,7 +842,8 @@ nonisolated enum ToolSchemas {
           ],
           "at": [
             "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4,
-            "description": "Where it goes on the screen, [x,y,w,h]: clear of what is there. Default the middle",
+            "description":
+              "Where it goes on the screen, [x,y,w,h]: clear of what is there. Default the middle; in Excalidraw, on clear canvas",
           ],
           "how": [
             "type": "string", "enum": .array(PictureRequest.How.allCases.map { .string($0.rawValue) }),

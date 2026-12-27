@@ -82,6 +82,22 @@ nonisolated enum Whiteboards {
   /// draw.io's desktop app.
   static let drawioApp = "com.jgraph.drawio.desktop"
 
+  /// Whether a page is one Sosia can draw in.
+  static func isBoard(_ url: URL) -> Bool {
+    url.host().map { excalidrawHosts.union(drawioHosts).contains($0.lowercased()) } ?? false
+  }
+
+  /// Whether the whiteboard in front has its tools, so it can be drawn in: a page still loading has none.
+  static func isLoaded(_ snapshot: UISnapshot) -> Bool {
+    guard driver(for: window(in: snapshot)) != nil, let canvas = canvas(in: snapshot) else { return false }
+    return snapshot.nodes.count { node in
+      Hands.controlRoles.contains(node.axRole) && node.frame.map(canvas.contains) == true
+    } >= toolsAtLeast
+  }
+
+  /// Excalidraw and draw.io both have more than twenty.
+  private static let toolsAtLeast = 8
+
   /// The window in front as a snapshot shows it. Only text fields outside the page count, as a browser's address
   /// bar is: a field on the page holding "excalidraw.com" is page text.
   static func window(in snapshot: UISnapshot) -> WhiteboardWindow {
@@ -162,6 +178,8 @@ nonisolated enum Whiteboards {
   }
 
   static let escape = KeyChord("escape")
+  /// In Excalidraw, the canvas moves on by its own height (plan 99).
+  static let pageDown = KeyChord("pagedown")
   static let delete = KeyChord("delete")
   static let forwardDelete = KeyChord("forwarddelete")
   static let selectAll = KeyChord("a", [.cmd])
