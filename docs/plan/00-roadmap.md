@@ -134,6 +134,7 @@ and feel right.
 | 2026-12-20 | The README brought up to date with plans 14 to 38 | — |
 | 2026-12-24 | The README brought up to date with plans 57 to 64 | — |
 | 2026-12-24 | The README, Settings → This Mac and the welcome say Sosia is in beta | — |
+| 2026-12-27 | The README rewritten for somebody new: installing first, what it does in short groups, and what really asks and what doesn't | — |
 
 ## Decisions taken while planning (2026-12-17)
 
