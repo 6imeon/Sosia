@@ -19,7 +19,8 @@ nonisolated enum HelpTopic: String, CaseIterable, Sendable {
   // Memory
   case notebook, routines, diary
   // Sosia itself
-  case approvals, setup, permissions, model, usage, privacy, colour, startAtLogin = "start_at_login", hints, version,
+  case approvals, setup, permissions, model, usage, privacy, colour, startAtLogin = "start_at_login", hints, recordings,
+    version,
     hotkeys
 }
 
@@ -38,7 +39,9 @@ nonisolated extension HelpTopic {
       .work
     case .home, .cameras, .connectors, .reminders, .findFiles, .shortcuts, .scripts: .things
     case .notebook, .routines, .diary: .memory
-    case .approvals, .setup, .permissions, .model, .usage, .privacy, .colour, .startAtLogin, .hints, .version, .hotkeys:
+    case .approvals, .setup, .permissions, .model, .usage, .privacy, .colour, .startAtLogin, .hints, .recordings,
+      .version,
+      .hotkeys:
       .sosia
     }
   }

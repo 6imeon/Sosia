@@ -240,6 +240,14 @@ final class Talk {
       isPaused: { stop.halted == .userTookOver },
       onCut: { [host = tools.host] in host.replyCut() },
       onFinish: { [host = tools.host] in await host.drawingFinishes() },
+      onLong: { [brain, host = tools.host] in
+        guard await host.canStartAfresh(), let spare = await brain.spare() else { return nil }
+        return FreshStart(
+          use: {
+            brain.use(spare)
+            host.startedAfresh()
+          }, letGo: { Task { await spare.shutdown() } })
+      },
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
@@ -1045,11 +1053,14 @@ final class Talk {
       // The same brain carries on at the next wake, unless a setting changed or its connection starts over at every
       // sleep: then a new one gets the recap. In the serial queue, so the next wake's first turn goes to the new
       // brain.
-      if stale || Self.chosen(store).startsOverAtSleep {
-        run {
-          await conversation.oweRecap()
-          await brain.startOver()
+      // So does a talk that got long (plan 100), unless a checklist or a diagram is kept with it.
+      let mustStartOver = stale || Self.chosen(store).startsOverAtSleep
+      run {
+        if !mustStartOver {
+          guard await conversation.isLong, await host.canStartAfresh() else { return }
         }
+        await conversation.oweRecap()
+        await brain.startOver()
       }
       keptSince = .now
       scheduleForget(after: keep)
@@ -1141,6 +1152,7 @@ final class Talk {
       tools.presenter.ask(Permissions.check(.accessibility) == .granted ? .inputMonitoring : .accessibility)
     }
     tools.warmer.wake()
+    Task { [home = tools.home] in await home.nudge() }
     let host = tools.host
     inToolsOrder { await host.wake() }
   }

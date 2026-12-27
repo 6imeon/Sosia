@@ -68,6 +68,14 @@ struct McpServer: Sendable {
     Response(message: envelope(id: id, "result", encode(.skipped)), ok: false, endsBatch: true)
   }
 
+  /// The first line an answer gave, without the look that may follow it. It is quoted to the model, and may hold a name from
+  /// the screen, so nothing in it can end the quotation.
+  static func firstWords(of response: Response) -> String {
+    let content = response.message["result"]?["content"]?.array ?? []
+    let words = content.lazy.compactMap { $0["text"]?.string }.first ?? ""
+    return String(words.prefix { !$0.isNewline }.filter { !"\"“”[]<>".contains($0) }.prefix(300))
+  }
+
   private func run(_ call: ToolCall) async -> ToolResult {
     guard host.tools.contains(where: { $0.name == call.name }) else {
       return .error("There is no tool called \(call.name).")

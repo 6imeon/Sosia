@@ -45,7 +45,7 @@ final class TypePanel: NSPanel, NSTextViewDelegate {
     hidesOnDeactivate = false
     isReleasedWhenClosed = false
     animationBehavior = .none
-    sharingType = OverlayPanel.capturable ? .readOnly : .none
+    sharingType = OverlayPanel.sharing
     appearance = NSAppearance(named: theme.isNight ? .darkAqua : .aqua)
 
     let back = NSView()

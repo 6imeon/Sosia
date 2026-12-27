@@ -1,7 +1,7 @@
 import AVFAudio
 import os
 
-/// The microphone side of `AudioEngine`. The input tap copies channel 0 into a ring and sets the input level; a timer
+/// The microphone side of `AudioEngine`. The input's sink or tap copies channel 0 into a ring and sets the input level; a timer
 /// on its own queue drains the ring, converts to 16 kHz and publishes the frames.
 final class Capture: @unchecked Sendable {
   // @unchecked Sendable: `ring` and `level` are Sendable. `resampler`, `scratch`, `pieces` and `timer` are touched only on
@@ -38,6 +38,20 @@ final class Capture: @unchecked Sendable {
     }
   }
 
+  /// The sink's node, made here for the same reason. The same work, on the real-time thread: no allocation, locks or
+  /// logging.
+  static func sinkNode(_ capture: Capture) -> AVAudioSinkNode {
+    AVAudioSinkNode { _, frameCount, bufferList in
+      // The list is only read: the mutable pointer is what lets it be walked.
+      let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: bufferList))
+      guard let buffer = buffers.first, let data = buffer.mData else { return noErr }
+      let samples = UnsafeBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: Int(frameCount))
+      capture.ring.write(samples)
+      capture.level.set(Level.rms(samples))
+      return noErr
+    }
+  }
+
   func start() {
     queue.sync {
       let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -56,7 +70,7 @@ final class Capture: @unchecked Sendable {
     level.set(0)
   }
 
-  // On `queue`, never the tap's thread: it allocates and may log.
+  // On `queue`, never the audio thread: it allocates and may log.
   private func drain() {
     let n = scratch.withUnsafeMutableBufferPointer { ring.read(into: $0) }
     if n == 0 { return }

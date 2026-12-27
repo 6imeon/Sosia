@@ -23,11 +23,8 @@ public final class SpeechModelSet: ListeningModels {
 
   /// Fixed noise at ±0.01, the same every launch (Spark used .NET's Random(0); any fixed noise will do).
   private static let noise: [Float] = {
-    var seed: UInt64 = 0
-    return (0..<(16_000 * 8)).map { _ in
-      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-      return (Float(seed >> 40) / Float(1 << 24) - 0.5) * 0.02
-    }
+    var noise = FixedNoise(seed: 0)
+    return (0..<(16_000 * 8)).map { _ in noise.next() * 0.02 }
   }()
 
   /// Checks the files (sizes always, hashes once: `ModelStore.verifyOnce`), loads the models and runs each once, Parakeet on every length a turn has: the first run

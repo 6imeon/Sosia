@@ -26,6 +26,7 @@ final class SettingsModel {
   private let changed: () -> Void
   /// Shows or hides the transcript box and saves the choice.
   private let showTranscript: (Bool) -> Void
+  private let showInRecordings: (Bool) -> Void
   /// Shows the orb in its new colour at once.
   private let showColour: (OrbColour) -> Void
   /// Hands the new approval choices to the tools at once.
@@ -434,6 +435,7 @@ final class SettingsModel {
   private(set) var welcome: Bool
   /// The few lines in the first days (plan 96).
   private(set) var hints = true
+  private(set) var inRecordings = false
   /// Each coding program's hook as it last stood (plans 31 and 50).
   private(set) var hookRows: [HookRow] = []
   /// A card says when a session of the owner's waits for them, and where new projects go (plan 87).
@@ -499,6 +501,7 @@ final class SettingsModel {
     shortcut: @escaping () -> KeyCombo? = { .controlSpace }, muteFailed: @escaping () -> Bool = { false },
     quietFailed: @escaping () -> Set<UInt32> = { [] },
     changed: @escaping () -> Void = {}, transcript showTranscript: @escaping (Bool) -> Void = { _ in },
+    recordings showInRecordings: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
     voice useVoice: @escaping (VoiceChoice) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
@@ -548,6 +551,7 @@ final class SettingsModel {
     self.quietFailed = quietFailed
     self.changed = changed
     self.showTranscript = showTranscript
+    self.showInRecordings = showInRecordings
     self.showColour = showColour
     self.useVoice = useVoice
     self.useApprovals = useApprovals
@@ -681,6 +685,7 @@ final class SettingsModel {
     }
     loginState = loginItem.state
     hints = store.settings.firstDays.isOn
+    inRecordings = store.settings.inRecordings
     transcript = store.settings.transcript
     replies = store.settings.replies
     voice = store.settings.voiceChoice
@@ -852,6 +857,12 @@ final class SettingsModel {
   func setHints(_ on: Bool) {
     hints = on
     store.settings.firstDays.isOn = on
+  }
+
+  func setInRecordings(_ on: Bool) {
+    inRecordings = on
+    store.settings.inRecordings = on
+    showInRecordings(on)
   }
 
   func setStartAtLogin(_ on: Bool) {

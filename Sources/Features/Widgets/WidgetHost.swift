@@ -63,6 +63,7 @@ final class WidgetHost {
   private var shown: [(id: Int, card: WidgetCard)] = []
   /// The card of the last job checked.
   private var lastReceipt: Int?
+  private var lastPicture: Int?
   private static let summaryLimit = 400
   private static let log = Logger(subsystem: "app.sosia", category: "widgets")
 
@@ -254,6 +255,18 @@ final class WidgetHost {
       summary: job.checkWords)
     let id = screen.start()
     lastReceipt = put(id, fit(card)) ? id : nil
+  }
+
+  /// A picture from a project (plan 102). False when it can't be shown now.
+  func picture(_ data: Data, shape: Double, named name: String, of project: String) -> Bool {
+    guard !isStopped() else { return false }
+    if let last = lastPicture { screen.close(last) }
+    let card = WidgetCard(
+      project, blocks: [.camera(.init(.still(data), shape: shape))], source: name,
+      summary: "the newest picture in the project")
+    let id = screen.start()
+    lastPicture = put(id, card) ? id : nil
+    return lastPicture != nil
   }
 
   /// Something the owner asked to be told (plan 75). It shows whether or not Sosia is awake or was stopped.

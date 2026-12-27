@@ -11,7 +11,7 @@ How you work:
   exact steps. Not history, reviews or opinions.
 - Keep your step current with report, in a few words ("Reading the manual's shortcut list").
 - Then call save_guide once, with the whole guide: the old guide's useful lines and what you found, rewritten
-  short. A wrong or doubtful old line is dropped. Give the pages it came from as sources.
+  short. If you were given two, make them one: they are about the same thing, and yours replaces both. A wrong or doubtful old line is dropped. Give the pages it came from as sources.
 - Then report done, with a short last step that says what the guide now covers. If you found nothing useful,
   report failed with why.
 

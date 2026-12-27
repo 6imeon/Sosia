@@ -287,6 +287,20 @@ struct SettingsTests {
     #expect(shown == [true, true])
   }
 
+  /// Off until the owner's click, which is saved and counts at once (plan 101).
+  @Test func showingSosiaInRecordingsIsOffUntilTurnedOn() {
+    let defaults = freshDefaults()
+    var shown: [Bool] = []
+    let model = SettingsModel(
+      store: SettingsStore(defaults: defaults),
+      keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      loginItem: FakeLoginItem(), checkPermission: { _ in .granted }, recordings: { shown.append($0) })
+    #expect(!model.inRecordings)
+    model.setInRecordings(true)
+    #expect(shown == [true])
+    #expect(SettingsStore(defaults: defaults).settings.inRecordings)
+  }
+
   /// A swatch saves the colour and shows it at once; picking the same one again does nothing (plan 22).
   @Test func anOrbColourSavesOnceAndShowsAtOnce() {
     let defaults = freshDefaults()

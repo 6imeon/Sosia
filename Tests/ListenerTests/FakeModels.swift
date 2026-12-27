@@ -48,8 +48,7 @@ final class FakeModels: ListeningModels {
     return words.isEmpty ? "" : words.removeFirst()
   }
 
-  var readied = 0
-  func getReady() { readied += 1 }
+  func getReady() {}
 
   /// Tells voices apart for "Only my voice"; none fails.
   var printer: (any VoicePrinter)?

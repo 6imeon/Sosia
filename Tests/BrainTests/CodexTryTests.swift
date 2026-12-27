@@ -80,6 +80,7 @@ struct CodexTryTests {
       case .commits(let id, let words):
         said.append("commits \(words)")
         job.committed(id, "Committed.")
+      case .says(let words): said.append("says \(words)")
       case .usage, .withdrew: break
       }
     }

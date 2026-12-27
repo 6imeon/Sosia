@@ -9,6 +9,10 @@ struct KeyChordTests {
   @Test func parsesShortcuts() throws {
     #expect(try KeyChord.parse("cmd+shift+d") == KeyChord("d", [.cmd, .shift]))
     #expect(try KeyChord.parse("Return") == KeyChord("return"))
+    for name in ["pagedown", "Page_Down", "page down", "page-down", "PgDn"] {
+      #expect(try KeyChord.parse(name) == KeyChord("pagedown"))
+    }
+    #expect(try KeyChord.parse("cmd+-") == KeyChord("-", [.cmd]))
     #expect(try KeyChord.parse("ctrl+alt+right") == KeyChord("right", [.ctrl, .alt]))
     #expect(try KeyChord.parse(" command + option + esc ") == KeyChord("escape", [.cmd, .alt]))
     #expect(try KeyChord.parse("enter") == KeyChord("return"))

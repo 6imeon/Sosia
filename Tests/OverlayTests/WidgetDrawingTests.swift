@@ -156,6 +156,15 @@ import Testing
       latest: .init(
         doing: "Reading a-file-with-a-very-long-name-that-goes-on-and-on.swift", did: "", began: .now - 130)),
     job(.working, "Starting", steps: 0),
+    // What it said of its work, and what a command is for (plan 102).
+    job(
+      .working, "Building the island",
+      latest: .init(
+        doing: "", did: "Shaping the hills round the bay so that the river reaches the sea by the village,",
+        began: .now - 150, ended: .now - 150)),
+    job(
+      .working, "Building the island",
+      latest: .init(doing: "Run the terrain tests", did: "Done: Run the terrain tests,", began: .now - 42)),
     job(
       .needsYou, "Which places should it have at first?", answers: ["Only the nearest", "Let me pick a few"],
       latest: .init(doing: "Running a command", did: "Ran a command", began: .now)),

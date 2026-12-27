@@ -183,7 +183,11 @@ struct ToolKit {
         // Stop may have come on the way here.
         if stop.halted == nil { presenter.showHelp?(place) }
       }, helpCard: { stop.halted == nil && presenter.helpCard?() == true },
-      receipt: { job in presenter.widgets?.receipt(job) })
+      receipt: { job in presenter.widgets?.receipt(job) },
+      picture: { picture, project in
+        presenter.widgets?.picture(
+          picture.data, shape: picture.shape, named: "\(picture.name), \(picture.age)", of: project) ?? false
+      })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
     overlay.onNoteClosed = { id in notes.closed(id) }

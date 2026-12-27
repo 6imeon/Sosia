@@ -29,7 +29,7 @@ nonisolated extension SosiaToolHost {
     }
     let snapshot = try await look(app, scope: scope)
     await keepLookedAt(snapshot)
-    return await withFrame(snapshot, [.text(snapshot.render())])
+    return await withFrame(snapshot, [.text(tellLook(snapshot, afterStep: false))])
   }
 
   func screenshot(_ args: ToolArgs) async throws -> ToolResult {
@@ -136,7 +136,9 @@ nonisolated extension SosiaToolHost {
   }
 
   /// `report`, with how long its look and its frame took (plan 33): nil for one not taken.
-  func timedReport(_ line: String, app: AppInfo?, after: AfterStep?) async
+  /// `isFollowed`: another step comes after this one in the same reply, and its look is the one the model can use. This look is
+  /// still taken, for the safety rules, but not sent (plan 100).
+  func timedReport(_ line: String, app: AppInfo?, after: AfterStep?, isFollowed: Bool = false) async
     -> (result: ToolResult, look: Duration?, frame: Duration?)
   {
     var looked: Result<UISnapshot, any Error>?
@@ -153,11 +155,12 @@ nonisolated extension SosiaToolHost {
       }
       lookTime = ContinuousClock.now - start
     }
+    if isFollowed, case .success = looked { return (.text(line), lookTime, nil) }
     let start = ContinuousClock.now
     let result: ToolResult
     switch looked {
     case .success(let snapshot):
-      result = await withFrame(snapshot, [.text(line), .text(snapshot.render())], after: after)
+      result = await withFrame(snapshot, [.text(line), .text(tellLook(snapshot, afterStep: true))], after: after)
     case .failure(let error):
       result = await withFrameOnly([.text(line), .text("snapshot: " + Failure.words(error))], after: after)
     case nil: result = await withFrameOnly([.text(line)], after: after)
@@ -165,6 +168,42 @@ nonisolated extension SosiaToolHost {
     let hasFrame = result.content.contains { if case .image = $0 { true } else { false } }
     return (result, lookTime, hasFrame ? ContinuousClock.now - start : nil)
   }
+
+  /// The tools that come back with a look at the window.
+  private static let lookers: Set<String> = ["ui_snapshot", "ui_act", "click", "type", "key", "scroll", "open", "do"]
+
+  func isFollowedByLook() async -> Bool { await ReplyAhead.place?.isFollowed(by: Self.lookers) ?? false }
+
+  /// A look written out for the model, and kept as what it saw last. After a step, one that shows nothing new is a line, and
+  /// one that shows little new is only that.
+  /// A step that was cut has nobody to tell, so its look isn't counted as seen.
+  func tellLook(_ snapshot: UISnapshot, afterStep: Bool) -> String {
+    let rendered = snapshot.render()
+    let before = state.withLock { $0.given.screen }
+    var (told, changes) = (rendered, 0)
+    if afterStep, let before {
+      if rendered == before.text {
+        (told, changes) = (Self.sameLook, before.changes)
+      } else if before.changes < Self.mostChanges, let changed = SnapshotChanges.render(from: before.look, to: snapshot)
+      {
+        (told, changes) = (Self.changedLook + "\n" + changed, before.changes + 1)
+      }
+    }
+    let seen = SeenLook(look: snapshot, text: rendered, changes: changes)
+    state.withLock { $0.given.screen = $0.isReplyCut || Task.isCancelled ? nil : seen }
+    if before != nil, !rendered.isEmpty {
+      Self.log.notice(
+        "look told in \(told.count * 100 / rendered.count, privacy: .public)% of \(rendered.count, privacy: .public)")
+    }
+    return told
+  }
+
+  /// After this many looks that told only what changed, the next is whole, so the whole one is never far back.
+  static let mostChanges = 8
+  static let changedLook =
+    "What changed in the window since you last saw it. The rest is as it was, and its ids still work; ui_snapshot lists it all."
+
+  static let sameLook = "The window reads just as it last did, and its ids still work. ui_snapshot lists it again."
 
   /// No snapshot to go with it, but a step made of events still shows what it did (plan 16).
   private func withFrameOnly(_ content: [ToolContent], after: AfterStep?) async -> ToolResult {

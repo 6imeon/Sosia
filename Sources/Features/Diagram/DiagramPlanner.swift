@@ -69,7 +69,8 @@ nonisolated struct DiagramRequest: Equatable, Sendable {
         name: try Self.name(change.requiredString("name")), label: try change.string("label").map(Self.label),
         color: try change.choice("color", of: BoxColor.self))
       guard parsed.label != nil || parsed.color != nil else {
-        throw ToolArgs.Bad(words: "bad_args: say what to change about \(parsed.name): label or color")
+        throw ToolArgs.Bad(
+          words: "bad_args: say what to change about \(parsed.name): label or color", logged: "bad_args: change")
       }
       changes.append(parsed)
     }

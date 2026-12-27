@@ -60,11 +60,8 @@ final class Parakeet {
   private static func answer(of encoder: OrtSession, inputs: OrtNames, outputs: OrtNames) throws -> String {
     let frames = 101
     let signal = try OrtTensor<Float>(shape: [1, NemoFeatures.mels, frames], filledWith: 0)
-    var seed: UInt64 = 1
-    for i in signal.buffer.indices {
-      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-      signal.buffer[i] = (Float(seed >> 40) / Float(1 << 24) - 0.5) * 2
-    }
+    var noise = FixedNoise(seed: 1)
+    for i in signal.buffer.indices { signal.buffer[i] = noise.next() * 2 }
     let length = try OrtTensor<Int64>(shape: [1], filledWith: Int64(frames))
     let encoded = try encoder.run([signal, length], names: inputs, outputs: outputs)
     return try encoded[0].withData(Float.self) { values in

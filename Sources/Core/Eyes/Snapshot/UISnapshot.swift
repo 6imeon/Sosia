@@ -88,24 +88,28 @@ public enum SnapshotFormatter {
   public static func render(_ snapshot: UISnapshot) -> String {
     var lines = [header(snapshot)]
     lines += snapshot.nodes.map { line($0, display: snapshot.display) }
-    if snapshot.cut {
-      lines.append("… cut at \(snapshot.nodes.count) lines; use scope=element with a container's id to see inside it")
-    } else if snapshot.partial {
-      lines.append("… partial: the app is large or slow; use scope=focused or scope=element to narrow it")
-    }
+    if let note = limitNote(snapshot) { lines.append(note) }
     if snapshot.nodes.isEmpty { lines.append("(nothing readable: use screenshot)") }
     return lines.joined(separator: "\n")
+  }
+
+  /// What a look that doesn't have everything says of it.
+  static func limitNote(_ snapshot: UISnapshot) -> String? {
+    if snapshot.cut {
+      return "… cut at \(snapshot.nodes.count) lines; use scope=element with a container's id to see inside it"
+    }
+    return snapshot.partial
+      ? "… partial: the app is large or slow; use scope=focused or scope=element to narrow it" : nil
   }
 
   static func header(_ snapshot: UISnapshot) -> String {
     let display = snapshot.display
     let size = display.modelSize
     let bundle = snapshot.app.bundleID.map { " (\($0))" } ?? ""
-    let ms = snapshot.elapsed.wholeMilliseconds
     return
       "app \(snapshot.app.name)\(bundle) · \(snapshot.scope.name) · display \(display.number) "
       + "\(Int(size.width))x\(Int(size.height)) @\(format(display.scale)) · \(snapshot.seen) seen, "
-      + "\(snapshot.nodes.count) shown · \(ms) ms"
+      + "\(snapshot.nodes.count) shown"
   }
 
   static func line(_ node: UINode, display: DisplayInfo) -> String {

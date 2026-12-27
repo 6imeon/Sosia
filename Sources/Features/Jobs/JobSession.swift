@@ -116,10 +116,11 @@ actor JobSession {
   }
 
   /// The owner told this task something (`task tell`). The words join its record; a running turn reads them at its
-  /// next step.
-  func tell(_ words: String) async {
+  /// next step. `areOwners`: they said these themselves. What Sosia put together doesn't join the record: that is what the
+  /// task may type unasked (plan 103).
+  func tell(_ words: String, areOwners: Bool = true) async {
     guard !isOver else { return }
-    record.add(words)
+    if areOwners { record.add(words) }
     let text = JobWords.told(words)
     if turn != nil, await brain.steer(TurnInput(text: text)) { return }
     send(text)

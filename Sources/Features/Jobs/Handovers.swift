@@ -277,7 +277,7 @@ nonisolated final class Handovers: Sendable {
     _ = try? desk.change { [work, words] board throws(JobBoard.Failure) in
       board.handed(id, reopens: true) { now in
         (now.session, now.began, now.ended, now.note) = (work.session, .now, nil, nil)
-        (now.acts, now.commits) = (AgentActs(), 0)
+        now.forgetsRun()
         (now.isMade, now.wantsCommit, now.standing) = (work.isMade, work.wantsCommit, work.standing)
         if !work.hasBegun { now.unsaid = words }
       }
@@ -293,6 +293,8 @@ nonisolated final class Handovers: Sendable {
         agent: work.agent, session: work.session, name: job.title, words: words, folder: work.folder,
         isResumed: work.hasBegun, origin: work.origin,
         steps: work.knowsSteps ? work.steps : nil, tokens: work.tokens))
+    // Only now: until it has begun, what was agreed is still to be sent.
+    _ = try? desk.change { [words] board throws(JobBoard.Failure) in board.delivered(id, words) }
   }
 
   private func prepare(_ folder: URL, _ id: Int, _ token: UUID) async throws(Failure) {
@@ -312,6 +314,46 @@ nonisolated final class Handovers: Sendable {
     guard let work else { return false }
     if case .questions? = asks.first { answer(id, words, to: nil) } else { work.say(words) }
     return true
+  }
+
+  /// Words the owner said yes to on a card, for the job at work (plan 103). They are a message of their own: a question it
+  /// has open stays open. False when it isn't at work.
+  func send(_ id: Int, _ words: String) -> Bool {
+    guard let work = run.withLock({ $0?.id == id ? $0?.work : nil }) else { return false }
+    work.say(words)
+    return true
+  }
+
+  /// Asks the job at work something on the side: it works on (plan 102). Nil when it isn't at work or doesn't answer.
+  func ask(_ id: Int, _ question: String) async -> String? {
+    guard let work = run.withLock({ $0?.id == id ? $0?.work : nil }) else { return nil }
+    return await work.ask(question)
+  }
+
+  static let goesOn = "It goes on with what you agreed now."
+
+  /// The owner said yes to `words` for when the job is finished, or it can't take them this moment: it goes on with them
+  /// then, at once if it has finished already (plan 103). False when it was stopped or failed.
+  func goOn(_ id: Int, whenDone words: String) -> Bool {
+    let isApproved = try? desk.change { board throws(JobBoard.Failure) in board.approve(id, next: words) }
+    guard isApproved == true else { return false }
+    goOnAfter(id)
+    return true
+  }
+
+  /// When it can't, its card says why, and the words wait for the owner again.
+  private func goOnAfter(_ id: Int) {
+    let next = try? desk.change { board throws(JobBoard.Failure) in board.takeNext(id) }
+    guard let words = next ?? nil else { return }
+    Task {
+      do {
+        try await carryOn(id, words: words, isHalted: { self.desk.current.job(id: id)?.work?.isGoing == nil })
+      } catch { takeBack(id) }
+    }
+  }
+
+  private func takeBack(_ id: Int) {
+    _ = try? desk.change { board throws(JobBoard.Failure) in board.takeBack(id) }
   }
 
   /// The owner clicked an answer on the card, under this question. One that has gone since isn't answered, and nor is the one
@@ -374,6 +416,7 @@ nonisolated final class Handovers: Sendable {
     ended.work?.stop()
     cutOff.withLock { $0[ended.session] = .now }
     mark(id) { $0.ended = .now }
+    takeBack(id)
     if let work = desk.current.job(id: id)?.work { records.change(work.folder) { $0.used = .now } }
     keepVersion(id)
     if let work = desk.current.job(id: id)?.work { Task { await noteHowItIs(work) } }
@@ -381,7 +424,11 @@ nonisolated final class Handovers: Sendable {
   }
 
   /// Esc twice, Stop, or Sosia quitting.
-  func haltAll() { if let id { halt(id) } }
+  func haltAll() {
+    // One that has just finished may be about to go on. That first: a run it then still begins is one to halt.
+    for job in desk.current.jobs { takeBack(job.id) }
+    if let id { halt(id) }
+  }
 
   /// The owner cleared its card. What it made stays where it is, and they can go back to it.
   func cleared(_ job: Job) { if let work = job.work { records.change(work.folder) { $0.isOver = true } } }
@@ -485,6 +532,9 @@ nonisolated final class Handovers: Sendable {
       mark(id) { $0.steps = steps }
       let doing = desk.current.job(id: id)?.work?.doing
       if let doing, doing != before { update(id, step: doing) }
+    case .says(let words):
+      let said = JobBoard.cut(Self.plain(words), AgentNote.limit)
+      mark(id) { $0.says(said) }
     case .does(let one, let act): mark(id) { $0.acts.does(one, act) }
     case .did(let one, let isDone): mark(id) { $0.acts.did(one, isDone: isDone) }
     case .asks(let ask, let questions):
@@ -595,7 +645,8 @@ nonisolated final class Handovers: Sendable {
       // Its words, as its words: Sosia hasn't looked.
       let who = job?.work?.agent.name ?? ""
       let said = Self.plain(words)
-      let tell = said.isEmpty ? "\(who) says it’s done." : "\(who) says: \(said)"
+      let end = said.isEmpty ? "\(who) says it’s done." : "\(who) says: \(said)"
+      let tell = desk.current.job(id: id)?.work?.goesNext != nil ? Self.with(Self.goesOn, end) : end
       if hasMore, let job, let work = job.work {
         Task {
           let own = await wrapUp(job, work, words) { !self.isCurrent(token) }
@@ -604,6 +655,7 @@ nonisolated final class Handovers: Sendable {
           drop(token)
           update(id, state: .done, tell: Self.with(own.words, tell))
           left(id, true)
+          goOnAfter(id)
         }
         return
       }
@@ -611,12 +663,15 @@ nonisolated final class Handovers: Sendable {
     case .failed(let why):
       if let folder { records.change(folder) { $0.used = .now } }
       cutOff.withLock { $0[ended.session] = .now }
+      // It may have stopped for a reason that lasts: the owner decides again.
+      takeBack(id)
       update(id, state: .failed, tell: Self.with(job?.work.map(Self.unfinished) ?? "", why))
     case .gone: update(id, state: .failed, tell: "Its conversation has gone.")
     }
     if case .finished(let words) = end { keepVersion(id, words) } else { keepVersion(id) }
     if let work = job?.work { Task { await noteHowItIs(work) } }
     left(id, true)
+    goOnAfter(id)
   }
 
   /// Sosia's own words after others. They are never the ones cut off.

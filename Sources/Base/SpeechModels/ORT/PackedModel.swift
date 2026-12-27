@@ -53,7 +53,7 @@ struct PackedModel {
     clear()
     guard hasRoom() else { return try OrtSession(model: model, threads: threads) }
     do { return try make(threads: threads, answer: answer) } catch {
-      Self.log.error("A speech model couldn't be packed: \(String(describing: error), privacy: .public)")
+      Self.log.error("A speech model couldn't be packed: \(String(describing: error), privacy: .private)")
       return try OrtSession(model: model, threads: threads)
     }
   }

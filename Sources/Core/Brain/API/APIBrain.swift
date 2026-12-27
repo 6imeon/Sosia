@@ -407,6 +407,7 @@ actor APIBrain<Format: APIFormat>: Brain {
     guard isCurrent(sequence) else { return nil }
     var failed = false
     var acted = false
+    let ahead = ReplyAhead(calls: uses.map { ($0.id, $0.name) })
     for (index, use) in uses.enumerated() {
       let result: JSONValue
       if failed {
@@ -426,7 +427,7 @@ actor APIBrain<Format: APIFormat>: Brain {
         } else {
           let call = use.call
           emit(.toolStarted(call, summary: host.summary(for: call)))
-          outcome = await runTool(call)
+          outcome = await ReplyAhead.$place.withValue(ahead.place(use.id)) { await runTool(call) }
           guard isCurrent(sequence) else { return nil }
           emit(.toolFinished(id: use.id, ok: !outcome.endsBatch))
         }

@@ -1,6 +1,7 @@
 import AXKit
 import Brain
 import Foundation
+import Hands
 import Safety
 
 /// The `task` tool: background tasks started, told and stopped (plan 29).
@@ -13,7 +14,8 @@ nonisolated extension SosiaToolHost {
 
   /// Starts, tells, updates, finishes or stops a task: a long piece of work in another app, shown as an icon beside
   /// the island. With a runner (plan 30), a started task runs in a session of its own, and tell passes it the user's
-  /// own words. A task needs the user only with a question.
+  /// own words, or what they agreed with Sosia after a click (plan 103). Look, ask and show say how a job handed over is
+  /// going (plan 102). A task needs the user only with a question.
   func task(_ args: ToolArgs) async throws -> ToolResult {
     let action = try args.required("action", of: JobToolAction.self)
     let jobs = parts.jobs
@@ -66,21 +68,8 @@ nonisolated extension SosiaToolHost {
           "ok: task \(job.name) started: “\(job.title)” in \(job.app). It runs on its own now, in a session of its own: "
           + "don't do its steps yourself. Pass on what the user says about it with tell."
         return .text(hookNote.map { started + " " + $0 } ?? started)
-      case .tell:
-        let name = try args.requiredString("id")
-        guard let job = jobs.current.job(named: name) else {
-          throw Failure(JobBoard.Failure.unknown(name).words)
-        }
-        try refuseResearchCard(name)
-        if job.work != nil, !job.state.isOpen {
-          throw Failure(
-            "not_running: \(job.name) isn't at work; hand_over carry_on, with their words as job, goes on with it")
-        }
-        let words = parts.latestWords()
-        guard !words.isEmpty, let runner = parts.runner, await runner.tell(job.id, words) else {
-          throw Failure("not_running: task \(job.name) isn't running on its own; start a new one if the user wants")
-        }
-        return .text("ok: task \(job.name) has the user's words")
+      case .tell: return try await tell(args)
+      case .look, .ask, .show: return try await progress(action, args)
       case .update:
         let name = try args.requiredString("id")
         let state = try args.choice("state", of: JobToolState.self).flatMap { Job.State(rawValue: $0.rawValue) }
@@ -121,6 +110,111 @@ nonisolated extension SosiaToolHost {
       throw Failure(failure.words)
     }
   }
+
+  /// Passes something on to a task. What the owner has just said goes at once, in their words. What was agreed earlier Sosia
+  /// writes out in `words`, and the owner sees it whole first: it may hold what a page said, and an agent runs commands by
+  /// itself (plan 103).
+  private func tell(_ args: ToolArgs) async throws -> ToolResult {
+    let name = try args.requiredString("id")
+    guard let job = parts.jobs.current.job(named: name) else { throw Failure(JobBoard.Failure.unknown(name).words) }
+    try refuseResearchCard(name)
+    if job.work != nil, !job.state.isOpen {
+      throw Failure(
+        "not_running: \(job.name) isn't at work; hand_over carry_on, with what they want as job, goes on with it")
+    }
+    let said = parts.latestWords()
+    let isKept = try args.bool("kept") ?? false
+    let isLater = try args.bool("when_done") ?? false
+    if isLater, job.work == nil { throw Failure("bad_args: when_done is for a job handed over") }
+    var words = try args.string("words").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    if words.isEmpty, isKept {
+      guard let kept = job.agreed else { throw Failure("not_found: nothing is kept for \(job.name)") }
+      words = kept
+    }
+    if words.isEmpty || OwnerRecord.contains(said, words) {
+      guard !Self.saysOnlyToPassOn(said) else { throw Failure(Self.sayWhat) }
+      if !isLater {
+        guard !said.isEmpty, let runner = parts.runner, await runner.tell(job.id, said) else {
+          throw Failure("not_running: task \(job.name) isn't running on its own; start a new one if the user wants")
+        }
+        return .text("ok: task \(job.name) has the user's words")
+      }
+      words = said
+    }
+    return try await passOn(words, to: job, isLater: isLater)
+  }
+
+  private func passOn(_ words: String, to job: Job, isLater: Bool) async throws -> ToolResult {
+    guard let runner = parts.runner else { throw Failure("not_running: task \(job.name) isn't running on its own") }
+    guard words.count <= Self.handOverLimit else {
+      throw Failure("bad_args: that is too long for the user to read whole; send it in two")
+    }
+    guard !Scripts.hasHidden(words) else { return .error("blocked: there are hidden characters in it") }
+    let jobs = parts.jobs
+    let keep = { (words: String?) in
+      _ = try? jobs.change { board throws(JobBoard.Failure) in board.agree(job.id, words) }
+    }
+    // Kept from here on: whatever the owner answers, nobody has to say it again.
+    keep(words)
+    let who = job.work?.agent.name ?? job.app
+    let lead = Provenance.copiedRun(words, safetyContext()) >= Self.screenRun ? "Some of this is from the screen. " : ""
+    let summary =
+      isLater ? "Go on with this when “\(job.title)” is finished?" : "Send this to \(who) for “\(job.title)”?"
+    var facts = [AskedFact("Message", words)]
+    if isLater, let work = job.work { facts += [AskedFact("How", work.agent.way), AskedFact("Uses", work.agent.uses)] }
+    let no = await refused(
+      "task", lead + summary, facts: facts, button: "Send", reason: "Sosia put these words together from the talk",
+      hash: [isLater ? "after" : "send", job.name, words])
+    if let no {
+      // It couldn't be shown. Kept, it would only fail again.
+      guard !no.isError else {
+        keep(job.agreed)
+        return no
+      }
+      var kept = no
+      kept.content.append(.text("It is kept: never ask the user to say it again. To send it, tell with kept true."))
+      return kept
+    }
+    if !isLater, await runner.send(job.id, words) {
+      keep(nil)
+      return .text("ok: \(job.name) has it")
+    }
+    guard job.work != nil else {
+      throw Failure("not_running: \(job.name) isn't running any more; start a new task if the user wants it done")
+    }
+    // It finished while the card was up, or is just finishing. What the owner agreed to still gets there; after a Stop it
+    // doesn't.
+    guard let handovers = runner.handovers, handovers.goOn(job.id, whenDone: words) else {
+      throw Failure("not_running: \(job.name) has stopped. The words are kept: hand_over carry_on sends them")
+    }
+    return .text(
+      isLater
+        ? "ok: \(job.name) goes on with it when it is finished"
+        : "ok: \(job.name) has just finished, so it goes on with it next")
+  }
+
+  static let sayWhat =
+    "say_what: the user's sentence only says to pass something on. Put what you two agreed in words, whole: every wish of theirs "
+    + "and nothing else. They see it before it goes. Never ask them to say it again"
+
+  /// "Tell Claude that", "yes, send it the list": there is nothing in it to send.
+  static func saysOnlyToPassOn(_ said: String) -> Bool {
+    let words = OwnerRecord.words(said)
+    return words.contains { passing.contains($0) } && words.allSatisfy { passing.contains($0) || pointing.contains($0) }
+  }
+
+  private static let passing: Set<String> = ["tell", "pass", "send", "give"]
+  private static let pointing: Set<String> = Set(
+    CodeAgent.allCases.flatMap { OwnerRecord.words($0.name) }
+      + [
+        "yes", "yeah", "yep", "ok", "okay", "please", "sosia", "it", "him", "her", "them", "to", "the", "that", "this",
+        "those",
+        "these", "all", "of", "on", "list", "agent", "now", "go", "ahead", "do", "and", "what", "we", "ve", "i",
+        "agreed", "said",
+        "talked", "discussed", "decided", "just", "everything", "about", "changes", "can", "could", "you", "then", "so",
+        "message",
+        "job", "task", "words", "along", "for", "me", "a",
+      ])
 
   /// A research card reports on its own and is told nothing (plan 32): only its Stop is the conductor's.
   private func refuseResearchCard(_ name: String) throws {

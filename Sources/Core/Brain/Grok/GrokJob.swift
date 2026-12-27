@@ -162,6 +162,15 @@ public final class GrokJob: AgentWork {
     if let found { server.respond(found.request, found.answer) }
   }
 
+  /// Its own "by the way".
+  public func ask(_ question: String) async -> String? {
+    guard !state.withLock({ $0.isOver }) else { return nil }
+    let answer = try? await server.request(
+      "_x.ai/btw", ["sessionId": .string(session), "question": .string(SideQuestion.words(question))],
+      timeout: SideQuestion.patience)
+    return SideQuestion.answer(answer?["result"]?["answer"]?.string)
+  }
+
   public func stop() {
     end()
     over(.failed(GrokWords.ended))
@@ -330,6 +339,8 @@ struct GrokJobReader {
       if !isSpeaking { (last, isSpeaking) = ("", true) }
       last += update?["content"]?["text"]?.string ?? ""
     case ("session/update", "tool_call"):
+      // What it said before a step is whole once the step begins.
+      if isSpeaking { news.events += AgentWorkEvent.said(last) }
       isSpeaking = false
       act(update, &news)
     case ("session/update", "tool_call_update"): act(update, &news)

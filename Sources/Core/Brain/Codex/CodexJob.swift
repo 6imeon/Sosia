@@ -185,6 +185,18 @@ public final class CodexJob: AgentWork {
     if let found { server.respond(found.request, found.answer) }
   }
 
+  /// `thread/sample`: one reply from the conversation as it stands, which it never has in it.
+  public func ask(_ question: String) async -> String? {
+    guard let turn = state.withLock({ $0.isOver ? nil : $0.turn }) else { return nil }
+    let answer = try? await server.request(
+      "thread/sample",
+      [
+        "threadId": .string(thread), "expectedTurnId": .string(turn), "allowInProgressTurn": true,
+        "prompt": .string(SideQuestion.words(question)),
+      ], timeout: SideQuestion.patience)
+    return SideQuestion.answer(answer?["text"]?.string)
+  }
+
   public func stop() {
     end()
     over(.failed(CodexWords.jobEnded))
@@ -442,7 +454,10 @@ struct CodexJobReader {
         news.events += acts.ends(
           id, isDone: isRun || !["failed", "declined"].contains(params["item"]?["status"]?.string))
       }
-      if params["item"]?["type"]?.string == "agentMessage", let words = params["item"]?["text"]?.string { last = words }
+      if params["item"]?["type"]?.string == "agentMessage", let words = params["item"]?["text"]?.string {
+        last = words
+        news.events += AgentWorkEvent.said(words)
+      }
     case "serverRequest/resolved":
       guard let id = params["requestId"]?.line else { return }
       news.gone = id

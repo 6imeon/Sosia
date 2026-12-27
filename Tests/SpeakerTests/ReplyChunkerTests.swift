@@ -219,6 +219,18 @@ import Testing
     #expect(flushed.isEmpty)
   }
 
+  /// Not in Spark (plan 100): a long story drawn as it is told is said to its end, and a long written reply still isn't.
+  @Test func aDrawingsSentencesNeverRunOut() {
+    let sentence = String(repeating: "a", count: 99) + "."
+    var chunker = ReplyChunker()
+    #expect(chunker.push(repeated(sentence, 14).joined(separator: " ") + " ") == repeated(sentence, 14))
+    for _ in 0..<40 { #expect(chunker.sentence(sentence) == [sentence]) }
+    // The words around it have what was left to them, no more and no less.
+    #expect(chunker.push(repeated(sentence, 3).joined(separator: " ")) == [sentence, ReplyChunker.restOnScreen])
+    #expect(chunker.sentence(sentence) == [sentence])
+    #expect(chunker.push("More. ").isEmpty)
+  }
+
   @Test func aReplyOfExactly1500CharactersIsSpokenWhole() {
     let sentence = String(repeating: "a", count: 99) + "."
 

@@ -16,9 +16,10 @@ public enum ChildRun {
 
   /// Runs until it ends, `limit` passes or `isStopped` says so; then it is ended. The command is named by its whole path,
   /// and its arguments go in as they are: no shell reads them. It gets only the few settings a command needs, with the
-  /// system's own `PATH` unless another is given.
+  /// system's own `PATH` unless another is given, and what `adding` says.
   @concurrent public static func run(
     _ command: String, _ arguments: [String], limit: Duration, path: String? = nil,
+    adding: [String: String] = [:],
     isStopped: @escaping @Sendable () -> Bool
   ) async throws(HandsError) -> Output {
     let folder = FileManager.default.temporaryDirectory.appending(path: "sosia-run-\(UUID().uuidString)")
@@ -32,7 +33,7 @@ public enum ChildRun {
       try Data().write(to: err)
       process.executableURL = URL(filePath: command)
       process.arguments = arguments
-      process.environment = path.map { environment.merging(["PATH": $0]) { $1 } } ?? environment
+      process.environment = environment.merging(path.map { ["PATH": $0] } ?? [:]) { $1 }.merging(adding) { $1 }
       process.standardInput = FileHandle.nullDevice
       process.standardOutput = try FileHandle(forWritingTo: out)
       process.standardError = try FileHandle(forWritingTo: err)

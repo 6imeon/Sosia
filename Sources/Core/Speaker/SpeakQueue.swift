@@ -134,7 +134,7 @@ public actor SpeakQueue {
   public func sentence(_ text: String, id: Int, reply: Int) {
     guard reply == self.reply else { return }
     enqueue(chunker.flush())
-    let texts = chunker.push(text) + chunker.flush()
+    let texts = chunker.sentence(text)
     send(Chunk(reply: reply, part: .words(texts.first ?? ""), sentence: id))
     enqueue(Array(texts.dropFirst()))
   }

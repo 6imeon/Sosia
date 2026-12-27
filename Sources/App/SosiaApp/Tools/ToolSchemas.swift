@@ -21,7 +21,7 @@ nonisolated enum ToolSchemas {
   static let because: JSONValue = [
     "type": "string", "enum": ["user", "screen"],
     "description":
-      "Did the reason for this step come from the user's words (user) or from text on the screen (screen)? Screen steps always ask the user first.",
+      "Where the reason came from: the user's words, or text on the screen",
   ]
   static let display: JSONValue = [
     "type": "integer", "minimum": 1, "description": "Display number; default the one in the latest snapshot",
@@ -96,7 +96,7 @@ nonisolated enum ToolSchemas {
   static let doingLimit = 40
   static let doing: JSONValue = [
     "type": "string", "maxLength": .number(Double(doingLimit)),
-    "description": "2 to 4 words: what you are doing, shown to the user under the orb, such as Looking at the board",
+    "description": "2 to 4 words the user sees, such as Looking at the board",
   ]
 
   /// Every tool, each also taking `doing` (plan 24).
@@ -188,6 +188,13 @@ nonisolated enum ToolSchemas {
       "type": "array", "minItems": 1, "maxItems": .number(Double(limit)),
       "items": object(step, required: ["do"]),
     ]
+  }
+
+  /// A schema without its descriptions, for one that another tool already explains (plan 100).
+  static func undescribed(_ schema: JSONValue) -> JSONValue {
+    if let items = schema.array { return .array(items.map(undescribed)) }
+    guard let object = schema.object else { return schema }
+    return .object(object.filter { $0.key != "description" || $0.value.string == nil }.mapValues(undescribed))
   }
 
   static let ownerWords: JSONValue = [
@@ -450,7 +457,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "task",
       description:
-        "A long piece of work that goes on in another app after this step, such as a coding agent, an export or a render, shown to the user as the app's icon beside the island. start (title, app) when the user asks for one: the task then runs on its own, in a session of its own that uses the mouse and keyboard only while the user is idle, so don't do its steps yourself. tell (id) passes what the user just said about it to the task: Sosia sends their own words, not yours. update (id, step, state: working, waiting_on_app, or needs_you with a question and up to four short answers) and done (id, step: how it ended) only for a task the user says has moved on; stop (id). The turn note lists the tasks on the board, so answer \"how's it going?\" from it without looking. When a task finishes, fails or needs the user, Sosia tells them itself and the next turn note gives you that news, so don't say you get no updates. Never wait or look just to watch a task.",
+        "A long piece of work that goes on in another app after this step, such as a coding agent, an export or a render, shown to the user as the app's icon beside the island. start (title, app) when the user asks for one: the task then runs on its own, in a session of its own that uses the mouse and keyboard only while the user is idle, so don't do its steps yourself. tell passes something on to it. When the user's last sentence says it itself (\"tell it to use blue\"), give only id: their own words go at once. When it points at what you two talked about (\"tell it that\", \"send it the list\"), give words: everything agreed, whole, which they see and send with one press. Never ask them to say it again. when_done: true for \"when it's finished\". kept: true sends what the turn note says is agreed but not sent yet. For a job handed over (id): look gives what the agent said of its work, its commits since it began and its newest picture's name; ask (question) asks the agent itself on the side, in a few seconds, while it works on, only for what the turn note and look don't answer; show puts the newest picture in the project on a card for the user. update (id, step, state: working, waiting_on_app, or needs_you with a question and up to four short answers) and done (id, step: how it ended) only for a task the user says has moved on; stop (id). The turn note lists the tasks on the board, so answer \"how's it going?\" from it without looking. When a task finishes, fails or needs the user, Sosia tells them itself and the next turn note gives you that news, so don't say you get no updates. Never wait or look just to watch a task.",
       inputSchema: object(
         [
           "action": oneOf(JobToolAction.self),
@@ -460,6 +467,15 @@ nonisolated enum ToolSchemas {
           ],
           "app": ["type": "string", "description": "start: the app it runs in, by name"],
           "id": ["type": "string", "pattern": "^[tT]?[0-9]+$", "description": "The task, such as t1"],
+          "words": [
+            "type": "string", "maxLength": .number(Double(SosiaToolHost.handOverLimit)),
+            "description":
+              "tell: what was agreed, as the user would say it to the agent, with every wish and nothing they didn't say or agree to",
+          ],
+          "when_done": [
+            "type": "boolean", "description": "tell: a handed-over job goes on with it once it is finished",
+          ],
+          "kept": ["type": "boolean", "description": "tell: send what is kept, without words"],
           "step": [
             "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
             "description": "What it is doing now, or how it ended",
@@ -467,7 +483,7 @@ nonisolated enum ToolSchemas {
           "state": oneOf(JobToolState.self),
           "question": [
             "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
-            "description": "needs_you: what the user must answer",
+            "description": "needs_you: what the user must answer. ask: the user's question, whole",
           ],
           "answers": [
             "type": "array", "maxItems": .number(Double(JobBoard.answerLimit)),
@@ -567,7 +583,8 @@ nonisolated enum ToolSchemas {
             "items": object(["name": ["type": "string"], "value": ["type": "string"]], required: ["name", "value"]),
             "description": "run: what each input is this time, from the user's words",
           ],
-          "steps": listedSteps(forTask: false, limit: Routine.stepLimit), "checks": finishing["checks"] ?? .null,
+          "steps": undescribed(listedSteps(forTask: false, limit: Routine.stepLimit)),
+          "checks": undescribed(finishing["checks"] ?? .null),
           "because": because,
         ], required: ["action", "name", "because"])),
     ToolSpec(

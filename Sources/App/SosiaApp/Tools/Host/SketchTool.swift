@@ -81,8 +81,13 @@ nonisolated extension SosiaToolHost {
 
   /// The reply was cut, or failed: its picture ends with it. The model had its answer for the piece being drawn, so ending
   /// its calls doesn't end that. Nothing more is sketched until the next turn.
+  ///
+  /// Nor did the model get the look of a step that was still going, so the next look is told whole.
   func replyCut() {
-    state.withLock { $0.isReplyCut = true }
+    state.withLock { state in
+      state.isReplyCut = true
+      state.given.screen = nil
+    }
     dropDrawing()
   }
 

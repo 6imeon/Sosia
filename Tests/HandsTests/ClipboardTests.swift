@@ -173,6 +173,13 @@ private struct Pressed: Error {}
     #expect(!LongText.isPasted(Self.long, into: field("AXTextField", secure: true)))
   }
 
+  /// A new line at the end presses Return, as when it is typed: pasted, a message would be left unsent.
+  @Test func newLinesAtTheEndArePressed() {
+    #expect(LongText.parts("Dear Sam,\nHello\n\n") == ("Dear Sam,\nHello", 2))
+    #expect(LongText.parts("Hello") == ("Hello", 0))
+    #expect(LongText.parts("\n") == ("", 1))
+  }
+
   @Test func aTerminalIsTypedInto() {
     for bundle in RiskTables.terminals {
       #expect(!LongText.isPasted(Self.long, into: field("AXTextArea", bundle: bundle)))

@@ -98,8 +98,14 @@ struct AgentFaceView: View {
       // While it waits for the owner, only the question counts.
       if let latest = face.latest, !asks {
         TimelineView(.periodic(from: latest.ended ?? latest.began, by: 10)) { context in
-          Text(latest.words(context.date)).font(Font(Size.latestFont as CTFont)).lineLimit(1).truncationMode(.middle)
-            .foregroundStyle(tone(isContrasty ? Look.ink : Look.soft))
+          let (what, time) = latest.parts(context.date)
+          HStack(spacing: 0) {
+            Text(what).lineLimit(1).truncationMode(.tail)
+            Text(time).fixedSize()
+          }
+          .font(Font(Size.latestFont as CTFont))
+          .accessibilityElement(children: .combine)
+          .foregroundStyle(tone(isContrasty ? Look.ink : Look.soft))
         }
         .frame(height: JobCardMetrics.lineHeight(Size.latestFont))
         .padding(.top, Size.latestGap)

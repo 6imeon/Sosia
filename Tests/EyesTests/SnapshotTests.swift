@@ -255,7 +255,7 @@ struct SnapshotFormatterTests {
       ],
       seen: 412, elapsed: .milliseconds(41))
     let lines = snapshot.render().split(separator: "\n")
-    #expect(lines[0] == "app Mail (com.apple.mail) · window · display 1 1512x982 @1.0 · 412 seen, 1 shown · 41 ms")
+    #expect(lines[0] == "app Mail (com.apple.mail) · window · display 1 1512x982 @1.0 · 412 seen, 1 shown")
     #expect(lines[1] == "e1 window \"Inbox\" [0,33,1512,949]")
   }
 

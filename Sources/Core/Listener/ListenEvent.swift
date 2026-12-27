@@ -13,7 +13,7 @@ public enum ListenEvent: Sendable, Equatable, CustomStringConvertible {
   case turnDecision(atMs: Int64, finished: Bool, probability: Float, ms: Double)
   /// The turn is over: its words go to the brain as the person's turn.
   case turnEnded(atMs: Int64, text: String, reason: TurnEndReason)
-  /// Speech over the assistant's voice lasted 0.4 s and had two words or more: stop speaking; the turn goes on.
+  /// Speech over the assistant's voice lasted 0.4 s and had two words or more, or was a stop phrase: stop speaking; the turn goes on.
   case interrupted(atMs: Int64)
   /// Speech that made no turn: over the assistant's voice without interrupting (a backchannel, or echo), or with no
   /// words at all (a cough). Its words, if any, are dropped.

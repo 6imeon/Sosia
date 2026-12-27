@@ -187,6 +187,15 @@ nonisolated final class JobRunner: Sendable {
     return true
   }
 
+  /// Passes on what Sosia put together from the talk, once the owner has said yes to it (plan 103). False if it isn't
+  /// running.
+  func send(_ id: Int, _ words: String) async -> Bool {
+    if let handovers, handovers.id == id { return handovers.send(id, words) }
+    guard let session = session(id) else { return false }
+    await session.tell(words, areOwners: false)
+    return true
+  }
+
   /// The owner's clicked answer for a task. False if it isn't running.
   @discardableResult
   func answer(_ id: Int, _ choice: String) async -> Bool {

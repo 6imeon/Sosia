@@ -86,6 +86,20 @@ nonisolated enum Repository {
       fingerprint: all.finalize().map { String(format: "%02x", $0) }.joined())
   }
 
+  /// What was committed there since then, the newest first: each one's first line, and how long ago. Nil when that can't be
+  /// told.
+  static func commits(_ folder: URL, since: Date, most: Int = 12) async -> [String]? {
+    guard let run = await runner(folder),
+      let log = await run([
+        "-c", "log.showSignature=false", "log", "-n", String(most), "--since", since.ISO8601Format(),
+        "--format=%s (%cr)", "--no-color", "HEAD", "--",
+      ])
+    else { return nil }
+    // Nothing is committed yet.
+    guard log.status == 0 else { return [] }
+    return log.text.split(separator: "\n").map { DataWords.plain(String($0), 160) }
+  }
+
   private static func word(_ run: Runner, _ words: [String]) async -> String? {
     let answer = await run(words + ["--quiet", "HEAD"])
     return answer?.status == 0 ? answer?.text : nil
@@ -193,6 +207,9 @@ nonisolated enum Repository {
     return await run(["commit", "--quiet", "-m", message])?.status == 0 ? .done : .failed
   }
 
+  /// Git fetches a commit that a partial copy lacks, with a program the project's own settings may name. Not here.
+  private static let offline = ["GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"]
+
   /// Runs Git in the folder's own repository; nil when there is none, or no Git.
   private static func runner(
     _ folder: URL, limit: Duration = .seconds(30), isStopped: @escaping @Sendable () -> Bool = { false }
@@ -207,7 +224,7 @@ nonisolated enum Repository {
         [
           "--git-dir", repository, "--work-tree", folder.path, "-c", "core.hooksPath=/dev/null", "-c",
           "core.fsmonitor=false", "-c", "commit.gpgSign=false",
-        ] + words, limit: limit, path: path, isStopped: isStopped)
+        ] + words, limit: limit, path: path, adding: offline, isStopped: isStopped)
     }
   }
 

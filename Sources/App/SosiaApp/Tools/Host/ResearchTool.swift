@@ -29,6 +29,11 @@ nonisolated extension SosiaToolHost {
       do {
         let begun = try await researcher.start(
           question: question, app: name, bundleID: bundleID, askedBy: task?.job, isHalted: isHalted)
+        let name = begun.job.app
+        let updates =
+          begun.updates.map {
+            "There is a guide from \(GuideWords.date($0)): this brings it up to date, in its place. "
+          } ?? ""
         let after =
           task == nil
           ? "Its card ticks when the guide is saved; a task in \(name) then reads it, and so do you when \(name) is in "
@@ -40,7 +45,7 @@ nonisolated extension SosiaToolHost {
             + "or ask the user to. "
           : "started about \(name): it reads the web on its own, in a session of its own. "
         let lender = begun.lentBy.map { "It uses \($0), as the owner's model can't search the web: tell them. " } ?? ""
-        return .text("ok: research \(begun.job.name) " + how + lender + after)
+        return .text("ok: research \(begun.job.name) " + how + updates + lender + after)
       } catch {
         if error == .stopped, let halt = parts.stop.halted { return .notDone(halt.words) }
         throw Failure(error.words)

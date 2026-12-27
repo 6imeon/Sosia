@@ -15,6 +15,9 @@ public protocol AgentWork: Sendable {
   func refuse(_ id: String, because: String)
   /// How the commit it asked for went, in words for it.
   func committed(_ id: String, _ words: String)
+  /// Asks it something on the side while it works (plan 102): it has no tools for that, its work goes on, and its own
+  /// conversation never has it. Nil when it doesn't answer in time, has ended, or its program can't.
+  func ask(_ question: String) async -> String?
   /// Ends it and everything it started, at once and here, without asking it.
   func stop()
 }
@@ -22,6 +25,22 @@ public protocol AgentWork: Sendable {
 extension AgentWork {
   /// Most make their own.
   public func committed(_ id: String, _ words: String) {}
+  public func ask(_ question: String) async -> String? { nil }
+}
+
+/// A question on the side, as every agent gets it (plan 102).
+enum SideQuestion {
+  static let patience: Duration = .seconds(20)
+
+  static func words(_ question: String) -> String {
+    "The owner asks, while you work: “\(question)” Answer from what you know now, in one to three short, plain sentences "
+      + "to be read aloud. No lists, no code and no Markdown. Say so if you don't know."
+  }
+
+  static func answer(_ text: String?) -> String? {
+    let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return text.isEmpty ? nil : text
+  }
 }
 
 public enum AgentWorkEvent: Sendable, Equatable {
@@ -29,6 +48,8 @@ public enum AgentWorkEvent: Sendable, Equatable {
   case began(ConversationNumber?)
   /// Its own list of steps, as it stands.
   case steps([AgentStep])
+  /// What it says of its work as it goes, in its own words (plan 102).
+  case says(String)
   /// It began to do something, or says more of what it does, and has ended it. `isDone` is false when it was refused or failed.
   case does(id: String, AgentAct)
   case did(id: String, isDone: Bool)
@@ -45,6 +66,14 @@ public enum AgentWorkEvent: Sendable, Equatable {
   /// only read again from its cache isn't in it.
   case tokens(Int)
   case ended(AgentWorkEnd)
+}
+
+extension AgentWorkEvent {
+  /// Nothing for words that are only spaces.
+  static func said(_ words: String?) -> [AgentWorkEvent] {
+    guard let words, words.contains(where: { !$0.isWhitespace }) else { return [] }
+    return [.says(words)]
+  }
 }
 
 public enum AgentWorkEnd: Sendable, Equatable {

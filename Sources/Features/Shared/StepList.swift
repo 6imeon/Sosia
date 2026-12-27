@@ -65,7 +65,7 @@ nonisolated struct ListedStep: Sendable, Equatable {
     if let missing { throw ToolArgs.Bad(words: "bad_args: \(verb.rawValue) needs \(missing)") }
     // What the step's own call would refuse is refused now, before anything in the list is done.
     if let keys, verb == .key, (try? KeyChord.parse(keys)) == nil {
-      throw ToolArgs.Bad(words: "bad_args: \(keys) isn't a key Sosia knows")
+      throw ToolArgs.Bad(words: "bad_args: \(keys) isn't a key Sosia knows", logged: "bad_args: keys")
     }
     if verb == .type, text?.contains("\t") == true {
       throw ToolArgs.Bad(words: "bad_args: type can't send Tab; use key tab, then type into the next field")

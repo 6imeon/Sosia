@@ -16,7 +16,7 @@ enum ControlChannel {
     /// The model began a new response (`message_start`): the tool calls from here on are a new batch.
     case responseStarted(RoundUsage)
     /// A part of the response began that isn't thinking: words, or a tool call.
-    case partStarted(call: Bool)
+    case partStarted(call: StartedCall?)
     /// What the response has used so far, near its end.
     case responseUsage(RoundUsage)
     case responseEnded
@@ -66,6 +66,12 @@ enum ControlChannel {
     }
   }
 
+  /// A tool call the model has begun to write, by Sosia's own name for the tool.
+  struct StartedCall: Sendable, Equatable {
+    var id: String
+    var name: String
+  }
+
   static func classify(_ line: String) -> Incoming? {
     guard let json = JSONValue.parse(line), let type = json["type"]?.string else { return nil }
     switch type {
@@ -88,7 +94,10 @@ enum ControlChannel {
       case "message_stop": return .responseEnded
       case "content_block_start":
         let kind = event?["content_block"]?["type"]?.string
-        return kind == "text" || kind == "tool_use" ? .partStarted(call: kind == "tool_use") : .other
+        guard kind == "tool_use" else { return kind == "text" ? .partStarted(call: nil) : .other }
+        let block = event?["content_block"]
+        let name = (block?["name"]?.string ?? "").replacing("mcp__\(ClaudeCli.serverName)__", with: "")
+        return .partStarted(call: StartedCall(id: block?["id"]?.string ?? "", name: name))
       default: break
       }
       guard event?["type"]?.string == "content_block_delta", let delta = event?["delta"],

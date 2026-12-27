@@ -96,6 +96,25 @@ nonisolated final class LaunchingBrain: Brain {
     try? await prepare()
   }
 
+  /// Another brain, ready to talk, while this one stays in use (plan 100). Nil if it couldn't be made.
+  func spare() async -> (any Brain)? {
+    guard let brain = try? await make() else { return nil }
+    do { try await brain.prepare() } catch {
+      await brain.shutdown()
+      return nil
+    }
+    return brain
+  }
+
+  /// `spare` takes over. The one before has no turn under way, and ends by itself.
+  func use(_ spare: any Brain) {
+    let old = state.withLock { state in
+      defer { (state.attempt, state.ready) = (Task { spare }, spare) }
+      return state.ready
+    }
+    Task { await old?.shutdown() }
+  }
+
   func shutdown() async {
     let ready = state.withLock { state in
       state.stops += 1

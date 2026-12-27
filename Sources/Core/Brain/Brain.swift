@@ -146,6 +146,9 @@ public enum BrainEvent: Sendable, Equatable {
   /// A tool call ended. `ok` is true only when the step was done: false when it failed, was declined, blocked or
   /// halted.
   case toolFinished(id: String, ok: Bool)
+  /// The reply was stopped part-way, after a step that didn't go through, and begins again in the same turn (plan 100). What it
+  /// had begun and not finished, such as a note, won't be.
+  case restarted
   /// The plan's usage after this request.
   case usage(PlanUsage)
   /// The model's API failed for a moment and is being tried again (`attempt` from 1).

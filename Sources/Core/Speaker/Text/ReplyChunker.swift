@@ -1,6 +1,6 @@
 // Ported from Spark: backend/src/Spark.App/Voice/ReplyChunker.cs. Same limits and marks; text is held as UTF-16
 // code units, as .NET's StringBuilder holds it. Sosia's own (plan 53): initials ("U.K.") and more abbreviations ("St.",
-// "Ltd.", "max.") don't end a sentence, by the lists marked as Sosia's below.
+// "Ltd.", "max.") don't end a sentence, by the lists marked as Sosia's below; and `sentence` (plan 100).
 
 /// Cuts a turn's reply, as it streams, into the pieces a voice speaks one by one. One chunker per turn.
 ///
@@ -54,6 +54,15 @@ public struct ReplyChunker: Sendable {
     // The next message starts on a line of its own.
     lineStart = true
     return chunks
+  }
+
+  /// A sentence that goes with a drawing, whole. Not in Spark (plan 100): it is never "on screen" instead, so it neither counts
+  /// towards `maxSpoken` nor stops at it. Counted, a long story lost its end.
+  public mutating func sentence(_ text: String) -> [String] {
+    let before = (spoken, stopped)
+    defer { (spoken, stopped) = before }
+    (spoken, stopped) = (0, false)
+    return push(text) + flush()
   }
 
   private mutating func take(final: Bool) -> [String] {

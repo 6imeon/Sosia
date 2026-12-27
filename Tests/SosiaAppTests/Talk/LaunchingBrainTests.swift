@@ -68,4 +68,24 @@ struct LaunchingBrainTests {
     _ = await Self.events(brain.send(TurnInput(text: "Hi")))
     #expect(made.last?.inputs.map(\.text) == ["Hi"])
   }
+
+  /// The old brain answers until the spare is put in use, and goes only then (plan 100).
+  @Test func aSpareTakesOverWithoutAGap() async throws {
+    let maker = Maker()
+    let brain = LaunchingBrain { try await maker.make() }
+    try await brain.prepare()
+    let spare = try #require(await brain.spare())
+    _ = await Self.events(brain.send(TurnInput(text: "Before")))
+    brain.use(spare)
+    _ = await Self.events(brain.send(TurnInput(text: "After")))
+    let made = maker.made.withLock { $0 }
+    #expect(made.map { $0.inputs.map(\.text) } == [["Before"], ["After"]])
+    for _ in 0..<200 where made[0].interrupts == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(made.map(\.interrupts) == [1, 0])
+  }
+
+  @Test func aSpareThatCantBeMadeChangesNothing() async throws {
+    let maker = Maker(failures: 1)
+    #expect(await LaunchingBrain { try await maker.make() }.spare() == nil)
+  }
 }

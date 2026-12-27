@@ -1,5 +1,6 @@
 // Ported from Spark: backend/src/Spark.Speech/Listening/Listener.cs, line by line. Same settings (SPEC §6.1).
-// Not from Spark, and marked where they are: hold-to-talk (plan 69) and "Only my voice" (plan 83).
+// Not from Spark, and marked where they are: hold-to-talk (plan 69), "Only my voice" (plan 83), and a stop
+// phrase that cuts in however short it is (plan 100).
 import AudioIO
 import Foundation
 import SpeechModels
@@ -13,7 +14,7 @@ import SpeechModels
 /// - Smart Turn at each stop, on the turn from 0.7 s before its speech started, at most its last 8 s;
 /// - if it says unfinished, the turn ends 0.3 s after the stop when the words end a sentence, else after 3 s of silence;
 /// - speech that starts while the assistant speaks interrupts only once it has lasted 0.4 s and has two words;
-///   otherwise it's dropped.
+///   otherwise it's dropped. A stop phrase said alone is enough by itself (plan 100, not in Spark).
 ///
 /// Parakeet hears the whole turn rather than each stretch of speech alone: the words before a pause mid-sentence are a
 /// fragment, which it gets wrong without what follows. A turn past 10 s keeps its words at the next pause and goes on

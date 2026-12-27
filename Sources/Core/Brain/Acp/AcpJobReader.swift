@@ -290,6 +290,8 @@ struct AcpJobReader {
       if !isSpeaking { (last, isSpeaking) = ("", true) }
       last += words
     case "tool_call":
+      // What it said before a step is whole once the step begins.
+      if isSpeaking { news.events += AgentWorkEvent.said(last) }
       (isSpeaking, unread) = (false, [])
       works(&news)
       act(update, &news)

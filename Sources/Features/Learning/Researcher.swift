@@ -42,6 +42,8 @@ nonisolated final class Researcher: Sendable {
     var waits: Bool
     /// The connection it borrowed to read the web. One that waits borrows when it starts; its card says so then.
     var lentBy: String?
+    /// When the guide it brings up to date was written; nil for an app's first.
+    var updates: Date?
   }
 
   /// Puts a research card on the board and starts its session, or has it wait its turn. `askedBy` is the task that
@@ -51,7 +53,9 @@ nonisolated final class Researcher: Sendable {
     question: String, app: String, bundleID: String?, askedBy: Int?, isHalted: @Sendable () -> Bool = { false }
   ) async throws(Failure) -> Begun {
     guard let runner = runner.withLock({ $0 }) else { throw .unavailable }
-    let ask = ResearchAsk(question: question, askedBy: askedBy, key: AppGuides.key(bundleID: bundleID, app: app))
+    let (key, app) = guides.place(bundleID: bundleID, app: app)
+    let updates = guides.read(bundleID: bundleID, app: app)?.saved
+    let ask = ResearchAsk(question: question, askedBy: askedBy, key: key)
     let job: Job
     do throws(JobBoard.Failure) {
       job = try desk.change { board throws(JobBoard.Failure) in
@@ -68,7 +72,7 @@ nonisolated final class Researcher: Sendable {
       let starts = try await runner.start(spec, isHalted: isHalted) {
         _ = try? desk.change { board throws(JobBoard.Failure) in try board.update(spec.name, state: .working) }
       }
-      return Begun(job: job, waits: !starts, lentBy: lenders.withLock { $0[job.id] })
+      return Begun(job: job, waits: !starts, lentBy: lenders.withLock { $0[job.id] }, updates: updates)
     } catch {
       if error == .stopped {
         desk.remove(job.id)
@@ -80,14 +84,17 @@ nonisolated final class Researcher: Sendable {
   }
 
   /// A session is made and about to read: its card says so, and with whose connection. Gives its spec with the guide
-  /// the app has now, which one before it may have just saved.
+  /// the app has now, which one before it may have just saved, and any under its other name, to be made one.
   func beginReading(_ spec: JobSpec, lentBy: String?) -> JobSpec {
     lenders.withLock { $0[spec.id] = lentBy }
     _ = try? desk.change { board throws(JobBoard.Failure) in
       try board.update(spec.name, step: lentBy.map { "Reading the web with \($0)" }, state: .working)
     }
     var spec = spec
-    spec.guide = spec.research.flatMap { guides.read($0.key) }.map(GuideWords.fenced)
+    if let key = spec.research?.key {
+      let had = [guides.read(key)].compactMap { $0 } + guides.others(than: key, app: spec.app)
+      spec.guide = had.isEmpty ? nil : had.map(GuideWords.fenced).joined(separator: "\n\n")
+    }
     return spec
   }
 
@@ -122,8 +129,11 @@ nonisolated final class ResearchRole: Sendable {
   let app: String
   let guides: AppGuides
   private let savedGuide = Mutex(false)
+  /// The guides under the app's other name when the session began. It was given them, so the one it saves has their lines.
+  private let others: [AppGuides.Guide]
 
   init(key: String, app: String, guides: AppGuides) {
+    others = guides.others(than: key, app: app)
     self.key = key
     self.app = app
     self.guides = guides
@@ -135,6 +145,7 @@ nonisolated final class ResearchRole: Sendable {
   func save(text: String, sources: [String]) throws(AppGuides.Failure) -> AppGuides.Guide {
     let guide = try guides.save(key: key, app: app, text: text, sources: sources)
     savedGuide.withLock { $0 = true }
+    guides.setAside(others)
     return guide
   }
 }

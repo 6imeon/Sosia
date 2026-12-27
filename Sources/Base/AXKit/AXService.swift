@@ -5,7 +5,8 @@ import Dispatch
 /// can block for the messaging timeout, so they all run on this actor's own serial queue, never the main thread.
 /// `AXUIElement` isn't `Sendable`: elements stay in here, and callers work on them inside `run`.
 ///
-/// It keeps the elements of the latest two snapshots by id. An id from before those is stale.
+/// It keeps the elements of the latest two snapshots by id. An id from before those is stale. A control still there keeps its id
+/// from one snapshot to the next, so a window that hasn't changed reads the same (plan 100).
 public actor AXService {
   public struct Entry {
     public let element: AXUIElement
@@ -17,8 +18,8 @@ public actor AXService {
   public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
   private var entries: [Int: Entry] = [:]
-  /// Index ranges of the snapshots kept, newest last.
-  private var kept: [Range<Int>] = []
+  /// The ids of the snapshots kept, newest last.
+  private var kept: [Set<Int>] = []
   private var nextIndex = 1
   /// Controls held past their snapshot, to be put back as they were (plan 77).
   private var heldElements: [Int: AXUIElement] = [:]
@@ -33,24 +34,54 @@ public actor AXService {
 
   // MARK: Snapshots
 
-  /// The first index for a new snapshot's ids.
+  /// The first index for a new snapshot's ids. `keep` then gives each control the id it had, when it had one.
   public func nextID() -> ElementID { ElementID(nextIndex) }
 
-  /// Keeps one snapshot's elements, whose ids run on from `nextID()`. Drops the snapshot before the previous one.
-  public func keep(_ snapshot: [(element: AXUIElement, node: UINode)], app: AppInfo) {
-    let start = nextIndex
-    for item in snapshot { entries[item.node.id.index] = Entry(element: item.element, node: item.node, app: app) }
-    nextIndex = max(nextIndex, (snapshot.map(\.node.id.index).max() ?? start - 1) + 1)
-    kept.append(start..<nextIndex)
-    while kept.count > 2 {
-      for index in kept.removeFirst() { entries[index] = nil }
+  /// Keeps one snapshot's elements and gives its nodes with their ids. Drops the snapshot before the previous one. A control
+  /// that is in one still kept has the id it had there, unless it now says it is something else, as a list's reused row does.
+  @discardableResult
+  public func keep(_ snapshot: [(element: AXUIElement, node: UINode)], app: AppInfo) -> [UINode] {
+    var known: [Key: Int] = [:]
+    for (index, entry) in entries where entry.app.pid == app.pid { known[Key(entry)] = index }
+    var used: Set<Int> = []
+    let nodes = snapshot.map { item in
+      var node = item.node
+      let key = Key(element: item.element, role: node.axRole, label: node.label)
+      if let index = known[key], !used.contains(index) {
+        node.id = ElementID(index)
+      } else {
+        node.id = ElementID(nextIndex)
+        nextIndex += 1
+      }
+      used.insert(node.id.index)
+      return node
     }
+    for (item, node) in zip(snapshot, nodes) {
+      entries[node.id.index] = Entry(element: item.element, node: node, app: app)
+    }
+    kept.append(used)
+    while kept.count > 2 { forget(kept.removeFirst()) }
+    return nodes
+  }
+
+  private struct Key: Hashable {
+    let element: AXUIElement
+    let role: String
+    let label: String?
+    init(element: AXUIElement, role: String, label: String?) {
+      (self.element, self.role, self.label) = (element, role, label)
+    }
+    init(_ entry: Entry) { self.init(element: entry.element, role: entry.node.axRole, label: entry.node.label) }
+  }
+
+  /// Lets go of a snapshot's elements that no other snapshot has.
+  private func forget(_ ids: Set<Int>) {
+    for index in ids where !kept.contains(where: { $0.contains(index) }) { entries[index] = nil }
   }
 
   /// Forgets the latest snapshot's elements: a walk that is being taken again, so the snapshot before it stays.
   public func discardLatest() {
-    guard let latest = kept.popLast() else { return }
-    for index in latest { entries[index] = nil }
+    if let latest = kept.popLast() { forget(latest) }
   }
 
   /// The element for `id`, if it is from the latest two snapshots and still answers.

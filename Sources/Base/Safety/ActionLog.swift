@@ -44,7 +44,7 @@ public struct ActionLogEntry: Codable, Sendable, Equatable {
 
   public var ts: String = ""
   public var seq: Int = 0
-  /// `tool` for a tool call; `blocked`, `cancelled`, `stopped` or `pause_by_user` for the rest; `after` for the
+  /// `tool` for a tool call; `blocked`, `cancelled`, `stopped`, `refused` (never a step: the kind of fault alone) or `pause_by_user` for the rest; `after` for the
   /// time a done step's result took after it.
   public var kind: String
   public var tool: String?

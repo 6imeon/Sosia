@@ -364,7 +364,8 @@ nonisolated extension SosiaToolHost {
     let (after, settled) = await settle(after: done, always: false)
     // What a task opened isn't in front to be looked at.
     let app = step.app ?? (task == nil ? nil : step.opens.flatMap { Apps.running(named: $0.bundleID) })
-    let (reported, look, frame) = await timedReport(result.words, app: app, after: after)
+    let isFollowed = step.tool != "scroll" ? await isFollowedByLook() : false
+    let (reported, look, frame) = await timedReport(result.words, app: app, after: after, isFollowed: isFollowed)
     logAfter(step, after, settled: settled, look: look, frame: frame)
     return reported
   }

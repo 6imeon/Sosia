@@ -186,10 +186,11 @@ final class Launches: Sendable {
 
   func brain(
     host: any ToolHost = TestHost(), model: String = "claude-opus-5-5", startTimeout: Duration = .seconds(5),
-    grace: Duration = .milliseconds(200), steerWait: Duration = .seconds(5)
+    grace: Duration = .milliseconds(200), steerWait: Duration = .seconds(5),
+    writesOn: Duration = .milliseconds(1_500)
   ) -> ClaudeCodeBrain {
     let configuration = ClaudeCodeBrain.Configuration(
-      model: model, startTimeout: startTimeout, interruptGrace: grace, steerWait: steerWait)
+      model: model, startTimeout: startTimeout, interruptGrace: grace, steerWait: steerWait, writesOn: writesOn)
     return ClaudeCodeBrain(configuration: configuration, host: host, systemPromptFile: "/tmp/system.md") {
       [self] arguments in
       let fake = FakeClaude(script: script)

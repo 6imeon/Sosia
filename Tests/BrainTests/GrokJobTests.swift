@@ -269,7 +269,8 @@ struct GrokJobTests {
     tell("c", ["kind": "edit", "status": "in_progress", "locations": [["path": "/w/b.swift"]]])
     tell("c", ["kind": "edit", "status": "failed"])
     lab.fake.ends()
-    #expect(await lab.until { lab.ends.withLock { $0 } > 0 })
+    // The end itself is told last.
+    #expect(await lab.heard(.ended(.finished(""))))
     let told = lab.events.withLock { $0.filter(\.isAct) }
     #expect(
       told == [
@@ -437,6 +438,7 @@ struct GrokTryTests {
         case .tokens(let tokens): count = tokens
         case .wants(_, let what): said.append("wants \(what)")
         case .ended(let end): said.append("ended \(end)")
+        case .says(let words): said.append("says \(words)")
         case .usage, .withdrew, .commits: break
         }
       }

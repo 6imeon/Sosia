@@ -15,7 +15,9 @@ nonisolated struct GuideScratch: ~Copyable {
 
   init() throws {
     url = FileManager.default.temporaryDirectory.appending(path: "sosia-guides-\(UUID().uuidString)")
-    guides = AppGuides(folder: url.appending(path: "Guides", directoryHint: .isDirectory))
+    guides = AppGuides(
+      folder: url.appending(path: "Guides", directoryHint: .isDirectory),
+      discard: { try? FileManager.default.removeItem(at: $0) })
   }
 
   deinit { try? FileManager.default.removeItem(at: url) }
@@ -82,6 +84,37 @@ nonisolated struct GuideScratch: ~Copyable {
     try guides.delete("a.new")
     try guides.delete("a.new")
     #expect(guides.list().map(\.app) == ["Old"])
+  }
+
+  /// Plan 100: "Excalidraw" one day and "excalidraw.com" another had made two.
+  @Test func aSiteByItsNameAndByItsAddressIsOneGuide() throws {
+    let scratch = try GuideScratch()
+    let guides = scratch.guides
+    #expect(guides.place(bundleID: nil, app: "Excalidraw") == ("app.excalidraw", "Excalidraw"))
+    try guides.save(key: "app.excalidraw", app: "Excalidraw", text: "A draws an arrow.", sources: [])
+    // Found by its address, and researched again by it, it goes under the address.
+    #expect(guides.read(bundleID: nil, app: "excalidraw.com")?.text == "A draws an arrow.")
+    #expect(guides.place(bundleID: nil, app: "excalidraw.com") == ("app.excalidraw-com", "excalidraw.com"))
+    let role = ResearchRole(key: "app.excalidraw-com", app: "excalidraw.com", guides: guides)
+    _ = try role.save(text: "A draws an arrow. R a box.", sources: [])
+    #expect(guides.list().map(\.key) == ["app.excalidraw-com"])
+    #expect(guides.place(bundleID: nil, app: "Excalidraw") == ("app.excalidraw-com", "excalidraw.com"))
+    #expect(guides.read(bundleID: nil, app: "Excalidraw")?.text == "A draws an arrow. R a box.")
+    // Another address, a longer one and an app that is installed are something else.
+    #expect(guides.read(bundleID: nil, app: "excalidraw.org") == nil)
+    #expect(guides.read(bundleID: nil, app: "app.excalidraw.com") == nil)
+    #expect(guides.read(bundleID: "com.other.app", app: "Excalidraw") == nil)
+  }
+
+  @Test func aGuideFromBeforeAnAppWasInstalledIsMadeOneWithItsOwn() throws {
+    let scratch = try GuideScratch()
+    let guides = scratch.guides
+    try guides.save(key: "app.fl-studio", app: "FL Studio", text: "F9 opens the mixer.", sources: [])
+    let place = guides.place(bundleID: "com.image-line.flstudio", app: "FL Studio")
+    #expect(place == ("com.image-line.flstudio", "FL Studio"))
+    #expect(guides.others(than: place.key, app: place.app).map(\.text) == ["F9 opens the mixer."])
+    _ = try ResearchRole(key: place.key, app: place.app, guides: guides).save(text: "F9: mixer.", sources: [])
+    #expect(guides.list().map(\.text) == ["F9: mixer."])
   }
 
   @Test func onlyTheLastSourcesHeadingIsTheSources() {
@@ -551,6 +584,24 @@ struct ResearchToolTests {
       "research", ["action": "start", "app": "https://www.excalidraw.com/", "question": "how to bend an arrow"])
     #expect(started.firstText?.hasPrefix("ok: research t1 started about excalidraw.com") == true)
     #expect(lab.desk.current.jobs.first?.app == "excalidraw.com")
+    #expect(started.firstText?.contains("up to date") == false)
+  }
+
+  /// Asked again days later, by its plain name: the same guide, and the session starts from it.
+  @Test func askingAgainBringsTheGuideUpToDate() async throws {
+    let scratch = try GuideScratch()
+    try scratch.guides.save(key: "app.excalidraw-com", app: "excalidraw.com", text: "A draws an arrow.", sources: [])
+    let lab = ResearchSessionTests.Lab(guides: scratch.guides)
+    _ = lab.runner()
+    let rig = HostRig(answer: .confirmed, jobs: lab.desk, bundleFor: { _ in nil }, researcher: lab.researcher)
+    let started = await rig.call(
+      "research", ["action": "start", "app": "Excalidraw", "question": "how to bend an arrow"])
+    #expect(started.firstText?.contains("this brings it up to date, in its place") == true)
+    #expect(lab.desk.current.jobs.first?.app == "excalidraw.com")
+    let spec = JobSpec(
+      id: 1, title: "", app: "excalidraw.com", bundleID: nil, words: "",
+      research: ResearchAsk(question: "", askedBy: nil, key: "app.excalidraw-com"))
+    #expect(lab.researcher.beginReading(spec, lentBy: nil).guide?.contains("A draws an arrow.") == true)
   }
 
   @Test func aWebsitesGuideIsFoundByTheAddressBar() throws {

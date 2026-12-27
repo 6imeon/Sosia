@@ -81,7 +81,12 @@ actor HomeLink {
   typealias Renew = @Sendable (HomeAccount) async throws -> String
 
   private static let log = Logger(subsystem: "app.sosia", category: "home")
-  static let waits: [Double] = [1, 3, 10, 30, 60]
+  /// A home turned off for the day is asked once a quarter of an hour: macOS logs some twenty lines for each try.
+  private static let waits: [Double] = [1, 3, 10, 30, 60, 300, 900]
+  /// Seconds until the next try, after `tries` in a row. Elsewhere nothing is sent, so coming home is noticed in a minute.
+  static func wait(after tries: Int, isElsewhere: Bool) -> Double {
+    min(waits[min(tries, waits.count - 1)], isElsewhere ? 60 : .infinity)
+  }
   static let pulse: Duration = .seconds(30)
   static let answerLimit: Duration = .seconds(10)
 
@@ -151,8 +156,9 @@ actor HomeLink {
     loop = Task { [weak self] in await self?.keep(new) }
   }
 
-  /// The Mac woke, or the network came back: no waiting.
+  /// The Mac or Sosia woke, or the owner asked about the home: no waiting.
   func nudge() {
+    if case .lost = status { now(.opening) }
     nap?.cancel()
     if wire != nil { Task { await checkPulse() } }
   }
@@ -176,12 +182,12 @@ actor HomeLink {
           case HomeSignIn.Failure.failed(let why), Failure.away(let why): why
           default: "it doesn't answer"
           }
-        // Never the address or what was said.
-        Self.log.info("the line to the home is down")
+        // Once for each break, and never the address or what was said.
+        if case .lost = status {} else { Self.log.info("the line to the home is down") }
         now(.lost(why))
       }
       drop()
-      let wait = Self.waits[min(tries, Self.waits.count - 1)]
+      let wait = Self.wait(after: tries, isElsewhere: status == .elsewhere)
       tries += 1
       let nap = Task { _ = try? await Task.sleep(for: .seconds(wait)) }
       self.nap = nap

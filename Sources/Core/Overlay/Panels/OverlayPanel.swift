@@ -1,16 +1,32 @@
 import AppKit
 
 /// A borderless panel that never takes focus, floats above full-screen apps on every Space, and is kept out of
-/// screen capture. Settings from docs/research/app-shell.md §5.1.
+/// screen capture unless the owner shows Sosia in recordings (plan 101). Settings from docs/research/app-shell.md §5.1.
 final class OverlayPanel: NSPanel {
   /// Debug builds only: `SOSIA_OVERLAY_CAPTURABLE=1` lets screen capture see the overlay, for visual checks.
-  /// Release builds ignore it, so no launch environment can break SPEC §11's "never visible to capture".
+  /// Release builds ignore it, so no launch environment can show what the owner hasn't.
   static var capturable: Bool {
     #if DEBUG
       ProcessInfo.processInfo.environment["SOSIA_OVERLAY_CAPTURABLE"] == "1"
     #else
       false
     #endif
+  }
+
+  /// The owner's switch: other apps' recordings, screenshots and screen sharing show Sosia (plan 101). Sosia's own
+  /// eyes never do, whichever it is: `CaptureFilter` leaves its whole app out.
+  private static var isRecorded = false
+
+  /// What every window of the overlay is made with.
+  static var sharing: NSWindow.SharingType { isRecorded || capturable ? .readOnly : .none }
+
+  /// Counts at once, for the windows there are and the ones made later.
+  static func setRecorded(_ on: Bool) {
+    isRecorded = on
+    for window in NSApplication.shared.windows
+    where window is OverlayPanel || window is TypePanel || window is ConfirmPanel {
+      window.sharingType = sharing
+    }
   }
 
   init(frame: NSRect, interactive: Bool) {
@@ -26,8 +42,8 @@ final class OverlayPanel: NSPanel {
     hidesOnDeactivate = false
     isReleasedWhenClosed = false
     animationBehavior = .none
-    // Also excluded by app in every Eyes capture filter (plan 06); this alone is not trusted.
-    sharingType = Self.capturable ? .readOnly : .none
+    // Eyes leaves Sosia out by app in every capture filter (plan 06), so its own pictures don't rest on this.
+    sharingType = Self.sharing
     ignoresMouseEvents = !interactive
     alphaValue = 0
   }

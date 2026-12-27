@@ -11,6 +11,8 @@ public final class ClaudeJob: AgentWork {
     var reader: ClaudeJobReader
     /// What it asked, as it came: the answer goes back with it.
     var asked: [String: JSONValue] = [:]
+    /// Questions on the side that wait for their answer, by the request's id.
+    var sides: [String: CheckedContinuation<String?, Never>] = [:]
     var isOver = false
   }
 
@@ -83,6 +85,31 @@ public final class ClaudeJob: AgentWork {
       ControlChannel.success(id: id, response: ["behavior": "deny", "message": .string(because)]))
   }
 
+  /// The CLI's `side_question`, which its documents don't name (docs/research/what-is-it-working-on.md): one that doesn't
+  /// know it says so at once.
+  public func ask(_ question: String) async -> String? {
+    let id = "side-\(UUID().uuidString.lowercased())"
+    let late = Task { [self] in
+      try await Task.sleep(for: SideQuestion.patience)
+      told(id, nil)
+    }
+    defer { late.cancel() }
+    return await withCheckedContinuation { waiting in
+      let isAtWork = state.withLock { state in
+        if !state.isOver { state.sides[id] = waiting }
+        return !state.isOver
+      }
+      guard isAtWork else { return waiting.resume(returning: nil) }
+      transport.writeLine(
+        ControlChannel.request(
+          id: id, subtype: "side_question", fields: ["question": .string(SideQuestion.words(question))]))
+    }
+  }
+
+  private func told(_ id: String, _ answer: String?) {
+    state.withLock { $0.sides.removeValue(forKey: id) }?.resume(returning: SideQuestion.answer(answer))
+  }
+
   public func stop() {
     end()
     over(.failed(PlanWords.jobEnded))
@@ -97,6 +124,7 @@ public final class ClaudeJob: AgentWork {
     if let refused = news.refused {
       transport.writeLine(ControlChannel.error(id: refused, message: "Sosia doesn't do that."))
     }
+    if let (id, answer) = news.told { told(id, answer) }
     guard !state.withLock({ $0.isOver }) else { return }
     for event in news.events {
       if case .ended(let end) = event { over(end) } else { feed.yield(event) }
@@ -106,10 +134,11 @@ public final class ClaudeJob: AgentWork {
   /// The run is over: nothing more is sent, and the program leaves by itself, or is made to. After a good end, what it left
   /// running stays: a website it made may be served from there.
   private func over(_ end: AgentWorkEnd) {
-    let isFirst = state.withLock { state in
-      defer { state.isOver = true }
-      return !state.isOver
+    let (isFirst, sides) = state.withLock { state in
+      defer { (state.isOver, state.sides) = (true, [:]) }
+      return (!state.isOver, state.sides.values)
     }
+    for waiting in sides { waiting.resume(returning: nil) }
     guard isFirst else { return }
     feed.yield(.ended(end))
     feed.finish()
@@ -129,6 +158,8 @@ struct ClaudeJobReader {
     var asked: (id: String, input: JSONValue)?
     /// A request Sosia doesn't know, by its id.
     var refused: String?
+    /// The answer to a request of Sosia's; nil when it was refused.
+    var told: (id: String, String?)?
   }
 
   private var steps: [AgentStep]
@@ -167,6 +198,7 @@ struct ClaudeJobReader {
     if let content = json["message"]?["content"]?.array, !isHelpers {
       let before = steps
       for part in content {
+        note(part, &news)
         step(part, result: json["tool_use_result"])
         act(part, &news)
       }
@@ -174,6 +206,7 @@ struct ClaudeJobReader {
     }
     switch ControlChannel.classify(line) {
     case .request(let id, let request): ask(id, request, &news)
+    case .response(let id, let isDone, let answer): news.told = (id, isDone ? answer["response"]?.string : nil)
     case .cancel(let id): news.events.append(.withdrew(id: id))
     case .usage(let new):
       usage = new
@@ -230,6 +263,14 @@ struct ClaudeJobReader {
     names.reduce(0) { $0 + (usage[$1]?.number.flatMap { Int(exactly: $0.rounded()) } ?? 0) }
   }
 
+  /// What it says between its steps. Newer models send that as a `thinking` part: the CLI asks them for updates there, not
+  /// for what they think.
+  private func note(_ part: JSONValue, _ news: inout News) {
+    let kind = part["type"]?.string
+    guard let kind, kind == "text" || kind == "thinking" else { return }
+    news.events += AgentWorkEvent.said(part[kind]?.string)
+  }
+
   private mutating func act(_ part: JSONValue, _ news: inout News) {
     if part["type"]?.string == "tool_result", let id = part["tool_use_id"]?.string {
       news.events += acts.ends(id, isDone: part["is_error"]?.bool != true)
@@ -240,7 +281,7 @@ struct ClaudeJobReader {
       switch part["name"]?.string {
       case "Write", "Edit": .write(path)
       case "Read": .read(path)
-      case "Bash": .run
+      case "Bash": part["input"]?["description"]?.string.flatMap { $0.isEmpty ? nil : .runs($0) } ?? .run
       case "WebSearch": .searchWeb
       case "WebFetch": .readPage
       default: nil

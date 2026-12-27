@@ -73,6 +73,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var projects: String?
   /// The first wake's hello, and a few lines in the first days (plan 96).
   var firstDays = FirstDays()
+  /// Other apps' recordings, screenshots and screen sharing show Sosia (plan 101). Off until the owner turns it on.
+  var inRecordings = false
   /// What each routine's file was when the owner kept it, so one changed since can be told.
   var routineMarks: [String: String] = [:]
 
@@ -122,7 +124,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, hiddenApps,
       notebook, diary,
       routines,
-      routineMarks, orders, doors, agentWaits, projects, firstDays
+      routineMarks, orders, doors, agentWaits, projects, firstDays, inRecordings
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -198,6 +200,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     orders = (try? container.decodeIfPresent(Bool.self, forKey: .orders)) ?? defaults.orders
     agentWaits = (try? container.decodeIfPresent(Bool.self, forKey: .agentWaits)) ?? defaults.agentWaits
     firstDays = (try? container.decodeIfPresent(FirstDays.self, forKey: .firstDays)) ?? defaults.firstDays
+    inRecordings = (try? container.decodeIfPresent(Bool.self, forKey: .inRecordings)) ?? defaults.inRecordings
     projects = try? container.decodeIfPresent(String.self, forKey: .projects)
     routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
     routineMarks =

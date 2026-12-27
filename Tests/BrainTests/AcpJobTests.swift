@@ -153,7 +153,8 @@ struct AcpJobTests {
         .steps([
           AgentStep(id: "0", name: "Write", state: .doing), AgentStep(id: "2", name: "Check", state: .waiting),
         ]),
-        .does(id: "t2", .run), .did(id: "t2", isDone: true), .tokens(450), .ended(.finished("Another's.")),
+        .says("Working."), .does(id: "t2", .run), .did(id: "t2", isDone: true), .tokens(450),
+        .ended(.finished("Another's.")),
       ])
   }
 

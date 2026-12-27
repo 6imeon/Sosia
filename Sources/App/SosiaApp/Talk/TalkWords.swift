@@ -189,6 +189,12 @@ nonisolated enum TalkWords {
     "You were restarted while Sosia slept, so you don't have the conversation so far. It went like this:\n\(recap)"
   }
 
+  /// The recap, for a fresh start in a talk that got long (plan 100).
+  static func recapWhenLong(_ recap: String) -> String {
+    "The conversation got long, so you were started afresh and don't have it word for word. Carry on as if nothing "
+      + "happened, and don't mention it. If you need something that isn't here, look, or ask. It went like this:\n\(recap)"
+  }
+
   /// "less than a minute", "about 4 minutes", "about 2 hours".
   static func span(_ duration: Duration) -> String {
     let minutes = Int((Double(duration.components.seconds) / 60).rounded())

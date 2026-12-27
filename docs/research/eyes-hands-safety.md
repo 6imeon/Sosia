@@ -103,7 +103,7 @@ Pruning rules, applied as the walk goes:
 One header line, then one line per kept element, indented one space per kept level:
 
 ```
-app Mail (com.apple.mail) · window 1 · display 1 1512x982 @1.0 · 412 seen, 63 shown · 41 ms
+app Mail (com.apple.mail) · window 1 · display 1 1512x982 @1.0 · 412 seen, 63 shown
 e1 window "…" [0,33,1512,949]
  e2 toolbar [0,33,1512,52]
   e3 button "Reply" [402,46,32,26]
@@ -119,7 +119,7 @@ e1 window "…" [0,33,1512,949]
   (`textfield/search`, `textfield/secure`, `button/close`, `window/dialog`).
 - Flags after the frame: `focused`, `selected`, `disabled`, `expanded`, `risk` (the safety rules would ask
   before acting on it: §7), `secure`.
-- **Ids** are `e1…eN` in walk order, new for each snapshot. The id map (`id → AXUIElement`) lives in the AX
+- **Ids** are `e1…eN` in walk order. A control that is still there keeps its id (plan 100). The id map (`id → AXUIElement`) lives in the AX
   actor. Keep the latest snapshot and the one before it. An id from an older snapshot returns
   `stale_id` with a fresh snapshot attached. Before acting on an id, check the element still answers `AXRole`
   and its frame has not moved more than a few points; if it has, say so and attach a fresh snapshot.

@@ -38,10 +38,18 @@ public struct AgentFace: Sendable, Equatable {
 
     /// "Running a command, 40 sec", then "Ran a command 2 min ago".
     public func words(_ now: Date) -> String {
+      let (what, time) = parts(now)
+      return what + time
+    }
+
+    /// What, and for how long or how long ago: a card cuts the first short and never the second.
+    public func parts(_ now: Date) -> (what: String, time: String) {
       let seconds = now.timeIntervalSince(ended ?? began)
       let time = seconds < 60 ? "\(Int(max(0, seconds)) / 10 * 10) sec" : AgentFace.length(seconds)
-      guard ended != nil else { return seconds < 10 ? doing : "\(doing), \(time)" }
-      return seconds < 10 ? "\(did) just now" : "\(did) \(time) ago"
+      guard ended != nil else { return (doing, seconds < 10 ? "" : ", \(time)") }
+      // Its comma goes with the time, so that a card can't cut it off.
+      let (what, comma) = did.hasSuffix(",") ? (String(did.dropLast()), ",") : (did, "")
+      return (what, seconds < 10 ? "\(comma) just now" : "\(comma) \(time) ago")
     }
   }
 

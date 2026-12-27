@@ -15,6 +15,8 @@ nonisolated struct HandedWork: Sendable, Equatable {
   var steps: [AgentStep] = []
   /// What it does in this run (plan 93).
   var acts = AgentActs()
+  /// What it said of its work in this run, the last few (plan 102). In memory only.
+  private(set) var notes: [AgentNote] = []
   /// How many tokens it has used, as the agent counts them.
   var tokens = 0
   /// The agent has the conversation, so it can be carried on with. Until then a job starts afresh.
@@ -37,6 +39,10 @@ nonisolated struct HandedWork: Sendable, Equatable {
   var branch: String?
   /// The owner's latest words, while no conversation has had them: the one they were for had gone.
   var unsaid: String?
+  /// What the owner said yes to for when this run is finished (plan 103). In memory only.
+  var goesNext: String?
+  /// The same, on its way into another run. Stop takes it back.
+  var isGoing: String?
   /// What its card says instead of how it ended: that it can go on, or why it couldn't.
   var note: String?
 
@@ -60,7 +66,45 @@ nonisolated struct HandedWork: Sendable, Equatable {
   var shown: AgentFace {
     AgentFace(
       mark: agent.mark, began: began, ended: ended, done: done, steps: steps.count, tokens: tokens,
-      latest: ended == nil ? acts.latest : nil)
+      latest: ended == nil ? latest : nil)
+  }
+
+  /// What it is at, else the newer of what it said and what it did last.
+  private var latest: AgentFace.Latest? {
+    let act = acts.latest
+    guard let note = notes.last, act.map({ ($0.ended ?? .distantFuture) <= note.at }) ?? true else { return act }
+    return .init(doing: note.short, did: note.short + ",", began: note.at, ended: note.at)
+  }
+
+  mutating func says(_ words: String, at now: Date = .now) {
+    guard !words.isEmpty else { return }
+    notes = (notes + [AgentNote(words: words, at: now)]).suffix(AgentNote.most)
+  }
+
+  /// Another run begins.
+  mutating func forgetsRun() { (acts, notes, commits) = (AgentActs(), [], 0) }
+}
+
+/// Something an agent said of its work on the way (plan 102): its own words, so data, and never logged.
+nonisolated struct AgentNote: Sendable, Equatable {
+  static let most = 5
+  static let limit = 300
+  /// On one line, and no longer than `limit`.
+  var words: String
+  var at: Date
+
+  /// Its first sentence, for the card's small line.
+  var short: String {
+    // "Node.js" and "3.5" end no sentence.
+    let first = words.firstRange(of: #/[.!?:](\s|$)/#).map { String(words[..<$0.lowerBound]) } ?? words
+    return DataWords.plain(first.isEmpty ? words : first, 90)
+  }
+
+  /// "“Shaping the hills.” 2 min ago".
+  func said(_ now: Date, limit: Int = limit) -> String {
+    let seconds = now.timeIntervalSince(at)
+    let ago = seconds < 60 ? "just now" : "\(AgentFace.length(seconds)) ago"
+    return "“\(DataWords.plain(words, limit))” \(ago)"
   }
 }
 

@@ -9,6 +9,8 @@ nonisolated struct HomeDesk: Sendable {
   var call: @Sendable (HomeCall) async throws -> JSONValue
   var ticks: @Sendable () -> AsyncStream<Void>
   var use: @Sendable (HomeAccount?) async -> Void = { _ in }
+  /// Tries a lost line again now.
+  var nudge: @Sendable () async -> Void = {}
 
   init(_ link: HomeLink) {
     now = { link.home }
@@ -16,6 +18,7 @@ nonisolated struct HomeDesk: Sendable {
     call = { try await link.call($0) }
     ticks = { link.ticks() }
     use = { await link.use($0) }
+    nudge = { await link.nudge() }
   }
 
   init(

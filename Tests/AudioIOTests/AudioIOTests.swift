@@ -258,6 +258,43 @@ import Testing
 }
 
 @Suite(.timeLimit(.minutes(1))) struct CaptureTests {
+  /// Opens the real microphone for two seconds, four times, so only when asked. It counts pieces, and keeps no sound.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SOSIA_TEST_MICROPHONE"] == "1"))
+  func aConversationHearsInSmallPieces() async throws {
+    // Falling asleep and waking swap the engines, and one kept alive leaves the next deaf.
+    for mode in [AudioEngine.Mode.talk, .listen, .talk, .listen] {
+      let engine = AudioEngine(mode: mode)
+      try await engine.start()
+      let counter = Task {
+        var sizes: [Int] = []
+        for await frame in engine.frames { sizes.append(frame.count) }
+        return sizes
+      }
+      try await Task.sleep(for: .seconds(2))
+      await engine.stop()
+      let sizes = await counter.value.sorted()
+      print(
+        "\(mode): \(sizes.count) pieces, middle \(sizes.isEmpty ? 0 : sizes[sizes.count / 2]), most \(sizes.last ?? 0) samples at 16 kHz"
+      )
+      #expect(sizes.reduce(0, +) > 16_000)
+      if mode == .talk, !sizes.isEmpty { #expect(sizes[sizes.count / 2] <= 400) }
+    }
+  }
+
+  /// The size of the pieces changes when the sound comes, not the sound (plan 100).
+  @Test func smallPiecesGiveTheSameSound() throws {
+    let tone = (0..<48_000).map { Float(0.5 * sin(2 * Double.pi * 440 * Double($0) / 48_000)) }
+    func heard(in size: Int) throws -> [Float] {
+      let resampler = try Resampler(from: 48_000, to: 16_000)
+      return try stride(from: 0, to: tone.count, by: size).flatMap {
+        try resampler.process(Array(tone[$0..<min($0 + size, tone.count)]))
+      } + resampler.finish()
+    }
+    let (small, big) = (try heard(in: 512), try heard(in: 4_800))
+    #expect(small.count == big.count)
+    #expect(zip(small, big).allSatisfy { abs($0 - $1) < 0.000_1 })
+  }
+
   @Test func whatTheTapWritesComesOutAt16kHz() async throws {
     let (frames, continuation) = AsyncStream.makeStream(of: [Float].self)
     let capture = try Capture(rate: 48_000, level: Level(), continuation: continuation)

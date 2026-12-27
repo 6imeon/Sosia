@@ -38,7 +38,8 @@ public struct KeyChord: Sendable, Hashable, CustomStringConvertible {
 
   private static let aliases: [String: String] = [
     "enter": "return", "esc": "escape", "backspace": "delete", "del": "forwarddelete",
-    "pgup": "pageup", "pgdown": "pagedown", "arrowup": "up", "arrowdown": "down", "arrowleft": "left",
+    "pgup": "pageup", "pgdown": "pagedown", "pgdn": "pagedown", "arrowup": "up", "arrowdown": "down",
+    "arrowleft": "left",
     "arrowright": "right", "plus": "=", "minus": "-",
   ]
 
@@ -59,7 +60,9 @@ public struct KeyChord: Sendable, Hashable, CustomStringConvertible {
       }
       modifiers.insert(modifier)
     }
-    let name = aliases[last] ?? last
+    // Page Down is also page_down, page-down, page down and pgdn (plan 100).
+    let plain = last.count > 1 ? last.filter { !"_- ".contains($0) } : last
+    let name = aliases[last] ?? aliases[plain] ?? (KeyCodes.code(for: last) == nil ? plain : last)
     guard KeyCodes.code(for: name) != nil else { throw .unknownKey(last) }
     return KeyChord(name, modifiers)
   }

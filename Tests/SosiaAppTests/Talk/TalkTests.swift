@@ -138,6 +138,7 @@ final class Rig {
     calling: CallSetting = CallSetting(), onCalled: @escaping @Sendable (NameCall) -> Void = { _ in },
     onTurn: @escaping @Sendable () async -> String? = { nil }, onUserSpoke: @escaping @Sendable () -> Void = {},
     isPaused: @escaping @Sendable () -> Bool = { false }, onFinish: @escaping @Sendable () async -> Void = {},
+    onLong: @escaping @Sendable () async -> FreshStart? = { nil },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() },
     speakerPause: Duration = .milliseconds(1), script: @escaping FakeBrain.Script
@@ -149,7 +150,7 @@ final class Rig {
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
       timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled,
       onTurn: { _ in await onTurn() },
-      onUserSpoke: onUserSpoke, isPaused: isPaused, onFinish: onFinish, onNote: onNote, onCard: onCard)
+      onUserSpoke: onUserSpoke, isPaused: isPaused, onFinish: onFinish, onLong: onLong, onNote: onNote, onCard: onCard)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation
@@ -497,6 +498,29 @@ struct ConversationTests {
     await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Pressing keys")) }
     try? await Task.sleep(for: .milliseconds(250))
     #expect(rig.voice.all.isEmpty)
+    await rig.close()
+  }
+
+  /// Steps thrown away one after another are silence, not work: "Speaking" goes, and a progress line comes (plan 100).
+  @Test func aRowOfSkippedStepsIsntSpeaking() async {
+    var timing = Conversation.Timing()
+    timing.hushAfter = .milliseconds(100)
+    timing.progressAfter = .milliseconds(400)
+    let rig = Rig(timing: timing) { _, continuation in
+      continuation.yield(.words("The Three Bears. "))
+      let skips = Task {
+        for id in 0..<400 {
+          continuation.yield(.toolFinished(id: "\(id)", ok: false))
+          try? await Task.sleep(for: .milliseconds(10))
+        }
+      }
+      continuation.onTermination = { _ in skips.cancel() }
+    }
+    await rig.conversation.wake()
+    rig.say("Tell me a story")
+    await rig.until("speaking") { rig.phases.last == .speaking }
+    await rig.until("at work again") { rig.phases.last == .working }
+    await rig.until("a progress line") { rig.voice.all.count > 1 }
     await rig.close()
   }
 
@@ -1026,7 +1050,7 @@ struct SteeringTests {
 
   @Test func theTranscriptDropsOldLinesFirst() {
     var transcript = Transcript()
-    transcript.user(String(repeating: "a", count: 3_000))
+    transcript.user(String(repeating: "a", count: Transcript.limit - 1_000))
     transcript.sosia("short")
     transcript.user(String(repeating: "b", count: 2_000))
     #expect(transcript.recap?.hasPrefix("You: short") == true)

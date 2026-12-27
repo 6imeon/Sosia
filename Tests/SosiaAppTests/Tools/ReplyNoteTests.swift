@@ -117,6 +117,22 @@ import Testing
     await rig.close()
   }
 
+  /// A reply that begins again after a refused step (plan 100) doesn't write on in the note it had open.
+  @Test func aReplyThatBeginsAgainLeavesItsUnfinishedNote() async {
+    let pieces = Pieces()
+    let rig = Rig(onNote: { pieces.take($0) }) { _, continuation in
+      continuation.yield(.words("<note>Half of it"))
+      continuation.yield(.restarted)
+      continuation.yield(.words("I couldn't do that one."))
+      continuation.yield(.done(.completed))
+    }
+    await rig.conversation.wake()
+    rig.say("Put up a note")
+    await rig.until("the words") { rig.voice.text.contains("do that one") }
+    #expect(pieces.all.last == .cut && pieces.words == "Half of it")
+    await rig.close()
+  }
+
   /// The user goes on talking before anything showed: the note waits with the rest of the reply.
   @Test func aNoteWaitsWhileTheUserSpeaks() async {
     let pieces = Pieces()

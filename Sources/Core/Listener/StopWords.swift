@@ -1,7 +1,7 @@
 /// The phrases that, said alone, stop Sosia (plan 17). The listener knows them too, as one of them is enough to cut in on
 /// Sosia's voice (plan 100). Pure. Holds what the user said: never log it.
 public enum StopWords {
-  public static let stops: Set<String> = plainStops.union([
+  static let stops: Set<String> = plainStops.union([
     "never mind", "nevermind", "wait", "hold on", "hang on", "forget it", "wait a second", "wait a sec",
     "wait a minute",
     "hold on a second", "hold on a sec", "hang on a second", "hang on a sec", "one second", "one sec", "a second",
@@ -13,7 +13,7 @@ public enum StopWords {
 
   /// The ones that mean nothing else. With "Only my voice", only these count from other people (plan 83): somebody on the
   /// phone says "one second" too.
-  public static let plainStops: Set<String> = [
+  static let plainStops: Set<String> = [
     "stop", "stop it", "stop that", "stop this", "stop there", "stop right there", "stop doing that", "stop doing it",
     "cancel", "cancel it", "cancel that", "abort",
   ]

@@ -354,6 +354,9 @@ public final class Overlay {
     onCaptionButton?()
   }
 
+  /// Whether other apps' recordings and screen sharing show Sosia (plan 101). Its own eyes never do.
+  public func setShownInRecordings(_ shown: Bool) { OverlayPanel.setRecorded(shown) }
+
   // MARK: - The transcript
 
   /// Shows or hides the transcript box. Asleep, it only remembers: the box comes with the next wake.

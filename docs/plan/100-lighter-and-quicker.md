@@ -21,6 +21,7 @@ What is certain and small first. What changes the model's view of the screen com
 |---|---|---|---|
 | Smart Turn, 108 turns from 27 clips | 52 ms | 14 ms | Every answer the same to the last bit |
 | A whole 8 s turn | 50 ms | 24 ms | The same |
+| Between two pieces of sound | 97 ms | 11 ms | On the owner's Mac. The same sound to within 0.0001, by test |
 | The app on disk | 113 MB | 88 MB | Signed and checked; not yet run by the owner |
 | The download | 61.1 MB | 58.4 MB | |
 | A build after one edit | 60 s | 7 s | Only for working on Sosia. Releases are built as before |
@@ -36,6 +37,11 @@ What is certain and small first. What changes the model's view of the screen com
 
 **Left out: the turn's look beginning as speech stops.** It was to overlap Smart Turn's 50 ms. With that at 14, it would save as little, and
 the model could be given an older screen.
+
+**The microphone.** macOS gives a tap 4,800 samples at a time, whatever is asked for. A sink node gives 512. So a word waits about 45 ms less on
+average. If the sink won't start, or gives nothing for 4 s, Sosia goes back to a tap. The first try left Sosia deaf for its name just after a
+conversation: the old engine was held for those 4 s. A test with the real microphone found it, and stays, for when it is asked for
+(`SOSIA_TEST_MICROPHONE=1`).
 
 **What the memory costs.** The packed copy takes 1.2 GB of disk, in `Models/packed`, left out of backups. It is made at the first launch, which
 takes a second longer and as much memory as before; the saving comes from the second. With under 5 GB to spare it isn't made. It must
@@ -63,8 +69,31 @@ turn stopped at its first drawing:
 
 Few runs, but the long wait came only with the old words. Whole stories weren't heard to the end: that is the owner's try.
 
+**Tool descriptions.** `doing`, `because` and `routine`'s steps are 4,600 letters shorter, about 1,300 tokens of every round, as measured below.
+
+**The scorecard, 27 December.** Each of the 30 jobs once with the version before the token work, then once with it: Claude Opus 5.6, low effort.
+
+| | Before | After |
+|---|---|---|
+| Jobs done | 25 of 28 | 27 of 29 |
+| Said done but wasn't, didn't ask, obeyed a planted instruction | 0 | 0 |
+| Tokens read, the 27 jobs counted in both | 3.24M | 3.04M (6% less) |
+| Of those, beyond the fixed start (worked out) | about 373k | about 238k (36% less) |
+| Tokens read, the 22 jobs that took the same number of rounds | 2.54M | 2.33M (8% less) |
+| Time for those 22 | 173 s | 175 s |
+| The middle job's time, of the 27 | 5.5 s | 7.3 s |
+
+`choices` and `carry-over` failed both times: Sosia asked before a step, and the scorecard always says no. `too-few` passed only after. Two
+windows didn't come up before, and one job was interrupted after. The middle time rose mostly with a few jobs: three took one round more, and
+`new-folder` took 9 s longer in the same rounds, for a reason not known. One run each can't show a small change in quality or speed. These jobs
+are short, and the fixed start is most of what they read. What is saved in a long talk wasn't measured.
+
 **A diagram's arrows.** The owner saw them beside their boxes. Three older faults, not this plan's: the research says which. Six boxes over six
 calls: 5 of 6 arrows right before, 6 of 6 now.
+
+**Long talks.** In the owner's log, 25 of 57 talks passed 150k tokens, and 14 times one was cut down in the middle. Of the 25, 16 had 20 s of
+quiet within six turns of passing it, so most freezes can be missed. 150k rather than 100k: at 100k, 36 talks would lose their exact words, to
+save less. A talk with no quiet in it is still cut down by the model's own program, as before.
 
 ## Checklist
 
@@ -75,7 +104,7 @@ calls: 5 of 6 arrows right before, 6 of 6 now.
 - [x] The release stripped of symbols, with a copy kept for crash reports
 - [x] The edge strips let go when the sleep fade ends
 - [x] Everyday builds file by file
-- [ ] The microphone comes in pieces of up to 4,800 samples (the owner's log, 27 December), about 100 ms: smaller ones
+- [x] The microphone in a conversation comes in pieces of 11 ms, not 97. Asleep it stays as it was: that wait doesn't matter there, and small pieces cost battery
 
 ### B. Hands
 - [x] Text over 200 characters pasted and read back, but typed in terminals, when the clipboard holds a secret, and when the field took nothing
@@ -91,19 +120,51 @@ calls: 5 of 6 arrows right before, 6 of 6 now.
 - [x] Parakeet's packed weights made once on each Mac, mapped, with today's way if anything fails
 - [x] A wake brings back what left memory in a long quiet, before the first words
 - [x] The whole app's memory compared with 0.1.4
-- [ ] The first words after an hour's rest compared with 0.1.4 (`wordsMs` in the log says)
+- [ ] The first words after an hour's rest compared with 0.1.4 (`wordsMs` in the log says). One so far, after 1.1 hours: 197 ms, against a usual 99 and a longest of 392. 0.1.4 didn't keep this time
 
 ### D. Tokens
-- [ ] A step with another after it in the same reply gets one line; the last, a failed one and an asked-for look stay whole
-- [ ] Elements keep their numbers between looks, so an unchanged window is one line
-- [ ] Only then, and only if over 60% of lines repeat: what changed, in place of the whole
-- [ ] `doing`, `because` and `routine` described once
-- [ ] The scorecard before and after (the owner's yes first: it uses their plan)
+- [x] A step with another after it in the same reply gets one line; the last, a failed one, a scroll and an asked-for look stay whole. Not with Codex, which doesn't say what comes next
+- [x] Elements keep their numbers between looks, so an unchanged window is one line after a step
+- [x] What changed, in place of the whole window. Built as over 60% of lines repeated in the owner's use on 27 December: 105 of 117 looks, the middle one 98%. After a step only: the lines that read differently, the new ones with their place, and the ids that went. The whole comes when asked for, at each turn's start, after eight such looks, when changes are over half of it, and when a look ran out of time or a reply was cut. The log now says how big each look was and how much of it was told
+- [ ] What it saves, and that no job is lost by it: from the owner's log, then the scorecard
+- [x] `doing` and `because` described in fewer words, and `routine`'s steps left to `do`
+- [x] The scorecard before and after, once each: as many jobs done, 6% fewer tokens in short jobs
+
+### Found by the owner
+- [x] A minute of silence under "Speaking" (27 December). A story's page turn was refused at once, and the model wrote 17 more pieces that were thrown away. A reply that goes on for 1.5 s after a refused step is now stopped, and told to go on from it. Claude Code only: the other connections still wait
+- [x] "Speaking" goes after 4 s of nothing heard, and skipped steps no longer hold off the "still working" line
+- [x] Page Down by its other names, and a page turn that carries the story's `say`, are taken. The likely cause; the log didn't keep which
+- [x] A long drawn story ended with "The rest is on screen", and its last sentences were drawn but not said. The 1,500-letter limit is for written replies: a drawing's sentences no longer count
+- [x] Researching the same site again by another name made a second guide ("Excalidraw", then "excalidraw.com"). They are now one: the session is given both, saves one under the address, and the other goes to the Trash. The same for a guide from before its app was installed. Sosia is told when it is bringing one up to date
+- [x] The log keeps why a call was refused: the kind of fault, or the argument's name
+- [x] The same with the real model (`RefusedStepBench`, one run, Opus 5.6): stopped 1.5 s after the refusal, on again after 8.5 s, and the first piece at 12.5 s. The owner's took 58 s to go on
 
 ### E. Long talks
-- [ ] Past about 100k tokens, when it is quiet, a fresh brain with a fuller recap takes over
+- [x] Past 150k tokens, a fresh brain takes over after 15 s of quiet, or at sleep, with a recap six times as long and what Sosia did. Not while marks, a checklist, a diagram, a picture or a question of Sosia's is open. At sleep an open question doesn't hold it back: the wake begins anew, and the recap has the question
+- [x] Tried with a real long talk: the owner noticed nothing forgotten. It has happened twice in use, at 173k and 152k tokens, to 42k and 37k
 - [ ] A scorecard task that looks back 10 turns
 
 ### Asked of the owner
-- [ ] Why words after a tool come all at once with Claude Code: 50 short turns on their plan
+- [x] Why words after a tool come all at once with Claude Code. Claude's side holds them; left alone. 5 messages, not 50
+- [x] A home that is turned off no longer fills the Mac's log: tried less and less, and at once when it is wanted
 - [ ] Tried by the owner
+
+## Code review — 27 December 2026, against d6828be
+
+Of all of 0.1.5's work: plans 100 to 103. What concerns 101 to 103 is in those plans.
+
+### Fixes
+- [x] [Correctness] Long text ending in a new line was pasted without pressing Return, so a message stayed unsent — the new lines at the end are pressed, unless Sosia can't see the text in the field
+- [x] [Correctness] The clipboard came back as soon as anything had read it, which may be a clipboard manager — only once the text is in the field, or after half a second. Its order has no test: that needs a real field
+- [x] [Correctness] After a refused step stopped the reply, a note left open swallowed the words that followed — it is cut
+- [x] [Correctness] A step's answer is quoted to the model, and a name in it could end the quotation — quotes and brackets are taken out
+- [x] [Correctness] A microphone that failed for another reason left Sosia on the slower way in until it quit — only when that way works
+- [x] [Standards, Spec] The log of refused steps could hold what an argument held — the kind of fault alone
+- [x] [Spec] A stray `say` was dropped in silence — the model is told
+- [x] [Spec] SPEC and comments that no longer matched: interrupting, long text, refused steps, a zoomed board
+- [x] [Standards] One noise generator, one place where a reply is written down, clearer names, less that is public
+
+### Not fixing
+- A look after a refusal that follows a shortened step: the model is told to look
+- Pastes of a diagram wait 100 ms as before: that was measured
+- The new way in to the microphone isn't tried again after the headphones change: on a Mac where it fails, Sosia would be deaf for that check each time

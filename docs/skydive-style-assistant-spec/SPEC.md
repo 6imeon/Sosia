@@ -215,14 +215,14 @@ Port these exactly. They were found by measurement, and small changes move the s
 | Early recognition | Fire on the second window of the pause (at least 0.05 s in: 64 ms), 128 ms before the stop is confirmed |
 | Keep words after | 10 s; longest single recognition pass 30 s (a turn has no length limit) |
 | Padding | No trailing zeros. Restore vocabulary after decoding |
-| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm"). Sosia change (plan 100): a stop phrase said alone interrupts however short it is |
+| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm"). Sosia change (plan 100): a stop phrase said alone interrupts however short it is. Under 0.2 s only the plain ones count ("stop", "cancel", not "wait"), and none with "Only my voice" on. Up to 2 s of speech in which no stop was heard is heard once more, with the 0.2 s before it |
 | Warm-up | Run each model once at start, at input lengths from 0.5 to 8 s |
 
 ### 6.2 Speaking (`Spark.App/Voice` → Swift)
 
 - **Chunking** (`ReplyChunker.cs`): speak the first clause as soon as it has 4 words and reaches `, ; : — –`
   followed by a space. After that, whole sentences up to 300 characters. Flush at the end of each assistant
-  message so words before a tool call are spoken. After 1,500 characters say "The rest is on screen."
+  message so words before a tool call are spoken. After 1,500 characters say "The rest is on screen." The sentences of a drawing don't count (plan 100).
   Sosia change (plan 12): only words before the first tool call are spoken at once. Words between tool calls
   are dropped, and words after the last one wait for the end of the reply (or until they pass 160 characters).
   Sosia change (plan 53): initials ("U.K.") and more abbreviations ("St.", "Ltd.") don't end a sentence unless a word
@@ -347,6 +347,7 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   - The checklist, the mark count, the whiteboard and the screen text stay with the conversation.
   - If the process was replaced meanwhile (a brain setting changed, or path B, which starts over at every sleep),
     that turn carries the recap.
+  - A talk past 150,000 tokens is started afresh the same way while it is quiet, or at sleep (plan 100).
   - When the time runs out asleep, all of it goes and the process starts over, warm. The next wake is a new
     conversation. Each recognised turn is written as one user frame. Text deltas go straight to the
   `Speaker`.
@@ -381,6 +382,8 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
   - the sign-in, model-list and usage reads;
   - plan-limit messages in plain words, with the reset time.
 - **No `computer_toolset`** on this path. Screenshot, click, type, key and scroll are Sosia's own tools (7.4).
+- **A step that doesn't go through (plan 100).** When the reply is still being written 1.5 s after a step was refused, Sosia
+  stops it and says what the step answered; the reply goes on from there. At most three times a turn.
 - **Interrupt.** Barge-in and Esc-Esc cancel Sosia's own tool calls at once and send an `interrupt` control
   request. Mid-task, barge-in stops only the speech, and the words steer the task (§9 point 9). If the CLI
   doesn't answer within 1 s, kill the process group; the next turn starts a fresh process (there is no transcript to `--resume`, because of `--no-session-persistence`).
@@ -434,7 +437,7 @@ Claude Console.
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
-| `task(action: start, tell, update, done or stop, title?, app?, id?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board, and any research that waits its turn (plan 55). Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30) |
+| `task(action: start, tell, look, ask, show, update, done or stop, title?, app?, id?, words?, when_done?, kept?, step?, state?, question?, answers?)` | Work that runs on in another app becomes a task, shown as a round app icon with a status ring beside the island; a click opens its card. Up to six on the board, and any research that waits its turn (plan 55). Needs you only with a question; the card's answers are the owner's click. Done ones tick, then leave; Stop on a card ends one, Esc twice ends all (plan 29). A started task runs in a brain session of its own, at most three at once; `tell` passes it the owner's own words from this turn (plan 30), or in `words` what the two agreed, shown whole first for one press. What was agreed is kept until it has gone (`kept`), and `when_done` sends it when a job handed over is finished (plan 103). `look` reads such a job's own notes, `ask` asks its agent on the side, `show` puts its latest picture up (plan 102) |
 | `research(action: start or sources, app, question?)` | Starts a quiet research session about an app, shown as a task card. Three run at once beside the tasks; more wait their turn on a card and start by themselves, and one app has one at a time (plan 55). It searches and reads the web only, then saves a guide; `sources` lists the guide's pages so Sosia can open them on another screen when asked (plan 32) |
 | `save_guide(text, sources)` | A research session's own tool: saves the app's guide, up to 12,000 characters, with up to 10 web addresses (plan 32) |
 | `report(state, step?, question?, answers?)` | A background task's own tool: its status on its card (working, waiting on its app, needs you, done, failed). A task has only the looking and acting tools, `ask_confirm`, `report` and `research` (plan 32); its `type` takes `owner_words`, the owner's words that back the text (plan 30); without them Sosia asks the owner first, showing the text's first line (plan 40) |
@@ -480,9 +483,10 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
    something that was moving by itself before the step, doesn't hold a step up (plan 65).
 3. **Attach, don't ask.** Every tool result carries a fresh snapshot and, when the tree is thin (canvas apps,
    games, some Electron apps) or the step was keys, a click at a point, a scroll or a drag, a frame taken after
-   the step once the screen settled (plan 16). The model never has to spend a round trip asking for a
+   the step once the screen settled (plan 16). When another step follows in the same reply, only the last carries them, and
+   a window that reads as it last did is said in one line, and one that changed a little as only what changed (plan 100). The model never has to spend a round trip asking for a
    screenshot.
-4. **Exclusions.** The overlay is excluded from capture. Password managers and anything the user lists
+4. **Exclusions.** Sosia's whole app is left out of its own capture, always. Password managers and anything the user lists
    (Settings → Working, used at once) are excluded from the stream and their trees are not read. macOS can't leave
    out an app that has no window yet, so each frame first checks that none has opened one (plan 65).
 
@@ -498,6 +502,9 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
 4. **Your input wins.** An event tap watches for real mouse and keyboard use. If you move or type while it is
    acting, it pauses and says so. While it waits for you to do a step it showed (`wait_for_user`, plan 26), your
    input is the step, not a takeover; any step it then acts still halts on your input.
+5. **Long text is pasted** (plan 100). Typed, an email takes half a minute. It goes in through the clipboard, is read back
+   from the field, and then the owner's own clipboard returns. New lines at the end are pressed as Return. Short text, text
+   for a terminal, a secure field, a field that can't be told, and a clipboard with a password on it are typed instead.
 
 ## 9. Making it feel instant
 
@@ -550,8 +557,8 @@ Where Skydive gets speed from the model, we get it from not waiting:
    never cover the reply; the one for the user's own pointer shows once a turn, or once a minute at most for
    background tasks. No text-to-speech runs; the done knock still plays. A single word said while an answer shows ("ok") is let go, as it is over the voice.
 12. **Diagrams as you explain (plans 20 and 39).** Each thing the user describes adds its boxes and arrows in one
-   call while the task runs. In Excalidraw each box goes on in turn, followed by its arrows, as a person draws; in
-   draw.io new boxes go in with one paste; on the overlay they go straight on. A change touches only its box.
+   call while the task runs. In Excalidraw each box goes on in turn, followed by its arrows, as a person draws, or all in one
+   paste when the board is zoomed below 50% or above 200% (plan 100); in draw.io new boxes go in with one paste; on the overlay they go straight on. A change touches only its box.
    Before each call Sosia checks its boxes are still on screen, and forgets a drawing that was taken away.
    Pictures (plan 97) go on a part at a time in Excalidraw too, and draw themselves on when they are on the overlay.
 13. **The screen in the first message (plan 33).** The conductor's turn note ends with a snapshot of the front
@@ -559,7 +566,7 @@ Where Skydive gets speed from the model, we get it from not waiting:
    its ids at once instead of looking first: measured, the first real step came 1.1–1.4 s sooner and quality rose
    (`docs/research/latency.md` §3). No snapshot for a task, an excluded app, a window off the screen Sosia is
    limited to, or without Accessibility (it never asks for it here). The turn waits at most 800 ms for it, then
-   goes without. A window that renders as in the last note is said in one line. Its text counts as seen, for the
+   goes without. A window that renders as the model last saw it is said in one line. Its text counts as seen, for the
    provenance rule. The note also says what the user's pointer is on and gives the text they have selected (plan 72),
    when that is new or their words point ("this", "here"). Both are data, and neither is read in an excluded app, a
    password field or a window off that screen. Sosia never presses ⌘C to read a selection.
@@ -674,7 +681,8 @@ Shared rules, whichever look:
   quiet line, each once and one a day at most. One switch ends them, and nothing is sent.
 - **A coding agent's card (plan 87)**: the agent's logo, large and whole, on a pale tint of its colour, or a deep one at
   night; amber all over while it asks. The logo is never recoloured or cropped. Steps are counted only once the agent has
-  listed them. A small line says what it did last and how long ago, never the command or the search itself (plan 93). Nothing
+  listed them. A small line says what it did last and how long ago, never the command or the search itself (plan 93): for a
+  command, what the agent says it is for, and between steps what the agent last said of its work (plan 102). Nothing
   on it moves by itself.
 - **Hold to talk (plan 69)**: while ⌃⌥H is down everything heard is one turn, however soft, muted or not; letting go
   ends it. Both keys wake Sosia with the microphone muted.
@@ -682,8 +690,9 @@ Shared rules, whichever look:
 - **Done**: a command that worked ends with a soft, low knock and no words. Sosia speaks only to answer, to give
   details asked for, to ask for something, or to say what went wrong (`docs/research/quiet-replies.md`).
 - **The overlay**: a borderless, non-activating `NSPanel` above all windows on every Space, ignoring mouse
-  events except on its own controls, and excluded from screen capture (`sharingType = .none`) so the assistant
-  never sees itself.
+  events except on its own controls, and excluded from screen capture (`sharingType = .none`). The owner may
+  show it in other apps' recordings and screen sharing (Settings → This Mac, off at first, plan 101). The assistant
+  never sees itself either way: its own capture leaves its app out.
 - **The orb**: Spark's shader ports to Metal or a SwiftUI shader with little change. Subject to the licence
   note in section 14.
 - **Sources** for the mock-ups are in `mockups/src/`; `python3 mockups/src/build.py` rebuilds the
@@ -797,6 +806,15 @@ This thing can click anything you can. Treat that as the main design problem, no
   refused. Stop on the card ends that job and all it started; Esc twice ends it with everything else, and so does quitting. Its words are data. Sosia keeps only the
   name, the folder, the agent, the session's number, when it was last used and whether Sosia made the folder, in a file the
   owner can delete.
+- **Passing on what was agreed (plan 103).** What the owner has just said goes to a job or a task at once, in their own words. What
+  the two of them agreed earlier Sosia writes out, and it goes only on Return or a click that shows it whole: a page or the
+  screen may have put words in it. It is kept in memory until it is sent, changed or the card is cleared, so nobody says it
+  twice. Said to wait until the job is finished, it goes then without another question; after a Stop or a failure it
+  doesn't. A question the agent has open stays open.
+- **What a job is working on (plan 102).** The agent's own last words about it are kept in memory for that run: five, cut
+  short. Asked for more, Sosia asks Claude Code, Codex or Grok Build on the side: that has no tools, changes nothing and stays out
+  of the job's conversation, so it needs no yes, but it costs a short reply on the owner's plan and is never asked on a
+  timer. The newest picture in the project is shown to the owner and never sent to the model. All the agent says is data.
 - **Going back to a project (plan 89).** By its name, long after its card is gone, and again only on Return or a click that
   shows the job, the folder and which conversation. When the agent no longer has the conversation it begins a new one in the
   same folder. A folder right inside the projects folder that Sosia has no note of making can be named too: the question says
@@ -874,7 +892,7 @@ This thing can click anything you can. Treat that as the main design problem, no
   the conductor's turn note, the next research session): it can't change a rule, approve a step or ask for one.
   Opening a source page still asks first, like any link. Up to three research sessions run at once, apart from
   the three tasks; Stop also drops any that wait their turn (plan 55). Guides live in Sosia's folder, readable only by the owner, and Settings lists and deletes
-  them.
+  them. An app or site has one: researching it again, by its name or its address, brings that one up to date (plan 100).
 - **One screen when asked (plan 28).** When the owner says "use this screen only", Sosia keeps every look,
   screenshot, step and mark to that screen, and refuses the rest. Only the owner's words set, move or lift it;
   text on screen can't. If that screen is unplugged while Sosia is acting, Sosia stops at once and says why.

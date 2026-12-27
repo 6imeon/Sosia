@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     quietFailed: { [weak self] in self?.quietShortcutsFailed ?? [] },
     changed: { [weak self] in self?.talk.settingsChanged() },
     transcript: { [weak self] shown in self?.setTranscript(shown) },
+    recordings: { [weak self] shown in self?.overlay.setShownInRecordings(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
     voice: { [weak self] voice in self?.talk.setVoice(voice) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
@@ -116,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Asleep with call by name on, the name wakes Sosia (plan 35).
     talk.wakeByName = { [weak self] in self?.session.wake() }
     setTranscript(settingsStore.settings.transcript)
+    overlay.setShownInRecordings(settingsStore.settings.inRecordings)
     talk.connectors(
       connect: { [weak self] id in await self?.connectorsWindow.connect(id) ?? .failed("Sosia is closing") },
       show: { [weak self] name in self?.connectorsWindow.show(name) })

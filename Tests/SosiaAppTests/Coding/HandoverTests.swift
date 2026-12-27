@@ -15,6 +15,8 @@ struct HandoverTests {
     let events: AsyncStream<AgentWorkEvent>
     private let feed: AsyncStream<AgentWorkEvent>.Continuation
     let heard = Mutex<[String]>([])
+    /// What it answers on the side.
+    let side = Mutex<String?>(nil)
     init() { (events, feed) = AsyncStream.makeStream() }
     var all: [String] { heard.withLock { $0 } }
     func tell(_ event: AgentWorkEvent) { feed.yield(event) }
@@ -27,6 +29,10 @@ struct HandoverTests {
     func refuse(_ id: String, because: String) { add("refuse \(id)") }
     func committed(_ id: String, _ words: String) { add("committed \(id) \(words)") }
     func stop() { add("stop") }
+    func ask(_ question: String) async -> String? {
+      add("ask \(question)")
+      return side.withLock { $0 }
+    }
   }
 
   @Test func longWordsAreCutAfterAWholeOne() {

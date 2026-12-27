@@ -23,8 +23,15 @@ actor Conversation {
     var toolQuiet: Duration = .seconds(30)
     /// Retries with nothing said before the slow words (docs/research/claude-code-brain.md §5.2).
     var slowAfter: Duration = .seconds(4)
+    /// Nothing heard for this long while the model goes on writing: "Speaking" gives way to work (plan 100). A story's own
+    /// gaps are shorter.
+    var hushAfter: Duration = .seconds(4)
     /// Nothing said by either side after the last reply: the session ends.
     var idleAfter: Duration = .seconds(30)
+    /// How big a talk may get, in tokens, before it is started afresh, and how long it must have been quiet (plan 100). At
+    /// about 300,000 the model's program shrinks it itself, and the owner waits 20 to 29 s.
+    var longTalk = 150_000
+    var freshAfter: Duration = .seconds(15)
     /// How long a finished message shown on screen stays (plan 19).
     var readingTime: @Sendable (String) -> Duration = ReplyMode.readingTime
     /// How long a piece of a drawing waits for its sentence to be heard, and for the owner to finish speaking (plan 99).
@@ -85,6 +92,9 @@ actor Conversation {
   private let onCut: @Sendable () -> Void
   /// The brain has finished: returns once what it asked to be drawn is.
   private let onFinish: @Sendable () async -> Void
+  /// Gets a fresh brain ready for a talk that got long (plan 100). Gives what puts it in use, and what lets it go instead;
+  /// nil when the talk can't be started afresh now.
+  private let onLong: @Sendable () async -> FreshStart?
   /// A piece of a note the brain writes in its reply (plan 54). Returns whether the note shows.
   private let onNote: @Sendable (TagPiece) async -> Bool
   /// A piece of a widget the brain writes in its reply (plan 57). Returns what became of it.
@@ -215,6 +225,13 @@ actor Conversation {
   /// The brain was replaced while the conversation was kept: the next turn carries the recap (plan 36). It stays
   /// as `wakeNote` does.
   private var recapOwed = false
+  /// The recap is owed because the talk got long, not because of a sleep (plan 100).
+  private var startedAfresh = false
+  /// What the model read in its last round, in tokens.
+  private var talkSize = 0
+  private var freshTask: Task<Void, Never>?
+  /// What Sosia did in this turn, by the names the owner saw.
+  private var steps: [String] = []
   /// The turn that carries the wake note and the recap, until the brain answers it.
   private var afterWakeTurn: Int?
   /// Background task news not said yet (plan 38): said at the next quiet moment, or given to the next turn to say.
@@ -302,6 +319,7 @@ actor Conversation {
     onUserSpoke: @escaping @Sendable () -> Void = {}, onUserBegan: @escaping @Sendable () -> Void = {},
     isPaused: @escaping @Sendable () -> Bool = { false },
     onCut: @escaping @Sendable () -> Void = {}, onFinish: @escaping @Sendable () async -> Void = {},
+    onLong: @escaping @Sendable () async -> FreshStart? = { nil },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() }
   ) {
@@ -311,6 +329,7 @@ actor Conversation {
     self.isPaused = isPaused
     self.onCut = onCut
     self.onFinish = onFinish
+    self.onLong = onLong
     self.onNote = onNote
     self.onCard = onCard
     self.brain = brain
@@ -451,6 +470,40 @@ actor Conversation {
   /// The brain was replaced while the conversation was kept (plan 36), so the next turn gives it the recap.
   func oweRecap() {
     recapOwed = transcript.recap != nil
+    (startedAfresh, talkSize) = (false, 0)
+  }
+
+  /// The talk is big enough to be started afresh when nobody would notice (plan 100).
+  var isLong: Bool { talkSize >= timing.longTalk }
+
+  /// Nothing is going on, or about to.
+  private var isAtRest: Bool {
+    awake && !replyActive && startingTurns == 0 && !userSpeaking && confirming == nil && newsReply == nil && !typing
+      && !nextTurnFree
+  }
+
+  /// A long talk is started afresh once it has been quiet for a while. The new brain is ready before the old one goes, so
+  /// words that come meanwhile are answered by the old one as always.
+  private func freshenWhenQuiet() {
+    freshTask?.cancel()
+    guard isLong else { return }
+    freshTask = Task {
+      try? await Task.sleep(for: timing.freshAfter)
+      guard !Task.isCancelled, isAtRest, let fresh = await onLong() else { return }
+      // No turn can begin between this and the swap: both are on this actor, with no wait between.
+      guard !Task.isCancelled, isAtRest else { return fresh.letGo() }
+      fresh.use()
+      oweRecap()
+      startedAfresh = true
+      Self.log.notice("A long talk was started afresh.")
+    }
+  }
+
+  /// A reply is over: what was done in it, then what was heard of it.
+  private func record(_ words: String) {
+    transcript.did(steps)
+    steps = []
+    transcript.sosia(words)
   }
 
   private func forgetConversation() {
@@ -459,6 +512,7 @@ actor Conversation {
     slept = nil
     wakeNote = nil
     recapOwed = false
+    talkSize = 0
     afterWakeTurn = nil
     unsaid = []
     saying = []
@@ -1019,7 +1073,7 @@ actor Conversation {
     guard mine == turns, awake else { return }
     let recap = transcript.recap
     // After a wake (plan 36): the recap if the brain was replaced, then what the sleep stopped.
-    let restarted = recapOwed ? recap.map(TalkWords.recapAfterSleep) : nil
+    let restarted = recapOwed ? recap.map(startedAfresh ? TalkWords.recapWhenLong : TalkWords.recapAfterSleep) : nil
     // Task news not said yet goes to the model to say (plan 38).
     if !unsaid.isEmpty {
       newsNotes.append(TalkWords.taskNewsNote(unsaid, told: false))
@@ -1051,6 +1105,8 @@ actor Conversation {
     saidAnything = false
     progressSaid = 0
     runningTools = [:]
+    steps = []
+    freshTask?.cancel()
     ownersTurn = []
     lastStepDone = false
     knocked = false
@@ -1145,7 +1201,7 @@ actor Conversation {
   private func cutSpeech() async {
     let (heardWords, unheard) = heardSoFar()
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
-    transcript.sosia(heardWords)
+    record(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
     endMessage()
     let reply = await speaker.beginReply()
@@ -1201,7 +1257,7 @@ actor Conversation {
   private static func answered(_ event: BrainEvent) -> Bool {
     switch event {
     case .words, .toolStarted, .toolFinished, .done(.completed), .done(.refused): true
-    case .usage, .retrying, .round, .done(.interrupted), .done(.failed): false
+    case .usage, .retrying, .restarted, .round, .done(.interrupted), .done(.failed): false
     }
   }
 
@@ -1232,6 +1288,7 @@ actor Conversation {
       // Words before the first tool are said now, while it runs (SPEC §9.5); words between tools are not.
       narration.toolStarted()
       runningTools[call.id] = .now
+      steps.append(summary)
       if call.name == SosiaToolHost.waitTool {
         ownersTurn.insert(call.id)
         // What to do stays up for as long as the user has to do it, even if its reading time had begun.
@@ -1249,7 +1306,7 @@ actor Conversation {
     case .toolFinished(let id, let ok):
       lastStepDone = ok
       // A call cancelled before it started finishes without a start: it changes nothing that runs.
-      runningTools[id] = nil
+      let ran = runningTools.removeValue(forKey: id) != nil
       turnTiming?.toolFinished(id)
       if ownersTurn.remove(id) != nil {
         turnTiming?.ownerFinished()
@@ -1257,13 +1314,20 @@ actor Conversation {
         // The words that went with the wait have been acted on: from now they have their reading time.
         holdMessage()
       }
-      // The quiet that counts towards a progress line starts when the step is over (plan 22).
-      quietSince = .now
+      // The quiet that counts towards a progress line starts when the step is over (plan 22). One that was skipped never ran:
+      // a row of them kept a minute's silence going (plan 100).
+      if ran { quietSince = .now }
     case .usage(let usage):
       guard usage.status == .warning else { return }
       let window = "\(usage.window ?? "")@\(usage.resetsAt?.timeIntervalSince1970 ?? 0)"
       if warnedWindows.insert(window).inserted { showNotice(TalkWords.usageWarning(usage, brain.maker)) }
-    case .round(let round): turnTiming?.round(round)
+    case .round(let round):
+      turnTiming?.round(round)
+      if let size = round.input { talkSize = size }
+    case .restarted:
+      // The rest of a note, or of words still held, isn't coming: what comes now is a new reply's.
+      await cutTags(reply: reply)
+      narration.toolStarted()
     case .retrying:
       guard !retrying else { return }
       retrying = true
@@ -1289,13 +1353,8 @@ actor Conversation {
       // A note ends with its reply; one a failure or refusal cut short goes.
       if end == .completed {
         guard await take(notes.end(), turn: turn) else { return }
-      } else if let cut = notes.cut {
-        notes = ReplyTagReader()
-        switch cut {
-        case .card(let piece): await voice(.card(piece), reply: reply)
-        case .note(let piece): await voice(.note(piece), reply: reply)
-        case .say: break
-        }
+      } else {
+        await cutTags(reply: reply)
         guard reply == self.reply, replyActive else { return }
       }
       // Held words go out only when the reply finished: a failure or refusal may have cut them short.
@@ -1316,6 +1375,17 @@ actor Conversation {
       case .failed(let words): await say(words, reply: reply)
       }
       await voice(.endOfReply, reply: reply)
+    }
+  }
+
+  /// A note or card that is open goes, cut short.
+  private func cutTags(reply: Int) async {
+    let cut = notes.cut
+    notes = ReplyTagReader()
+    switch cut {
+    case .card(let piece)?: await voice(.card(piece), reply: reply)
+    case .note(let piece)?: await voice(.note(piece), reply: reply)
+    case .say?, nil: break
     }
   }
 
@@ -1615,7 +1685,7 @@ actor Conversation {
   }
 
   /// A word or so said while a reply is on screen and no task runs: talk back ("ok"), not a turn. A stop phrase or a
-  /// pace phrase still counts. Two words is what the listener needs to cut in over the voice (SPEC §6).
+  /// pace phrase still counts. Two words, or a stop phrase, is what the listener needs to cut in over the voice (SPEC §6).
   private func isBackchannel(_ said: String) -> Bool {
     guard replyActive, !acting, replyWasShown, !said.isEmpty else { return false }
     guard !isStop(said), SteerWords.pace(said) == nil else { return false }
@@ -1690,7 +1760,7 @@ actor Conversation {
     let (heardWords, unheard) = heardSoFar()
     // A note from talking over the speech earlier in this turn stands if nothing more was cut.
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
-    transcript.sosia(heardWords)
+    record(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
     let brainWasDone = brainDone
     endMessage()
@@ -1773,7 +1843,7 @@ actor Conversation {
   private func played(reply: Int) {
     guard reply == self.reply, replyActive, brainDone else { return }
     // Shown on screen, the record is what was shown: the chunker's spoken limit doesn't apply.
-    transcript.sosia(voiceOn ? chunks.all : replyWords)
+    record(voiceOn ? chunks.all : replyWords)
     nextTurnFree = Caption.looksLikeQuestion(replyWords)
     endMessage()
     waitForAnswer()
@@ -1831,8 +1901,13 @@ actor Conversation {
       quietSince = now
       return .milliseconds(500)
     }
+    let hush = quietSince + timing.hushAfter
+    if talking, now >= hush {
+      talking = false
+      publish()
+    }
     let due = quietSince + timing.progressAfter
-    if now < due { return due - now }
+    if now < due { return (talking ? min(hush, due) : due) - now }
     progressSaid += 1
     quietSince = now
     // Said like any of Sosia's words, so the transcript has it too.
@@ -1843,6 +1918,7 @@ actor Conversation {
   private func startIdle() {
     // Sosia came to rest: task news waiting is said now (plan 38).
     if !unsaid.isEmpty { Task { await tellNews() } }
+    freshenWhenQuiet()
     idleTask?.cancel()
     guard let wait = idleAfter, !typing, !isReading else { return }
     idleTask = Task {

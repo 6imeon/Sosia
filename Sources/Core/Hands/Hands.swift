@@ -181,10 +181,11 @@ public actor Hands {
       await launcher.bringToFront(app)
       if let id { _ = try await focus(id) }
       var said: String?
-      if LongText.isPasted(text, into: await focusedFacts(in: app)), !(await pasteboard.holdsSecret()) {
-        switch try await paste(text, in: app, check: check) {
-        case .whole: break
-        case .unsure: said = LongText.unsure
+      let (body, returns) = LongText.parts(text)
+      if LongText.isPasted(body, into: await focusedFacts(in: app)), !(await pasteboard.holdsSecret()) {
+        switch try await paste(body, in: app, check: check) {
+        case .whole: if returns > 0 { try await synth.type(String(repeating: "\n", count: returns), check: check) }
+        case .unsure: said = returns > 0 ? LongText.notSent : LongText.unsure
         case .refused: try await synth.type(text, check: check)
         }
       } else {

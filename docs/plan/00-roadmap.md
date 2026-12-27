@@ -116,7 +116,10 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 97 | `97-drawing-curves.md` | Pictures with real curves: in Excalidraw, draw.io, another app's pencil, or on the screen | 11, 14, 20, 39 | Built, tried by the owner |
 | 98 | `98-pictures-in-pieces.md` | A picture is drawn while the rest of it is being written | 97 | Built, tried by the owner |
 | 99 | `99-explaining-as-it-draws.md` | It talks through how something works, and draws each piece as it is explained | 12, 20, 97, 98 | Built, tried by the owner |
-| 100 | `100-lighter-and-quicker.md` | Less memory, fewer tokens and shorter waits, each measured before and after (0.1.5) | 33, 98, 99 | Stages A, B and C built |
+| 100 | `100-lighter-and-quicker.md` | Less memory, fewer tokens and shorter waits, each measured before and after (0.1.5) | 33, 98, 99 | Stages A, B and C built; D built and scored; E built and tried; reviewed |
+| 101 | `101-show-in-recordings.md` | A switch that shows Sosia in screen recordings and screen sharing (0.1.5) | 06, 95 | Built, to be tried by the owner |
+| 102 | `102-what-is-it-working-on.md` | "What's it working on?" answered from the agent's own notes, by asking it on the side, and from the project | 87, 90, 93 | Built, to be tried by the owner |
+| 103 | `103-pass-it-on.md` | "Tell Claude that" sends what was agreed, shown first for one press | 30, 87 | Built, to be tried by the owner |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

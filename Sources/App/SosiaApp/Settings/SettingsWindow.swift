@@ -13,6 +13,7 @@ final class SettingsWindow {
   private let quietFailed: () -> Set<UInt32>
   private let changed: () -> Void
   private let transcript: (Bool) -> Void
+  private let recordings: (Bool) -> Void
   private let colour: (OrbColour) -> Void
   private let voice: (VoiceChoice) -> Void
   private let approvals: (Approvals) -> Void
@@ -44,7 +45,8 @@ final class SettingsWindow {
   init(
     store: SettingsStore, shortcut: @escaping () -> KeyCombo?, muteFailed: @escaping () -> Bool,
     quietFailed: @escaping () -> Set<UInt32> = { [] },
-    changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
+    changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void,
+    recordings: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
     voice: @escaping (VoiceChoice) -> Void, approvals: @escaping (Approvals) -> Void,
     hidden: @escaping ([HiddenApp]) -> Void, doors: @escaping (Doors) -> Void = { _ in },
     calling: @escaping (Calling) -> Void = { _ in },
@@ -82,6 +84,7 @@ final class SettingsWindow {
     self.quietFailed = quietFailed
     self.changed = changed
     self.transcript = transcript
+    self.recordings = recordings
     self.colour = colour
     self.voice = voice
     self.approvals = approvals
@@ -130,7 +133,7 @@ final class SettingsWindow {
   private func make() -> NSWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, muteFailed: muteFailed, quietFailed: quietFailed, changed: changed,
-      transcript: transcript,
+      transcript: transcript, recordings: recordings,
       colour: colour, voice: voice, approvals: approvals, hidden: hidden, doors: doors, calling: calling,
       conversationChanged: conversationChanged, codingChanged: codingChanged,
       hookOffers: hookOffers,

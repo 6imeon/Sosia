@@ -74,6 +74,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var helpCard: @MainActor @Sendable () -> Bool = { false }
     /// A card that says what a job did and what the check of it found (plan 70).
     var receipt: @MainActor @Sendable (JobRecord) -> Void = { _ in }
+    /// A picture from a project, on a card (plan 102). False when it can't be shown.
+    var picture: @MainActor @Sendable (ProjectPicture, _ of: String) -> Bool = { _, _ in false }
   }
 
   enum Need: Sendable, Hashable {
@@ -163,7 +165,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     var sharing: HandsSharing? = nil
     /// The background tasks' sessions (plan 30), for the conductor's `task` tool. Nil: tasks are only tracked.
     var runner: JobRunner? = nil
-    /// What the user said in this turn, for `task tell`: their own words go to the task, never the model's.
+    /// What the user said in this turn, for `task tell`: these go to a task as they are. Sosia's own go only after a click (plan 103).
     var latestWords: @Sendable () -> String = { "" }
     /// The tasks' plan usage, for the turn note (plan 30).
     var taskUsage = TaskUsage()
@@ -269,10 +271,18 @@ nonisolated final class SosiaToolHost: ToolHost {
     var events: Bool
   }
 
+  /// A look the model has: it can be told what changed since.
+  struct SeenLook {
+    var look: UISnapshot
+    var text: String
+    /// How many looks since the whole one told only what changed.
+    var changes = 0
+  }
+
   /// What the turn notes have told the model.
   struct Given {
-    /// The front window, as last rendered (plan 33).
-    var screen: String?
+    /// The front window, as last told (plan 33).
+    var screen: SeenLook?
     /// The guides, by key, with the date of the version given (plan 32).
     var guides: [String: Date] = [:]
     /// The notebook (plan 68), the Shortcuts (plan 73) and the selected text (plan 72).
@@ -506,13 +516,25 @@ nonisolated final class SosiaToolHost: ToolHost {
     // session's question never replaces another's.
     if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
       .contains(call.name)
-      || (call.name == "routine" && call.arguments["action"]?.string != "run")
+      || (call.name == "routine" && call.arguments["action"]?.string != "run") || Self.passesOn(call)
       || Self.opensHelp(call)
       || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
     {
       return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
     }
-    return withReplyNotes(await dispatch(call))
+    var result = await dispatch(call)
+    if let known = ToolSchemas.argumentNames[call.name],
+      Self.withoutStraySay(call.arguments, known: known) != call.arguments
+    {
+      result.content.append(.text(Self.sayLeftOut))
+    }
+    return withReplyNotes(result)
+  }
+
+  /// `task` tell that may ask: what isn't the owner's last sentence is shown to them first (plan 103).
+  private static func passesOn(_ call: ToolCall) -> Bool {
+    call.name == "task" && call.arguments["action"]?.string == "tell"
+      && ["words", "when_done", "kept"].contains { call.arguments[$0] != nil }
   }
 
   private func taskCall(_ call: ToolCall, _ task: TaskRole) async -> ToolResult {
@@ -581,7 +603,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     }
     guard let names = ToolSchemas.argumentNames[call.name] else { return .error("unknown_tool: \(call.name)") }
     do {
-      let args = try ToolArgs(call.arguments, known: names)
+      let args = try ToolArgs(Self.withoutStraySay(call.arguments, known: names), known: names)
       if !Self.readOnly.contains(call.name), !(await parts.turnConfirmed()) {
         if let halt = parts.stop.halted { return .notDone(halt.words) }
         await parts.log.write(ActionLogEntry(kind: "superseded", tool: call.name, result: "superseded"))
@@ -660,12 +682,33 @@ nonisolated final class SosiaToolHost: ToolHost {
         do {
           return withNotes(await perform(try await step(call.name, args), approved: false))
         } catch {
+          await logRefusal(call, error)
           return withNotes(.error(Failure.words(error)))
         }
       }
     } catch {
+      await logRefusal(call, error)
       return .error(Failure.words(error))
     }
+  }
+
+  /// A call that never became a step, in the log (plan 100): its kind of fault, and for a wrong argument which one. Not the rest
+  /// of the words, nor what the argument held: that may be the screen's or the owner's.
+  private func logRefusal(_ call: ToolCall, _ error: any Error) async {
+    let kind = { (words: String) in String(words.prefix { $0 != ":" }.prefix(30)) }
+    let reason = (error as? ToolArgs.Bad).map { $0.logged ?? String($0.words.prefix(80)) } ?? kind(Failure.words(error))
+    await parts.log.write(ActionLogEntry(kind: "refused", tool: call.name, result: reason))
+  }
+
+  static let sayLeftOut =
+    "say was left out, as this tool has none: the user didn't hear it. Say it yourself if it matters"
+
+  /// A story's pieces each take `say`, and the model may give one to the page turn between them too. It is left out: better a
+  /// sentence lost than the story (plan 100).
+  static func withoutStraySay(_ arguments: JSONValue, known: Set<String>) -> JSONValue {
+    guard !known.contains("say"), var fields = arguments.object, fields["say"] != nil else { return arguments }
+    fields["say"] = nil
+    return .object(fields)
   }
 
   func summary(for call: ToolCall) -> String {
@@ -713,7 +756,12 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "ask_confirm": return "Waiting for you"
     case "plan": return "Planning"
     case "pace": return "Changing pace"
-    case "task": return "Updating tasks"
+    case "task":
+      switch args["action"]?.string {
+      case "look", "ask": return "Asking how it is going"
+      case "show": return "Finding a picture"
+      default: return "Updating tasks"
+      }
     case "research": return "Researching"
     case "replies": return args["mode"]?.string.flatMap(ReplyMode.init(rawValue:))?.stepSummary ?? "Changing replies"
     case "call":

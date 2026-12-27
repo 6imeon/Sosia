@@ -72,7 +72,7 @@ nonisolated extension SosiaToolHost {
         }
         return try await goBack(args, handovers, to: project)
       }
-      let words = try args.string("job") ?? Handovers.carryOn
+      let words = try args.string("job") ?? job.agreed ?? Handovers.carryOn
       let trouble = await handovers.trouble(work.agent)
       if let no = try await notReady(args, work.agent, trouble, words, "carry on with \(job.name) “\(job.title)”") {
         return no
@@ -131,7 +131,8 @@ nonisolated extension SosiaToolHost {
   }
 
   private func goBack(_ args: ToolArgs, _ handovers: Handovers, to project: PastProject) async throws -> ToolResult {
-    let given = try args.string("job")
+    let kept = try args.string("id").flatMap { parts.jobs.current.job(named: $0)?.agreed }
+    let given = try args.string("job") ?? kept
     // With its card still up, "carry on" is enough.
     let words = try given ?? (args.string("id") == nil ? args.requiredString("job") : Handovers.carryOn)
     guard !Scripts.hasHidden(words) else { return .error("blocked: there are hidden characters in it") }

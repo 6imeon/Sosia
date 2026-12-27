@@ -88,7 +88,7 @@ final class ConfirmPanel: NSPanel {
     hidesOnDeactivate = false
     isReleasedWhenClosed = false
     animationBehavior = .none
-    sharingType = OverlayPanel.capturable ? .readOnly : .none
+    sharingType = OverlayPanel.sharing
     let view = ConfirmTag(card: card, theme: theme) { [weak self] yes in self?.clicked(yes) }
     contentView = FirstMouseHostingView(rootView: view)
   }

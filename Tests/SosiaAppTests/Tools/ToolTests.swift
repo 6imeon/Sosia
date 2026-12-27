@@ -69,7 +69,7 @@ import Testing
 
 @Suite struct ToolArgsTests {
   @Test func unknownArgumentsAndWrongTypesAreRefused() {
-    #expect(throws: ToolArgs.Bad(words: "bad_args: unknown argument zzz")) {
+    #expect(throws: ToolArgs.Bad(words: "bad_args: unknown argument zzz", logged: "bad_args: unknown argument")) {
       try ToolArgs(["zzz": 1], known: ["id"])
     }
     #expect(throws: ToolArgs.Bad(words: "bad_args: the arguments must be an object")) {
@@ -200,6 +200,7 @@ final class HostRig {
     setUp: @escaping @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false },
     helpNow: HelpNow = HelpNow(), showHelp: @escaping @MainActor @Sendable (HelpPlace) -> Void = { _ in },
     helpCard: @escaping @MainActor @Sendable () -> Bool = { false },
+    picture: @escaping @MainActor @Sendable (ProjectPicture, String) -> Bool = { _, _ in false },
     tell: @escaping @Sendable (String) async -> Told = { _ in .begun }
   ) {
     self.answer = answer
@@ -263,7 +264,8 @@ final class HostRig {
           },
           cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") },
           camera: camera, hideCameras: hideCameras, setUp: setUp, connect: connect,
-          showConnectors: showConnectors, helpNow: { helpNow }, showHelp: showHelp, helpCard: helpCard),
+          showConnectors: showConnectors, helpNow: { helpNow }, showHelp: showHelp, helpCard: helpCard,
+          picture: picture),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()

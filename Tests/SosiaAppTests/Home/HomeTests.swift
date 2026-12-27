@@ -223,6 +223,38 @@ private nonisolated final class FakeWire: HomeWire {
 @Suite(.timeLimit(.minutes(1))) nonisolated struct HomeLinkTests {
   private static let account = HomeAccount(url: URL(filePath: "/"), client: "http://127.0.0.1:1/")
 
+  /// The owner turned Home Assistant off, and Sosia asked for it every minute (plan 100).
+  @Test func aHomeThatIsOffIsTriedLessAndLess() {
+    #expect((0...8).map { HomeLink.wait(after: $0, isElsewhere: false) } == [1, 3, 10, 30, 60, 300, 900, 900, 900])
+    #expect(HomeLink.wait(after: 8, isElsewhere: true) == 60)
+  }
+
+  @Test(.timeLimit(.minutes(1))) func askingAboutTheHomeTriesItAtOnce() async {
+    let tries = Mutex(0)
+    let link = HomeLink(
+      open: { _ in nil },
+      renew: { _ in
+        tries.withLock { $0 += 1 }
+        throw HomeSignIn.Failure.failed("it doesn't answer")
+      }, isHere: { _ in true })
+    func reach(_ count: Int) async {
+      while tries.withLock({ $0 }) < count || link.status == .opening { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    await link.use(Self.account)
+    // After the third the next is 10 s away.
+    await reach(1)
+    for count in 2...4 {
+      await link.nudge()
+      await reach(count)
+    }
+    let start = ContinuousClock.now
+    await link.nudge()
+    await reach(5)
+    #expect(.now - start < .seconds(5))
+    #expect(link.status == .lost("it doesn't answer"))
+    await link.use(nil)
+  }
+
   /// Answers as Home Assistant does, with one lamp.
   private static func answer(_ message: JSONValue) -> [JSONValue] {
     if message["type"]?.string == "auth" {

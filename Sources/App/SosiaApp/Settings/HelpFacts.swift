@@ -156,6 +156,7 @@ nonisolated struct HelpFacts {
     case .usage: return usage.isEmpty ? "not known" : usage.joined(separator: "; ")
     case .colour: return settings.orbColour.name
     case .hints: return onOff(settings.firstDays.isOn)
+    case .recordings: return onOff(settings.inRecordings)
     case .startAtLogin:
       return login == .needsApproval ? "on, but to be allowed in System Settings, Login Items" : onOff(login == .on)
     }

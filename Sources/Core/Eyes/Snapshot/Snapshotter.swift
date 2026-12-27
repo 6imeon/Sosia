@@ -199,11 +199,12 @@ public struct Snapshotter: Sendable {
     let isRisky = isRisky
     walker.isRisky = { isRisky($0, app) }
     let result = walker.walk(root)
-    if keepsIDs {
-      service.keep(Array(zip(result.elements, result.nodes)).map { (element: $0.0, node: $0.1) }, app: app)
-    }
+    let nodes =
+      keepsIDs
+      ? service.keep(Array(zip(result.elements, result.nodes)).map { (element: $0.0, node: $0.1) }, app: app)
+      : result.nodes
     return UISnapshot(
-      app: app, display: display, scope: scope, nodes: result.nodes, seen: result.seen, partial: result.partial,
+      app: app, display: display, scope: scope, nodes: nodes, seen: result.seen, partial: result.partial,
       cut: result.cut, hasUnread: result.hasUnread, elapsed: .now - start)
   }
 

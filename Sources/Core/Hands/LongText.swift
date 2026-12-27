@@ -3,9 +3,16 @@ import ApplicationServices
 import Safety
 
 /// Long text goes in as one paste (plan 100): a letter takes about 7 ms to type, so a page of it took half a minute.
-public enum LongText {
+enum LongText {
   /// Shorter text is typed: that takes little over a second, and leaves the clipboard alone.
   static let from = 200
+
+  /// The text, and how many times Return is pressed after it: a new line at the end of what is typed presses Return
+  /// (it sends a message), and one that is pasted doesn't.
+  static func parts(_ text: String) -> (body: String, returns: Int) {
+    let body = text.reversed().drop { $0.isNewline }
+    return (String(body.reversed()), text.count - body.count)
+  }
 
   /// Only where a paste is surely text: a text field, but not in a terminal, where it could run commands.
   static func isPasted(_ text: String, into field: TargetFacts) -> Bool {
@@ -45,6 +52,7 @@ public enum LongText {
   }
 
   static let unsure = "pasted, but Sosia can't see all of it in the field: check that it is there, once and whole"
+  static let notSent = unsure + ". Return wasn't pressed"
 }
 
 extension Hands {
@@ -52,22 +60,22 @@ extension Hands {
   func paste(_ text: String, in app: AppInfo, check: HaltCheck) async throws -> LongText.Outcome {
     let before = await fieldText(in: app)
     var clipboard = BorrowedClipboard(pasteboard)
-    let wasRead: Bool
+    var outcome = LongText.Outcome.unsure
     do {
-      wasRead = try await clipboard.paste(text) {
+      let wasRead = try await clipboard.paste(text) {
         try await synth.keys([KeyChord("v", [.cmd])], gap: .zero, check: check)
+      }
+      // The owner's own contents come back only once the text is seen in the field, or half a second has gone: what read the
+      // clipboard may have been a clipboard manager, with the app still to come. Stop doesn't cut it short.
+      for look in 0..<12 where outcome != .whole {
+        if look > 0 { await Task.detached { try? await Task.sleep(for: .milliseconds(40)) }.value }
+        outcome = LongText.outcome(of: text, before: before, after: await fieldText(in: app), wasRead: wasRead)
       }
     } catch {
       await clipboard.giveBack()
       throw error
     }
     await clipboard.giveBack()
-    var outcome = LongText.Outcome.unsure
-    for look in 0..<8 {
-      if look > 0 { try await Task.sleep(for: .milliseconds(40)) }
-      outcome = LongText.outcome(of: text, before: before, after: await fieldText(in: app), wasRead: wasRead)
-      if outcome == .whole { break }
-    }
     try check()
     return outcome
   }

@@ -720,6 +720,12 @@ private struct MacPane: View {
         isOn: Binding(get: { model.hints }, set: { model.setHints($0) }))
     }
     SettingsGroup(look) {
+      SettingsSwitch(
+        "Show Sosia in recordings", look,
+        detail: "Also in screenshots, and when you share your screen: its cards and what they say.",
+        isOn: Binding(get: { model.inRecordings }, set: { model.setInRecordings($0) }))
+    }
+    SettingsGroup(look) {
       SettingsRow(
         "Sosia is in beta", look,
         detail: "\(Self.version)It isn't finished. Expect bugs, and things that don't work yet."

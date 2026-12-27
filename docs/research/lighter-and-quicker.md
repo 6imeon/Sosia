@@ -38,14 +38,25 @@ Input was 149.8M tokens in 1,120 rounds: 142.1M from the cache, 7.76M new. By co
 4. **Turns the owner talks over leave their look behind.** 136 of 500.
 5. **`doing` is described 46 times and `because` 21**: about 2k tokens. `routine` has a second copy of `do`'s steps: 430.
 
+How each is met:
+
+- **1.** Claude Code names each call as the model starts to write it, so a step waits up to 0.4 s to learn whether another comes. The other
+  connections have the whole reply first. Codex doesn't say, so every step there keeps its look. Sosia still looks after each step, for the
+  safety rules; it only doesn't send it.
+- **2.** A control has the same number for as long as it is there: the same element, role and label. A list's row that is used again for something
+  else gets a new one. The time taken is out of the header.
+- **3.** Sosia starts the talk afresh itself, before that, while it is quiet. The new session is ready before the old one goes, and words that come
+  meanwhile are answered by the old one. The recap has no labels from the screen, as it is told in Sosia's voice.
+- A look counts as seen only if the model got it. After a cut reply the next look is whole.
+
 ## Where the time goes
 
 | What | Why |
 |---|---|
 | Smart Turn, 44–55 ms | One thread. With four, 12–28 ms, and the same answers (two reviewers) |
 | The turn's look, 47 ms | Begins after Smart Turn, though it could begin as speech stops |
-| The microphone | May come in pieces of 100 ms. Not checked |
-| The words after a tool come all at once | 216 of 219 rounds with Claude Code. Cause unknown |
+| The microphone | Pieces of up to 4,800 samples, about 100 ms (the owner's log). The size asked for is only a hint to macOS. A sink node gives 11 ms |
+| The words after a tool come all at once | 216 of 219 rounds with Claude Code. Claude's side holds them until they are whole (below) |
 | Typing, 7 ms a character | A 6 ms sleep each |
 | A box in a diagram, 0.9 s | 0.5 s is the clipboard being held |
 | A sketch by itself, 0.9 s | The same hold, waited for |
@@ -106,6 +117,26 @@ stop?". "Leak" is how much of a story also reached the microphone, beside the vo
 
 At 3% the speech is still cut, but the words are mixed with the story's, so the model decides what comes next. macOS's echo canceller should leave
 less than that; it wasn't measured on the owner's Mac. "Okay" and "mm" still don't stop it.
+
+## Why words after a tool come all at once
+
+Five short messages on the owner's plan, three with Opus 5.6 and two with Sonnet 5.6. Words before a tool come as they are written. Words after a
+tool's result come in one lump, once they are all written, with either model. So it isn't Sosia, or the choice of model.
+
+In the owner's log those answers are 29 tokens (median, 370 rounds), so the wait it adds is a few tenths of a second. Left alone.
+
+## A minute of silence in a story
+
+The owner's log: the story's first step ended 6 ms after it began, refused. The model wrote on for 58 s, 17 more calls, all skipped as calls after a
+failed one are. Then it saw the answer, and the same key worked. The clock for "still working" started again at each skipped call, and
+"Speaking" stayed, as nothing had ended it.
+
+## A home that is turned off
+
+Sosia tried Home Assistant again every 60 s for ever. Each try makes macOS write about 22 lines of its own to the log: roughly 1,200 an hour.
+Sosia can't silence those, so it tries less: after 1, 3, 10, 30 and 60 s, then 5 and 15 minutes. That is about 80 lines an hour, worked out and not
+measured. It tries at once when the owner asks about their home and when Sosia wakes. A home turned on again while nobody asks may take up to 15 minutes to
+be noticed.
 
 ## Where the memory goes
 

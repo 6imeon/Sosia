@@ -16,7 +16,8 @@ nonisolated extension SosiaToolHost {
       throw Failure("bad_args: action is look, set, show, hide, say or alexa")
     }
     if action == "hide" { return try await homeHide(args) }
-    // Just turned on, or back from a break: a moment for the line to open.
+    // Just turned on, or back from a break: a moment for the line to open. A lost one is tried now, not at its next time.
+    if case .lost = parts.home.status() { await parts.home.nudge() }
     for _ in 0..<40 {
       guard parts.home.status() == .opening, !isStopped() else { break }
       try? await Task.sleep(for: .milliseconds(100))

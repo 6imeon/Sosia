@@ -189,8 +189,11 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .codingAgents, title: "Having an app or website made",
       what:
-        "Your own coding agent builds it in a new folder: \(agents). It starts only on Return or a click. A card shows how far it is. One that isn't set up yet gets a card that sets it up.",
-      say: ["Make me an app that shows the tide times", "Get Codex to make it", "Go back to Tide and add a dark mode"],
+        "Your own coding agent builds it in a new folder: \(agents). It starts only on Return or a click. A card shows how far it is. One that isn't set up yet gets a card that sets it up. Talk a change through with Sosia, then say to tell it that: you see the list and send it with one press. Ask what it is working on, what is left, or to see it.",
+      say: [
+        "Make me an app that shows the tide times", "Go back to Tide and add a dark mode", "Tell Claude Code that",
+        "What's it working on?", "Show me how it looks",
+      ],
       place: .settings(.model, .row("Projects folder")),
       words: "build code program website script project develop create agent commit git",
       limits:
@@ -361,6 +364,13 @@ nonisolated extension Handbook {
         "A hello at the first wake, then a line now and then for a week, each once. \"What Can Sosia Do?\" in the menu shows things to say at any time.",
       say: ["What can you do?"], place: .settings(.mac, .row("Hints in the first days")),
       words: "tips suggestions examples ideas new beginner stop turn off annoying"),
+    HelpEntry(
+      topic: .recordings, title: "Showing Sosia in recordings",
+      what:
+        "Screen recordings, screenshots and screen sharing leave Sosia's island, cards and marks out, until this is turned on. Then whoever sees them sees what the cards say too.",
+      place: .settings(.mac, .row("Show Sosia in recordings")),
+      words: "record video film screenshot capture share screen zoom teams quicktime invisible missing hidden demo",
+      limits: "Sosia itself never sees its own cards, on or off."),
     HelpEntry(
       topic: .version, title: "This version, and reporting a problem",
       what:

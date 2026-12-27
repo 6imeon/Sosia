@@ -1,13 +1,14 @@
 import Foundation
 
 /// One thing a coding agent does on its way, for the card of its job (plan 93). Never what it runs or searches for: that can
-/// hold anything.
+/// hold anything. What the agent says a command is for is its own words, and is shown (plan 102).
 public enum AgentAct: Sendable, Equatable {
   /// A file, by its name alone.
   case write(String)
   case read(String)
   case look
   case run
+  case runs(String)
   case searchWeb
   case readPage
 
@@ -18,6 +19,7 @@ public enum AgentAct: Sendable, Equatable {
     case .read(let path): "Reading \(Self.name(path))"
     case .look: "Looking through the files"
     case .run: "Running a command"
+    case .runs(let why): Self.plain(why, 80)
     case .searchWeb: "Searching the web"
     case .readPage: "Reading a web page"
     }
@@ -30,6 +32,7 @@ public enum AgentAct: Sendable, Equatable {
     case .read(let path): "Read \(Self.name(path))"
     case .look: "Looked through the files"
     case .run: "Ran a command"
+    case .runs(let why): "Done: \(Self.plain(why, 80)),"
     case .searchWeb: "Searched the web"
     case .readPage: "Read a web page"
     }
@@ -42,20 +45,25 @@ public enum AgentAct: Sendable, Equatable {
     case .read(let path): "Tried to read \(Self.name(path))"
     case .look: "Tried to look through the files"
     case .run: "Tried a command"
+    case .runs(let why): "Tried: \(Self.plain(why, 80)),"
     case .searchWeb: "Tried to search the web"
     case .readPage: "Tried to read a web page"
     }
   }
 
   private static func name(_ path: String) -> String {
-    let name = path.split(separator: "/").last.map(String.init) ?? ""
-    let plain = String(
-      String.UnicodeScalarView(
-        name.unicodeScalars.filter {
-          $0.properties.generalCategory != .control && $0.properties.generalCategory != .format
-        }))
+    let plain = plain(path.split(separator: "/").last.map(String.init) ?? "")
     guard plain.count > 60 else { return plain.isEmpty ? "a file" : plain }
     return plain.prefix(40) + "…" + plain.suffix(19)
+  }
+
+  private static func plain(_ words: String, _ limit: Int = .max) -> String {
+    let plain = String(
+      String.UnicodeScalarView(
+        words.unicodeScalars.filter {
+          $0.properties.generalCategory != .control && $0.properties.generalCategory != .format
+        }))
+    return plain.count > limit ? plain.prefix(limit - 1) + "…" : plain
   }
 }
 

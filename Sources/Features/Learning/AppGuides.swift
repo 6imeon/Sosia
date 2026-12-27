@@ -21,6 +21,8 @@ nonisolated struct AppGuides: Sendable {
   static let sourceLengthLimit = 500
 
   let folder: URL
+  /// How a guide that is no longer needed goes: to the Trash. The tests' own just go.
+  var discard: @Sendable (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
   static let standard = AppGuides(
     folder: URL.applicationSupportDirectory.appending(path: "Sosia/Guides", directoryHint: .isDirectory))
@@ -71,9 +73,44 @@ nonisolated struct AppGuides: Sendable {
 
   func url(_ key: String) -> URL { folder.appending(path: key + ".md") }
 
-  /// An app's guide: by its bundle id, else by its name, for a guide researched before the app could be found.
+  /// An app's guide: by its bundle id, else by its name, for a guide researched before the app could be found; else under the
+  /// site's other name.
   func read(bundleID: String?, app: String) -> Guide? {
-    read(Self.key(bundleID: bundleID, app: app)) ?? (bundleID == nil ? nil : read(Self.key(bundleID: nil, app: app)))
+    let key = Self.key(bundleID: bundleID, app: app)
+    return read(key) ?? others(than: key, app: app).first
+  }
+
+  /// Where research about an app or site is kept, so asking again brings its guide up to date in place of starting another. A
+  /// site called by its name goes under its address when a guide has that, as its guide is found by the address bar.
+  func place(bundleID: String?, app: String) -> (key: String, app: String) {
+    let key = Self.key(bundleID: bundleID, app: app)
+    if bundleID == nil, !app.contains("."), let site = others(than: key, app: app).first { return (site.key, site.app) }
+    return (key, app)
+  }
+
+  /// The guides about the same thing under another name, newest first: an app's by its name, from before it was installed, or
+  /// a site's by its name and by its address ("Excalidraw", "excalidraw.com"). Two addresses are two sites.
+  func others(than key: String, app: String) -> [Guide] {
+    let byName = Self.key(bundleID: nil, app: app)
+    guard key == byName else { return read(byName).map { [$0] } ?? [] }
+    guard let name = Self.siteWord(app) else { return [] }
+    return list().filter {
+      $0.key != key && $0.key == Self.key(bundleID: nil, app: $0.app) && $0.app.contains(".") != app.contains(".")
+        && Self.siteWord($0.app) == name
+    }
+  }
+
+  /// The word a site goes by: "excalidraw" for "Excalidraw" and "excalidraw.com". Nil for a longer address, whose first word
+  /// may be anything ("app.diagrams.net").
+  static func siteWord(_ app: String) -> String? {
+    let parts = app.lowercased().split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count <= 2, let word = parts.first, !word.isEmpty, parts.last?.isEmpty == false else { return nil }
+    return String(word)
+  }
+
+  /// Puts guides whose lines are now in another one in the Trash, where the owner can still find them.
+  func setAside(_ guides: [Guide]) {
+    for guide in guides where Self.isKey(guide.key) { discard(url(guide.key)) }
   }
 
   func read(_ key: String) -> Guide? {

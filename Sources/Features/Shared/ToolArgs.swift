@@ -9,6 +9,8 @@ import Safety
 nonisolated struct ToolArgs {
   struct Bad: Error, Equatable {
     let words: String
+    /// What the log keeps instead, when the words say what an argument held.
+    var logged: String?
   }
 
   private let values: [String: JSONValue]
@@ -22,7 +24,7 @@ nonisolated struct ToolArgs {
     }
     self.known = known
     if let extra = values.keys.sorted().first(where: { !known.contains($0) }) {
-      throw Bad(words: "bad_args: unknown argument \(extra)")
+      throw Bad(words: "bad_args: unknown argument \(extra)", logged: "bad_args: unknown argument")
     }
   }
 
@@ -222,7 +224,8 @@ nonisolated struct ToolArgs {
         let alike = FontChoice.alike(name)
         throw Bad(
           words: "not_installed: no font called \(name)"
-            + (alike.isEmpty ? "" : "; installed ones like it: " + alike.joined(separator: ", ")))
+            + (alike.isEmpty ? "" : "; installed ones like it: " + alike.joined(separator: ", ")),
+          logged: "not_installed: font")
       }
       font = found
     }
