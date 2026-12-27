@@ -112,6 +112,9 @@ public final class Listener {
   private var longEnoughAt: Int64?
   private var longEnough = false
 
+  /// The models' weights may have left memory while nobody spoke: they come back now, not at the first words.
+  func getReady() throws { try models.getReady() }
+
   public init(models: any ListeningModels, vocabulary: Vocabulary, emit: @escaping (ListenEvent) -> Void) throws {
     self.models = models
     detector = try models.newVoiceDetector()

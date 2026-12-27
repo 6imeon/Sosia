@@ -25,10 +25,18 @@ What is certain and small first. What changes the model's view of the screen com
 | The download | 61.1 MB | 58.4 MB | |
 | A build after one edit | 60 s | 7 s | Only for working on Sosia. Releases are built as before |
 | Asleep, the edge light's surfaces | about 29 MB | none | A wake that makes them again takes 11–20 ms |
+| The speech models in memory, 81 clips | 1,033 MB | 185 MB | The same words; 63 ms a clip, both ways |
+| The whole app, on the owner's Mac, just opened | about 1.1 GB | 564 MB | Activity Monitor; graphics are about 155 MB of it |
+| Getting them ready | 1.5 s | 1.7 s; 2.3 s when the Mac has just started | In the background, at launch |
 | A scroll of 10 notches | about 245 ms | about 135 ms | Worked out |
 
 **Left out: the turn's look beginning as speech stops.** It was to overlap Smart Turn's 50 ms. With that at 14, it would save as little, and
 the model could be given an older screen.
+
+**What the memory costs.** The packed copy takes 1.2 GB of disk, in `Models/packed`, left out of backups. It is made at the first launch, which
+takes a second longer and as much memory as before; the saving comes from the second. With under 5 GB to spare it isn't made. It must
+answer a fixed second of noise as the model itself does, to the last bit, at every launch; otherwise it goes, and the model loads as before. A
+new model, runtime or processor makes a new one.
 
 ## Checklist
 
@@ -47,8 +55,10 @@ the model could be given an older screen.
 - [ ] A diagram's boxes go on once the app has read each, and the clipboard comes back once
 
 ### C. Memory
-- [ ] Parakeet's packed weights made once on each Mac, mapped, with today's way if anything fails
-- [ ] The launch and the first words after an hour's rest timed against 0.1.4
+- [x] Parakeet's packed weights made once on each Mac, mapped, with today's way if anything fails
+- [x] A wake brings back what left memory in a long quiet, before the first words
+- [x] The whole app's memory compared with 0.1.4
+- [ ] The first words after an hour's rest compared with 0.1.4 (`wordsMs` in the log says)
 
 ### D. Tokens
 - [ ] A step with another after it in the same reply gets one line; the last, a failed one and an asked-for look stay whole

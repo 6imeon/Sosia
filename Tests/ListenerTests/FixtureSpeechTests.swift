@@ -124,6 +124,7 @@ struct FixtureSpeechTests {
     let (inputs, feed) = AsyncStream.makeStream(of: ListenerInput.self)
 
     // The speaking change goes in the same stream as the audio, so it lands at an exact point.
+    feed.yield(.getReady)
     feed.yield(.assistantSpeaking(true))
     for start in stride(from: 0, to: audio.count, by: 320) {
       feed.yield(.audio(Array(audio[start..<min(start + 320, audio.count)])))

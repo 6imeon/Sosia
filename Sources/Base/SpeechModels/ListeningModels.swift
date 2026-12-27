@@ -13,6 +13,9 @@ public protocol ListeningModels: AnyObject {
 
   /// What tells one voice from another, made when it is first wanted (plan 83; not in Spark).
   func newVoicePrinter() throws -> any VoicePrinter
+
+  /// Brings back what the system took out of memory in a long quiet (plan 100; not in Spark).
+  func getReady() throws
 }
 
 public protocol VoiceDetector: AnyObject {

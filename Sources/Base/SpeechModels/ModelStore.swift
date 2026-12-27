@@ -58,6 +58,9 @@ public struct ModelStore: Sendable {
   public var voice: URL { bundleFolder.appendingPathComponent("voxceleb_resnet34_LM.onnx") }
   public var parakeet: URL { supportFolder.appendingPathComponent("parakeet-tdt-0.6b-v3-int8") }
 
+  /// Copies of models with their weights packed for this Mac (plan 100). They can always be made again.
+  public var packed: URL { supportFolder.appendingPathComponent("packed") }
+
   public func entries() throws -> [Entry] {
     struct Manifest: Decodable { let files: [Entry] }
     let url = bundleFolder.appendingPathComponent("manifest.json")

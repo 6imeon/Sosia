@@ -13,7 +13,7 @@ public enum RealModels {
   /// Runs `body` with the loaded models, one caller at a time: the set isn't for concurrent use.
   public static func with<Value: Sendable>(_ body: (SpeechModelSet) throws -> Value) throws -> Value {
     try loaded.withLock { loaded in
-      let models = loaded ?? Result { try SpeechModelSet.load(store: ModelStore.standard()) }
+      let models = loaded ?? Result { try SpeechModelSet.load(store: ModelStore.standard(), isPacked: false) }
       loaded = models
       return try body(models.get())
     }

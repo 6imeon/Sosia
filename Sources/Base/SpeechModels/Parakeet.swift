@@ -1,4 +1,6 @@
 // Ported from Spark: backend/src/Spark.Speech/Models/Parakeet.cs. Same trimming, features, TDT decoding and spacing.
+// The encoder's weights may be mapped from a packed copy, with the same answers (plan 100; not in Spark).
+import CryptoKit
 import Foundation
 
 /// Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0), int8, as istupakov exported it: our own 128-mel features into the encoder,
@@ -26,7 +28,8 @@ final class Parakeet {
     var description: String { "Parakeet's vocab.txt is malformed or has no <blk>." }
   }
 
-  init(folder: URL, threads: Int) throws {
+  /// `packed` is where the encoder's packed copy is kept; nil loads it as it is.
+  init(folder: URL, threads: Int, packed: URL?) throws {
     // vocab.txt: "<token> <id>" per line, ▁ marking a word's start; <blk> is the blank.
     let lines = try String(contentsOf: folder.appendingPathComponent("vocab.txt"), encoding: .utf8)
       .split(whereSeparator: \.isNewline)
@@ -40,8 +43,33 @@ final class Parakeet {
     self.tokens = tokens
     self.blank = blank
 
-    encoder = try OrtSession(model: folder.appendingPathComponent("encoder-model.int8.onnx"), threads: threads)
+    let model = folder.appendingPathComponent("encoder-model.int8.onnx")
+    let (inputs, outputs) = (encoderInputs, encoderOutputs)
+    encoder =
+      if let packed {
+        try PackedModel(of: model, in: packed).session(threads: threads) {
+          try Self.answer(of: $0, inputs: inputs, outputs: outputs)
+        }
+      } else {
+        try OrtSession(model: model, threads: threads)
+      }
     decoder = try OrtSession(model: folder.appendingPathComponent("decoder_joint-model.int8.onnx"), threads: 1)
+  }
+
+  /// What the encoder makes of one second of fixed noise, as a hash.
+  private static func answer(of encoder: OrtSession, inputs: OrtNames, outputs: OrtNames) throws -> String {
+    let frames = 101
+    let signal = try OrtTensor<Float>(shape: [1, NemoFeatures.mels, frames], filledWith: 0)
+    var seed: UInt64 = 1
+    for i in signal.buffer.indices {
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      signal.buffer[i] = (Float(seed >> 40) / Float(1 << 24) - 0.5) * 2
+    }
+    let length = try OrtTensor<Int64>(shape: [1], filledWith: Int64(frames))
+    let encoded = try encoder.run([signal, length], names: inputs, outputs: outputs)
+    return try encoded[0].withData(Float.self) { values in
+      SHA256.hash(data: UnsafeRawBufferPointer(values)).map { String(format: "%02x", $0) }.joined()
+    }
   }
 
   func transcribe(_ whole: UnsafeBufferPointer<Float>) throws -> String {

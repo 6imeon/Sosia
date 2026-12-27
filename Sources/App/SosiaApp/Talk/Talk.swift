@@ -917,6 +917,8 @@ final class Talk {
   func wake() {
     // A conversation kept past its time (the timer didn't get to run, say with the Mac asleep) is forgotten first.
     let expired = keptSince != nil && keptRemaining == nil
+    // It may be hours since anybody spoke. The microphone takes longer to start than this does.
+    inputs.yield(.getReady)
     // Awake first, so a doze that ends here leaves the island and the stop keys alone.
     wanted = true
     // Background tasks that ran on while Sosia slept (plan 37): the note says where they are now, read before a

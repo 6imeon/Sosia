@@ -17,6 +17,8 @@ public enum ListenerInput: Sendable {
   case hold(Bool)
   /// Only this voice counts from here (plan 83); nil hears everybody.
   case onlyVoice(VoicePrint?)
+  /// Somebody is about to speak, perhaps after hours of quiet (plan 100).
+  case getReady
 }
 
 /// The listener behind an actor: one ordered stream of inputs in, listen events out. Speaking and mute changes land at
@@ -62,6 +64,7 @@ public actor ListeningLoop {
       case .mute(let muted): listener.mute(muted)
       case .hold(let held): try listener.hold(held)
       case .onlyVoice(let voice): listener.onlyVoice(voice)
+      case .getReady: try listener.getReady()
       }
     } catch {
       // The listener has already dropped the turn and heard the rest of the frame. The error names a model, never

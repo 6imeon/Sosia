@@ -36,6 +36,9 @@ final class OrtRuntime: Sendable {
     self.memory = memory
   }
 
+  /// Such as "1.24.0".
+  static var version: String { OrtGetApiBase()?.pointee.GetVersionString?().map { String(cString: $0) } ?? "unknown" }
+
   func check(_ status: OpaquePointer?) throws(OrtError) { try Self.check(api, status) }
 
   private static func check(_ api: OrtApi, _ status: OpaquePointer?) throws(OrtError) {
@@ -205,7 +208,16 @@ final class OrtSession {
   private let session: OpaquePointer
   private let runtime: OrtRuntime
 
-  init(model: URL, threads: Int) throws(OrtError) {
+  /// How a model is loaded (plan 100; Spark only has the first).
+  enum Loading {
+    case asIs
+    /// As it is, and its packed copy is written to this file, the weights beside it.
+    case saving(URL)
+    /// A packed copy: its graph is optimised already, and its weights stay in their file.
+    case packed
+  }
+
+  init(model: URL, threads: Int, as loading: Loading = .asIs) throws(OrtError) {
     guard FileManager.default.fileExists(atPath: model.path) else {
       throw OrtError(
         description: "The speech model \(model.lastPathComponent) is missing; scripts/fetch-models.sh fetches it.")
@@ -218,7 +230,21 @@ final class OrtSession {
     try runtime.check(api.SetIntraOpNumThreads?(options, Int32(threads)))
     try runtime.check(api.SetInterOpNumThreads?(options, 1))
     try runtime.check(api.SetSessionExecutionMode?(options, ORT_SEQUENTIAL))
-    try runtime.check(api.SetSessionGraphOptimizationLevel?(options, ORT_ENABLE_ALL))
+    switch loading {
+    case .asIs: try runtime.check(api.SetSessionGraphOptimizationLevel?(options, ORT_ENABLE_ALL))
+    case .packed: try runtime.check(api.SetSessionGraphOptimizationLevel?(options, ORT_DISABLE_ALL))
+    case .saving(let file):
+      try runtime.check(api.SetSessionGraphOptimizationLevel?(options, ORT_ENABLE_ALL))
+      try runtime.check(api.SetOptimizedModelFilePath?(options, file.path))
+      // From onnxruntime_session_options_config_keys.h, which the module leaves out.
+      for (key, value) in [
+        ("session.optimized_model_external_initializers_file_name", file.lastPathComponent + ".data"),
+        ("session.optimized_model_external_initializers_min_size_in_bytes", "1024"),
+        ("session.save_external_prepacked_constant_initializers", "1"),
+      ] {
+        try runtime.check(api.AddSessionConfigEntry?(options, key, value))
+      }
+    }
     var session: OpaquePointer?
     try runtime.check(api.CreateSession?(runtime.environment, model.path, options, &session))
     guard let session else { throw OrtError(description: "ONNX Runtime didn't load \(model.lastPathComponent).") }
