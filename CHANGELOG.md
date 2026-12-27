@@ -26,6 +26,9 @@ Your coding agents.
 - **“Go back to Tide and add a dark mode.”** Days later, with its card long gone, the agent goes on in the same folder, and in the same conversation while it still has it. It works for your own projects in your projects folder too: if you have work there that isn’t committed, Sosia offers a new branch in a separate copy. Add “and commit it”, and it does; anything of yours that wasn’t committed goes first, as its own version. Ask “what have you built?” for the list.
 - **How it’s going.** The card says what the agent did last, such as “Wrote TideModel.swift 20 sec ago”, and how many tokens it has used.
 - **“What’s Claude working on?”** A card of your Claude Code sessions: which are busy, and which wait for you. Click one to go to it. Codex, Grok Build and OpenCode conversations of the last hour are there too, though those don’t say whether they work or wait.
+- **“Where do I turn that on?”** Ask Sosia about Sosia: what it can do, how to do it, whether something is on. Say “show me” and it opens the right place with a ring of light round the switch. You do the clicking.
+- **“What can you do?”** A card with a few things to try, round Sosia’s orb. Click one and Sosia does it. An amber one needs something turned on first, and a click takes you there. It’s in the menu too, as “What Can Sosia Do?”
+- **A gentler start.** The first time you wake Sosia with everything set up, it shows a hello and three things to try, then a small hint now and then for a week. One switch in Settings, under This Mac, turns the hints off.
 - **“Claude needs you.”** A card when one of your sessions has waited a while for your answer. Off until you turn it on in Settings, under Model.
 
 ## 0.1.1-beta, 26 December 2026

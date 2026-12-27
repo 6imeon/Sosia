@@ -22,7 +22,7 @@ import Testing
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
         "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
         "home",
-        "history", "agents", "hand_over",
+        "history", "help", "agents", "hand_over",
         "diagram",
         "ask_confirm",
         "screenshot",
@@ -197,7 +197,9 @@ final class HostRig {
     hideCameras: @escaping @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 },
     connect: @escaping @MainActor @Sendable (String) async -> ConnectEnd = { _ in .failed("no") },
     showConnectors: @escaping @MainActor @Sendable (String?) -> Void = { _ in },
-    setUp: @escaping @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false }
+    setUp: @escaping @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false },
+    helpNow: HelpNow = HelpNow(), showHelp: @escaping @MainActor @Sendable (HelpPlace) -> Void = { _ in },
+    helpCard: @escaping @MainActor @Sendable () -> Bool = { false }
   ) {
     self.answer = answer
     self.doors = DoorsSetting(doors)
@@ -260,7 +262,7 @@ final class HostRig {
           },
           cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") },
           camera: camera, hideCameras: hideCameras, setUp: setUp, connect: connect,
-          showConnectors: showConnectors),
+          showConnectors: showConnectors, helpNow: { helpNow }, showHelp: showHelp, helpCard: helpCard),
         turnConfirmed: {
           seen.add("gate")
           return await confirmed()

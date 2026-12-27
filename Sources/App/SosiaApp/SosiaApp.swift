@@ -232,6 +232,11 @@ public enum SosiaApp {
       }
       if let tab = SosiaApp.value(after: "--debug-settings", in: arguments).flatMap(SettingsPlace.init) {
         model.place = tab
+        // `--ring "Pace"` puts the ring of "show me" round a row, and `--ring-group` round a group (plan 95).
+        let row = SosiaApp.value(after: "--ring", in: arguments).map(SettingSpot.row)
+        if let spot = row ?? SosiaApp.value(after: "--ring-group", in: arguments).map(SettingSpot.group) {
+          model.point(at: tab, spot)
+        }
       }
       let window = SettingsWindow.window(SettingsView(model: model, art: overlay.orbArt))
       if let height = SosiaApp.value(after: "--height", in: arguments).flatMap(Double.init) {

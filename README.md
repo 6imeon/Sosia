@@ -79,6 +79,9 @@ menu-bar item, a small presence at the top of the screen, a second pointer and a
   your Codex, Grok Build and OpenCode conversations of the last hour, with any open Grok Build one, and click one to go to it. Those don't say whether they work or
   wait for you. Sosia can also tell you when a Claude Code session waits for you; that is off at first.
 - **Takes it back.** "Undo that" puts back the fields, switches and text it changed, and says what it can't.
+- **Knows itself.** Ask "where do I turn on flight prices?" or "how do I make you quiet?". It looks in its own handbook, says
+  whether the thing is on, and on "show me" opens the place with a ring of light round it. It never changes the setting itself. "What can you do?"
+  shows a card with things to try, and a click on one does it, or shows what to turn on first.
 - **Looks things up.** It can research an app on the web, quietly or where you can watch, and keeps what it
   learns as an app guide.
 - **Replies out loud or on screen.** Say "just show me" for replies in a note where there's room, and "talk
@@ -145,6 +148,7 @@ Sources/
 │   ├── Coding        works alongside coding apps
 │   ├── Connectors    Notion, Todoist, Linear, GitHub, Granola, Evernote and your own
 │   ├── Diagram       diagrams on a whiteboard or on the screen
+│   ├── Help          the handbook it looks itself up in
 │   ├── Home          your home, through Home Assistant, and its cameras
 │   ├── Jobs          tasks in the background
 │   ├── Learning      research, and guides to apps

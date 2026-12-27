@@ -27,7 +27,7 @@ struct AgentWaitsTests {
     init(_ state: AgentSession.State = .waiting("input needed")) {
       sessions.withLock { $0 = [AgentSession(id: "s", name: "invoices", folder: "/x", state: state, app: "Terminal")] }
       waits = AgentWaits(
-        screen: AgentCards.Screen(
+        screen: CardScreen(
           start: { self.shown + 1 },
           show: { id, card in
             self.shown += 1

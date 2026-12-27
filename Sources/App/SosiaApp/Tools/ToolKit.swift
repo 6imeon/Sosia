@@ -178,6 +178,11 @@ struct ToolKit {
       isSetUp: { presenter.setup?.isReady($0) },
       connect: { id in await presenter.connect?(id) ?? .failed("it can't be connected here") },
       showConnectors: { name in presenter.showConnectors?(name) },
+      helpNow: { presenter.helpNow?() ?? HelpNow() },
+      showHelp: { place in
+        // Stop may have come on the way here.
+        if stop.halted == nil { presenter.showHelp?(place) }
+      }, helpCard: { stop.halted == nil && presenter.helpCard?() == true },
       receipt: { job in presenter.widgets?.receipt(job) })
     let notes = NotesShown()
     overlay.onNotesChanged = { shown in notes.set(shown) }
@@ -377,6 +382,10 @@ final class ToolPresenter {
   /// Signs in to a service, and shows the connectors' window (plan 85).
   var connect: ((String) async -> ConnectEnd)?
   var showConnectors: ((String?) -> Void)?
+  /// How Sosia is now, for its handbook, and the way to a place in its windows (plan 95).
+  var helpNow: (() -> HelpNow)?
+  var showHelp: ((HelpPlace) -> Void)?
+  var helpCard: (() -> Bool)?
   /// Offers to ask for everything missing in one go (plan 79).
   var askAll: (() -> Void)?
   private var asked: Set<PermissionKind> = []

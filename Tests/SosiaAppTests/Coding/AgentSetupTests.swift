@@ -22,7 +22,7 @@ struct AgentSetupTests {
 
     init() {
       setup = AgentSetup(
-        screen: AgentCards.Screen(
+        screen: CardScreen(
           start: { 7 },
           show: { id, card in
             self.cards[id] = card

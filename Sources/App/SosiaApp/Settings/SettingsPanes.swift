@@ -715,6 +715,11 @@ private struct MacPane: View {
       }
     }
     SettingsGroup(look) {
+      SettingsSwitch(
+        "Hints in the first days", look, detail: "A hello, then a line now and then for a week. Nothing is sent.",
+        isOn: Binding(get: { model.hints }, set: { model.setHints($0) }))
+    }
+    SettingsGroup(look) {
       SettingsRow(
         "Sosia is in beta", look,
         detail: "\(Self.version)It isn't finished. Expect bugs, and things that don't work yet."

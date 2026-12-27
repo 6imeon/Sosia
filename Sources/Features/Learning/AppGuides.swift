@@ -109,6 +109,11 @@ nonisolated struct AppGuides: Sendable {
     return guide
   }
 
+  /// How many there are, without reading them.
+  var count: Int {
+    ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).count { $0.hasSuffix(".md") }
+  }
+
   /// Every guide, newest first.
   func list() -> [Guide] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []

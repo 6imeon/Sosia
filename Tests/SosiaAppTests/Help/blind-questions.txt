@@ -1,0 +1,120 @@
+wake|How do I get it to start listening when I want to talk to it?
+wake|Hmm, what's the thing I say to get its attention before I can chat?
+stop|How do I make it stop straight away?
+stop|If it's going on and on, what can I do to shut it up right now?
+mute|How do I turn off my microphone so it can't hear me?
+mute|Is there a way to make it deaf to me for a while without closing it?
+typing|Can I type to it instead of talking?
+typing|If I don't want to speak out loud, is there a way to write my question into it?
+name|Can I call it something other than Sosia?
+name|It's a bit odd having it answer to that name, can it answer to something else I pick?
+voice|Can I change the voice it talks back with?
+voice|Is there a way to have a different sort of person's sound coming out of it when it answers?
+only_my_voice|Can it ignore other people in the room and only listen to me?
+only_my_voice|If my wife or the kids chatter nearby, will it still only take orders from me?
+replies|Does it answer out loud, or can it just show me the words on the screen?
+replies|When it answers, is there a way to have it write things up on the display rather than chatting back?
+captions|Can I see a written record of everything we've said?
+captions|Is there a way to get the words I've said and its answers typed out on screen as we go?
+sleep|When does it go to sleep on its own if I stop talking to it?
+sleep|If I leave it alone for a while, does it nod off by itself?
+carry_on|If it nods off, will it still remember what we were talking about when I wake it?
+carry_on|After it's dozed off, can I pick up where we left off or does it forget everything?
+explain|Can it tell me what's on my screen at the moment?
+explain|I'm looking at a confusing page, could you tell me what it's all about?
+operate|Can you actually open apps and do things for me on the computer?
+operate|Could you fill in that form for me, or click through the menus yourself?
+point|Can you point at things on my screen for me?
+point|If I'm lost on the display, can you mark where I should look with a drawing or a note?
+teach|Can you show me how to do something in an app, one step at a time?
+teach|I keep getting lost in a programme, could you walk me through it properly, bit by bit, while I do it?
+app_guides|Can you look up how to use an app from the internet and tell me about it?
+app_guides|If I'm not sure how a program works, can you read up on it online for me?
+diagrams|Can you sketch me a little picture showing how the parts link together?
+diagrams|Could you map out how this all fits together so I can see it?
+undo|Can you take back the last thing you did if it was wrong?
+undo|Oops, that wasn't what I meant, can you put it back the way it was?
+music|Can you play some music for me?
+music|Could you put on a bit of tunes while I work?
+pace|Can you slow down or speed up how quickly you do things?
+pace|Why are you so slow, can you get a move on?
+screens|Can you choose which of my monitors you look at?
+screens|If I've got two screens, can you tell it to only watch the one on the left?
+hidden_apps|Can I tell you to keep away from certain apps so you never look at them?
+hidden_apps|There's a banking app I don't want you peeking at, can you be kept out of it?
+weather|What's the weather like today?
+weather|Will I need a brolly this afternoon?
+money|How much is a pound in euros right now?
+money|If I'm paying in dollars, what's the exchange rate like today?
+trip|How do I get to the station from here, and when's the next train?
+trip|I'm off to Manchester tomorrow, how would I get there?
+flight|Is my flight on time?
+flight|Has the plane to Madrid left yet, or is it delayed?
+fares|How much are flights to Lisbon next month?
+fares|Could you find me a cheap plane ticket to Barcelona?
+location|Do you know where I am?
+location|Where am I right now, roughly?
+written|Can you make a table for me?
+written|Could you put these numbers into a neat grid or a little graph?
+timer|Can you set a timer for ten minutes?
+timer|Give me a shout in twenty minutes so I don't burn the dinner.
+list|Can you keep a shopping list for me?
+list|Jot down milk, eggs and bread for later, would you?
+time|What time is it in New York?
+time|What's the time over in Tokyo at the moment?
+mac|How much battery is left on my laptop?
+mac|Is my computer running out of room for files?
+day|What have I got on today?
+day|What's my schedule looking like for today?
+background_tasks|Can you do a job in the background while I carry on with something else?
+background_tasks|Could you keep working on that report while I'm off doing other things in another window?
+coding_agents|Can you get a website built for me?
+coding_agents|I'd like an app made that tracks my workouts, could you get someone to build it?
+agent_sessions|What is Claude Code doing at the moment?
+agent_sessions|Is that coding helper still busy, or has it finished what it was on?
+projects_folder|Where does it keep the projects it builds for me?
+projects_folder|Which folder on my computer has all the bits you've made?
+coding_notices|Can you let me know when Claude Code is waiting for me to answer something?
+coding_notices|If the coding helper gets stuck and needs me, can you ping me?
+standing_orders|Can you tell me when something happens, like an email arriving?
+standing_orders|Keep an eye out for a reply from Sarah and let me know when it lands.
+messages|Can you read my messages and reply to them for me?
+messages|Has anyone been in touch on WhatsApp, and can you answer them?
+home|Can you switch the lights off downstairs?
+home|Could you turn the heating up a bit, it's chilly in here?
+cameras|Can you check who's at the front door on the camera?
+cameras|Is anyone at the door? Show me what the doorbell camera sees.
+connectors|Can you add something to my Notion page?
+connectors|Could you put a task on my Todoist list?
+reminders|Can you remind me to ring Mum at six?
+reminders|Put a note in my diary for Friday's dentist appointment, would you?
+find_files|Where did I save that spreadsheet from last week?
+find_files|Can you hunt down the PDF about the holiday booking?
+shortcuts|Can you run one of my Apple Shortcuts?
+shortcuts|Is there a way to get you to trigger the automations I've set up on my Mac?
+scripts|Can you run a little program I've written on my computer?
+scripts|I've got a bit of code saved for tidying files, can you run it for me?
+notebook|What do you remember about me?
+notebook|Have you kept any notes on my preferences or things I've told you before?
+routines|Can you do the same job I did last Monday again?
+routines|Is there a way to save a job and just repeat it whenever I say?
+diary|What did you get up to earlier?
+diary|Can I see a list of the things you've done for me today?
+approvals|What sort of things do you ask me before doing?
+approvals|Which jobs will you check with me first before going ahead?
+permissions|What does my Mac need to allow you to do?
+permissions|Why does my computer keep asking for access to things, what do I need to turn on?
+model|Which AI are you running on?
+model|What brain are you using to think, and can I change it?
+usage|How much is all this costing me, and how many questions can I ask?
+usage|Am I close to my limit yet?
+privacy|What happens to what I say to you, is it kept private?
+privacy|Do you send my conversations off somewhere, or does it stay on my Mac?
+colour|Can I change the colours on the screen?
+colour|Could the screen look a bit brighter or maybe a different shade?
+start_at_login|Can you start up automatically when I switch the computer on?
+start_at_login|Do you open by yourself when I log in to my Mac?
+version|Is there an update for you, and what version am I on?
+version|Have you been fixed yet, or is there a newer version of you?
+hotkeys|What keys on the keyboard can I press to control you?
+hotkeys|Is there a list of the quick key presses I can use?

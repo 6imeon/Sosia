@@ -567,7 +567,7 @@ actor Conversation {
     }
     finishUserLine(words.text)
     publish()
-    await take(words.text, timing: TurnTiming(speechEnd: .now), own: words.own, typed: true)
+    await take(words.text, timing: TurnTiming(speechEnd: .now), own: words.own, typed: !words.isClicked)
   }
 
   /// The owner's words, however they came: a change of pace, a change of course for the task, or a turn.

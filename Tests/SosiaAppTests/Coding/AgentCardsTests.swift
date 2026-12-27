@@ -17,7 +17,7 @@ import WidgetFacts
     func cards(_ desk: AgentDesk = .none) -> AgentCards {
       var made: AgentCards?
       let new = AgentCards(
-        screen: AgentCards.Screen(
+        screen: CardScreen(
           start: {
             self.serial += 1
             return self.serial

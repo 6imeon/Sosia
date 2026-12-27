@@ -49,6 +49,11 @@ public struct WidgetCard: Sendable, Equatable {
     if case .asks(let ask)? = blocks.first { ask } else { nil }
   }
 
+  /// Things to say to Sosia (plan 96).
+  public var ideas: [Idea]? {
+    if case .ideas(let ideas)? = blocks.first { ideas } else { nil }
+  }
+
   /// Every button on it now, the ones of the way in view too.
   public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
 
@@ -125,7 +130,18 @@ public struct WidgetCard: Sendable, Equatable {
     case camera(Camera)
     case agents(Agents)
     case asks(AgentAsk)
+    case ideas([Idea])
     case words(String)
+  }
+
+  /// Something to say to Sosia (plan 96), and what has to be turned on first, if anything.
+  public struct Idea: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var words: String
+    public var needs: String?
+    public init(id: String, words: String, needs: String? = nil) {
+      (self.id, self.words, self.needs) = (id, words, needs)
+    }
   }
 
   /// A camera's picture (plan 84). A live one is drawn by its player; the card has only what is round it.
@@ -271,6 +287,8 @@ public struct WidgetCard: Sendable, Equatable {
       case camera
       /// Opens what this row of the agents' card stands for.
       case agent(String)
+      /// Says this one of the things to say, or opens what it needs.
+      case idea(String)
     }
 
     public var title: String

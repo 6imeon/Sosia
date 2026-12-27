@@ -57,7 +57,34 @@ final class SettingsModel {
       sample.forget()
       askingWidget = nil
       widgetKey = ""
+      unring()
     }
+  }
+
+  /// What "show me" puts a ring round, for some seconds (plan 95).
+  private(set) var ringed: SettingSpot?
+  @ObservationIgnored private var ringing: Task<Void, Never>?
+
+  func point(at place: SettingsPlace, _ spot: SettingSpot?) {
+    self.place = place
+    unring()
+    guard let spot else { return }
+    // The preview shows the widget it is about.
+    if place == .widgets, let kind = WidgetKind.allCases.first(where: { spot == .row($0.title) }) { shownWidget = kind }
+    ringing = Task {
+      // Asked again for the same one, it is brought into view again.
+      try? await Task.sleep(for: .milliseconds(30))
+      guard !Task.isCancelled else { return }
+      ringed = spot
+      try? await Task.sleep(for: .seconds(8))
+      guard !Task.isCancelled else { return }
+      ringed = nil
+    }
+  }
+
+  private func unring() {
+    ringing?.cancel()
+    (ringing, ringed) = (nil, nil)
   }
 
   /// Plays a voice before it is chosen (plan 46).
@@ -405,6 +432,8 @@ final class SettingsModel {
 
   /// The first launch: the window opens with a welcome. Marked seen as soon as it is made.
   private(set) var welcome: Bool
+  /// The few lines in the first days (plan 96).
+  private(set) var hints = true
   /// Each coding program's hook as it last stood (plans 31 and 50).
   private(set) var hookRows: [HookRow] = []
   /// A card says when a session of the owner's waits for them, and where new projects go (plan 87).
@@ -651,6 +680,7 @@ final class SettingsModel {
       ScreenFence(id: display.id, name: names[display.id]?.name ?? "Display \(display.number)")
     }
     loginState = loginItem.state
+    hints = store.settings.firstDays.isOn
     transcript = store.settings.transcript
     replies = store.settings.replies
     voice = store.settings.voiceChoice
@@ -819,6 +849,11 @@ final class SettingsModel {
     if store.settings.transcript != shown { showTranscript(shown) }
   }
 
+  func setHints(_ on: Bool) {
+    hints = on
+    store.settings.firstDays.isOn = on
+  }
+
   func setStartAtLogin(_ on: Bool) {
     var failed = false
     do { try loginItem.set(on) } catch { failed = true }
@@ -972,6 +1007,7 @@ final class SettingsModel {
 
   /// The window closes: nothing it started may change a choice now.
   func close() {
+    unring()
     sample.close()
     ownVoice?.cancel()
     closeAddForm()
@@ -1061,7 +1097,7 @@ final class SettingsModel {
   }
 }
 
-extension PermissionKind {
+nonisolated extension PermissionKind {
   /// The name System Settings uses.
   var title: String {
     switch self {

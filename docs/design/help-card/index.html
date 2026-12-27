@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sosia: “What can you do?”</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#141A28;--ink2:#56607A;--paper:#fff;--line:#E1E6EF;--blue:#2F62B5;--deep:#16305F;--sky:#A9C6F2;--amber:#FFB95C;--desk:radial-gradient(80% 90% at 15% 0,#DCE6F4,transparent 70%),radial-gradient(70% 90% at 95% 100%,#7F97BB,transparent 70%),#AFC0D9}
+.night{--ink:#F1F4FB;--ink2:#A6B0C6;--paper:#1B2130;--line:#30384B;--blue:#8DB4F2;--desk:radial-gradient(80% 90% at 15% 0,#2C3E63,transparent 70%),radial-gradient(70% 90% at 95% 100%,#0B1226,transparent 70%),#172139}
+body{font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;background:#ECEEF2;color:#171A21;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}svg{display:block}
+:focus-visible{outline:2px solid #2F62B5;outline-offset:2px}
+header{position:sticky;top:0;z-index:9;background:#fff;border-bottom:1px solid #D3D8E0;padding:11px 28px;display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+h1{font-size:17px;font-weight:650;margin-right:auto}
+.sw{display:flex;background:#E9ECF2;border-radius:9px;padding:3px}.sw button{padding:5px 13px;border-radius:7px;font-size:13px;color:#424A59}.sw button[aria-pressed=true]{background:#fff;color:#171A21;font-weight:600;box-shadow:0 1px 3px rgba(20,30,60,.16)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:30px 26px;max-width:1420px;margin:auto;padding:26px 28px 70px}
+h2{font-size:16px;font-weight:650;margin-bottom:9px}h2 span{font-weight:400;color:#525A69;font-size:14px;margin-left:7px}
+.desk{background:var(--desk);border-radius:16px;min-height:600px;padding:0 20px 28px;color:var(--ink);display:flex;flex-direction:column;align-items:center;overflow:hidden}
+.isl{display:flex;flex-direction:column;align-items:center;margin:12px 0 16px}.isl img{width:34px}.isl p{margin-top:5px;background:#0C0E13;color:#fff;border-radius:99px;font-size:12px;font-weight:600;padding:6px 14px}
+.sh{box-shadow:0 14px 34px rgba(12,20,42,.26)}
+.need{color:#8A5200}.night .need{color:var(--amber)}
+.all .need{display:none!important}
+
+/* 1 */
+.word{width:390px;border-radius:22px;padding:20px 22px 16px;color:#fff;background:linear-gradient(165deg,#3466BA,#142B57 75%)}
+.word small{font-size:13px;color:#C9DBF8}.word li{list-style:none}.word ul{margin-top:12px}
+.word li button{display:block;width:100%;padding:6px 0;font-size:25px;line-height:1.16;font-weight:650;letter-spacing:-.022em;color:#8DAAD9;transition:color .25s}
+.word li button em{display:block;font:500 12.5px/1.3 -apple-system,system-ui,sans-serif;letter-spacing:0;color:#D5E3FA;max-height:0;overflow:hidden;opacity:0;transition:max-height .3s,opacity .3s,margin .3s}
+.word li.on button{color:#fff}.word li.on em{max-height:36px;opacity:1;margin-top:4px}.word em.need{color:#FFCF8E}.word .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--amber);margin-left:9px;vertical-align:middle}
+
+/* 2 */
+.book{width:400px;border-radius:6px 16px 16px 6px;background:var(--paper);display:grid;grid-template-columns:9px 1fr;overflow:hidden}
+.book>i{background:repeating-linear-gradient(#2F62B5 0 13px,#1C3F7C 13px 15px)}
+.book .p{padding:18px 20px 12px}.book h3{font:600 23px/1.1 "New York",ui-serif,Georgia,serif;letter-spacing:-.01em}
+.book table{width:100%;border-collapse:collapse;margin-top:11px}.book th{font-size:12px;font-weight:500;color:var(--ink2);text-align:left;padding-bottom:5px}
+.book td{border-top:1px solid var(--line);padding:9px 0;vertical-align:top}.book td:first-child{width:54%;padding-right:14px}.book q{font:500 15.5px/1.25 "New York",ui-serif,Georgia,serif;quotes:"“" "”"}
+.book td:last-child{font-size:13px;line-height:1.35;color:var(--ink2)}.book tr:hover q{color:var(--blue)}.book .need{display:block;font-weight:600;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;margin-top:2px}
+
+/* 3 */
+.scenes{width:412px;display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.scenes button{border-radius:18px;overflow:hidden;background:var(--paper);display:flex;flex-direction:column;position:relative;transition:transform .2s}.scenes button:hover{transform:translateY(-3px)}
+.scenes button:first-child{grid-column:1/3;display:grid;grid-template-columns:200px 1fr;align-items:center}
+.scenes svg{width:100%;height:auto}.scenes p{padding:11px 13px 12px;font-size:14.5px;font-weight:600;line-height:1.25}.scenes button:first-child p{font-size:19px;letter-spacing:-.01em;padding:12px 16px}
+.scenes .need,.one .need{display:block;font-size:12.5px;font-weight:600;margin-top:3px}
+
+/* 4 */
+.one{width:330px;border-radius:24px;overflow:hidden;background:var(--paper)}.one>svg{width:100%;height:auto}
+.one .t{padding:17px 20px 18px}.one .q{font-size:23px;font-weight:650;letter-spacing:-.02em;line-height:1.15}.one .d{color:var(--ink2);font-size:13.5px;margin-top:6px;min-height:38px}
+.one .f{display:flex;align-items:center;justify-content:space-between;margin-top:14px}.one .f button{border-radius:99px;padding:8px 17px;font-weight:600;font-size:13.5px;background:var(--ink);color:var(--paper)}.one .f .n{background:none;color:var(--ink);padding:8px 0}
+.one .f span{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+
+/* 5 */
+.orbit{width:410px;height:420px;border-radius:26px;position:relative;overflow:hidden;background:#0D1424;color:#fff}
+.orbit>img{position:absolute;width:330px;left:-190px;top:45px;filter:drop-shadow(0 0 46px rgba(86,140,232,.55))}
+.orbit svg{position:absolute;inset:0;width:100%;height:100%}
+.orbit button{position:absolute;display:flex;align-items:center;gap:12px;font-size:16.5px;font-weight:600;letter-spacing:-.01em;line-height:1.2;transform:translateY(-50%);color:#DCE7FA;transition:color .2s,gap .2s}
+.orbit button:before{content:"";flex:none;width:13px;height:13px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#D9E8FF,#5F93E6 70%);box-shadow:0 0 0 5px rgba(120,168,245,.2)}
+.orbit button.off:before{background:var(--amber);box-shadow:0 0 0 5px rgba(255,185,92,.2)}.all .orbit button.off:before{background:radial-gradient(circle at 35% 30%,#D9E8FF,#5F93E6 70%);box-shadow:0 0 0 5px rgba(120,168,245,.2)}
+.orbit button:hover{color:#fff;gap:17px}.orbit .need{display:block;font-size:12.5px;font-weight:500;color:#FFCF8E;letter-spacing:0;margin-top:1px}
+.note{max-width:1420px;margin:auto;padding:0 28px 60px;color:#424A59}
+@media(prefers-reduced-motion:no-preference){.pul{animation:p 1.8s ease-in-out infinite alternate}@keyframes p{to{opacity:.35}}}
+</style></head><body>
+<header><h1>“What can you do?”</h1>
+<div class="sw" data-k="all"><button aria-pressed="true" data-v="">Just installed</button><button aria-pressed="false" data-v="1">All set up</button></div>
+<div class="sw" data-k="night"><button aria-pressed="true" data-v="">Day</button><button aria-pressed="false" data-v="1">Night</button></div></header>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="g1" x2="0" y2="1"><stop stop-color="#CFE0FB"/><stop offset="1" stop-color="#9DBDEF"/></linearGradient>
+<linearGradient id="g2" x2="0" y2="1"><stop stop-color="#FFE2B4"/><stop offset="1" stop-color="#FFC677"/></linearGradient>
+<linearGradient id="g3" x2="0" y2="1"><stop stop-color="#5C7596"/><stop offset="1" stop-color="#93A9C4"/></linearGradient>
+<linearGradient id="g4" x2="0" y2="1"><stop stop-color="#1E3D78"/><stop offset="1" stop-color="#3F71C6"/></linearGradient>
+<linearGradient id="g5" x2="0" y2="1"><stop stop-color="#2B2338"/><stop offset="1" stop-color="#5A4056"/></linearGradient>
+<linearGradient id="lt" x2="0" y2="1"><stop stop-color="#FFE3A3" stop-opacity=".95"/><stop offset="1" stop-color="#FFC46B" stop-opacity=".1"/></linearGradient>
+<symbol id="s1" viewBox="0 0 200 124"><rect width="200" height="124" fill="url(#g1)"/><rect x="26" y="30" width="148" height="110" rx="10" fill="#fff"/><g fill="#C3CEDF"><rect x="40" y="44" width="24" height="24" rx="6"/><rect x="136" y="44" width="24" height="24" rx="6"/><rect x="40" y="84" width="96" height="7" rx="3.5"/><rect x="40" y="99" width="66" height="7" rx="3.5"/></g><rect x="88" y="44" width="24" height="24" rx="6" fill="#2F62B5"/><path d="M94 60l6-9 6 9z" fill="#fff"/><rect class="pul" x="81" y="37" width="38" height="38" rx="11" fill="none" stroke="#2F62B5" stroke-width="3"/><path d="M112 66l7 25 5.500-9.500 10.500-3.500z" fill="#5E93EA" stroke="#fff" stroke-width="2.500" stroke-linejoin="round"/></symbol>
+<symbol id="s2" viewBox="0 0 200 124"><rect width="200" height="124" fill="url(#g2)"/><path d="M76 16h34l18 18v44a5 5 0 0 1-5 5H76a5 5 0 0 1-5-5V21a5 5 0 0 1 5-5z" fill="#fff"/><path d="M110 16l18 18h-13a5 5 0 0 1-5-5z" fill="#F0B35A"/><g fill="#E9C995"><rect x="81" y="44" width="36" height="5" rx="2.500"/><rect x="81" y="55" width="36" height="5" rx="2.500"/><rect x="81" y="66" width="21" height="5" rx="2.500"/></g><rect x="42" y="92" width="116" height="21" rx="6" fill="#2F62B5"/><text x="51" y="107" font-size="12.500" font-weight="600" fill="#fff">Invoice March</text><rect class="pul" x="138" y="96" width="1.800" height="13" fill="#fff"/></symbol>
+<symbol id="s3" viewBox="0 0 200 124"><rect width="200" height="124" fill="url(#g3)"/><path d="M62 72a20 20 0 0 1 3-40 29 29 0 0 1 55-6 23 23 0 0 1 14 46z" fill="#fff"/><g stroke="#DCEBFF" stroke-width="4" stroke-linecap="round"><path d="M74 84l-5 14M96 84l-5 14M118 84l-5 14M85 102l-3 9M107 102l-3 9"/></g></symbol>
+<symbol id="s4" viewBox="0 0 200 124"><rect width="200" height="124" fill="url(#g4)"/><clipPath id="ap"><rect x="63" y="24" width="76" height="76" rx="18"/></clipPath><g clip-path="url(#ap)"><rect x="63" y="58" width="76" height="42" fill="#7FE0D2"/><path d="M63 70c10-8 16-8 25 0s16 8 25 0 16-8 26 0v30H63z" fill="#1F9FA8"/><path d="M63 84c10-7 16-7 25 0s16 7 25 0 16-7 26 0v16H63z" fill="#0E6B7C"/></g><rect x="63" y="24" width="76" height="76" rx="18" fill="none" stroke="#fff" stroke-width="2.500" stroke-dasharray="6 6" opacity=".85"/><circle class="pul" cx="101" cy="44" r="8" fill="#FFD27A"/></symbol>
+<symbol id="s5" viewBox="0 0 200 124"><rect width="200" height="124" fill="url(#g5)"/><path d="M78 52L48 124h104L122 52z" fill="url(#lt)" class="pul"/><path d="M100 0v24" stroke="#D9CDE0" stroke-width="2.500"/><path d="M100 22c16 0 25 13 27 30H73c2-17 11-30 27-30z" fill="#F3EBDD"/><ellipse cx="100" cy="52" rx="27" ry="4.500" fill="#FFF3CF"/></symbol>
+</defs></svg>
+
+<main id="m"></main>
+<p class="note">Point at a line to see it lit. In Sosia, clicking a line would do it, just as if you had said it. An amber one opens its switch instead.</p>
+<script>
+const L=[["What does this do?","Point at anything on your screen."],["Rename my last invoice.","It works your apps while you watch."],["Will it rain tomorrow?","A small card with the answer.","Turn on Weather"],["Make me an app that…","Your coding agent builds it. You carry on."],["Turn the kitchen lights down.","Through your own Home Assistant.","Connect your home"]];
+const need=l=>l[2]?`<span class="need">${l[2]}</span>`:"",isl=`<div class="isl"><img src="../agent-cards/orb.png" alt=""><p>Listening</p></div>`;
+const pos=[[62,118],[134,164],[210,177],[286,164],[358,118]];
+const D=[
+["Say the word","just the words, one lit at a time",`<div class="word sh"><small>Say the word.</small><ul>${L.map((l,i)=>`<li class="${i?"":"on"}"><button>“${l[0]}”${l[2]?`<i class="need dot"></i>`:""}<em>${l[1]}</em>${l[2]?`<em class="need">${l[2]}</em>`:""}</button></li>`).join("")}</ul></div>`],
+["Phrasebook","for a country you’ve just arrived in",`<div class="book sh"><i></i><div class="p"><h3>Useful phrases</h3><table><tr><th>You say</th><th>Sosia</th></tr>${[["explains what you point at"],["does it while you watch"],["shows a card"],["has it built while you work"],["asks your Home Assistant"]].map((d,i)=>`<tr><td><q>${L[i][0]}</q></td><td>${d}${L[i][2]?`<button class="need">${L[i][2]}</button>`:""}</td></tr>`).join("")}</table></div></div>`],
+["Little scenes","what happens, drawn",`<div class="scenes">${L.map((l,i)=>`<button class="sh"><svg viewBox="0 0 200 124"><use href="#s${i+1}"/></svg><p>“${l[0]}”${need(l)}</p></button>`).join("")}</div>`],
+["One at a time","the quietest: one idea, then the next",`<div class="one sh" id="one"></div>`],
+["Round the orb","Sosia itself, with what you can say in its light",`<div class="orbit sh"><img src="../agent-cards/orb.png" alt=""><svg viewBox="0 0 410 420"><circle cx="-25" cy="210" r="209" fill="none" stroke="#7BA6F0" stroke-opacity=".38" stroke-width="1.500"/></svg>${L.map((l,i)=>`<button class="${l[2]?"off":""}" style="top:${pos[i][0]}px;left:${pos[i][1]}px"><span>“${l[0]}”${need(l)}</span></button>`).join("")}</div>`]];
+m.innerHTML=D.map((d,i)=>`<section><h2>${i+1}. ${d[0]}<span>${d[1]}</span></h2><div class="desk">${isl}${d[2]}</div></section>`).join("");
+let n=0;const draw=()=>{const l=L[n];one.innerHTML=`<svg viewBox="0 0 200 124"><use href="#s${n+1}"/></svg><div class="t"><p class="q">“${l[0]}”</p><p class="d">${l[1]}${need(l)}</p><div class="f"><button class="g">Try it</button><span>${n+1} of 5</span><button class="n">Another</button></div></div>`;one.querySelector(".n").onclick=()=>{n=(n+1)%5;draw()}};draw();
+document.querySelectorAll(".word li").forEach(e=>{const on=()=>{e.parentNode.querySelectorAll("li").forEach(x=>x.classList.toggle("on",x===e))};e.onmouseenter=on;e.onfocusin=on});
+document.querySelectorAll(".sw").forEach(s=>s.onclick=e=>{const b=e.target.closest("button");if(!b)return;s.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));m.classList.toggle(s.dataset.k,!!b.dataset.v)});
+const q=new URLSearchParams(location.search);["all","night"].forEach(k=>q.has(k)&&document.querySelector(`[data-k=${k}] [data-v="1"]`).click());
+</script></body></html>

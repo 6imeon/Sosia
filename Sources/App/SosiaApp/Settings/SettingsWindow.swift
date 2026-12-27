@@ -107,6 +107,12 @@ final class SettingsWindow {
     if model?.askingWidget != kind { model?.switchWidget(kind, on: true) }
   }
 
+  /// Opens at a tab, with a ring round what was asked about (plan 95).
+  func show(_ place: SettingsPlace, ring spot: SettingSpot?) {
+    show()
+    model?.point(at: place, spot)
+  }
+
   /// Opens at the permissions, now that they are all given (plan 79).
   func showPermissions() {
     show()
@@ -118,10 +124,7 @@ final class SettingsWindow {
     let window = self.window ?? make()
     self.window = window
     model?.refresh()
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
-    // Not in the name field, which AppKit would pick: nothing is being typed yet.
-    window.makeFirstResponder(nil)
+    window.comeForward()
   }
 
   private func make() -> NSWindow {

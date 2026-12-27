@@ -250,7 +250,7 @@ nonisolated enum Tokens {
     static let agentsWidth: CGFloat = 294
     static func isAgents(_ card: WidgetCard) -> Bool { card.agents != nil || card.ask != nil }
     static func width(of card: WidgetCard) -> CGFloat {
-      card.camera != nil ? cameraWidth : isAgents(card) ? agentsWidth : width
+      card.camera != nil ? cameraWidth : isAgents(card) ? agentsWidth : card.ideas != nil ? Ideas.width : width
     }
     static let radius: CGFloat = 18
     static let padding = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
@@ -287,6 +287,28 @@ nonisolated enum Tokens {
     /// Sosia's own tasks.
     static let own = (day: RGBA(0xDFE8F8), night: RGBA(0x14264A))
     static let line = (day: RGBA(0x141822, alpha: 0.1), night: RGBA(0xFFFFFF, alpha: 0.1))
+  }
+
+  /// Things to say, round the orb (plan 96, docs/design/help-card, 5).
+  enum Ideas {
+    static let width: CGFloat = 410
+    static let orb: CGFloat = 330
+    /// The orb's middle, left of the card's edge, and the ring round it that the dots are on.
+    static let centre: CGFloat = -25
+    static let ring: CGFloat = 209
+    /// From one thing to say to the next.
+    static let step: CGFloat = 74
+    static let dotRoom: CGFloat = 26
+    static let ink = RGBA(0xDCE7FA)
+    static let off = RGBA(0xFFC070)
+    /// Night, with a little of the orb's colour in it.
+    static func sky(_ theme: Theme) -> RGBA { theme.deep.opacity(0.34).over(RGBA(0x080A10)) }
+    static func height(_ count: Int) -> CGFloat { CGFloat(max(count, 1)) * step + 50 }
+    static func dot(_ place: Int, of count: Int) -> CGPoint {
+      let fromMiddle = (CGFloat(place) - CGFloat(count - 1) / 2) * step
+      return CGPoint(
+        x: centre + (ring * ring - fromMiddle * fromMiddle).squareRoot(), y: height(count) / 2 + fromMiddle)
+    }
   }
 
   /// Task icons beside the island and their cards (plan 29, docs/design/task-icons.html design 1).

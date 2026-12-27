@@ -21,14 +21,23 @@ struct SettingsView: View {
       VStack(spacing: 0) {
         SettingsTabs(model: model, look: look)
         Hairline(look: look)
-        ScrollView {
-          SettingsPane(model: model, art: art, look: look)
-            .padding(20)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
+        ScrollViewReader { scroll in
+          ScrollView {
+            SettingsPane(model: model, art: art, look: look)
+              .padding(20)
+              .frame(maxWidth: 680)
+              .frame(maxWidth: .infinity)
+          }
+          // A new tab starts at its top.
+          .id(model.place)
+          .environment(\.ringedSpot, model.ringed)
+          .task(id: model.ringed) {
+            guard model.ringed != nil else { return }
+            // Once the tab is laid out: before that there is nowhere to go.
+            try? await Task.sleep(for: .milliseconds(80))
+            withAnimation(.easeInOut(duration: 0.35)) { scroll.scrollTo(SpotRing.anchor, anchor: .center) }
+          }
         }
-        // A new tab starts at its top.
-        .id(model.place)
         if let message = model.message { note(message, look) }
       }
       .background(look.window)

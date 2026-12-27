@@ -443,6 +443,7 @@ Claude Console.
 | `finish(did, checks)` | Ends a job of three or more steps: words that must show or be gone, files that must be there or not. Code looks afresh and answers for each: yes, no, or not sure. Also the last part of a `do` (plan 70) |
 | `routine(action, name, …)` | Keeps a checked job as steps, does one again with no model between the steps, or forgets one. Keeping and forgetting always wait for Return. Not a task tool (plan 71) |
 | `history(day?, words?)` | What Sosia did, from its own records. Not a task tool (plan 70) |
+| `help(about?, card?, show?)` | Sosia's own handbook: what it can do, where that is and how it is now. `card` shows a few things to say, under the island (plan 96). `show` opens that place in Sosia's windows with a ring round it; the owner clicks. Not a task tool (plan 95) |
 | `remember(text or forget, never?, because)` | Keeps one line in the owner's notebook, or forgets one, when they ask. Always waits for Return. Not a task tool (plan 68) |
 | `planner(action, title?, when?, …)` | Adds a reminder or an event, or reads a day, through EventKit. Never changes or deletes one. Offered only when its switch is on, like the next three; none is a task tool (plan 73) |
 | `find_files(words, kind?, folder?)` | Paths from Spotlight. Reads only |
@@ -664,6 +665,10 @@ Shared rules, whichever look:
   A typed turn is answered on screen, and what was pasted into it counts as text from the screen, not as the owner's words.
   A question that comes up meanwhile gets no key until Return or Esc closes the field. No step goes while it is open, and its
   keys aren't a takeover.
+- **Things to say (plan 96)**: "What can you do?", or the menu's "What Can Sosia Do?", shows a card under the island with five
+  things to say round the orb. A click on one is as if the owner had said it. One that needs something turned on is amber and opens its
+  place. The first wake with everything ready shows a hello and three of them. In the week after, a wake with nothing said shows one
+  quiet line, each once and one a day at most. One switch ends them, and nothing is sent.
 - **A coding agent's card (plan 87)**: the agent's logo, large and whole, on a pale tint of its colour, or a deep one at
   night; amber all over while it asks. The logo is never recoloured or cropped. Steps are counted only once the agent has
   listed them. A small line says what it did last and how long ago, never the command or the search itself (plan 93). Nothing

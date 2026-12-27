@@ -698,6 +698,16 @@ nonisolated enum ToolSchemas {
         "words": ["type": "string", "maxLength": 100, "description": "Words to look for"],
       ])),
     ToolSpec(
+      name: "help",
+      description:
+        "Sosia's own handbook: what you, Sosia, can do, how to ask for it, where its settings are, and how each is now, such as off. For any question about Sosia itself: \"what can you do?\", \"where do I turn on flight prices?\", \"how do I make you quiet?\", \"which model are you on?\", \"why didn't that work?\". about: the user's words, or other words for the same; without it, the main groups. card: true for \"what can you do?\" or \"help\", asked in general: shows a card with things to say. show: a name in brackets from what about gave; it opens Sosia's window at that place, in Settings with a ring of light round it, when the user asks to see it or go there. row: with show, another of the rows listed there.",
+      inputSchema: object([
+        "about": ["type": "string", "maxLength": .number(Double(SosiaToolHost.helpWordsLimit))],
+        "card": ["type": "boolean"],
+        "show": ["type": "string", "maxLength": 40],
+        "row": ["type": "string", "maxLength": 60],
+      ])),
+    ToolSpec(
       name: "agents",
       description:
         "What the user's own coding agents are doing now: their open Claude Code sessions, in any app, and the Codex, Grok Build and OpenCode conversations of the last hour, with Grok Build's that are open, each with its name, folder and how it is, and your own tasks. Hermes's own can't be listed: say so if asked about it. For \"what's Claude Code working on?\", \"is Codex done?\" or \"does anything need me?\". It only looks, and uses no screen.",

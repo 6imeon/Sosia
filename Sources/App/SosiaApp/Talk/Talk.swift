@@ -198,9 +198,7 @@ final class Talk {
     cameras.endWhenAway()
     self.cameras = cameras
     tools.presenter.cameras = cameras
-    let agentScreen = AgentCards.Screen(
-      start: { overlay.startWidget() }, show: { id, card in overlay.showWidget(id, card) },
-      close: { overlay.closeWidget($0) })
+    let agentScreen = CardScreen(on: overlay)
     let desks = tools.host.parts.agents
     let hidden: () -> Set<String> = { [host = tools.host] in host.parts.excluded() }
     let agents = AgentCards(
@@ -243,8 +241,14 @@ final class Talk {
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
-    overlay.onWidgetAction = { [widgets, cameras, agents, waits, setup] id, action in
+    widgets.tell = { [conversation] words in await conversation.chose(words) }
+    (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
+    let microphone = Microphone(playback: playback, inputs: inputs)
+    self.microphone = microphone
+    levels = { [level = microphone.level] in (level.value, playback.level.value) }
+    overlay.onWidgetAction = { [weak self, widgets, cameras, agents, waits, setup] id, action in
       switch action {
+      case .idea(let row): self?.ideas?.clicked(id, row)
       case .camera: cameras.again(id)
       case .agent(let row):
         agents.clicked(id, row)
@@ -253,18 +257,14 @@ final class Talk {
       default: widgets.clicked(id, action)
       }
     }
-    overlay.onWidgetClosed = { [widgets, cameras, agents, waits, setup] id in
+    overlay.onWidgetClosed = { [weak self, widgets, cameras, agents, waits, setup] id in
+      self?.ideas?.closed(id)
       widgets.closed(id)
       cameras.closed(id)
       agents.closed(id)
       waits.closed(id)
       setup.closed(id)
     }
-    widgets.tell = { [conversation] words in await conversation.chose(words) }
-    (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
-    let microphone = Microphone(playback: playback, inputs: inputs)
-    self.microphone = microphone
-    levels = { [level = microphone.level] in (level.value, playback.level.value) }
     // The main queue runs the block on the main thread, where this object lives.
     screensObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -643,6 +643,43 @@ final class Talk {
   /// How a conversation connects a service, and shows the window with the connectors (plan 85).
   func connectors(connect: @escaping (String) async -> ConnectEnd, show: @escaping (String?) -> Void) {
     (tools.presenter.connect, tools.presenter.showConnectors) = (connect, show)
+  }
+
+  /// How things are until Sosia sleeps, for questions about itself (plan 95).
+  var pace: Pace { tools.pace.current }
+  var isOnOneScreen: Bool { tools.fence.current != nil }
+  var replyMode: ReplyMode { replies.current }
+  var isModelForNextWake: Bool { brainStale }
+
+  /// Questions about Sosia itself (plan 95).
+  func help(now: @escaping () -> HelpNow, show: @escaping (HelpPlace) -> Void) {
+    (tools.presenter.helpNow, tools.presenter.showHelp) = (now, show)
+    let overlay = overlay
+    ideas = IdeaCards(
+      screen: CardScreen(on: overlay),
+      now: now, say: { [weak self] click, words in self?.clickedIdea(click, words) ?? false }, go: show)
+    tools.presenter.helpCard = { [weak self] in self?.ideas?.show() ?? false }
+  }
+
+  /// The card with things to say (plan 96).
+  private(set) var ideas: IdeaCards?
+  /// Wakes Sosia, for a click on a card that outlived its wake. Quietly: the room isn't heard.
+  var wakeUp: ((_ quietly: Bool) -> Void)?
+  /// What hears the owner has loaded.
+  var canHear: Bool { listening != nil }
+
+  private func clickedIdea(_ click: Idea.Click, _ words: String) -> Bool {
+    switch click {
+    case .say:
+      if !wanted { wakeUp?(false) }
+      // An open field would hold the steps of what they clicked. What is in it is kept.
+      if overlay.isTyping { overlay.toggleTyping() }
+      typed(TypedWords(text: words, isClicked: true))
+      return true
+    case .begin(let beginning):
+      if !wanted { wakeUp?(true) }
+      return overlay.startTyping(beginning)
+    }
   }
 
   /// Sosia is quitting: no connector outlives it (plan 74).
@@ -1138,4 +1175,12 @@ final class Talk {
   static let modelsMissing =
     "Sosia can't hear yet. Settings, This Mac, downloads what it needs. You can type to it now."
   static let gettingReady = "Getting ready to listen…"
+}
+
+extension CardScreen {
+  fileprivate init(on overlay: Overlay) {
+    self.init(
+      start: { overlay.startWidget() }, show: { id, card in overlay.showWidget(id, card) },
+      close: { overlay.closeWidget($0) })
+  }
 }

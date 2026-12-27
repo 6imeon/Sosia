@@ -37,6 +37,15 @@ struct TypingTests {
     await rig.close()
   }
 
+  /// A thing to say that was clicked is answered as if it had been said (plan 96).
+  @Test func aClickedLineIsAnsweredAloud() async {
+    let rig = Rig(script: FakeBrain.replying("It's Notes."))
+    await rig.conversation.wake()
+    await rig.conversation.typed(TypedWords(text: "What am I looking at?", isClicked: true))
+    await rig.until("the spoken reply") { rig.voice.all == ["It's Notes."] }
+    await rig.close()
+  }
+
   @Test func typedWordsSteerATaskAndStartAfreshOnceTheOwnerPausedIt() async {
     let paused = Mutex(false)
     let heard = SpokenWords()

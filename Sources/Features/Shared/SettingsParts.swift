@@ -3,6 +3,65 @@ import SwiftUI
 
 // The pieces every settings tab is made of (plan 46).
 
+/// One row of Settings, or a group of them, by its title: what "show me" puts a ring round (plan 95).
+nonisolated enum SettingSpot: Equatable, Hashable, Sendable {
+  case row(String)
+  case group(String)
+
+  var name: String {
+    switch self {
+    case .row(let name), .group(let name): name
+    }
+  }
+}
+
+private struct RingedSpot: EnvironmentKey {
+  static let defaultValue: SettingSpot? = nil
+}
+
+extension EnvironmentValues {
+  /// What Sosia is pointing at in this window. Spelt out: `@Entry`'s plugin ships only with Xcode.
+  var ringedSpot: SettingSpot? {
+    get { self[RingedSpot.self] }
+    set { self[RingedSpot.self] = newValue }
+  }
+}
+
+/// The ring of light round the one Sosia points at. It breathes, or stands still with Reduce Motion.
+struct SpotRing: ViewModifier {
+  let spot: SettingSpot?
+  let look: WindowLook
+  @Environment(\.ringedSpot) private var ringed
+  @Environment(\.accessibilityReduceMotion) private var still
+
+  /// For bringing it into view: only the ringed one has it.
+  static let anchor = "ringed"
+
+  private var isGroup: Bool { if case .group = spot { true } else { false } }
+
+  func body(content: Content) -> some View {
+    let isRinged = spot != nil && spot == ringed
+    content.overlay {
+      if isRinged {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        shape.fill(look.accent.opacity(0.10))
+          .overlay(shape.strokeBorder(look.accent, lineWidth: 2.5))
+          .shadow(color: look.accent.opacity(0.7), radius: 7)
+          .phaseAnimator(still ? [1.0] : [1.0, 0.45]) { ring, light in
+            ring.opacity(light)
+          } animation: { _ in
+            .easeInOut(duration: 0.8)
+          }
+          // Inside a row, which its card cuts off; outside a group, clear of its words.
+          .padding(isGroup ? -8 : 3)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+          .id(Self.anchor)
+      }
+    }
+  }
+}
+
 /// Rows in one card, with a line between them, and quieter words under it.
 struct SettingsGroup<Content: View>: View {
   let look: WindowLook
@@ -34,6 +93,7 @@ struct SettingsGroup<Content: View>: View {
       if let note { SettingsNote(note, look) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .modifier(SpotRing(spot: title.map(SettingSpot.group), look: look))
   }
 }
 
@@ -99,6 +159,7 @@ struct SettingsRow<Control: View>: View {
     .padding(.horizontal, 15)
     .padding(.vertical, 10)
     .frame(minHeight: 46)
+    .modifier(SpotRing(spot: .row(title), look: look))
   }
 }
 

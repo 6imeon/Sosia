@@ -45,6 +45,45 @@ import Testing
     #expect(overlay.widgets.isEmpty)
   }
 
+  /// Things to say (plan 96) go under the island, unless another card is there.
+  @Test func thingsToSayAreUnderTheIslandAndOverNoCard() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer {
+      overlay.clearWidgets()
+      overlay.sleep()
+    }
+    let ideas = WidgetCard("", blocks: [.ideas(WidgetDrawingTests.ideas)])
+    func show() throws -> CGRect {
+      let id = overlay.startWidget()
+      overlay.widgets.last?.isLooked = true
+      #expect(overlay.showWidget(id, ideas))
+      return try #require(overlay.widgets.last?.box)
+    }
+    let first = try show()
+    let screen = try #require(NSScreen.screens.first { $0.frame == overlay.activeScreenFrame })
+    #expect(abs(first.maxY - overlay.underIsland(on: screen).y) < 1 && first.width == Tokens.Ideas.width)
+    #expect(try !show().intersects(first))
+  }
+
+  /// "Make me an app that…" (plan 96): its beginning is there to finish, and is nobody's draft afterwards.
+  @Test func aBeginningIsntKeptUnlessTheyAddToIt() throws {
+    let overlay = Overlay()
+    try #require(overlay.wake())
+    defer { overlay.sleep() }
+    #expect(overlay.startTyping("Make me "))
+    #expect(overlay.isTyping)
+    overlay.toggleTyping()
+    #expect(!overlay.isTyping && overlay.typeDraft.text.isEmpty)
+    overlay.typeDraft = TypePanel.Draft(text: "Mine")
+    #expect(overlay.startTyping("Make me "))
+    overlay.toggleTyping()
+    #expect(overlay.typeDraft.text == "Mine")
+    overlay.typeDraft = TypePanel.Draft()
+    overlay.showConfirm(ConfirmCard(summary: "Send it?", button: "Send", frame: nil)) { _ in }
+    #expect(!overlay.startTyping("Make me ") && overlay.typeDraft.text.isEmpty)
+  }
+
   /// The Mac has just started: Sosia hasn't been woken yet.
   @Test func oneOfItsOwnShowsBeforeTheFirstWake() {
     let overlay = Overlay()

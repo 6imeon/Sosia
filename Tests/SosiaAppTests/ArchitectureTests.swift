@@ -15,6 +15,7 @@ import Testing
     "Routines": ["Home", "Memory", "Shared"],
     "Jobs": ["Coding", "Memory", "Routines", "Shared"],
     "Learning": ["Jobs", "Shared"],
+    "Help": ["Coding", "Connectors", "Shared"],
     "Widgets": ["Memory", "Routines", "Shared"],
   ]
 

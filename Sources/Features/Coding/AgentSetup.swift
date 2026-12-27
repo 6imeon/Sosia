@@ -33,7 +33,7 @@ final class AgentSetup {
 
   private static let (go, later, start) = ("setup go", "setup later", "setup start")
 
-  private let screen: AgentCards.Screen
+  private let screen: CardScreen
   private let trouble: (CodeAgent) async -> JobTrouble?
   private let run: (String) throws -> Void
   private let ring: () -> Void
@@ -43,7 +43,7 @@ final class AgentSetup {
   private var card: Card?
 
   init(
-    screen: AgentCards.Screen, trouble: @escaping (CodeAgent) async -> JobTrouble? = { await $0.trouble() },
+    screen: CardScreen, trouble: @escaping (CodeAgent) async -> JobTrouble? = { await $0.trouble() },
     run: @escaping (String) throws -> Void = CodeAgent.runInTerminal, ring: @escaping () -> Void,
     every: Duration = AgentSetup.every
   ) {

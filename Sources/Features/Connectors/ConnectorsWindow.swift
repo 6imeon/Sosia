@@ -22,10 +22,7 @@ final class ConnectorsWindow {
       ?? NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) {
         [weak model] _ in MainActor.assumeIsolated { model?.close() }
       }
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
-    // Not in a field, which AppKit would pick: nothing is being typed yet.
-    window.makeFirstResponder(nil)
+    window.comeForward()
   }
 
   /// Signs in to one asked for in a conversation. One that gives a code needs the window, to show it.

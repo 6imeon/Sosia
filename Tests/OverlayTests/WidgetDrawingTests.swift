@@ -193,6 +193,33 @@ import Testing
     WorkCardView(job: job, face: face, theme: theme, isContrasty: false, caretX: 60, close: {}, action: { _ in })
   }
 
+  static let ideas: [WidgetCard.Idea] = [
+    .init(id: "a", words: "What am I looking at?"), .init(id: "b", words: "Open Notes and start a list."),
+    .init(id: "c", words: "Make me an app that…"),
+    .init(id: "d", words: "Will it rain tomorrow?", needs: "Turn on Weather"),
+    .init(id: "e", words: "What’s on tomorrow?", needs: "Turn on your calendar"),
+  ]
+
+  /// The rows are on the ring, evenly, and inside the card, however many there are.
+  @Test func theThingsToSayAreRoundTheOrb() {
+    for count in 1...5 {
+      let dots = (0..<count).map { Tokens.Ideas.dot($0, of: count) }
+      for dot in dots {
+        #expect(
+          abs(hypot(dot.x - Tokens.Ideas.centre, dot.y - Tokens.Ideas.height(count) / 2) - Tokens.Ideas.ring) < 0.01)
+        #expect(dot.x > 0 && dot.y > 30 && dot.y < Tokens.Ideas.height(count) - 30)
+      }
+    }
+  }
+
+  /// White and amber read on the sky, whatever colour the orb is.
+  @Test func theThingsToSayReadInEveryColour() {
+    for colour in OrbColour.allCases {
+      let sky = Tokens.Ideas.sky(Theme.day.tinted(colour))
+      #expect(Tokens.Ideas.ink.contrast(with: sky) >= 7 && Tokens.Ideas.off.contrast(with: sky) >= 4.5)
+    }
+  }
+
   private static var faces: [AnyView] {
     [false, true].flatMap { isNight in
       let asks = WidgetModel(
@@ -245,7 +272,19 @@ import Testing
       (model.isNight, model.pointed) = (isNight, pointed)
       return AnyView(WidgetView(model: model, close: {}).frame(width: Tokens.Widget.agentsWidth))
     }
-    for (index, view) in (agents + Self.faces + plain + real).enumerated() {
+    let renderer = OverlayRenderer(try OverlayRenderer.compile())
+    let ideas = [OrbColour.blue, .coral].flatMap { colour in
+      [5, 3].map { count in
+        let model = WidgetModel(WidgetCard("", blocks: [.ideas(Array(Self.ideas.prefix(count)))]))
+        model.theme = Theme.day.tinted(colour)
+        model.pointed = count == 3 ? "b" : nil
+        let palette = model.theme.orbPalette
+        model.orb = OrbStill.render(renderer, pixels: 660, palette: palette)
+          .map { NSImage(cgImage: $0, size: NSSize(width: 330, height: 330)) }
+        return AnyView(WidgetView(model: model, close: {}).frame(width: Tokens.Ideas.width))
+      }
+    }
+    for (index, view) in (ideas + agents + Self.faces + plain + real).enumerated() {
       let host = NSHostingView(rootView: view.padding(16).background(Color(white: 0.45)))
       host.frame = CGRect(origin: .zero, size: host.fittingSize)
       host.layoutSubtreeIfNeeded()

@@ -24,7 +24,9 @@ final class WidgetModel {
   var isNight = false
   /// Sosia's orb in the owner's colour, for its own tasks, once drawn.
   var orb: NSImage?
-  /// The agent the pointer is on.
+  /// The orb's colours, for the card of things to say (plan 96).
+  var theme = Theme.day
+  /// The agent, or the thing to say, the pointer is on.
   var pointed: String?
 
   init(_ widget: WidgetCard = WidgetCard("")) { self.widget = widget }
@@ -154,11 +156,15 @@ struct WidgetView: View {
       Button(action: close) {
         Image(systemName: "xmark")
           .font(.system(size: 9, weight: .bold))
-          .foregroundStyle((scene.band?.ink ?? inks.soft).color)
+          .foregroundStyle((model.widget.ideas != nil ? Tokens.Ideas.ink : scene.band?.ink ?? inks.soft).color)
           .frame(width: Look.closeSize, height: Look.closeSize)
           // Solid, over a map or a clock's marks.
           .background {
-            if isOnMap || isOnAgents || scene == .clock { plate(Circle()) } else { Circle().fill(inks.button.color) }
+            if isOnMap || isOnAgents || scene == .clock {
+              plate(Circle())
+            } else {
+              Circle().fill(model.widget.ideas != nil ? .white.opacity(0.16) : inks.button.color)
+            }
           }
           .contentShape(Circle())
       }
@@ -279,6 +285,7 @@ private struct BlockView: View {
     case .camera(let camera): CameraView(camera: camera, player: model.player)
     case .agents(let agents): AgentsView(agents: agents, model: model, act: act)
     case .asks(let ask): asks(ask)
+    case .ideas(let ideas): IdeasView(ideas: ideas, model: model, act: act)
     case .words(let words): Text(words).foregroundStyle(inks.soft.color)
     }
   }

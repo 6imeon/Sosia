@@ -66,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     use: { [weak self] in self?.talk.setOwnVoice($0) },
     record: { [weak self] in await self?.talk.readVoice($0) ?? false },
     stopRecording: { [weak self] in await self?.talk.stopReadingVoice() })
+  /// The hello or the hint on its way (plan 96), and whether anything has been said or shown since the wake.
+  private var greeting: Task<Void, Never>?
+  private var hasActivity = false
   /// The words the island asks about: were they the owner's?
   private var askedWords: String?
   /// Downloads what hearing and the voice need (plan 78).
@@ -116,6 +119,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     talk.connectors(
       connect: { [weak self] id in await self?.connectorsWindow.connect(id) ?? .failed("Sosia is closing") },
       show: { [weak self] name in self?.connectorsWindow.show(name) })
+    talk.wakeUp = { [weak self] quietly in quietly ? self?.wakeQuietly() : self?.session.wake() }
+    talk.help(
+      now: { [weak self] in self?.helpFacts.now ?? HelpNow() },
+      show: { [weak self] place in
+        switch place {
+        case .settings(let tab, let spot): self?.settingsWindow.show(tab, ring: spot)
+        case .connectors(let name): self?.connectorsWindow.show(name)
+        }
+      })
     overlay.onWidgetsGone = { [weak self] in
       guard let self, self.session.state == .asleep, !self.talk.dozing else { return }
       self.stopKeys.disarm()
@@ -147,6 +159,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // The first launch: say how to begin. The window marks the welcome seen (plan 10).
       settingsWindow.show()
     }
+  }
+
+  /// How Sosia is now, for a question about itself (plan 95).
+  private var helpFacts: HelpFacts {
+    let settings = settingsStore.settings
+    let connection = Connections.with(settings.connection, in: settings.connections())
+    let pick = settings.pick(for: connection)
+    let offers = talk.hookOffers.filter { $0.hook.state == .added }.map(\.tool)
+    return HelpFacts(
+      settings: settings, wake: workingShortcut,
+      failedKeys: quietShortcutsFailed.union(muteShortcutFailed ? [HotKeyCenter.ID.mute] : []),
+      permissions: Dictionary(uniqueKeysWithValues: PermissionKind.allCases.map { ($0, Permissions.check($0)) }),
+      model: modelCatalog.entry(for: pick.model, on: connection.id)?.label ?? pick.model,
+      // One the owner added is named by its address.
+      connection: connection.added == nil ? connection.name : "a connection the user added",
+      isModelForNextWake: talk.isModelForNextWake, pace: talk.pace, isOnOneScreen: talk.isOnOneScreen,
+      replies: talk.replyMode,
+      hasLearntVoice: !ownVoice.readings.isEmpty, login: MainAppLoginItem().state, speech: speechSetup.stage,
+      isAtHome: HomeFolder.isLasting,
+      usage: modelCatalog.usage(on: connection.id).map { window in
+        let words = UsageWords(window)
+        return [words.title, words.detail].compactMap(\.self).joined(separator: ", ")
+      }, notices: offers.map(\.name), hearsWaits: CodeAgent.waiting.tool.map(offers.contains) ?? false,
+      guides: AppGuides.standard.count,
+      version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "in development")
   }
 
   private func prepareSpeechSetup() {
@@ -198,6 +235,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let transcript = NSMenuItem(title: "Show Transcript", action: #selector(toggleTranscript), keyEquivalent: "")
     transcript.target = self
     menu.addItem(transcript)
+    let ideas = NSMenuItem(title: "What Can Sosia Do?", action: #selector(showIdeas), keyEquivalent: "")
+    ideas.target = self
+    menu.addItem(ideas)
     let connectors = NSMenuItem(title: "Connectors…", action: #selector(openConnectors), keyEquivalent: "")
     connectors.target = self
     menu.addItem(connectors)
@@ -212,6 +252,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     transcriptItem = transcript
     // The colour orb, drawn once by the overlay's shader (plan 13). The template disc stays if Metal is missing.
     drawOrb()
+  }
+
+  /// Sosia wakes for it, so that a line of it can be said, and a new owner sees where Sosia lives.
+  @objc private func showIdeas() {
+    if session.state != .awake { session.wake() }
+    guard session.state == .awake else { return }
+    greeting?.cancel()
+    talk.ideas?.show()
   }
 
   @objc private func toggleTranscript() {
@@ -344,6 +392,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     session.sleep()
   }
 
+  /// The first wake's hello with a few things to say, or in the first days a line when nothing has been said (plan 96).
+  private func greetSoon() {
+    greeting?.cancel()
+    hasActivity = false
+    let isFirst = settingsStore.settings.firstDays.isFirstWake
+    greeting = Task { [weak self] in
+      try? await Task.sleep(for: isFirst ? .milliseconds(1200) : FirstDays.quiet)
+      // Nothing can be said to it until it listens.
+      while !Task.isCancelled, let self, !talk.canHear, !hasActivity { try? await Task.sleep(for: .milliseconds(300)) }
+      guard !Task.isCancelled, let self, session.state == .awake, !hasActivity, !overlay.isTyping, !overlay.hasWidgets
+      else { return }
+      let now = helpFacts.now
+      let name = settingsStore.settings.byName ? settingsStore.settings.name : nil
+      // Somebody who still has something to put right needs that, not a hint.
+      guard now.isReady else { return }
+      if isFirst {
+        settingsStore.settings.firstDays.begin()
+        // The line first: the card goes under it.
+        overlay.showCaption(Caption(.sosia, FirstDays.hello))
+        talk.ideas?.show(first: true)
+      } else if let line = settingsStore.settings.firstDays.next(.now, now, name: name) {
+        overlay.showCaption(Caption(.sosia, line))
+      }
+    }
+  }
+
   private func updateWakeTitle() {
     let verb = session.state == .awake ? "Sleep" : "Wake"
     wakeItem?.title = workingShortcut.map { "\(verb) (\($0.display))" } ?? verb
@@ -365,6 +439,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     default: break
     }
     guard session.state == .awake else { return }
+    switch update {
+    case .notice(nil), .notice(Talk.gettingReady), .wasThatYou(nil), .phase(.listening, _), .phase(.idle, _): break
+    default: hasActivity = true
+    }
     switch update {
     case .line, .dropLine: break
     case .phase(let phase, let step):
@@ -400,7 +478,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       stopKeys.arm()
       registerMuteShortcut()
       talk.wake()
+      greetSoon()
     case .asleep:
+      greeting?.cancel()
       // Asleep or dozing there is nothing to mute: ⌃⌥M goes back to the front app (plan 44).
       HotKeyCenter.shared.unregister(id: Self.muteHotKeyID)
       // Speech and the brain stop first, at once and without the model (SPEC §11). With background tasks running

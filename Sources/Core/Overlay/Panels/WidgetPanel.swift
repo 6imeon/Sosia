@@ -154,7 +154,7 @@ extension Overlay {
       act: { [weak self] action in
         // Only the owner's own fresh click counts, on a card they have had time to see: it can change a setting or
         // open a page.
-        guard Self.ownersClick(), self?.isSeen(id) == true else { return }
+        guard Self.ownersClick() || Self.isByVoiceOver(action), self?.isSeen(id) == true else { return }
         self?.onWidgetAction?(id, action)
       },
       close: { [weak self] in
@@ -257,6 +257,9 @@ extension Overlay {
     if card.agents?.rows.contains(where: { $0.mark == nil }) == true, widget.model.orb == nil {
       Task { [weak self] in widget.model.orb = await self?.menuBarOrb(points: Tokens.Agents.logo) }
     }
+    if card.ideas != nil, widget.model.orb == nil {
+      Task { [weak self] in widget.model.orb = await self?.menuBarOrb(points: Tokens.Ideas.orb / 2) }
+    }
     // Asleep, there is no look at the screen to wait for.
     if widget.isLooked || widget.corner != nil || !isAwake {
       place(widget)
@@ -279,6 +282,13 @@ extension Overlay {
     widget.model.increaseContrast = model.display.increaseContrast
     widget.model.reduceMotion = model.display.reduceMotion
     widget.model.isNight = model.theme.isNight
+    widget.model.theme = Theme.day.tinted(orbColour)
+  }
+
+  /// VoiceOver presses with no click to check. Only a thing to say may be pressed so: its words are Sosia's own, and what they
+  /// lead to asks as ever.
+  private static func isByVoiceOver(_ action: WidgetCard.Button.Action) -> Bool {
+    if case .idea = action { NSWorkspace.shared.isVoiceOverEnabled } else { false }
   }
 
   private func place(_ widget: WidgetPanel) {
@@ -297,6 +307,13 @@ extension Overlay {
       for old in shown.prefix(max(0, shown.count - Tokens.Widget.cap + 1)) { closeWidget(old.id) }
     }
     let size = fitted(widget)
+    // What to say comes from where Sosia is (plan 96).
+    if widget.model.widget.ideas != nil, widget.corner == nil, let corner = cornerUnderIsland(for: widget, size) {
+      widget.show(at: corner, size: size)
+      CATransaction.flush()
+      pointerMoved()
+      return startLife(of: widget)
+    }
     // One still being written gets room for a likely one, so it seldom has to move.
     let room = CGSize(width: size.width, height: widget.model.isOpen ? max(size.height, 300) : size.height)
     let stay = widget.box.map { (serial: Int?.none, rect: $0) }
@@ -309,6 +326,17 @@ extension Overlay {
     if !isAwake { watchPointer() }
     pointerMoved()
     startLife(of: widget)
+  }
+
+  /// Nil when another card is there.
+  private func cornerUnderIsland(for widget: WidgetPanel, _ size: CGSize) -> CGPoint? {
+    guard let screen = NSScreen.screens.first(where: { $0.frame == activeScreenFrame }) else { return nil }
+    let top = underIsland(on: screen)
+    let box = Self.inside(
+      CGRect(x: top.x - size.width / 2, y: top.y - size.height, width: size.width, height: size.height),
+      screen.visibleFrame)
+    guard !widgets.contains(where: { $0.id != widget.id && $0.box?.intersects(box) == true }) else { return nil }
+    return CGPoint(x: box.minX, y: box.maxY)
   }
 
   /// Its size, after leaving off the last parts of one taller than the screen.

@@ -111,6 +111,8 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 92 | `92-agent-setup-card.md` | A card that installs a coding agent and signs in to it, then starts the job | 87, 88, 91 | Built, tried once by the owner with Grok Build |
 | 93 | `93-what-it-does-now.md` | What a coding agent did last, on its card | 87, 88, 91 | Built, to be tried by the owner |
 | 94 | `94-opencode-and-hermes.md` | Jobs handed to OpenCode and to Hermes, and OpenCode's conversations in the list | 87, 88, 91, 92 | Built, to be tried by the owner |
+| 95 | `95-help-about-itself.md` | A handbook Sosia looks itself up in, and opening the right place with a ring round it | 46, 57, 85 | Built, tried by the owner; its windows coming to the front still to be tried |
+| 96 | `96-what-can-you-do.md` | The "What can you do?" card, and a gentle start for somebody new | 95 | Built, to be tried by the owner |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

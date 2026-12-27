@@ -23,6 +23,18 @@ nonisolated extension SosiaToolHost {
         }
   }
 
+  /// Where the handbook has a door (plan 95).
+  static func topic(_ door: String) -> HelpTopic? {
+    switch door {
+    case "shortcut": .shortcuts
+    case "planner": .reminders
+    case "find_files": .findFiles
+    case "script": .scripts
+    case "home": .home
+    default: nil
+    }
+  }
+
   /// The tools of plan 73.
   func door(_ name: String, _ args: ToolArgs) async throws -> ToolResult {
     let doors = parts.doors.current
@@ -30,6 +42,9 @@ nonisolated extension SosiaToolHost {
     guard name == "connector" || !doors.shut.contains(name) else {
       throw Failure(
         "off: the user hasn't turned this on; they can in \(name == "home" ? "Connectors, from Sosia's menu" : "Settings → Working")"
+          + (Self.topic(name).map {
+            ". If nothing else gets this done, say so and offer to show them where: help with show \($0.rawValue)"
+          } ?? "")
       )
     }
     if let halt = parts.stop.halted { return .notDone(halt.words) }

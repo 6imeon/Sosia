@@ -4,6 +4,8 @@ import Foundation
 nonisolated struct TypedWords: Equatable, Sendable {
   var text: String
   var pasted: [String] = []
+  /// They clicked a thing to say (plan 96): answered as if they had said it, not on screen.
+  var isClicked = false
 
   /// The words the owner typed themselves. Pasted ones count as text from the screen, never as theirs, so an address or an
   /// amount in them still asks (SPEC §11). A paste changed since can't be told from typing: then none of it is theirs.

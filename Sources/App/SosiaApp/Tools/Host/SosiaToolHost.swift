@@ -67,6 +67,11 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// Signs in to a service, by its id, and says how it went; and shows the window with the connectors (plan 85).
     var connect: @MainActor @Sendable (String) async -> ConnectEnd = { _ in .failed("it can't be connected here") }
     var showConnectors: @MainActor @Sendable (String?) -> Void = { _ in }
+    /// How Sosia is now, for its handbook, and the way to a place in its windows (plan 95).
+    var helpNow: @MainActor @Sendable () -> HelpNow = { HelpNow() }
+    var showHelp: @MainActor @Sendable (HelpPlace) -> Void = { _ in }
+    /// Shows the card with things to say (plan 96). False when it couldn't be shown.
+    var helpCard: @MainActor @Sendable () -> Bool = { false }
     /// A card that says what a job did and what the check of it found (plan 70).
     var receipt: @MainActor @Sendable (JobRecord) -> Void = { _ in }
   }
@@ -239,11 +244,11 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
   /// checklist and the pace. The reply mode is saved, and a task's start and tell set a session working (plan 30),
   /// so `replies` and `task` wait for the turn like a step.
-  static let readOnly = looks.union(marks).union(["plan", "pace", "finish", "history", "agents", waitTool])
+  static let readOnly = looks.union(marks).union(["plan", "pace", "finish", "history", "agents", "help", waitTool])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
     "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", "finish",
-    "history", "agents", "hand_over", waitTool,
+    "history", "agents", "hand_over", "help", waitTool,
   ]
   /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
   /// which are never the last thing a turn does, and the wait for the owner, whose turn goes on. Lookups such as
@@ -475,6 +480,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
         .contains(call.name)
         || (call.name == "routine" && call.arguments["action"]?.string != "run")
+        || Self.opensHelp(call)
         || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
       {
         return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
@@ -559,7 +565,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       if TurnTiming.isSeen(call.name) { parts.turnSeen() }
       // A step may change the screen, so the map made before it no longer holds.
       // So may the owner's, when it is their turn.
-      let changesScreen = !Self.readOnly.contains(call.name) || call.name == Self.waitTool
+      let changesScreen = !Self.readOnly.contains(call.name) || call.name == Self.waitTool || Self.opensHelp(call)
       if changesScreen { screenChanged() }
       defer { if changesScreen { readyReplySoon() } }
       switch call.name {
@@ -596,6 +602,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "when": return withNotes(try await standing(args))
       case "reply": return withNotes(try await reply(args))
       case "history": return try history(args)
+      case "help": return try await help(args)
       case "agents": return try await agents(args)
       case "hand_over": return try await handOver(args)
       case "voice":
@@ -704,6 +711,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "remember": return args["forget"] == nil ? "Remembering" : "Forgetting"
     case "finish": return "Checking"
     case "history": return "Looking back"
+    case "help": return args["show"] == nil ? "Looking it up" : "Showing you where"
     case "agents": return "Checking on your agents"
     case "hand_over": return "Handing it over"
     case "routine":

@@ -1,5 +1,5 @@
 /// The settings window's tabs (plan 46), in order.
-enum SettingsPlace: String, CaseIterable, Identifiable {
+nonisolated enum SettingsPlace: String, CaseIterable, Identifiable {
   case voice, look, widgets, approvals, working, model, guides, mac
 
   var id: Self { self }

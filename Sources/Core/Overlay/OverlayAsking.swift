@@ -15,6 +15,19 @@ extension Overlay {
 
   // MARK: - Typing (plan 69)
 
+  /// Opens the field with the beginning of a message in it, for the owner to finish (plan 96).
+  /// False when it can't open, as while a question waits for Return.
+  public func startTyping(_ beginning: String) -> Bool {
+    if typePanel != nil { return true }
+    // What they left there unsent stays theirs.
+    let isOurs = typeDraft.text.isEmpty
+    if isOurs { typeDraft = TypePanel.Draft(text: beginning) }
+    typeBeginning = isOurs ? beginning : nil
+    toggleTyping()
+    if typePanel == nil, isOurs { typeDraft = TypePanel.Draft() }
+    return typePanel != nil
+  }
+
   /// Opens the field under the island, or closes it. Not while a question waits for Return.
   public func toggleTyping() {
     if let panel = typePanel {
@@ -22,12 +35,7 @@ extension Overlay {
       return
     }
     guard isAwake, confirmPanel == nil, let screen = activeScreen ?? NSScreen.screens.first else { return }
-    layoutIsland()
-    let island = island?.frame ?? CGRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
-    var top = CGPoint(x: island.midX, y: island.minY + IslandView.margin.bottom - 10)
-    if transcriptShown, let transcript = transcriptPanel?.frame {
-      top.y = min(top.y, transcript.minY + TranscriptView.margin.bottom - 10)
-    }
+    var top = underIsland(on: screen)
     let half = TypePanel.width / 2 + 8
     top.x = min(max(top.x, screen.visibleFrame.minX + half), screen.visibleFrame.maxX - half)
     let panel = TypePanel(top: top, visible: screen.visibleFrame, draft: typeDraft, theme: model.theme)
@@ -37,7 +45,9 @@ extension Overlay {
       self?.onTyped?(text, pasted)
     }
     panel.onClose = { [weak self] draft, byKey in
-      self?.typeDraft = draft
+      // A beginning they added nothing to isn't theirs to keep.
+      self?.typeDraft = draft.text == self?.typeBeginning ? TypePanel.Draft() : draft
+      self?.typeBeginning = nil
       self?.closeTyping(byKey: byKey)
       self?.onTyping?(false)
     }
@@ -46,6 +56,17 @@ extension Overlay {
     onTyping?(true)
     panel.orderFrontRegardless()
     panel.makeKey()
+  }
+
+  /// Ten points under the island, and under the transcript when that is there: the middle of the top of what goes there.
+  func underIsland(on screen: NSScreen) -> CGPoint {
+    layoutIsland()
+    let island = island?.frame ?? CGRect(x: screen.frame.midX, y: screen.visibleFrame.maxY, width: 0, height: 0)
+    var top = CGPoint(x: island.midX, y: island.minY + IslandView.margin.bottom - 10)
+    if transcriptShown, let transcript = transcriptPanel?.frame {
+      top.y = min(top.y, transcript.minY + TranscriptView.margin.bottom - 10)
+    }
+    return top
   }
 
   /// Closed with a key, the keyboard goes to a question that came meanwhile, which then waits afresh. A click elsewhere is

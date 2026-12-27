@@ -298,8 +298,8 @@ final class WidgetHost {
   func clicked(_ id: Int, _ action: WidgetCard.Button.Action) {
     switch action {
     case .open(let url): screen.open(url)
-    // `CameraCards` and `AgentCards` have these.
-    case .camera, .agent: break
+    // `CameraCards`, `AgentCards` and `IdeaCards` have these.
+    case .camera, .agent, .idea: break
     case .timer(let ask): timers.clicked(ask, widget: id)
     case .settings(let kind):
       guard offers.removeValue(forKey: id) != nil else { return }

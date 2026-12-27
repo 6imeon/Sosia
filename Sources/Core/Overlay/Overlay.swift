@@ -77,6 +77,8 @@ public final class Overlay {
   /// The field for typing to Sosia (plan 69), and the words left in it when it last closed.
   var typePanel: TypePanel?
   var typeDraft = TypePanel.Draft()
+  /// The beginning Sosia put in the field (plan 96).
+  var typeBeginning: String?
   /// The field opened, or closed without a message.
   public var onTyping: ((Bool) -> Void)?
   /// The owner sent a message: its text, and the parts pasted into it.

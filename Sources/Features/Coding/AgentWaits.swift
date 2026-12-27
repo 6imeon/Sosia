@@ -18,7 +18,7 @@ final class AgentWaits {
   /// A question left overnight isn't looked at all night.
   static let longest: Duration = .seconds(1_800)
 
-  private let screen: AgentCards.Screen
+  private let screen: CardScreen
   private let desk: AgentDesk
   private let isOn: () -> Bool
   private let isInFront: (AgentSession) async -> Bool
@@ -30,7 +30,7 @@ final class AgentWaits {
   private var waits: [String: Wait] = [:]
 
   init(
-    screen: AgentCards.Screen, desk: AgentDesk, isOn: @escaping () -> Bool,
+    screen: CardScreen, desk: AgentDesk, isOn: @escaping () -> Bool,
     isInFront: @escaping (AgentSession) async -> Bool, ring: @escaping () -> Void,
     open: @escaping (AgentSession) -> Void, patience: Duration = AgentWaits.patience,
     every: Duration = AgentWaits.every

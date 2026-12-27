@@ -4,13 +4,6 @@ import WidgetFacts
 /// The card that shows what is at work for the owner: their sessions with a coding agent, and Sosia's own tasks (plan
 /// 87). It looks again every few seconds while it is up, and at nothing once it has gone.
 final class AgentCards {
-  struct Screen {
-    var start: () -> Int
-    /// False when the card has gone.
-    var show: (Int, WidgetCard) -> Bool
-    var close: (Int) -> Void
-  }
-
   /// One of Sosia's own tasks.
   struct Own: Equatable {
     var id: Int
@@ -44,7 +37,7 @@ final class AgentCards {
   /// The most rows. The rest are counted.
   static let most = 8
 
-  private let screen: Screen
+  private let screen: CardScreen
   private let desk: AgentDesk
   private let own: () -> [Own]
   private let open: (Target) -> Void
@@ -52,7 +45,7 @@ final class AgentCards {
   private var card: Card?
 
   init(
-    screen: Screen, desk: AgentDesk, own: @escaping () -> [Own], open: @escaping (Target) -> Void,
+    screen: CardScreen, desk: AgentDesk, own: @escaping () -> [Own], open: @escaping (Target) -> Void,
     every: Duration = AgentCards.every
   ) {
     (self.screen, self.desk, self.own, self.open, self.every) = (screen, desk, own, open, every)
