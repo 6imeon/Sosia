@@ -36,6 +36,7 @@ For somebody who has just installed Sosia and doesn't know what to say. It uses 
 - [x] The first wake, and the quiet lines, each once, with their switch
 - [x] An answer about something that is off offers to show the switch
 - [x] Tests, documents, review
+- [x] Tried by the owner: the card, its lines, the menu and the first hello
 - [ ] Tried by somebody who has never seen Sosia: three things done in ten minutes, with no help
 
 ## Code review — 2026-12-27, against 7f4b376

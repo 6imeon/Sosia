@@ -14,7 +14,7 @@ One short line.
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
-## 0.1.2-beta
+## 0.1.3-beta, 27 December 2026
 Your coding agents.
 
 ### New
@@ -30,6 +30,9 @@ Your coding agents.
 - **“What can you do?”** A card with a few things to try, round Sosia’s orb. Click one and Sosia does it. An amber one needs something turned on first, and a click takes you there. It’s in the menu too, as “What Can Sosia Do?”
 - **A gentler start.** The first time you wake Sosia with everything set up, it shows a hello and three things to try, then a small hint now and then for a week. One switch in Settings, under This Mac, turns the hints off.
 - **“Claude needs you.”** A card when one of your sessions has waited a while for your answer. Off until you turn it on in Settings, under Model.
+
+### Fixed
+- **Windows that opened behind.** When Sosia opens Settings or Connectors, they now come to the front.
 
 ## 0.1.1-beta, 26 December 2026
 Your apps, your home, your voice.

@@ -48,7 +48,7 @@ The research is in `docs/research/help-about-itself.md`. The "What can you do?" 
   app that isn't in use, so the window is put in front without it, and Launch Services then gives it the keyboard. The Connectors
   window had the same fault. Tried in a small app that had been in the background for five seconds: the old way left its window second,
   without the keyboard; the new one put it first, with it
-- [ ] The windows coming to the front, tried by the owner
+- [x] The windows coming to the front, tried by the owner
 
 ## Code review — 2026-12-27, against 7f4b376
 
