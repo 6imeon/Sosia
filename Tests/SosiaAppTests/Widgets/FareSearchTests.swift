@@ -42,16 +42,20 @@ import Testing
     }
     try await until { silent.interrupts == 1 }
     // A brain slow to be made doesn't hold up the card, and is shut down when it comes.
+    // It comes when the test says, not by the clock: on a busy Mac a short limit can end after a longer wait.
     let late = FakeBrain { _, _ in }
+    let (arrives, arrive) = AsyncStream.makeStream(of: Void.self)
     await #expect(throws: WidgetTrouble("Looking for fares took too long.")) {
       try await FareSearch(
         makeBrain: {
-          await Task.detached { try? await Task.sleep(for: .milliseconds(300)) }.value
+          // Detached, so that giving up doesn't end the wait.
+          await Task.detached { for await _ in arrives { break } }.value
           return late
         }, limit: .milliseconds(50)
       ).find(try ask)
     }
     #expect(late.interrupts == 0)
+    arrive.finish()
     try await until { late.interrupts == 1 }
     #expect(late.inputs.isEmpty)
     let failed = FakeBrain { _, events in
