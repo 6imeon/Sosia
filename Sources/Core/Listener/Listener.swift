@@ -44,6 +44,17 @@ public final class Listener {
   // 0.4 s of speech in all, of which the 0.2 s before Listening began already count.
   private static let interruptAfter: Int64 = 16_000 * 2 / 10
   private static let interruptMinWords = 2
+  // Not in Spark: "stop" is one word, and shorter than that. Said alone it cuts in too (plan 100).
+  private static func cutsIn(_ text: String, longEnough: Bool = true) -> Bool {
+    StopWords.isStop(text) || longEnough && countWords(text) >= interruptMinWords
+  }
+  // Speech this short over the assistant's voice is heard once more from just before it began: the second before that holds
+  // the assistant's own words, when some of them reach the microphone, and a "stop" is lost among them.
+  private static let shortSpeech: Int64 = 2 * 16_000
+  private static let beforeStop: Int64 = 16_000 * 2 / 10
+  // A quick "stop" can be over before speech counts as begun: from three windows of it, it is heard this much later.
+  private static let quickWindows = 3
+  private static let afterQuick: Int64 = 16_000 * 15 / 100
   // Not in Spark: hold-to-talk. People often start on the word as they press, and less than this holds no word.
   private static let holdPreRoll: Int64 = 16_000 * 3 / 10
   private static let shortestHold: Int64 = 16_000 * 3 / 10
@@ -111,6 +122,10 @@ public final class Listener {
   private var early: (text: String, ms: Double)?
   private var longEnoughAt: Int64?
   private var longEnough = false
+  /// Where the speech under way began, from its first window.
+  private var speechFrom: Int64 = 0
+  /// Sound over the assistant's voice too short to be speech, and when to hear whether it was a stop.
+  private var quick: (from: Int64, at: Int64)?
 
   /// The models' weights may have left memory while nobody spoke: they come back now, not at the first words.
   func getReady() throws { try models.getReady() }
@@ -169,7 +184,7 @@ public final class Listener {
     held = false
     if turn != nil || wordsFrom != nil { emit(.speechIgnored(atMs: Self.msOfAudio(now))) }
     forget(now)
-    (early, pauseAt, longEnoughAt) = (nil, nil, nil)
+    (early, pauseAt, longEnoughAt, quick) = (nil, nil, nil, nil)
     audio.forgetBefore(max(0, now - Self.turnPreRoll))
   }
 
@@ -203,6 +218,7 @@ public final class Listener {
     pauseAt = nil
     early = nil
     longEnoughAt = nil
+    quick = nil
     windowFill = 0
     (vad, startCount, stopCount) = (.quiet, 0, 0)
     detector.reset()
@@ -232,7 +248,7 @@ public final class Listener {
       if let turn, !turn.text.contains(where: { $0.isLetter || $0.isNumber }) { (turn.kept, turn.latest) = ([], "") }
       endTurn(now, reason: .released)
     }
-    (early, pauseAt, longEnoughAt, longEnough) = (nil, nil, nil, false)
+    (early, pauseAt, longEnoughAt, longEnough, quick) = (nil, nil, nil, false, nil)
     (vad, startCount, stopCount) = (.quiet, 0, 0)
     detector.reset()
     filter?.reset()
@@ -268,6 +284,8 @@ public final class Listener {
     let speech = try afterFilter(anySpeech, now)
 
     let was = vad
+    let startedFor = startCount
+    if vad == .quiet, speech { (speechFrom, quick) = (now - Int64(Self.window), nil) }
     switch (vad, speech) {
     case (.quiet, true): vad = .starting
     case (.starting, false): vad = .quiet
@@ -283,6 +301,8 @@ public final class Listener {
     switch (was, vad) {
     case (.starting, .speaking), (.quiet, .speaking):
       speechStarted(now)
+    case (.starting, .quiet) where startedFor >= Self.quickWindows && assistantSpeaking && turn == nil && filter == nil:
+      quick = (speechFrom, now + Self.afterQuick)
     case (.speaking, .stopping):
       pauseAt = now - Int64(Self.window)
     case (.stopping, .speaking):
@@ -297,6 +317,7 @@ public final class Listener {
     if vad == .stopping, early == nil, let from = wordsFrom, let pauseAt, now - pauseAt >= Self.earlyWordsAfter {
       early = try wordsOf(from: from, to: now)
     }
+    if let quick, now >= quick.at { try heardQuick(quick.from, now) }
     if vad == .speaking, let at = longEnoughAt, now >= at {
       longEnough = true
       longEnoughAt = nil
@@ -344,13 +365,32 @@ public final class Listener {
   }
 
   /// Somebody else said something short, and no turn is under way: it may be a stop, or the owner after all. Over the
-  /// assistant's voice it takes two words, as always.
+  /// assistant's voice it takes two words, or a stop, as always.
   private func othersEnded(_ range: Range<Int64>, near: Bool, _ now: Int64) throws {
     guard turn == nil, near || range.count <= Self.longestStop else { return }
     let text = try wordsOf(from: max(range.lowerBound, audio.start), to: range.upperBound, anyoneFrom: 0).text
-    guard text.contains(where: \.isLetter), !assistantSpeaking || Self.countWords(text) >= Self.interruptMinWords
+    guard text.contains(where: \.isLetter), !assistantSpeaking || Self.cutsIn(text)
     else { return }
     emit(.someoneElse(atMs: Self.msOfAudio(now), text: text, mayBeOwner: near))
+  }
+
+  /// A sound too short to be speech, over the assistant's voice: a turn if it was a stop, else nothing, as before.
+  private func heardQuick(_ from: Int64, _ now: Int64) throws {
+    quick = nil
+    guard turn == nil, assistantSpeaking else { return }
+    let from = max(from - Self.beforeStop, wordsDone, audio.start)
+    let words = try wordsOf(from: from, to: now)
+    guard StopWords.isPlainStop(words.text) else { return }
+    let turn = Turn(start: from, gated: false)
+    turn.latest = words.text
+    self.turn = turn
+    interruptions += 1
+    let at = Self.msOfAudio(now)
+    emit(.speechStarted(atMs: at))
+    emit(.speechStopped(atMs: at))
+    emit(.interrupted(atMs: at))
+    emit(.words(atMs: at, text: words.text, ms: words.ms))
+    endTurn(now, reason: .finishedSentence)
   }
 
   private func speechStarted(_ now: Int64) {
@@ -422,10 +462,15 @@ public final class Listener {
 
   /// The turn's words at a pause (or 30 s into unbroken speech). Speech that began over the assistant's voice first has
   /// to interrupt it; if it doesn't, the turn is dropped. False when there's no turn.
-  private func heardWords(_ now: Int64, _ words: (text: String, ms: Double)) -> Bool {
+  private func heardWords(_ now: Int64, _ words: (text: String, ms: Double)) throws -> Bool {
     guard let turn else { return false }
+    var words = words
+    if turn.gated, filter == nil, !StopWords.isStop(words.text), now - speechFrom <= Self.shortSpeech {
+      let again = try wordsOf(from: max(speechFrom - Self.beforeStop, wordsDone, audio.start), to: now)
+      if StopWords.isStop(again.text) { words = (again.text, words.ms + again.ms) }
+    }
     if turn.gated {
-      if !longEnough || Self.countWords(words.text) < Self.interruptMinWords {
+      if !Self.cutsIn(words.text, longEnough: longEnough) {
         emit(.speechIgnored(atMs: Self.msOfAudio(now)))
         forget(now)
         return false

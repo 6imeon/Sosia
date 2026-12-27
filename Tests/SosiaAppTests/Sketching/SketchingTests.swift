@@ -123,6 +123,11 @@ import Testing
     #expect(PictureDrivers.zoom(in: ["Undo", "80%", "Zoom: 90%"]) == 0.9)
     #expect(PictureDrivers.zoom(in: ["100%"]) == 1)
     #expect(PictureDrivers.zoom(in: ["Up 5% today", "0%"]) == nil)
+    // Read off the picture.
+    #expect(PictureDrivers.zoom(seen: ["- 100% +", "?"]) == 1)
+    #expect(PictureDrivers.zoom(seen: ["65%"]) == 0.65)
+    #expect(PictureDrivers.zoom(seen: ["100%", "50% of people"]) == nil)
+    #expect(PictureDrivers.zoom(seen: ["12.5%", "Minus"]) == nil)
   }
 
   @Test func partsGoOnOneAtATimeUnlessTogetherOrTheZoomIsUnknown() throws {

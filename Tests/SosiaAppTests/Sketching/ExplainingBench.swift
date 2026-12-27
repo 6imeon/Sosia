@@ -28,9 +28,18 @@ struct ExplainingBench {
     "In between, the water is drawn away, and that is low tide.",
     "As the Earth turns, you pass through both bulges, so most coasts get two high tides a day.",
   ]
-  static let parts = [2, 1, 2, 2, 2, 1]
-  /// From the owner's logs: a paste with its pauses, and what the gate and the pointer take before the first.
-  static let part: Duration = .milliseconds(925)
+  /// How many parts a piece has, and how long each takes to go on: a paste with its pauses. Before plan 100 that was 925 ms,
+  /// from the owner's logs.
+  nonisolated struct Pace: Sendable, CustomStringConvertible {
+    var piece: Int
+    var part: Int
+    var parts: [Int]
+    var description: String { "a piece every \(piece) ms, a part in \(part) ms, \(parts.reduce(0, +)) parts" }
+  }
+  nonisolated static let paces = [
+    Pace(piece: 4_200, part: 925, parts: [3, 3, 4, 3, 4, 3]), Pace(piece: 4_200, part: 250, parts: [3, 3, 4, 3, 4, 3]),
+  ]
+  /// What the gate and the pointer take before the first, from the same logs.
   static let gate: Duration = .milliseconds(200)
 
   private struct Log {
@@ -38,21 +47,21 @@ struct ExplainingBench {
     var drawn: [Int: Duration] = [:]
   }
 
-  @Test(.timeLimit(.minutes(4)), arguments: [4_400, 3_200])
-  func keepTogether(_ pieceMs: Int) async throws {
+  @Test(.timeLimit(.minutes(4)), arguments: paces)
+  func keepTogether(_ pace: Pace) async throws {
     let voice = VoiceChoice.standard.make()
     try await voice.prepare()
     for try await _ in voice.speak("Ready.") {}
     let lines = await withTaskGroup(of: String.self) { group in
-      for way in Way.allCases { group.addTask { await Self.run(way, voice, piece: .milliseconds(pieceMs)) } }
+      for way in Way.allCases { group.addTask { await Self.run(way, voice, pace) } }
       var lines: [String] = []
       for await line in group { lines.append(line) }
       return lines.sorted()
     }
-    print("BENCH a piece every \(pieceMs) ms, voice \(voice.name)\n" + lines.joined(separator: "\n"))
+    print("BENCH \(pace), voice \(voice.name)\n" + lines.joined(separator: "\n"))
   }
 
-  private static func run(_ way: Way, _ voice: any TextToSpeech, piece: Duration) async -> String {
+  private static func run(_ way: Way, _ voice: any TextToSpeech, _ pace: Pace) async -> String {
     let playback = Playback()
     let log = Mutex(Log())
     let brain = FakeBrain { _, continuation in
@@ -91,12 +100,12 @@ struct ExplainingBench {
       if way == .free { Task { await hear() } } else { _ = await hear() }
       try? await Task.sleep(for: Self.gate)
       log.withLock { $0.drawn[index] = .now - start }
-      try? await Task.sleep(for: Self.part * Self.parts[index])
+      try? await Task.sleep(for: .milliseconds(pace.part * pace.parts[index]))
       return .begun
     }
     let rig = HostRig(answer: .confirmed, tell: explain)
     for (index, sentence) in sentences.enumerated() {
-      try? await Task.sleep(for: piece)
+      try? await Task.sleep(for: .milliseconds(pace.piece))
       let order = index == 0 ? "first" : index == sentences.count - 1 ? "last" : "more"
       _ = await rig.call(
         "sketch",

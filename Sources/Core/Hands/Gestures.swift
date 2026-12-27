@@ -14,7 +14,7 @@ public enum Gesture: Sendable, Equatable {
   case move(CGPoint)
   case keys([KeyChord])
   case type(String)
-  /// ⌘V with `text` on the pasteboard; the user's own contents go back after it.
+  /// ⌘V with `text` on the pasteboard; the user's own contents go back after the last gesture.
   case paste(String)
   case pause(Duration)
 }
@@ -59,36 +59,50 @@ extension Hands {
   ) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
+      var clipboard = BorrowedClipboard(pasteboard)
       try await withPointer(check) {
-        await launcher.bringToFront(app)
-        for (index, gesture) in gestures.enumerated() {
-          if index > 0 { try await Task.sleep(for: gap) }
-          try check()
-          guard gesture.landings.allSatisfy(lands) else { throw Self.movedAway }
-          switch gesture {
-          case .click(let point, let count):
-            try await synth.click(at: point, count: count, check: check)
-          case .drag(let from, let to):
-            try await synth.drag(from: from, to: to, check: check)
-          case .stroke(let places):
-            try await synth.stroke(along: places, check: check)
-          case .move(let point):
-            synth.move(to: point)
-          case .keys(let chords):
-            try await synth.keys(chords, gap: gap, check: check)
-          case .type(let text):
-            try await synth.type(text, check: check)
-          case .paste(let text):
-            try await PasteGuard.paste(text, on: pasteboard) {
-              try await synth.keys([KeyChord("v", [.cmd])], gap: gap, check: check)
-            }
-          case .pause(let duration):
-            try await Task.sleep(for: duration)
-          }
-          done(index + 1)
+        do {
+          try await make(gestures, in: app, gap: gap, lands: lands, done: done, on: &clipboard, check: check)
+        } catch {
+          await clipboard.giveBack()
+          throw error
         }
+        await clipboard.giveBack()
       }
       return StepResult(via: .events, changed: nil, elapsed: .now - start)
+    }
+  }
+
+  private func make(
+    _ gestures: [Gesture], in app: AppInfo, gap: Duration, lands: @escaping @Sendable (CGPoint) -> Bool,
+    done: @escaping @Sendable (Int) -> Void, on clipboard: inout BorrowedClipboard, check: HaltCheck
+  ) async throws {
+    await launcher.bringToFront(app)
+    for (index, gesture) in gestures.enumerated() {
+      if index > 0 { try await Task.sleep(for: gap) }
+      try check()
+      guard gesture.landings.allSatisfy(lands) else { throw Self.movedAway }
+      switch gesture {
+      case .click(let point, let count):
+        try await synth.click(at: point, count: count, check: check)
+      case .drag(let from, let to):
+        try await synth.drag(from: from, to: to, check: check)
+      case .stroke(let places):
+        try await synth.stroke(along: places, check: check)
+      case .move(let point):
+        synth.move(to: point)
+      case .keys(let chords):
+        try await synth.keys(chords, gap: gap, check: check)
+      case .type(let text):
+        try await synth.type(text, check: check)
+      case .paste(let text):
+        try await clipboard.paste(text) {
+          try await synth.keys([KeyChord("v", [.cmd])], gap: gap, check: check)
+        }
+      case .pause(let duration):
+        try await Task.sleep(for: duration)
+      }
+      done(index + 1)
     }
   }
 }

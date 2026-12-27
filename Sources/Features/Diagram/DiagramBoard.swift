@@ -39,6 +39,39 @@ nonisolated struct DiagramBox: Equatable, Sendable {
   }
 }
 
+extension DiagramBox {
+  /// How far outside a box an arrow is begun or dropped, at 100%. Excalidraw takes it up to 14 points out at 100%, and up to 8
+  /// at 50%.
+  nonisolated private static let clearance: CGFloat = 7
+
+  /// A label of three lines or more makes Excalidraw's box taller. Where it breaks the lines is a guess, at about 18 letters, so
+  /// this is halfway: near enough for an arrow to take hold whether or not the guess is right.
+  nonisolated private var likelyHeight: CGFloat {
+    var (lines, letters) = (1, 0)
+    for word in label.split(separator: " ") {
+      if letters > 0, letters + 1 + word.count > 18 { (lines, letters) = (lines + 1, 0) }
+      letters += word.count + (letters > 0 ? 1 : 0)
+    }
+    return (frame.height + max(frame.height, CGFloat(25 * lines + 10))) / 2
+  }
+
+  /// Where the line from the middle towards `point` leaves the box, a little outside, with the canvas at `zoom`.
+  nonisolated func edge(towards point: CGPoint, zoom: CGFloat) -> CGPoint {
+    let clear = max(4, Self.clearance * min(1, zoom))
+    let (a, b) = (frame.width / 2 + clear, likelyHeight / 2 + clear)
+    let (dx, dy) = (point.x - centre.x, point.y - centre.y)
+    let (x, y) = (abs(dx) / a, abs(dy) / b)
+    // How far out `point` is, in box sizes; at 1 it is on the edge.
+    let out: CGFloat =
+      switch shape {
+      case .box: max(x, y)
+      case .ellipse: hypot(x, y)
+      case .diamond: x + y
+      }
+    return out > 0 ? CGPoint(x: centre.x + dx / out, y: centre.y + dy / out) : centre
+  }
+}
+
 extension [DiagramBox] {
   /// The rect round all the boxes; zero when there are none.
   nonisolated var bounds: CGRect {
@@ -60,6 +93,8 @@ nonisolated struct DiagramBoard: Equatable, Sendable {
   /// keep apart. A board starts afresh anywhere else. The overlay's board has pid 0.
   var pid: pid_t
   var surface: String
+  /// The canvas's zoom when the boxes were last placed or found.
+  private(set) var zoom: CGFloat = 1
   private(set) var boxes: [DiagramBox] = []
   private(set) var links: [DiagramLink] = []
 
@@ -113,6 +148,22 @@ nonisolated struct DiagramBoard: Equatable, Sendable {
     for index in boxes.indices { boxes[index].frame = boxes[index].frame.offsetBy(dx: delta.dx, dy: delta.dy) }
   }
 
+  /// The boxes as they are with the canvas at `zoom`: every one grown or shrunk from `middle`, as a zoom by key does. One made
+  /// at the pointer moves them elsewhere too, so they are then looked for by their labels.
+  func zoomed(to zoom: CGFloat, around middle: CGPoint) -> DiagramBoard {
+    guard zoom != self.zoom, zoom > 0 else { return self }
+    var board = self
+    let by = zoom / self.zoom
+    for index in boxes.indices {
+      let frame = boxes[index].frame
+      board.boxes[index].frame = CGRect(
+        x: middle.x + (frame.minX - middle.x) * by, y: middle.y + (frame.minY - middle.y) * by,
+        width: frame.width * by, height: frame.height * by)
+    }
+    board.zoom = zoom
+    return board
+  }
+
   /// The most boxes listed back to the model.
   static let listLimit = 40
 
@@ -149,18 +200,26 @@ nonisolated struct DiagramBoard: Equatable, Sendable {
   /// pressed ⌘A then Delete in this app since the last call. Otherwise an empty reading proves nothing, as labels
   /// too small to read give one too, so the drawing counts as gone only when text was read and none of it is a
   /// label, anywhere on the canvas.
-  func presence(in seen: [SeenText]?, afterClearKeys: Bool) -> Presence {
+  /// `afterZoom`: the boxes may be anywhere, or their labels too small to read, so none read proves nothing.
+  func presence(in seen: [SeenText]?, afterClearKeys: Bool, afterZoom: Bool = false) -> Presence {
     guard !boxes.isEmpty else { return .unknown }
     guard let seen else { return afterClearKeys ? .gone : .unknown }
-    let near = Set(boxes.filter { LabelSpotter.find($0.label, in: seen, near: $0.centre) != nil }.map(\.name))
+    let reach = afterZoom ? .infinity : LabelSpotter.reach
+    let near = Set(
+      boxes.filter { LabelSpotter.find($0.label, in: seen, near: $0.centre, reach: reach) != nil }.map(\.name))
     if !near.isEmpty { return .shown(near) }
     if afterClearKeys { return .gone }
+    if afterZoom { return .unknown }
     let anywhere = boxes.contains { LabelSpotter.find($0.label, in: seen, near: $0.centre, reach: .infinity) != nil }
     return !seen.isEmpty && !anywhere ? .gone : .unknown
   }
 
   /// The same app and place with nothing drawn.
-  func emptied() -> DiagramBoard { DiagramBoard(pid: pid, surface: surface) }
+  func emptied() -> DiagramBoard {
+    var board = DiagramBoard(pid: pid, surface: surface)
+    board.zoom = zoom
+    return board
+  }
 
   /// Only `names`, with the links between them: the rest are forgotten, not clicked away.
   func keeping(_ names: Set<String>) -> DiagramBoard {
@@ -174,10 +233,12 @@ nonisolated struct DiagramBoard: Equatable, Sendable {
 
   /// The board after reading the screen: each box found by its label goes where it is now, and the others move as
   /// the found ones did (the user panned). Nothing found, or nothing read, leaves the board as it was.
-  func refound(_ names: [String], in seen: [SeenText]) -> DiagramBoard {
+  func refound(_ names: [String], in seen: [SeenText], afterZoom: Bool = false) -> DiagramBoard {
+    let reach = afterZoom ? .infinity : LabelSpotter.reach
     var found: [String: CGPoint] = [:]
     for name in names {
-      guard let box = self[name], let spot = LabelSpotter.find(box.label, in: seen, near: box.centre) else { continue }
+      guard let box = self[name], let spot = LabelSpotter.find(box.label, in: seen, near: box.centre, reach: reach)
+      else { continue }
       found[name] = CGPoint(x: spot.midX, y: spot.midY)
     }
     guard !found.isEmpty else { return self }

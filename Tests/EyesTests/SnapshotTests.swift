@@ -53,6 +53,45 @@ private func render(_ result: WalkResult<FakeNode>) -> [String] {
   result.nodes.map { SnapshotFormatter.line($0, display: display) }
 }
 
+@Suite struct PageSearchTests {
+  /// A browser full of tabs, and a page whose zoom is on its last button.
+  private func browser(tabs: Int) -> FakeNode {
+    node(
+      "AXWindow", frame: window,
+      children: [
+        node(
+          "AXGroup",
+          children: stride(from: 0, to: tabs, by: 40).map { first in
+            node("AXTabGroup", children: (first..<first + 40).map { node("AXRadioButton", "Tab \($0)") })
+          }),
+        node(
+          "AXGroup",
+          children: [
+            node(
+              "AXWebArea",
+              children: (0..<30).map { node("AXButton", "Tool \($0)") } + [
+                node("AXStaticText", value: "50%"), node("AXGroup", children: [node("AXPopUpButton", "Zoom: 90%")]),
+                node("AXButton", "Help"), node("AXTextField", subrole: "AXSecureTextField", value: "12%"),
+              ])
+          ]),
+      ])
+  }
+
+  @Test func thePagesLastLabelIsFoundPastAnyNumberOfTabs() throws {
+    let root = browser(tabs: 400)
+    let look = walk(root)
+    #expect(look.cut && !look.nodes.contains { $0.label == "Zoom: 90%" })
+    let search = PageSearch(source: FakeSource())
+    let page = try #require(search.page(in: root))
+    #expect(search.last(in: page) { $0.hasSuffix("%") } == "Zoom: 90%")
+    #expect(search.last(in: page) { $0 == "Tab 3" } == nil)
+  }
+
+  @Test func aWindowWithNoPageHasNone() {
+    #expect(PageSearch(source: FakeSource()).page(in: node("AXWindow", children: [node("AXButton", "OK")])) == nil)
+  }
+}
+
 struct SnapshotWalkerTests {
   @Test func emptyContainersAreFlattened() {
     let tree = node(

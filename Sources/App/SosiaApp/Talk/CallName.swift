@@ -47,6 +47,15 @@ nonisolated struct CallName: Sendable, Equatable {
 
   func contains(_ text: String) -> Bool { heard(in: text) != .none }
 
+  /// The words without the name: "Sosia, stop" is a stop.
+  func removed(from text: String) -> String {
+    var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+    let sounds = words.map { Self.words($0).flatMap { $0 } }
+    guard let found = find(in: sounds) else { return text }
+    words.removeSubrange(found)
+    return words.joined(separator: " ")
+  }
+
   /// The words of the first window that sounds like the name. Windows run from one word fewer than the name has to
   /// one more, as Parakeet may split it ("So see a") or join it to the next word; those are allowed half a step less.
   private func find(in words: [[Character]]) -> Range<Int>? {

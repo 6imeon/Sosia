@@ -317,6 +317,10 @@ public actor ScreenCapture {
     } else {
       filter = SCContentFilter(display: scDisplay, excludingApplications: left, exceptingWindows: [])
     }
+    return (filter, Self.configuration(size: size), Set(left.map(\.processID)))
+  }
+
+  static func configuration(size: CGSize) -> SCStreamConfiguration {
     let configuration = SCStreamConfiguration()
     configuration.width = Int(size.width)
     configuration.height = Int(size.height)
@@ -324,7 +328,10 @@ public actor ScreenCapture {
     configuration.showsCursor = true
     configuration.capturesAudio = false
     configuration.colorSpaceName = CGColorSpace.sRGB
-    return (filter, configuration, Set(left.map(\.processID)))
+    // Without it macOS makes a picture smaller but never larger: on a display with one pixel a point, what is there came out
+    // in the corner of a picture that is mostly empty, and everything read off it was in the wrong place (plan 100).
+    configuration.scalesToFit = true
+    return configuration
   }
 
   private func encode(_ buffer: CVPixelBuffer, display: DisplayInfo, at: ContinuousClock.Instant) -> ScreenFrame? {

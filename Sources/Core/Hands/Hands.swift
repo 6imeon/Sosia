@@ -174,14 +174,23 @@ public actor Hands {
     await usingPointer(false)
   }
 
-  /// Types into the focused element of `app`, focusing `into` first if given.
+  /// Types into the focused element of `app`, focusing `into` first if given. Long text is pasted (plan 100).
   public func type(_ text: String, in app: AppInfo, into id: ElementID?) async throws(HandsError) -> StepResult {
     try await run { check in
       let start = ContinuousClock.now
       await launcher.bringToFront(app)
       if let id { _ = try await focus(id) }
-      try await synth.type(text, check: check)
-      return StepResult(via: .events, changed: nil, elapsed: .now - start)
+      var said: String?
+      if LongText.isPasted(text, into: await focusedFacts(in: app)), !(await pasteboard.holdsSecret()) {
+        switch try await paste(text, in: app, check: check) {
+        case .whole: break
+        case .unsure: said = LongText.unsure
+        case .refused: try await synth.type(text, check: check)
+        }
+      } else {
+        try await synth.type(text, check: check)
+      }
+      return StepResult(via: .events, changed: nil, elapsed: .now - start, said: said)
     }
   }
 

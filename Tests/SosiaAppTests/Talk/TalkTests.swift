@@ -975,7 +975,8 @@ struct SteeringTests {
 @Suite struct SteerWordsTests {
   @Test(arguments: [
     "stop", "Stop!", "Stop, please.", "um, stop", "no, stop", "Stop stop", "Never mind", "Wait.", "hold on",
-    "Cancel that",
+    "Cancel that", "Sosia, stop.", "Soja stop", "Hey Sosia, please stop", "Can you stop?", "Okay, that’s enough.",
+    "Stop the story.", "stop talking", "Stop it! Stop it!", "just a second", "No. Stop. Please stop.",
   ])
   func stopsAreStops(said: String) {
     #expect(SteerWords.isStop(said))
@@ -983,6 +984,7 @@ struct SteeringTests {
 
   @Test(arguments: [
     "", "Actually make it blue", "wait, make it blue", "stop at the second one", "don't stop", "please",
+    "stop the music", "second", "can you", "Sosia", "the bus stop", "stop the story there and draw a cat",
   ])
   func anythingElseSteers(said: String) {
     #expect(!SteerWords.isStop(said))

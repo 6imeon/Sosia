@@ -110,7 +110,9 @@ import Testing
     overlay.showWidget(id, card)
     let then = try #require(widget.box)
     #expect(then.maxY == first.maxY && then.minX == first.minX && then.height > first.height)
-    #expect(widget.panel.sharingType == .none && widget.panel.ignoresMouseEvents)
+    #expect(widget.panel.sharingType == .none)
+    // It takes clicks only under the pointer, which may be resting there as this runs.
+    #expect(widget.panel.ignoresMouseEvents != widget.panel.frame.contains(NSEvent.mouseLocation))
   }
 
   /// Where the owner puts one is where it is, whatever comes on it after.

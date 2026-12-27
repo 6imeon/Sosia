@@ -21,7 +21,8 @@ nonisolated extension SosiaToolHost {
     var snapshot: UISnapshot?
     if AXIsProcessTrusted(), let app { snapshot = try? await look(app) }
     do {
-      if isThere, let app, let snapshot, let driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)) {
+      if isThere, let app, let snapshot, var driver = Whiteboards.driver(for: Whiteboards.window(in: snapshot)) {
+        driver.zoom = await zoom(in: snapshot, driver)
         switch try await whiteboardStep(request, because, in: app, snapshot, driver, try await readyHands()) {
         case .step(let step): return withNotes(await perform(step, approved: false))
         case .nothingToDo(let words): return withNotes(.text("ok: " + words))
@@ -61,14 +62,17 @@ nonisolated extension SosiaToolHost {
       held.flatMap { $0.isFor(pid: app.pid, surface: driver.name) ? $0 : nil }
       ?? DiagramBoard(pid: app.pid, surface: driver.name)
     let drawnLabels = board.labels
+    let zoomBefore = board.zoom
+    board = board.zoomed(to: driver.zoom ?? zoomBefore, around: CGPoint(x: canvas.midX, y: canvas.midY))
+    let afterZoom = board.zoom != zoomBefore
     // Every box is looked for, so new ones go clear of where the others are now, and a drawing taken away is
     // forgotten (plan 39): otherwise Sosia would draw arrows to boxes that are gone. Without Screen Recording the
     // boxes are taken to be where they were drawn.
     let seen = board.boxes.isEmpty ? nil : try? await parts.capture.readText(in: canvas, on: display)
     let note: String
-    switch board.presence(in: seen, afterClearKeys: cleared) {
+    switch board.presence(in: seen, afterClearKeys: cleared, afterZoom: afterZoom) {
     case .shown(let names):
-      board = board.refound(Array(names), in: seen ?? [])
+      board = board.refound(Array(names), in: seen ?? [], afterZoom: afterZoom)
       // Clearing clicks only boxes read on screen just now, so a click never lands on the owner's own work
       // where one of Sosia's boxes used to be.
       if request.clear { board = board.keeping(names) }
@@ -83,7 +87,8 @@ nonisolated extension SosiaToolHost {
     let plan: DiagramPlanner.Plan
     do {
       let opening = Whiteboards.spotBesideMenu(in: snapshot, area: area) { WindowOwner.at($0)?.pid == app.pid }
-      plan = try DiagramPlanner.plan(request, on: board, area: area, driver: driver, opening: opening)
+      plan = try DiagramPlanner.plan(
+        request, on: board, area: driver.roomForBoxes(in: canvas), driver: driver, opening: opening)
     } catch {
       throw Failure(note + error.words)
     }

@@ -12,8 +12,12 @@ import Safety
 nonisolated protocol WhiteboardDriver: Sendable {
   /// The app's name, as the model is told it.
   var name: String { get }
+  /// The canvas's zoom, when it could be read. What is drawn is sized for it, so it looks the same at any zoom.
+  var zoom: CGFloat? { get set }
   /// Where boxes may go on its canvas.
   var insets: CanvasInsets { get }
+  /// Where new boxes may go: some apps have more in the way of a box than of a picture.
+  func roomForBoxes(in canvas: CGRect) -> CGRect
   /// Whether new boxes go on one at a time, each arrow drawn as soon as its two boxes are there (plan 39), rather
   /// than in one paste.
   var drawsOneAtATime: Bool { get }
@@ -33,6 +37,8 @@ nonisolated protocol WhiteboardDriver: Sendable {
 }
 
 nonisolated extension WhiteboardDriver {
+  func roomForBoxes(in canvas: CGRect) -> CGRect { Whiteboards.drawable(canvas, insets) }
+
   func opening(at spot: CGPoint) -> [Gesture] { [] }
 
   /// One edit as this app's gestures.

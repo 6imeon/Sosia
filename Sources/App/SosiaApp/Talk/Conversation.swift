@@ -605,7 +605,7 @@ actor Conversation {
       return
     }
     // Mid-task, words that aren't a stop change the task's course instead of starting over (plan 17).
-    if steerable, !isPaused(), !SteerWords.isStop(words), await steer(words, own: own, typed: typed) { return }
+    if steerable, !isPaused(), !isStop(words), await steer(words, own: own, typed: typed) { return }
     await startTurn(words, timing: timing, own: own, typed: typed)
   }
 
@@ -798,7 +798,7 @@ actor Conversation {
       (hearing.sureness, hearing.decision) = (sureness, ms)
     case .someoneElse(_, let text, let mayBeOwner):
       guard confirming == nil else { return }
-      if SteerWords.isPlainStop(text) {
+      if StopWords.isPlainStop(text) {
         await stopForAnyone()
       } else if mayBeOwner, addressed(text) {
         askWasThatYou(text)
@@ -893,12 +893,15 @@ actor Conversation {
   /// Speech needs the name before it is the owner's (plan 35): call by name is on, and nothing frees this turn.
   private var needsName: Bool { calling.current.byName && !nextTurnFree && !holding }
 
+  /// A stop phrase and nothing more, by the name it is called now.
+  private func isStop(_ said: String) -> Bool { SteerWords.isStop(said, name: calling.current.matcher) }
+
   /// Whether the owner's words are for Sosia. With the option off, all are. With it on, only words with the name, a
   /// stop phrase, or a turn the name isn't needed for (plan 35).
   private func addressed(_ said: String) -> Bool {
     let calling = calling.current
     guard calling.byName else { return true }
-    return nextTurnFree || holding || SteerWords.isStop(said) || calling.matcher.contains(said)
+    return nextTurnFree || holding || isStop(said) || calling.matcher.contains(said)
   }
 
   /// A turn ended or came to nothing: nothing waits for the name any more.
@@ -1615,7 +1618,7 @@ actor Conversation {
   /// pace phrase still counts. Two words is what the listener needs to cut in over the voice (SPEC §6).
   private func isBackchannel(_ said: String) -> Bool {
     guard replyActive, !acting, replyWasShown, !said.isEmpty else { return false }
-    guard !SteerWords.isStop(said), SteerWords.pace(said) == nil else { return false }
+    guard !isStop(said), SteerWords.pace(said) == nil else { return false }
     return said.split(whereSeparator: \.isWhitespace).count < 2
   }
 

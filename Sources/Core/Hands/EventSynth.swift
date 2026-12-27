@@ -35,7 +35,7 @@ public final class EventSynth {
   // MARK: Mouse
 
   public func move(to point: CGPoint) {
-    post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+    post(mouse(.mouseMoved, at: point, button: .left, clickState: 0, flags: []))
   }
 
   /// Move, then down and up `count` times (research §4.2 timings). The up is always sent once the down was.
@@ -104,9 +104,11 @@ public final class EventSynth {
       try check()
       let wheelY = Int32(dy == 0 ? 0 : (dy > 0 ? -60 : 60))
       let wheelX = Int32(dx == 0 ? 0 : (dx > 0 ? -60 : 60))
-      post(
-        CGEvent(
-          scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0))
+      let event = CGEvent(
+        scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0)
+      // The source remembers a shortcut's ⌘, and ⌘ with a scroll is a zoom (plan 100).
+      event?.flags = []
+      post(event)
       try await pause(.milliseconds(10))
     }
   }

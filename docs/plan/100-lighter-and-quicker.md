@@ -28,6 +28,10 @@ What is certain and small first. What changes the model's view of the screen com
 | The speech models in memory, 81 clips | 1,033 MB | 185 MB | The same words; 63 ms a clip, both ways |
 | The whole app, on the owner's Mac, just opened | about 1.1 GB | 564 MB | Activity Monitor; graphics are about 155 MB of it |
 | Getting them ready | 1.5 s | 1.7 s; 2.3 s when the Mac has just started | In the background, at launch |
+| A part of a picture in Excalidraw | 0.93 s | about 0.25 s | Worked out. 20 parts landed in place on a computer slowed 1, 4 and 8 times |
+| A piece of three parts | One paste | Part by part | The owner's 189 pieces had all been one paste (below) |
+| 1,000 letters | about 7 s | under half a second | Worked out. Read back from the field |
+| Silence in a story, 20 parts, a piece every 4.2 s | 2.7 s | 2.6 s | The model's writing sets it, not the drawing |
 | A scroll of 10 notches | about 245 ms | about 135 ms | Worked out |
 
 **Left out: the turn's look beginning as speech stops.** It was to overlap Smart Turn's 50 ms. With that at 14, it would save as little, and
@@ -38,6 +42,30 @@ takes a second longer and as much memory as before; the saving comes from the se
 answer a fixed second of noise as the model itself does, to the last bit, at every launch; otherwise it goes, and the model loads as before. A
 new model, runtime or processor makes a new one.
 
+**Why pieces went on whole.** Sosia pastes a piece in one go when it can't read the canvas's zoom, and all 189 pieces in the owner's log
+were single pastes. Plan 99's longer look had the same 0.4 s limit as the first, so a browser with a lot in it could use that up too. That is
+the likely cause; it wasn't seen on the owner's screen. Now Sosia looks for that one button, from the end of the page, then reads it off
+the picture. The log says which way worked.
+
+**Where a story's wait is.** Its first word came 11 to 14 s after the owner's, once 36 s. The model begins in 1 s: the rest is it thinking before
+it says anything. After that the voice sets the pace.
+
+So Sosia is told to say the first line at once, before it plans, for stories too. Tried on the owner's plan with Claude Opus 5.6 at low effort, each
+turn stopped at its first drawing:
+
+| Asked for | First word: before | First word: now | First drawing: before | First drawing: now |
+|---|---|---|---|---|
+| Goldilocks, one minute | 25.2 s, 1.3 s | 1.4 s, 1.2 s | 27.9 s, 4.7 s | 4.6 s, 4.3 s |
+| The Three Little Pigs | 25.1 s | 1.1 s | 32.4 s | 8.1 s |
+| Little Red Riding Hood, two minutes | cut off by the test's time limit | 1.2 s | – | 5.9 s |
+| The tortoise and the hare, 30 seconds | 1.1 s | 1.1 s | 5.0 s | 4.0 s |
+| How a volcano erupts | 1.1 s | 1.1 s | 4.6 s | 4.5 s |
+
+Few runs, but the long wait came only with the old words. Whole stories weren't heard to the end: that is the owner's try.
+
+**A diagram's arrows.** The owner saw them beside their boxes. Three older faults, not this plan's: the research says which. Six boxes over six
+calls: 5 of 6 arrows right before, 6 of 6 now.
+
 ## Checklist
 
 ### A. Quick
@@ -47,12 +75,17 @@ new model, runtime or processor makes a new one.
 - [x] The release stripped of symbols, with a copy kept for crash reports
 - [x] The edge strips let go when the sleep fade ends
 - [x] Everyday builds file by file
-- [ ] If the microphone comes in pieces of 100 ms: smaller ones
+- [ ] The microphone comes in pieces of up to 4,800 samples (the owner's log, 27 December), about 100 ms: smaller ones
 
 ### B. Hands
-- [ ] Text over about 200 characters pasted, but typed in terminals and when the clipboard holds a secret
-- [ ] The last paste's hold runs while the screen is looked at
-- [ ] A diagram's boxes go on once the app has read each, and the clipboard comes back once
+- [x] Text over 200 characters pasted and read back, but typed in terminals, when the clipboard holds a secret, and when the field took nothing
+- [x] A diagram's boxes go on once the app has read each, and the clipboard comes back once
+- [x] The canvas's zoom found in a full browser, so a picture grows part by part
+- [x] A diagram's arrows: the screen's scale read right, arrows from edge to edge, no new box under the side panel
+- [x] A diagram at any zoom: sized for it, found again after it changes; and a scroll no longer keeps a shortcut's ⌘
+- [x] "Stop" said once is enough: one word cuts in, a quick one too, and "stop the story" or "Sosia, stop" is a stop. Asked for by the owner
+- [x] A story's first words sooner: what the model is told, tried on the owner's plan with their yes
+- Dropped: the last paste's hold while the screen is looked at. The hold is now about 0.13 s
 
 ### C. Memory
 - [x] Parakeet's packed weights made once on each Mac, mapped, with today's way if anything fails

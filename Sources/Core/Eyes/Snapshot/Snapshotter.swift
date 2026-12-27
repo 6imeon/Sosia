@@ -73,6 +73,31 @@ public struct Snapshotter: Sendable {
     }
   }
 
+  /// The last words in `app`'s web page that `matches` takes, such as a label in its bottom bar. It starts from the page and
+  /// from its end, so a browser full of tabs can't use up the time first, as it can for a look (plan 100). Keeps no ids.
+  public func lastInPage(of app: AppInfo, where matches: @escaping @Sendable (String) -> Bool) async -> String? {
+    if let bundle = app.bundleID, excluded().contains(bundle) { return nil }
+    guard AXIsProcessTrusted() else { return nil }
+    return await ax.run { _ in
+      let element = AXRead.app(app.pid)
+      let search = PageSearch(source: AXNodeSource())
+      guard let page = Self.page(around: element) ?? AXRead.window(of: element).flatMap(search.page) else { return nil }
+      return search.last(in: page, where: matches)
+    }
+  }
+
+  /// The page the keyboard is in, found by going up from there. The outermost: a page may hold others.
+  private static func page(around app: AXUIElement) -> AXUIElement? {
+    var here = AXRead.element(app, kAXFocusedUIElementAttribute)
+    var page: AXUIElement?
+    for _ in 0..<60 {
+      guard let now = here else { break }
+      if AXRead.string(AXRead.copy(now, kAXRoleAttribute)) == PageSearch<AXNodeSource>.page { page = now }
+      here = AXRead.element(now, kAXParentAttribute)
+    }
+    return page
+  }
+
   /// Switches on a thin app's tree ahead of the snapshot, while the user is still talking (docs/plan/08-feel.md).
   /// It reads nothing and keeps no ids, so it can't push out the snapshot the model is acting on. It does set the
   /// app's tree switch, as a snapshot would. `isAwake` is asked on the accessibility queue, so a warm that lands

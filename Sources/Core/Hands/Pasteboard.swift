@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 
 // The pasteboard, for pasting a drawing into a whiteboard and putting the user's own clipboard back after it
 // (docs/plan/20-live-diagrams.md; research live-diagrams.md §2.1, §3.1).
@@ -30,9 +31,28 @@ public protocol Pasteboard: Sendable {
   func read() async -> PasteboardContents
   /// Replaces the contents; returns the change count after.
   @discardableResult func write(_ contents: PasteboardContents) async -> Int
-  /// Replaces the contents with plain text only; returns the change count after.
-  func write(text: String) async -> Int
+  /// Replaces the contents with plain text only, and calls `whenRead` as the first reader takes it; returns the change
+  /// count after.
+  func write(text: String, whenRead: @escaping @Sendable () -> Void) async -> Int
   func changeCount() async -> Int
+}
+
+/// Text handed over only when an app asks for it, which is how Sosia knows a paste has been read (plan 100). The pasteboard
+/// keeps it until something else is put there.
+private final class TextOffer: NSObject, NSPasteboardItemDataProvider, Sendable {
+  private let text: String
+  private let whenRead: @Sendable () -> Void
+
+  init(_ text: String, _ whenRead: @escaping @Sendable () -> Void) {
+    self.text = text
+    self.whenRead = whenRead
+  }
+
+  func pasteboard(_ board: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType)
+  {
+    item.setString(text, forType: type)
+    whenRead()
+  }
 }
 
 /// `NSPasteboard.general`, used on the main actor.
@@ -72,15 +92,21 @@ public struct SystemPasteboard: Pasteboard {
     }
   }
 
-  public func write(text: String) async -> Int {
-    await MainActor.run {
-      let board = NSPasteboard.general
-      board.clearContents()
-      // Plain text only: a browser hands the page HTML first when there is some (research §2.1).
-      board.setString(text, forType: .string)
-      board.setData(Data(), forType: Self.transient)
-      return board.changeCount
-    }
+  public func write(text: String, whenRead: @escaping @Sendable () -> Void) async -> Int {
+    await MainActor.run { Self.write(text, on: .general, whenRead) }
+  }
+
+  @MainActor static func write(_ text: String, on board: NSPasteboard, _ whenRead: @escaping @Sendable () -> Void)
+    -> Int
+  {
+    // This Mac only: what passes through isn't for the user's other devices.
+    board.prepareForNewContents(with: .currentHostOnly)
+    // Plain text only: a browser hands the page HTML first when there is some (research §2.1).
+    let item = NSPasteboardItem()
+    item.setDataProvider(TextOffer(text, whenRead), forTypes: [.string])
+    item.setData(Data(), forType: transient)
+    board.writeObjects([item])
+    return board.changeCount
   }
 
   public func changeCount() async -> Int {
@@ -88,41 +114,80 @@ public struct SystemPasteboard: Pasteboard {
   }
 }
 
-public enum PasteGuard {
-  /// How long the app has to read the pasteboard after ⌘V before the user's contents go back. A browser reads it
-  /// while it handles the key, but the event reaches the page a little later, and a busy page later still.
+/// Notes when an app reads what Sosia put on the pasteboard, once ⌘V has gone. A clipboard manager may read it before
+/// that, which says nothing about the paste.
+private final class ReadMark: Sendable {
+  private let state = Mutex<(isPressed: Bool, readAt: ContinuousClock.Instant?)>((false, nil))
+
+  func press() { state.withLock { $0.isPressed = true } }
+  func read() { state.withLock { if $0.isPressed, $0.readAt == nil { $0.readAt = .now } } }
+  var readAt: ContinuousClock.Instant? { state.withLock { $0.readAt } }
+}
+
+/// The user's clipboard, borrowed for one paste or a row of them, and given back once at the end (plan 100). Their contents
+/// are kept only here, in memory.
+public struct BorrowedClipboard {
+  /// How long the app has to read the pasteboard after ⌘V when nothing says that it has. A browser reads it while it
+  /// handles the key, but the event reaches the page a little later, and a busy page later still.
   public static let readTime: Duration = .milliseconds(500)
+  /// How long after an app has read it the next step may go. The page still has to act on what it read, and the reader may
+  /// have been a clipboard manager. Excalidraw needed under 80 ms on a computer slowed eight times
+  /// (docs/research/lighter-and-quicker.md).
+  public static let actTime: Duration = .milliseconds(100)
 
   /// Sosia never reads or moves a password (SPEC §11), so a paste waits until the user copies something else.
   public static let secret = HandsError.failed(
     "clipboard_secret: the clipboard holds a password from a password manager, so Sosia won't paste over it; ask the user to copy something else first"
   )
 
-  /// Puts `text` on the pasteboard, runs `press` (the ⌘V), waits `readTime`, then puts the user's contents back,
-  /// whether or not `press` threw: the key may have gone before it did. The wait isn't cut short by Stop, so the app
-  /// never reads the user's own contents instead. If something else wrote to the pasteboard meanwhile, such as the
-  /// user copying, that is left alone.
-  public static func paste(
-    _ text: String, on board: some Pasteboard, readTime: Duration = readTime, press: () async throws -> Void
-  ) async throws {
-    guard !(await board.holdsSecret()) else { throw secret }
-    let saved = await board.read()
-    let ours = await board.write(text: text)
+  private let board: any Pasteboard
+  private let readTime: Duration
+  private let actTime: Duration
+  private var saved: PasteboardContents?
+  /// The change count after Sosia's own last write: another means something else wrote there since.
+  private var ours: Int?
+
+  public init(_ board: any Pasteboard, readTime: Duration = readTime, actTime: Duration = actTime) {
+    self.board = board
+    self.readTime = readTime
+    self.actTime = actTime
+  }
+
+  /// Puts `text` on the pasteboard, runs `press` (the ⌘V), and returns once the app has had it, or `readTime` has gone
+  /// by; says whether it was read. It waits even if `press` threw, as the key may have gone before it did, and Stop doesn't
+  /// cut the wait short, so the app never reads the user's own contents instead.
+  @discardableResult
+  public mutating func paste(_ text: String, press: () async throws -> Void) async throws -> Bool {
+    // Theirs, the first time, or when they copied something since the last paste.
+    let count = await board.changeCount()
+    if saved == nil || ours != count {
+      guard !(await board.holdsSecret()) else { throw Self.secret }
+      saved = await board.read()
+    }
+    let mark = ReadMark()
+    ours = await board.write(text: text) { mark.read() }
     let pressed: Result<Void, any Error>
+    mark.press()
     do {
       try await press()
       pressed = .success(())
     } catch {
       pressed = .failure(error)
     }
+    let (end, actTime) = (ContinuousClock.now + readTime, actTime)
     // A task of its own, so cancelling this one doesn't end the wait.
-    try? await Task.detached { try await Task.sleep(for: readTime) }.value
-    await putBack(saved, on: board, ifStill: ours)
+    await Task.detached {
+      while mark.readAt == nil, .now < end { try? await Task.sleep(for: .milliseconds(5)) }
+      if let readAt = mark.readAt { try? await Task.sleep(until: readAt + actTime) }
+    }.value
     try pressed.get()
+    return mark.readAt != nil
   }
 
-  private static func putBack(_ saved: PasteboardContents, on board: some Pasteboard, ifStill ours: Int) async {
-    guard await board.changeCount() == ours else { return }
-    await board.write(saved)
+  /// Puts the user's contents back. If something else wrote to the pasteboard meanwhile, such as the user copying, that
+  /// is left alone.
+  public mutating func giveBack() async {
+    if let saved, let ours, await board.changeCount() == ours { await board.write(saved) }
+    (saved, ours) = (nil, nil)
   }
 }

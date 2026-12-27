@@ -484,6 +484,77 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
 }
 
 @Suite struct ExcalidrawDriverTests {
+  @Test func arrowsRunFromEdgeToEdge() {
+    var driver = ExcalidrawDriver()
+    let (left, right) = (box("a", at: CGPoint(x: 400, y: 300)), box("b", at: CGPoint(x: 800, y: 300)))
+    let link = DiagramLink(from: "a", to: "b")
+    func drag() -> Gesture? { driver.link(link, from: left, to: right).first { !$0.points.isEmpty } }
+    // The boxes may be any size when the zoom isn't known, so only the middles are sure.
+    #expect(drag() == .drag(from: left.centre, to: right.centre))
+    driver.zoom = 1
+    #expect(drag() == .drag(from: CGPoint(x: 507, y: 300), to: CGPoint(x: 693, y: 300)))
+    driver.zoom = 0.5
+    // What is drawn is sized for the zoom, so only the gap is smaller.
+    #expect(drag() == .drag(from: CGPoint(x: 504, y: 300), to: CGPoint(x: 696, y: 300)))
+  }
+
+  /// The owner's diagram went on at 270% squashed together, and at 10% as specks (plan 100).
+  @Test func aDiagramLooksTheSameAtAnyZoom() {
+    let boxes = [box("a", at: CGPoint(x: 400, y: 300)), box("b", at: CGPoint(x: 800, y: 300))]
+    let links = [DiagramLink(from: "a", to: "b", label: "then")]
+    let words = ExcalidrawDriver.skeleton(boxes, links: links, zoom: 0.1)
+    for part in [
+      #""width":2000"#, #""height":700"#, #""x":4000"#, #""fontSize":200"#, #""strokeWidth":20"#, "[4000,0]",
+    ] {
+      #expect(words.contains(part), "\(part)")
+    }
+    let xml = DrawioDriver.model(boxes, links: links, zoom: 2)
+    for part in [#"width="100""#, #"height="35""#, #"x="200""#, "fontSize=6;strokeWidth=0.5;"] {
+      #expect(xml.contains(part), "\(part)")
+    }
+    // Far in or out, one paste with its arrows in it: a hand-drawn arrow can't be sized.
+    var driver = ExcalidrawDriver()
+    #expect(driver.drawsOneAtATime)
+    driver.zoom = 0.1
+    #expect(!driver.drawsOneAtATime)
+  }
+
+  @Test func boxesAreFoundAgainAfterAZoom() {
+    var board = DiagramBoard(pid: 1, surface: "Excalidraw")
+    board.add(box("speed", "Speed", at: CGPoint(x: 1000, y: 500)))
+    let half = board.zoomed(to: 0.5, around: CGPoint(x: 800, y: 500))
+    #expect(half["speed"]?.frame == CGRect(x: 850, y: 482.5, width: 100, height: 35))
+    #expect(half.zoomed(to: 1, around: CGPoint(x: 800, y: 500)) == board)
+    // Zoomed at the pointer, it is further off than a pan is looked for.
+    let seen = [SeenText("Speed", CGRect(x: 1780, y: 480, width: 40, height: 20))]
+    #expect(half.presence(in: seen, afterClearKeys: false, afterZoom: true) == .shown(["speed"]))
+    #expect(half.refound(["speed"], in: seen, afterZoom: true)["speed"]?.centre == CGPoint(x: 1800, y: 490))
+    // Too small to read is not gone.
+    let other = [SeenText("Library", CGRect(x: 10, y: 10, width: 40, height: 20))]
+    #expect(half.presence(in: other, afterClearKeys: false, afterZoom: true) == .unknown)
+  }
+
+  @Test func anEdgeFollowsTheShape() {
+    var shape = box("a", at: CGPoint(x: 400, y: 300))
+    let corner = CGPoint(x: 400 + 107, y: 300 + 42)
+    #expect(shape.edge(towards: CGPoint(x: 400 + 214, y: 384), zoom: 1) == corner)
+    #expect(shape.edge(towards: CGPoint(x: 400, y: 900), zoom: 1) == CGPoint(x: 400, y: 342))
+    // Three lines: its box is 85 tall, not 70.
+    let tall = box("t", "Attention: which words matter to me?", at: CGPoint(x: 400, y: 300))
+    #expect(tall.edge(towards: CGPoint(x: 400, y: 900), zoom: 1) == CGPoint(x: 400, y: 345.75))
+    shape.shape = .diamond
+    #expect(shape.edge(towards: CGPoint(x: 400 + 214, y: 384), zoom: 1) == CGPoint(x: 453.5, y: 321))
+    shape.shape = .ellipse
+    #expect(shape.edge(towards: CGPoint(x: 0, y: 300), zoom: 1) == CGPoint(x: 293, y: 300))
+    #expect(shape.edge(towards: shape.centre, zoom: 1) == shape.centre)
+  }
+
+  @Test func boxesKeepClearOfTheSidePanel() {
+    let driver = ExcalidrawDriver()
+    #expect(driver.roomForBoxes(in: CGRect(x: 100, y: 0, width: 1700, height: 1000)).minX == 330)
+    #expect(driver.roomForBoxes(in: CGRect(x: 100, y: 0, width: 900, height: 1000)).minX == 170)
+  }
+
   @Test func theSkeletonIsWhatExcalidrawReadsFromAPaste() throws {
     let boxes = [
       box("speed", "Speed", at: CGPoint(x: 300, y: 300), color: .yellow),

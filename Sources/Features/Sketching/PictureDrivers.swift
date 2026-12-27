@@ -24,10 +24,7 @@ nonisolated enum PictureDrivers {
       // Each paste is centred on the pointer, so the pointer goes to the middle of the part first.
       let start = driver.opening(at: opening ?? middle)
       func paste(_ items: [Item], at point: CGPoint) -> [Gesture] {
-        [
-          .move(point), .paste(excalidraw(items, zoom: zoom ?? 1)), .pause(Whiteboards.openDelay),
-          .keys([Whiteboards.escape]),
-        ]
+        [.move(point), .paste(excalidraw(items, zoom: zoom ?? 1)), .keys([Whiteboards.escape])]
       }
       if together || zoom == nil { return [start + paste(items, at: middle)] }
       return (things ?? items.indices.map { $0..<$0 + 1 }).enumerated().map { index, thing in
@@ -82,6 +79,17 @@ nonisolated enum PictureDrivers {
     let bare = labels.lazy.compactMap { $0.wholeMatch(of: /(\d{1,4}) ?%/)?.1 }.first
     guard let percent = (named ?? bare).flatMap({ Double($0) }), (1...3000).contains(percent) else { return nil }
     return percent / 100
+  }
+
+  /// Where Excalidraw shows its zoom: along the bottom, on the left.
+  static func zoomCorner(of canvas: CGRect) -> CGRect {
+    CGRect(x: canvas.minX, y: canvas.maxY - 72, width: min(360, canvas.width / 2), height: 72)
+  }
+
+  /// The same, from words read off the picture: only when just one of them is a percentage.
+  static func zoom(seen lines: [String]) -> CGFloat? {
+    let found = lines.flatMap { $0.matches(of: /(?:^|[^\d.,])(\d{2,4}) ?%/).map { "\($0.1)%" } }
+    return found.count == 1 ? zoom(in: found) : nil
   }
 
   /// To a tenth of a point.

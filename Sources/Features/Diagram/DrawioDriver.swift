@@ -10,6 +10,7 @@ import Safety
 /// joined.
 nonisolated struct DrawioDriver: WhiteboardDriver {
   let name = "draw.io"
+  var zoom: CGFloat?
   /// Clear of the menus and toolbar along the top, the shapes sidebar on the left, the format panel on the right and
   /// the page tabs along the bottom.
   let insets = CanvasInsets(top: 110, left: 230, bottom: 60, right: 260)
@@ -21,7 +22,7 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
     let group = boxes.bounds
     // The click moves the pointer onto the canvas, where the paste goes; Esc lets go of anything it selected.
     return [
-      .click(group.origin), .keys([Whiteboards.escape]), .paste(Self.model(boxes, links: links)),
+      .click(group.origin), .keys([Whiteboards.escape]), .paste(Self.model(boxes, links: links, zoom: zoom ?? 1)),
       .pause(Whiteboards.openDelay), .keys([Whiteboards.escape]),
     ]
   }
@@ -43,7 +44,8 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
     // there, and ⌃Return applies it (`TextareaDialog`).
     [
       .click(box.centre), .keys([KeyChord("e", [.cmd])]), .pause(Whiteboards.openDelay),
-      .keys([Whiteboards.selectAll]), .type(Self.style(box.shape, color)), .keys([KeyChord("return", [.ctrl])]),
+      .keys([Whiteboards.selectAll]), .type(Self.style(box.shape, color, zoom: zoom ?? 1)),
+      .keys([KeyChord("return", [.ctrl])]),
       .keys([Whiteboards.escape]),
     ]
   }
@@ -87,17 +89,18 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
 
   /// The paste: draw.io's `mxGraphModel` XML, positions relative to the group's top-left. draw.io gives pasted cells
   /// new ids, so links in the paste join only boxes in it.
-  static func model(_ boxes: [DiagramBox], links: [DiagramLink]) -> String {
+  static func model(_ boxes: [DiagramBox], links: [DiagramLink], zoom: CGFloat = 1) -> String {
+    let size = { (points: CGFloat) in Int((points / zoom).rounded()) }
     let origin = boxes.bounds.origin
     var cells = [#"<mxCell id="0"/>"#, #"<mxCell id="1" parent="0"/>"#]
     for box in boxes {
-      let x = Int((box.frame.minX - origin.x).rounded())
-      let y = Int((box.frame.minY - origin.y).rounded())
-      let width = Int(box.frame.width.rounded())
-      let height = Int(box.frame.height.rounded())
+      let x = size(box.frame.minX - origin.x)
+      let y = size(box.frame.minY - origin.y)
+      let width = size(box.frame.width)
+      let height = size(box.frame.height)
       let id = Whiteboards.elementID(box.name)
       cells.append(
-        #"<mxCell id="\#(id)" value="\#(value(box.label))" style="\#(style(box.shape, box.color))" "#
+        #"<mxCell id="\#(id)" value="\#(value(box.label))" style="\#(style(box.shape, box.color, zoom: zoom))" "#
           + #"vertex="1" parent="1"><mxGeometry x="\#(x)" y="\#(y)" width="\#(width)" height="\#(height)" "#
           + #"as="geometry"/></mxCell>"#)
     }
@@ -105,7 +108,7 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
       let from = Whiteboards.elementID(link.from)
       let to = Whiteboards.elementID(link.to)
       cells.append(
-        #"<mxCell id="\#(from)-to-\#(link.to)" value="\#(value(link.label ?? ""))" style="\#(edgeStyle)" "#
+        #"<mxCell id="\#(from)-to-\#(link.to)" value="\#(value(link.label ?? ""))" style="\#(edgeStyle + sized(for: zoom))" "#
           + #"edge="1" parent="1" source="\#(from)" target="\#(to)"><mxGeometry relative="1" as="geometry"/>"#
           + "</mxCell>")
     }
@@ -114,15 +117,21 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
 
   static let edgeStyle = "endArrow=classic;html=1;rounded=0;"
 
+  /// Its words and lines sized for the canvas's zoom; nothing at 100%, which is draw.io's own sizes.
+  private static func sized(for zoom: CGFloat) -> String {
+    guard zoom != 1 else { return "" }
+    return "fontSize=\(max(1, Int((12 / zoom).rounded())));strokeWidth=\(max(0.1, (10 / zoom).rounded() / 10));"
+  }
+
   /// A box's whole style: its shape and fill.
-  static func style(_ shape: BoxShape, _ color: BoxColor) -> String {
+  static func style(_ shape: BoxShape, _ color: BoxColor, zoom: CGFloat = 1) -> String {
     let base =
       switch shape {
       case .box: "rounded=1;"
       case .ellipse: "ellipse;"
       case .diamond: "rhombus;"
       }
-    return base + "whiteSpace=wrap;html=1;fillColor=\(fill(color));"
+    return base + "whiteSpace=wrap;html=1;fillColor=\(fill(color));" + sized(for: zoom)
   }
 
   /// draw.io's own light swatches where it has one.

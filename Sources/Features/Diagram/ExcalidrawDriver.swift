@@ -10,9 +10,22 @@ import Safety
 nonisolated struct ExcalidrawDriver: WhiteboardDriver {
   let name = "Excalidraw"
   let insets = CanvasInsets.standard
-  /// A box at a time, so the diagram grows as the user watches (plan 39). A paste centres on the pointer whatever
-  /// the zoom, so every box is where Sosia put it and every arrow lands inside its boxes.
-  let drawsOneAtATime = true
+  var zoom: CGFloat?
+  /// A box at a time, so the diagram grows as the user watches (plan 39). Zoomed far in or out it is one paste: an arrow
+  /// drawn by hand there would be a hair or a bar, and only a pasted one can be sized (plan 100).
+  var drawsOneAtATime: Bool { (0.5...2).contains(zoom ?? 1) }
+
+  /// In a wide window a panel of colours opens down the left as soon as a tool is picked or a box selected, and an arrow
+  /// begun on a box under it is lost (docs/research/lighter-and-quicker.md). So no new box goes there.
+  func roomForBoxes(in canvas: CGRect) -> CGRect {
+    var insets = insets
+    if canvas.width > Self.compactWidth { insets.left = Self.panelWidth }
+    return Whiteboards.drawable(canvas, insets)
+  }
+
+  /// At 1,000 points wide the panel is a narrow strip, which the usual margin clears.
+  private static let compactWidth: CGFloat = 1_000
+  private static let panelWidth: CGFloat = 230
 
   /// An empty Excalidraw has a menu in its middle ("Open", "Help", "Live collaboration"): a click there would press it,
   /// and a paste over it is ignored. It goes when any other tool is picked, and the paste puts the pointer tool back
@@ -28,14 +41,17 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
     // The click puts the focus and the pointer on the canvas, as a paste needs; Esc leaves any text editor the
     // click opened. The pasted group comes selected, and the last Esc lets it go.
     return [
-      .click(centre), .keys([Whiteboards.escape]), .paste(Self.skeleton(boxes, links: links)),
-      .pause(Whiteboards.openDelay), .keys([Whiteboards.escape]),
+      .click(centre), .keys([Whiteboards.escape]), .paste(Self.skeleton(boxes, links: links, zoom: zoom ?? 1)),
+      .keys([Whiteboards.escape]),
     ]
   }
 
   func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox) -> [Gesture] {
-    // The arrow tool, dragged from inside one box to inside the other, binds to both.
-    var gestures: [Gesture] = [.keys([KeyChord("a")]), .drag(from: from.centre, to: to.centre)]
+    // The arrow tool binds to both boxes. Dragged from just outside one to just outside the other it keeps to their edges;
+    // from middle to middle it would stay there, over the words. Without the zoom only the middles are sure.
+    let ends = zoom.map { (from.edge(towards: to.centre, zoom: $0), to.edge(towards: from.centre, zoom: $0)) }
+    let (start, end) = ends ?? (from.centre, to.centre)
+    var gestures: [Gesture] = [.keys([KeyChord("a")]), .drag(from: start, to: end)]
     if let label = link.label {
       let middle = from.halfway(to: to)
       gestures += [.click(middle, count: 2), .pause(Whiteboards.openDelay), .type(label), .keys([Whiteboards.escape])]
@@ -70,16 +86,19 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
   // MARK: - The skeleton
 
   /// The paste: `excalidraw-api/clipboard` JSON, which Excalidraw reads from plain text (`clipboard.ts`). Positions
-  /// are relative to the group; Excalidraw puts the group's centre at the pointer.
-  static func skeleton(_ boxes: [DiagramBox], links: [DiagramLink]) -> String {
+  /// are relative to the group; Excalidraw puts the group's centre at the pointer. Everything is sized for `zoom`.
+  static func skeleton(_ boxes: [DiagramBox], links: [DiagramLink], zoom: CGFloat = 1) -> String {
     let origin = boxes.bounds.origin
+    let size = { (points: CGFloat) in (points / zoom).rounded() }
+    let words = { (text: String) -> [String: Any] in zoom == 1 ? ["text": text] : ["text": text, "fontSize": size(20)] }
     var elements: [[String: Any]] = boxes.map { box in
       var element: [String: Any] = [
         "type": shapeType(box.shape), "id": Whiteboards.elementID(box.name),
-        "x": (box.frame.minX - origin.x).rounded(), "y": (box.frame.minY - origin.y).rounded(),
-        "width": box.frame.width.rounded(), "height": box.frame.height.rounded(),
-        "backgroundColor": fill(box.color), "fillStyle": "solid", "label": ["text": box.label],
+        "x": size(box.frame.minX - origin.x), "y": size(box.frame.minY - origin.y),
+        "width": size(box.frame.width), "height": size(box.frame.height),
+        "backgroundColor": fill(box.color), "fillStyle": "solid", "label": words(box.label),
       ]
+      if zoom != 1 { element["strokeWidth"] = 2 / zoom }
       if box.shape == .box { element["roundness"] = ["type": 3] }
       return element
     }
@@ -87,11 +106,12 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
     for link in links {
       guard let from = centres[link.from], let to = centres[link.to] else { continue }
       var arrow: [String: Any] = [
-        "type": "arrow", "x": (from.x - origin.x).rounded(), "y": (from.y - origin.y).rounded(),
-        "points": [[0, 0], [(to.x - from.x).rounded(), (to.y - from.y).rounded()]],
+        "type": "arrow", "x": size(from.x - origin.x), "y": size(from.y - origin.y),
+        "points": [[0, 0], [size(to.x - from.x), size(to.y - from.y)]],
         "start": ["id": Whiteboards.elementID(link.from)], "end": ["id": Whiteboards.elementID(link.to)],
       ]
-      if let label = link.label { arrow["label"] = ["text": label] }
+      if zoom != 1 { arrow["strokeWidth"] = 2 / zoom }
+      if let label = link.label { arrow["label"] = words(label) }
       elements.append(arrow)
     }
     let scene: [String: Any] = ["type": "excalidraw-api/clipboard", "elements": elements]

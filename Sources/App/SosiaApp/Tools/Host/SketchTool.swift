@@ -204,16 +204,23 @@ nonisolated extension SosiaToolHost {
     }
   }
 
-  /// The canvas's zoom. A look the model gets is cut at so many lines, and a browser full of tabs can fill them before the
-  /// page's last button, so a longer one of Sosia's own follows (plan 99).
-  func zoom(in snapshot: UISnapshot) async -> CGFloat? {
-    func read(_ snapshot: UISnapshot) -> CGFloat? {
-      PictureDrivers.zoom(in: snapshot.nodes.flatMap { [$0.label, $0.value].compactMap { $0 } })
+  /// The canvas's zoom. A look is cut at so many lines and so long, and a browser full of tabs can use those up before the
+  /// page's last button. So Sosia then looks for that button alone, and at last reads it off the picture (plan 100).
+  func zoom(in snapshot: UISnapshot, _ surface: (any WhiteboardDriver)?) async -> CGFloat? {
+    if let zoom = PictureDrivers.zoom(in: snapshot.nodes.flatMap { [$0.label, $0.value].compactMap { $0 } }) {
+      return zoom
     }
-    if let zoom = read(snapshot) { return zoom }
-    let longer = await window(of: snapshot.app).flatMap(read)
-    Self.log.info("canvas zoom not in the look; in a longer one: \(longer != nil, privacy: .public)")
-    return longer
+    let start = ContinuousClock.now
+    let label = await parts.snapshotter.lastInPage(of: snapshot.app) { PictureDrivers.zoom(in: [$0]) != nil }
+    var (zoom, way) = (label.flatMap { PictureDrivers.zoom(in: [$0]) }, "search")
+    if zoom == nil, surface is ExcalidrawDriver, let canvas = Whiteboards.canvas(in: snapshot) {
+      let corner = PictureDrivers.zoomCorner(of: canvas)
+      let seen = (try? await parts.capture.readText(in: corner, on: snapshot.display)) ?? []
+      (zoom, way) = (PictureDrivers.zoom(seen: seen.map(\.text)), "picture")
+    }
+    let ms = (ContinuousClock.now - start).wholeMilliseconds
+    Self.log.notice("canvas zoom: \(Int((zoom ?? 0) * 100)) by \(way, privacy: .public) in \(ms) ms")
+    return zoom
   }
 
   /// The parts on screen, once it is sure they are on the canvas and on a screen Sosia may use.
@@ -236,7 +243,7 @@ nonisolated extension SosiaToolHost {
   ) async throws -> Step {
     let items = try placed(request, spot)
     let opening = Whiteboards.spotBesideMenu(in: snapshot, area: spot.area, clear: spot.lands)
-    let zoom = await zoom(in: snapshot)
+    let zoom = await zoom(in: snapshot, spot.surface)
     guard let surface = spot.surface,
       let runs = PictureDrivers.runs(
         items, things: request.things, in: surface, opening: opening, zoom: zoom, together: request.together)

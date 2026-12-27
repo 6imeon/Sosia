@@ -215,7 +215,7 @@ Port these exactly. They were found by measurement, and small changes move the s
 | Early recognition | Fire on the second window of the pause (at least 0.05 s in: 64 ms), 128 ms before the stop is confirmed |
 | Keep words after | 10 s; longest single recognition pass 30 s (a turn has no length limit) |
 | Padding | No trailing zeros. Restore vocabulary after decoding |
-| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm") |
+| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm"). Sosia change (plan 100): a stop phrase said alone interrupts however short it is |
 | Warm-up | Run each model once at start, at input lengths from 0.5 to 8 s |
 
 ### 6.2 Speaking (`Spark.App/Voice` → Swift)
@@ -530,7 +530,8 @@ Where Skydive gets speed from the model, we get it from not waiting:
    cancel it. They reach the model at its next tool boundary: on Path A as a user message with
    `priority: "next"`, on Path B after the tool results. The model changes its checklist (the `plan` tool) and
    carries on. While the user speaks, the task's next step waits (up to 8 s), so none lands under their words.
-   A stop phrase said alone ("stop", "cancel", "never mind", "wait", "hold on" and a few more) interrupts the turn
+   A stop phrase said alone ("stop", "cancel", "never mind", "wait", "that's enough", "stop the story" and a few more, with
+   or without Sosia's name) interrupts the turn
    locally, as barge-in did before; the words then go to the model as a new turn. Esc-Esc and the Stop control
    stop it without asking the model at all. Talking over speech mid-task stops the speech, not the work.
 10. **Pace (plan 18).** Three paces, like Skydive's action speed: Steady, Quick and Fastest. "Go faster", "speed

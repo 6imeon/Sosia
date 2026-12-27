@@ -151,6 +151,12 @@ struct ScreenTilesTests {
     #expect(read == [window(1, 5, 1, 2, 3, 4)])
   }
 
+  @Test func aPictureFillsItsSize() {
+    // On a display with one pixel a point, macOS otherwise leaves it small in the corner (plan 100).
+    let configuration = ScreenCapture.configuration(size: CGSize(width: 2800, height: 1747))
+    #expect(configuration.scalesToFit && configuration.width == 2800 && configuration.height == 1747)
+  }
+
   @Test func anExcludedAppMissedByTheFilterIsNoticedOnceItShows() {
     #expect(!CaptureFilter.shows([7], in: [window(1, 5, 0, 0, 9, 9)]))
     #expect(CaptureFilter.shows([7], in: [window(1, 5, 0, 0, 9, 9), window(2, 7, 0, 0, 9, 9)]))

@@ -158,6 +158,36 @@ import Testing
     #expect(models.judged.isEmpty)
   }
 
+  /// "Stop" had to be said again and again over a story (plan 100).
+  @Test(arguments: [0.3, 0.6]) func stopAloneOverTheAssistantsVoiceInterrupts(seconds: Double) throws {
+    models.words = ["Stop."]
+    let call = try call()
+    call.listener.assistantSpeaking(true)
+    try call.hear(Fixtures.join(silence(1), tone(seconds), silence(1)))
+    #expect(call.interrupted == 1)
+    #expect(try call.onlyEnded().text == "Stop.")
+  }
+
+  @Test func aStopLostInTheAssistantsOwnWordsIsHeardAgain() throws {
+    models.words = ["upon a time stop green", "Stop."]
+    let call = try call()
+    call.listener.assistantSpeaking(true)
+    try call.hear(Fixtures.join(silence(1), tone(0.6), silence(1)))
+    #expect(try call.onlyEnded().text == "Stop.")
+  }
+
+  @Test func aSoundTooShortForSpeechCountsOnlyAsAStop() throws {
+    for (said, turns) in [("Stop!", 1), ("wait", 0), ("Okay.", 0)] {
+      models.words = [said]
+      let call = try call()
+      call.listener.assistantSpeaking(true)
+      // It takes about 0.12 s of the tone for the level to count, so this is some four windows of speech.
+      try call.hear(Fixtures.join(silence(1), tone(0.22), silence(1)))
+      #expect(call.ended.count == turns, "\(said)")
+      #expect(call.interrupted == turns, "\(said)")
+    }
+  }
+
   @Test func twoWordsOverTheAssistantsVoiceInUnder0_4sAreIgnored() throws {
     models.words = ["Yes please"]
     let call = try call()
