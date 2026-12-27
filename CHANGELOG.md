@@ -15,24 +15,18 @@ Leave the day out until the version is out. Only what somebody using Sosia would
 -->
 
 ## 0.1.3-beta, 27 December 2026
-Your coding agents.
+Your coding agents, and a Sosia that explains itself.
 
 ### New
-- **“Make me an app that shows the tide times.”** Press Return, and your own Claude Code builds it in a new folder while you get on with something else. A card shows how far it is and asks if it needs to know something. When it says it is done, Sosia can open it and try it for you. It uses your Claude plan.
-- **“Get Codex to make it.”** The same with your own Codex, on your ChatGPT plan. macOS keeps it to its folder, unless Codex’s own reviewer lets a step out. It writes its own commit messages, and Sosia commits for it. If Claude Code isn’t set up, Codex gets the job anyway, or the next one that is, and the card says so.
-- **“Get Grok to make it.”** And with your own Grok Build, on your Grok plan. It hasn’t been tried much, so tell me if it misbehaves.
-- **OpenCode and Hermes too.** “Get OpenCode to make it” needs no account: it has free models, though some may learn from what they’re given. Hermes uses the model you chose there. Both are brand new here.
-- **Not installed? One click.** Ask for an agent that isn’t on your Mac, and a card offers its maker’s own installer. It runs in Terminal, you sign in there if it needs that, and the card turns to “Start” when it’s ready.
-- **“Go back to Tide and add a dark mode.”** Days later, with its card long gone, the agent goes on in the same folder, and in the same conversation while it still has it. It works for your own projects in your projects folder too: if you have work there that isn’t committed, Sosia offers a new branch in a separate copy. Add “and commit it”, and it does; anything of yours that wasn’t committed goes first, as its own version. Ask “what have you built?” for the list.
-- **How it’s going.** The card says what the agent did last, such as “Wrote TideModel.swift 20 sec ago”, and how many tokens it has used.
-- **“What’s Claude working on?”** A card of your Claude Code sessions: which are busy, and which wait for you. Click one to go to it. Codex, Grok Build and OpenCode conversations of the last hour are there too, though those don’t say whether they work or wait.
-- **“Where do I turn that on?”** Ask Sosia about Sosia: what it can do, how to do it, whether something is on. Say “show me” and it opens the right place with a ring of light round the switch. You do the clicking.
-- **“What can you do?”** A card with a few things to try, round Sosia’s orb. Click one and Sosia does it. An amber one needs something turned on first, and a click takes you there. It’s in the menu too, as “What Can Sosia Do?”
-- **A gentler start.** The first time you wake Sosia with everything set up, it shows a hello and three things to try, then a small hint now and then for a week. One switch in Settings, under This Mac, turns the hints off.
-- **“Claude needs you.”** A card when one of your sessions has waited a while for your answer. Off until you turn it on in Settings, under Model.
+- **“Make me an app that shows the tide times.”** Your own Claude Code, Codex, Grok Build, OpenCode or Hermes builds it while you get on. Its card shows how far it is, and asks when it needs you.
+- **“Go back to Tide and add a dark mode.”** Days later, it carries on where it stopped. It works on your own projects too.
+- **Not installed? One click.** You sign in with the agent’s maker, never with Sosia. Grok Build, OpenCode and Hermes are the newest here, so tell me if one misbehaves.
+- **“What’s Claude working on?”** Every session on one card. Click one to go to it. Sosia can also tell you when Claude Code waits for you.
+- **“Where do I turn that on?”** Say “show me”, and Sosia opens the place with a ring of light round it.
+- **“What can you do?”** Click a line and Sosia does it. The first time you wake it, it shows you a few.
 
 ### Fixed
-- **Windows that opened behind.** When Sosia opens Settings or Connectors, they now come to the front.
+- **Windows that opened behind.** Settings and Connectors now come to the front.
 
 ## 0.1.1-beta, 26 December 2026
 Your apps, your home, your voice.
