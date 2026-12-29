@@ -9,13 +9,19 @@ public struct ConfirmCard: Equatable, Sendable {
   public var facts: [AskedFact]
   /// The key's action, such as "Send".
   public var button: String
+  /// The other key's.
+  public var cancel: String
   /// The target's frame (Quartz), to place the row beside it and draw a box round it.
   public var frame: CGRect?
   /// Only a click answers: the owner is typing in another app, and keeps the keyboard (plan 81).
   public var isByClick: Bool
 
-  public init(summary: String, facts: [AskedFact] = [], button: String, frame: CGRect?, isByClick: Bool = false) {
+  public init(
+    summary: String, facts: [AskedFact] = [], button: String, cancel: String = "Cancel", frame: CGRect?,
+    isByClick: Bool = false
+  ) {
     self.facts = facts
+    self.cancel = cancel
     self.isByClick = isByClick
     self.summary = summary
     self.button = button
@@ -156,7 +162,7 @@ final class ConfirmPanel: NSPanel {
       return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
     }
     let question = IslandMetrics.textWidth(card.summary, questionFont)
-    let keys = keyWidth(KeyCap.Key.returnKey.glyph, card.button) + keyWidth(KeyCap.Key.escape.glyph, "Cancel")
+    let keys = keyWidth(KeyCap.Key.returnKey.glyph, card.button) + keyWidth(KeyCap.Key.escape.glyph, card.cancel)
     return CGSize(
       width: (11 + question + 8 + keys + 8 + 8 + 2).rounded(.up), height: height)
   }
@@ -213,7 +219,7 @@ struct ConfirmTag: View {
         .foregroundStyle(theme.ink.color)
         .fixedSize()
       KeyCap(key: .returnKey, title: card.button, theme: theme, isByClick: card.isByClick) { answer(true) }
-      KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: card.isByClick) { answer(false) }
+      KeyCap(key: .escape, title: card.cancel, theme: theme, isByClick: card.isByClick) { answer(false) }
     }
     .padding(.leading, 11)
     .padding(.trailing, 8)

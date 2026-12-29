@@ -16,13 +16,14 @@ import Testing
     let names = ToolSchemas.all.map(\.name)
     #expect(
       names == [
-        "ui_snapshot", "ui_act", "do", "finish", "open", "screens", "point", "highlight", "draw", "write", "note",
+        "ui_snapshot", "ui_act", "do", "finish", "open", "tabs", "screens", "point", "highlight", "draw", "write",
+        "note",
         "change_marks",
         "clear_marks",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
         "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
         "home",
-        "history", "help", "agents", "hand_over",
+        "history", "help", "review", "agents", "hand_over",
         "diagram", "sketch",
         "ask_confirm",
         "screenshot",
@@ -181,6 +182,7 @@ final class HostRig {
     fence: ScreenFenceSetting = ScreenFenceSetting(), screenDetails: ScreenDetails = ScreenDetails(),
     here: CGPoint? = nil, jobs: JobDesk = JobDesk(), role: SosiaToolHost.Role = .conductor,
     sharing: SosiaToolHost.HandsSharing? = nil, runner: JobRunner? = nil, latestWords: String = "",
+    turns: [String]? = nil, review: ReviewTalk? = nil,
     hookOffers: [HookOffer] = [], bundleFor: (@Sendable (String) -> String?)? = nil, researcher: Researcher? = nil,
     notebook: NotebookSetting? = nil, diary: JobDiary = JobDiary(), routines: RoutineBook? = nil,
     frontApp: @escaping @Sendable () -> (bundleID: String?, name: String)? = { nil },
@@ -189,6 +191,7 @@ final class HostRig {
     selection: (@Sendable (AppInfo) async -> String?)? = nil, doors: Doors = Doors(),
     ways: SosiaToolHost.DoorWays = SosiaToolHost.DoorWays(), connectors: ConnectorDesk = ConnectorDesk(),
     orders: OrderBook? = nil, putBack: SosiaToolHost.PutBackWays? = nil,
+    tabWays: SosiaToolHost.TabWays? = nil, openedTabs: OpenedTabs = OpenedTabs(),
     peek: @escaping @Sendable (AppInfo?) async -> UISnapshot? = { _ in nil },
     replyWays: SosiaToolHost.ReplyWays? = nil, home: HomeDesk = .none, agents: AgentDesk = .none,
     desks: [CodeAgent: AgentDesk]? = nil,
@@ -271,7 +274,9 @@ final class HostRig {
           return await confirmed()
         }, turnSeen: { seen.add("seen") }, tell: tell, pace: pace, replies: replies, calling: calling, voice: voice,
         approvals: ApprovalsSetting(approvals), notebook: notebook, diary: diary, routines: routines,
-        doors: self.doors, ways: ways, putBack: putBack, orders: orders, connectors: connectors, home: home,
+        doors: self.doors, ways: ways, putBack: putBack, tabWays: tabWays, openedTabs: openedTabs, orders: orders,
+        connectors: connectors,
+        home: home,
         agents: desks ?? [.claudeCode: agents], projects: projects,
         recentWords: { recentWords }, notes: notes,
         busyMap: { _ in
@@ -279,11 +284,14 @@ final class HostRig {
           return map
         }, ownerTurn: ownerTurn,
         displays: { displays }, fence: fence, screenDetails: screenDetails, here: { here }, jobs: jobs, role: role,
-        sharing: sharing, runner: runner, latestWords: { latestWords }, hookOffers: hookOffers,
+        sharing: sharing, runner: runner, latestWords: { latestWords },
+        lastSaid: { (turns ?? [latestWords]).suffix($0) }, review: review, hookOffers: hookOffers,
         bundleFor: bundleFor, researcher: researcher, frontApp: frontApp,
         frontWindow: frontWindow, windowAt: windowAt, pointerMoved: { 60 }, peek: peek, replyWays: replyWays,
         selection: selection ?? { _ in nil }))
   }
+
+  var tabs: OpenedTabs { host.parts.openedTabs }
 
   func call(_ name: String, _ arguments: JSONValue) async -> ToolResult {
     await host.call(ToolCall(id: "1", name: name, arguments: arguments))
@@ -1061,10 +1069,10 @@ struct PlanToolTests {
   }
 
   @Test func aLookThatOutlivesItsLimitIsDropped() async {
-    let quick = await SosiaToolHost.within(.seconds(5), { 1 }, onLate: {})
+    let quick = await InTime.within(.seconds(5), { 1 }, onLate: {})
     #expect(quick == 1)
     let late = Mutex(false)
-    let slow = await SosiaToolHost.within(
+    let slow = await InTime.within(
       .milliseconds(20),
       {
         try? await Task.sleep(for: .seconds(5))

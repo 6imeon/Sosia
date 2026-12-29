@@ -6,11 +6,14 @@ import Foundation
 public enum Cue: Sendable {
   /// A soft, low knock: the thing asked for is done.
   case done
+  /// A small, high tick, softer than the knock: a remark is written down (plan 106).
+  case noted
 
   /// Mono samples at `Playback.sampleRate`.
   public var samples: [Float] {
     switch self {
     case .done: Self.thump
+    case .noted: Self.tick
     }
   }
 
@@ -43,5 +46,22 @@ public enum Cue: Sendable {
     // Scaled so the loudest sample is exactly `peak`.
     let loudest = out.map(abs).max() ?? 0
     return loudest > 0 ? out.map { $0 / loudest * peak } : out
+  }()
+
+  static let tickPeak: Float = 0.09
+
+  /// Two short partials, as a pencil's tap on wood: gone in 40 ms, so it can come between two words.
+  private static let tick: [Float] = {
+    let rate = Double(Playback.sampleRate)
+    let count = Int(rate * 0.04)
+    let rise = rate * 0.002
+    var out = [Float](repeating: 0, count: count)
+    for index in 0..<count {
+      let time = Double(index) / rate
+      let envelope = min(1, Double(index) / rise) * exp(-time / 0.008) * min(1, Double(count - index) / (rate * 0.005))
+      out[index] = Float((sin(2 * .pi * 1_180 * time) + 0.35 * sin(2 * .pi * 2_630 * time)) * envelope)
+    }
+    let loudest = out.map(abs).max() ?? 0
+    return loudest > 0 ? out.map { $0 / loudest * tickPeak } : out
   }()
 }

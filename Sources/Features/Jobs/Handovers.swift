@@ -4,14 +4,23 @@ import Hands
 import Overlay
 import Synchronization
 
-/// The job handed over to a coding agent (plan 87): one at a time, on the board beside Sosia's own tasks. The agent works by
-/// itself, in the background and in its own folder: it has no part of the screen, the mouse or Sosia's tools. Stop ends it
+/// The jobs handed over to coding agents (plan 87), on the board beside Sosia's own tasks: as many at once as the owner
+/// allows, and one in each project (plan 104). An agent works by itself, in the background and in its own folder: it has no part of the screen, the mouse or Sosia's tools. Stop ends it
 /// here, at once. What it says is its own words: data, and never logged.
 nonisolated final class Handovers: Sendable {
   struct Failure: Error, Equatable {
     var words: String
-    static let busy = Failure(
-      words: "busy: a job handed over is still at work, and there is one at a time; wait for it, or stop it")
+    static func full(_ most: Int) -> Failure {
+      Failure(
+        words: "busy: \(most == 1 ? "a job is" : "\(most) jobs are") at work, the most at once in Settings, Model: "
+          + "wait for one, stop one, or allow more there")
+    }
+    static func inUse(_ agent: String) -> Failure {
+      Failure(
+        words:
+          "busy: \(agent) is at work in that project, and there can be one at a time in each: wait for it, or stop it")
+    }
+    static let notBrought = Failure(words: "failed: the review's pictures couldn't be copied into the project")
     static let stopped = Failure(words: "stopped: the user pressed Stop")
     static let gone = Failure(words: "not_found: there is no such job to carry on with")
     static let open = Failure(
@@ -62,8 +71,28 @@ nonisolated final class Handovers: Sendable {
     }
   }
 
+  /// The project a job works in.
+  struct Place: Sendable {
+    let title: String
+    /// Compared as macOS does: links followed, large and small letters alike.
+    private let key: String
+
+    init(title: String, folder: URL) {
+      self.title = title
+      // A copy on a branch of its own is still the project it was made from (plan 90).
+      let root = Repository.original(of: folder) ?? folder
+      key = root.standardizedFileURL.resolvingSymlinksInPath().path.lowercased() + "/"
+    }
+
+    init(_ job: Job, _ work: HandedWork) { self.init(title: job.title, folder: work.folder) }
+
+    /// Whether two are one project: the same folder, or one inside the other.
+    func isSame(as other: Place) -> Bool { key.hasPrefix(other.key) || other.key.hasPrefix(key) }
+  }
+
   private struct Run {
-    let id: Int
+    let place: Place
+    let agent: CodeAgent
     /// Which run this is: what an older one still says isn't listened to.
     let token = UUID()
     var session: ConversationNumber
@@ -83,12 +112,14 @@ nonisolated final class Handovers: Sendable {
   static let finish = "Look at how far the project in this folder is, and finish what isn't done."
   /// Its own conversation is the only one that can: it must hear it, whatever else the words say.
   static let commitToo = "When it is done, commit what you changed, and only that."
+  static let looksAgain = "Shall we look?"
   static let isAnew = "Its old conversation has gone, so it starts a new one"
 
-  private let run = Mutex<Run?>(nil)
+  /// By the job's id.
+  private let runs = Mutex<[Int: Run]>([:])
   /// The conversations that ended before the agent was done, and when.
   private let cutOff = Mutex<[ConversationNumber: Date]>([:])
-  /// Held while the card is brought up to date with `run`, so an older look at it can't be shown over a newer.
+  /// Held while a card is brought up to date with its run, so an older look at it can't be shown over a newer.
   private let showing = Mutex<Void>(())
   let desk: JobDesk
   let records: HandedRecords
@@ -96,6 +127,8 @@ nonisolated final class Handovers: Sendable {
   let trouble: @Sendable (CodeAgent) async -> JobTrouble?
   /// Whether another program is at this conversation.
   private let isOpen: @Sendable (CodeAgent, ConversationNumber) async -> Bool
+  /// How many may be at work at once, as the owner set it (plan 104).
+  private let most: @Sendable () -> Int
   private let prepare: @Sendable (URL) async throws -> Void
   /// Keeps a version of what is in the folder, under these words. False when it couldn't.
   let keep: @Sendable (URL, String) async -> Bool
@@ -107,22 +140,50 @@ nonisolated final class Handovers: Sendable {
   init(
     desk: JobDesk, records: HandedRecords, trouble: @escaping @Sendable (CodeAgent) async -> JobTrouble? = { _ in nil },
     isOpen: @escaping @Sendable (CodeAgent, ConversationNumber) async -> Bool = { _, _ in false },
+    most: @escaping @Sendable () -> Int = { JobsAtOnce.standard },
     prepare: @escaping @Sendable (URL) async throws -> Void,
     keep: @escaping @Sendable (URL, String) async -> Bool = { _, _ in true },
     usage: @escaping @Sendable (CodeAgent, PlanUsage) -> Void = { _, _ in },
     left: @escaping @Sendable (_ id: Int, _ byItself: Bool) -> Void = { _, _ in }, make: @escaping Make
   ) {
     (self.desk, self.records, self.trouble, self.isOpen, self.prepare) = (desk, records, trouble, isOpen, prepare)
-    (self.keep, self.usage, self.left, self.make) = (keep, usage, left, make)
+    (self.keep, self.usage, self.left, self.make, self.most) = (keep, usage, left, make, most)
   }
 
-  /// The job at work, or being started.
-  var id: Int? { run.withLock { $0?.id } }
+  /// The jobs at work, or being started.
+  var ids: Set<Int> { runs.withLock { Set($0.keys) } }
 
-  /// Whether a session is the job's at work, so its notices and its row aren't shown a second time. One that is over may be
+  /// Why a job can't work there now, or nil.
+  func refusal(_ place: Place) -> Failure? { runs.withLock { refusal(place, $0) } }
+
+  private func refusal(_ place: Place, _ runs: [Int: Run]) -> Failure? {
+    // This first: more at once wouldn't help it.
+    if let there = runs.values.first(where: { $0.place.isSame(as: place) }) { return .inUse(there.agent.name) }
+    let most = most()
+    return runs.count >= most ? .full(most) : nil
+  }
+
+  /// What is at work now, for the question about another: "Claude Code on “Tide”, on the same plan".
+  func others(than agent: CodeAgent) -> [String] {
+    runs.withLock { $0.sorted { $0.key < $1.key }.map(\.value) }.map { run in
+      "\(run.agent.name) on “\(run.place.title)”" + (run.agent.maker == agent.maker ? ", on the same plan" : "")
+    }
+  }
+
+  /// Changes a run that is still this one. Nil when it has ended.
+  @discardableResult
+  private func change<T: Sendable>(_ id: Int, _ token: UUID, _ body: (inout Run) -> T) -> T? {
+    runs.withLock { runs in
+      guard var run = runs[id], run.token == token else { return nil }
+      defer { runs[id] = run }
+      return body(&run)
+    }
+  }
+
+  /// Whether a session is a job's at work, so its notices and its row aren't shown a second time. One that is over may be
   /// open in the owner's own window: that is theirs.
   func owns(_ session: String) -> Bool {
-    run.withLock { $0?.session.isWritten(session) == true }
+    runs.withLock { $0.values.contains { $0.session.isWritten(session) } }
   }
 
   /// The same for the lists. One that was cut off is left out too: an agent that lists saved conversations never learns that
@@ -144,7 +205,8 @@ nonisolated final class Handovers: Sendable {
   func start(
     _ name: String, words: String, work: HandedWork, isHalted: @Sendable () -> Bool = { false }
   ) async throws(Failure) -> Job {
-    guard id == nil else { throw .busy }
+    let place = Place(title: name, folder: work.folder)
+    if let no = refusal(place) { throw no }
     let job: Job
     do {
       job = try desk.change { board throws(JobBoard.Failure) in
@@ -152,7 +214,7 @@ nonisolated final class Handovers: Sendable {
       }
     } catch { throw Failure(words: error.words) }
     let token: UUID
-    do { token = try take(job.id, work.session, isHalted) } catch {
+    do { token = try take(job.id, place, work, isHalted) } catch {
       desk.remove(job.id)
       throw error
     }
@@ -168,10 +230,21 @@ nonisolated final class Handovers: Sendable {
   /// was. One stopped before the agent had begun starts again. When it can't, its card says why.
   /// `commits` is what the owner said now of a commit; nil from the card's button, where what they said before holds.
   func carryOn(
-    _ id: Int, words: String = carryOn, commits: Bool? = nil, first: Repository.Look? = nil,
+    _ id: Int, words: String = carryOn, commits: Bool? = nil, first: Repository.Look? = nil, held: UUID? = nil,
     isHalted: @Sendable () -> Bool = { false }
   ) async throws(Failure) {
-    do { try await resume(id, words, commits, first, isHalted) } catch {
+    do throws(Failure) {
+      guard let job = desk.current.job(id: id), let work = job.work, !job.state.isOpen else {
+        if let held { drop(id, held) }
+        throw .gone
+      }
+      // Its place first: what is looked at next takes a moment, and Stop must see the job meanwhile.
+      let token = if let held { held } else { try take(id, Place(job, work), work, isHalted) }
+      do { try await resume(job, work, token, words, commits, first, isHalted) } catch {
+        drop(id, token)
+        throw error
+      }
+    } catch {
       mark(id) { $0.note = error.shown }
       throw error
     }
@@ -184,7 +257,7 @@ nonisolated final class Handovers: Sendable {
     first: Repository.Look? = nil, branch: String? = nil,
     isHalted: @Sendable () -> Bool = { false }
   ) async throws(Failure) -> Job {
-    guard id == nil else { throw .busy }
+    if let no = refusal(Place(title: project.name, folder: project.folder)) { throw no }
     let session = project.session(for: agent)
     // Its card is still there, with its steps.
     let card = desk.current.jobs.first { job in
@@ -196,8 +269,8 @@ nonisolated final class Handovers: Sendable {
     }
     let work = HandedWork(
       agent: agent, folder: project.folder, session: session ?? ConversationNumber(), began: nil,
-      hasBegun: session != nil,
-      isMade: project.isMade, hasEarlierWork: session == nil, knowsSteps: session == nil,
+      tokens: session == nil ? 0 : project.last?.tokens ?? 0, hasBegun: session != nil,
+      isMade: project.isMade, hasEarlierWork: session == nil,
       branch: branch ?? project.branch)
     let job: Job
     do {
@@ -227,12 +300,15 @@ nonisolated final class Handovers: Sendable {
   /// Goes back to a project on a branch of its own, in a folder of its own (plan 90). The owner has said yes to both.
   func goBack(
     to project: PastProject, on branch: Repository.Branch, with agent: CodeAgent, words: String,
+    bring: @Sendable (URL) throws -> Void = { _ in },
     isHalted: @escaping @Sendable () -> Bool = { false }
   ) async throws(Failure) -> Job {
-    guard id == nil else { throw .busy }
+    // Not beside one that is at work in the project itself, either.
+    if let no = refusal(Place(title: project.name, folder: project.folder)) { throw no }
     guard !isHalted(), await Repository.make(branch, from: project.folder, isStopped: isHalted) else {
       throw isHalted() ? .stopped : Failure(words: "failed: Git couldn't make the branch \(branch.name)")
     }
+    do { try bring(branch.folder) } catch { throw .notBrought }
     let copy = PastProject(name: project.name, folder: branch.folder, isMade: true)
     return try await goBack(to: copy, with: agent, words: words, branch: branch.name, isHalted: isHalted)
   }
@@ -244,9 +320,11 @@ nonisolated final class Handovers: Sendable {
   }
 
   private func resume(
-    _ id: Int, _ words: String, _ commits: Bool?, _ first: Repository.Look?, _ isHalted: @Sendable () -> Bool
+    _ job: Job, _ work: HandedWork, _ token: UUID, _ words: String, _ commits: Bool?, _ first: Repository.Look?,
+    _ isHalted: @Sendable () -> Bool
   ) async throws(Failure) {
-    guard let job = desk.current.job(id: id), var work = job.work, !job.state.isOpen else { throw .gone }
+    let id = job.id
+    var work = work
     let isThere = FileManager.default.fileExists(atPath: work.folder.path)
     var words = words
     guard isThere || !(work.hasBegun || work.hasEarlierWork) else {
@@ -267,17 +345,21 @@ nonisolated final class Handovers: Sendable {
     if let commits { work.wantsCommit = commits && !work.agent.commitsItself }
     if commits == true, !work.isMade { words += "\n\n" + Self.commitToo }
     work.standing = own?.head
-    if let first, work.commitsForOwner, !isHalted() { work.standing = try await commitFirst(first, work) }
-    let token = try take(id, work.session, isHalted)
-    // It was cleared, or carried on, meanwhile.
-    guard desk.current.job(id: id)?.state.isOpen == false else {
-      drop(token)
-      throw .gone
+    if let first, work.commitsForOwner, !isHalted(), isCurrent(id, token) {
+      work.standing = try await commitFirst(first, work)
     }
+    // All of the last job's are done: this one has its own.
+    if work.steps.allSatisfy({ $0.state == .done }) { work.steps = [] }
+    let session = work.session
+    let isStill: Void? = change(id, token) { $0.session = session }
+    guard isStill != nil, !isHalted() else { throw .stopped }
+    // It was cleared meanwhile.
+    guard desk.current.job(id: id)?.state.isOpen == false else { throw .gone }
     _ = try? desk.change { [work, words] board throws(JobBoard.Failure) in
       board.handed(id, reopens: true) { now in
         (now.session, now.began, now.ended, now.note) = (work.session, .now, nil, nil)
         now.forgetsRun()
+        now.steps = work.steps
         (now.isMade, now.wantsCommit, now.standing) = (work.isMade, work.wantsCommit, work.standing)
         if !work.hasBegun { now.unsaid = words }
       }
@@ -292,7 +374,7 @@ nonisolated final class Handovers: Sendable {
       HandedStart(
         agent: work.agent, session: work.session, name: job.title, words: words, folder: work.folder,
         isResumed: work.hasBegun, origin: work.origin,
-        steps: work.knowsSteps ? work.steps : nil, tokens: work.tokens))
+        steps: work.steps, tokens: work.tokens))
     // Only now: until it has begun, what was agreed is still to be sent.
     _ = try? desk.change { [words] board throws(JobBoard.Failure) in board.delivered(id, words) }
   }
@@ -305,12 +387,14 @@ nonisolated final class Handovers: Sendable {
     }
   }
 
-  private func drop(_ token: UUID) { run.withLock { run in if run?.token == token { run = nil } } }
+  private func drop(_ id: Int, _ token: UUID) {
+    runs.withLock { runs in if runs[id]?.token == token { runs[id] = nil } }
+  }
 
   /// The owner's words for the job at work. They answer a question it asked, but never let a step through: that takes a
   /// click. False when it isn't at work.
   func tell(_ id: Int, _ words: String) -> Bool {
-    let (work, asks) = run.withLock { run in run?.id == id ? (run?.work, run?.asks ?? []) : (nil, []) }
+    let (work, asks) = runs.withLock { ($0[id]?.work, $0[id]?.asks ?? []) }
     guard let work else { return false }
     if case .questions? = asks.first { answer(id, words, to: nil) } else { work.say(words) }
     return true
@@ -319,14 +403,14 @@ nonisolated final class Handovers: Sendable {
   /// Words the owner said yes to on a card, for the job at work (plan 103). They are a message of their own: a question it
   /// has open stays open. False when it isn't at work.
   func send(_ id: Int, _ words: String) -> Bool {
-    guard let work = run.withLock({ $0?.id == id ? $0?.work : nil }) else { return false }
+    guard let work = runs.withLock({ $0[id]?.work }) else { return false }
     work.say(words)
     return true
   }
 
   /// Asks the job at work something on the side: it works on (plan 102). Nil when it isn't at work or doesn't answer.
   func ask(_ id: Int, _ question: String) async -> String? {
-    guard let work = run.withLock({ $0?.id == id ? $0?.work : nil }) else { return nil }
+    guard let work = runs.withLock({ $0[id]?.work }) else { return nil }
     return await work.ask(question)
   }
 
@@ -334,21 +418,30 @@ nonisolated final class Handovers: Sendable {
 
   /// The owner said yes to `words` for when the job is finished, or it can't take them this moment: it goes on with them
   /// then, at once if it has finished already (plan 103). False when it was stopped or failed.
-  func goOn(_ id: Int, whenDone words: String) -> Bool {
+  func goOn(_ id: Int, whenDone words: String, isHalted: @escaping @Sendable () -> Bool = { false }) -> Bool {
     let isApproved = try? desk.change { board throws(JobBoard.Failure) in board.approve(id, next: words) }
     guard isApproved == true else { return false }
-    goOnAfter(id)
+    goOnAfter(id, isHalted: isHalted)
     return true
   }
 
   /// When it can't, its card says why, and the words wait for the owner again.
-  private func goOnAfter(_ id: Int) {
+  /// `held` is the run that has just finished, kept so that there is no moment in which Stop doesn't see the job.
+  private func goOnAfter(_ id: Int, held: UUID? = nil, isHalted: @escaping @Sendable () -> Bool = { false }) {
     let next = try? desk.change { board throws(JobBoard.Failure) in board.takeNext(id) }
-    guard let words = next ?? nil else { return }
-    Task {
-      do {
-        try await carryOn(id, words: words, isHalted: { self.desk.current.job(id: id)?.work?.isGoing == nil })
-      } catch { takeBack(id) }
+    guard let words = next ?? nil, let job = desk.current.job(id: id), let work = job.work else {
+      if let held { drop(id, held) }
+      return
+    }
+    let isOver = { @Sendable in isHalted() || self.desk.current.job(id: id)?.work?.isGoing == nil }
+    do {
+      let token = if let held { held } else { try take(id, Place(job, work), work, isOver) }
+      Task {
+        do { try await carryOn(id, words: words, held: token, isHalted: isOver) } catch { takeBack(id) }
+      }
+    } catch {
+      mark(id) { $0.note = error.shown }
+      takeBack(id)
     }
   }
 
@@ -368,8 +461,9 @@ nonisolated final class Handovers: Sendable {
   }
 
   private func answer(_ id: Int, _ given: String, to question: String?) {
-    let done = run.withLock { run -> (work: any AgentWork, reply: Reply?)? in
-      guard run?.id == id, let work = run?.work, let first = run?.asks.first else { return nil }
+    let done = runs.withLock { runs -> (work: any AgentWork, reply: Reply?)? in
+      guard var run = runs[id], let work = run.work, let first = run.asks.first else { return nil }
+      defer { runs[id] = run }
       if let question {
         guard JobBoard.cut(first.shown.question, JobBoard.stepLimit) == question else { return nil }
       }
@@ -377,7 +471,7 @@ nonisolated final class Handovers: Sendable {
       case .step(let step, _):
         // Words never let a step through.
         guard question != nil, [Self.allow, Self.refuse].contains(given) else { return nil }
-        run?.asks.removeFirst()
+        run.asks.removeFirst()
         return (work, given == Self.allow ? .allow(step) : .refuse(step))
       case .questions(let ask, let all, var answers):
         guard let next = first.next else { return nil }
@@ -386,10 +480,10 @@ nonisolated final class Handovers: Sendable {
         answers[next.words] = whole ?? given
         let new = Ask.questions(id: ask, all, answers: answers)
         if new.next != nil {
-          run?.asks[0] = new
+          run.asks[0] = new
           return (work, nil)
         }
-        run?.asks.removeFirst()
+        run.asks.removeFirst()
         return (work, .answers(ask, answers))
       }
     }
@@ -406,28 +500,24 @@ nonisolated final class Handovers: Sendable {
 
   /// The card's Stop: the program and all it started end now.
   func halt(_ id: Int) {
-    let ended = run.withLock { run -> Run? in
-      guard run?.id == id else { return nil }
-      defer { run = nil }
-      return run
-    }
-    guard let ended else { return }
+    guard let ended = runs.withLock({ $0.removeValue(forKey: id) }) else { return }
     ended.making?.cancel()
     ended.work?.stop()
     cutOff.withLock { $0[ended.session] = .now }
     mark(id) { $0.ended = .now }
     takeBack(id)
     if let work = desk.current.job(id: id)?.work { records.change(work.folder) { $0.used = .now } }
+    noteTokens(id)
     keepVersion(id)
     if let work = desk.current.job(id: id)?.work { Task { await noteHowItIs(work) } }
     left(id, false)
   }
 
-  /// Esc twice, Stop, or Sosia quitting.
+  /// The owner's yes after Esc twice or Stop, Sosia quitting, or a sleep that ends everything.
   func haltAll() {
     // One that has just finished may be about to go on. That first: a run it then still begins is one to halt.
     for job in desk.current.jobs { takeBack(job.id) }
-    if let id { halt(id) }
+    for id in ids { halt(id) }
   }
 
   /// The owner cleared its card. What it made stays where it is, and they can go back to it.
@@ -445,47 +535,39 @@ nonisolated final class Handovers: Sendable {
 
   // MARK: The run
 
-  private func take(_ id: Int, _ session: ConversationNumber, _ isHalted: @Sendable () -> Bool) throws(Failure) -> UUID
-  {
-    try run.withLock { run throws(Failure) in
+  /// Asked again with the runs locked: two that start together can't both have the last place, or one project.
+  private func take(
+    _ id: Int, _ place: Place, _ work: HandedWork, _ isHalted: @Sendable () -> Bool
+  ) throws(Failure) -> UUID {
+    try runs.withLock { runs throws(Failure) in
       guard !isHalted() else { throw .stopped }
-      guard run == nil else { throw .busy }
-      let new = Run(id: id, session: session)
-      run = new
+      if let no = refusal(place, runs) { throw no }
+      let new = Run(place: place, agent: work.agent, session: work.session)
+      runs[id] = new
       return new.token
     }
   }
 
   private func launch(_ id: Int, _ token: UUID, _ start: HandedStart) async throws(Failure) {
-    guard isCurrent(token) else { throw .stopped }
+    guard isCurrent(id, token) else { throw .stopped }
     // In a task of its own, so that Stop can end it before it is at work.
     let making = Task { [make] in try await make(start) }
-    let isStill = run.withLock { run in
-      guard run?.token == token else { return false }
-      run?.making = making
-      run?.start = start
-      return true
-    }
-    guard isStill else {
+    let isStill: Void? = change(id, token) { ($0.making, $0.start) = (making, start) }
+    guard isStill != nil else {
       making.cancel()
       throw .stopped
     }
     let work: any AgentWork
     do { work = try await making.value } catch {
-      guard isCurrent(token) else { throw .stopped }
+      guard isCurrent(id, token) else { throw .stopped }
       if start.isResumed, error is ConversationGone { return try await launch(id, token, anew(start, id, token)) }
       let why = (error as? BrainFailure)?.words ?? "Its program didn’t start."
       fail(id, token, why)
       throw Failure(words: "unavailable: \(why)")
     }
     // A Stop that came while it was being made wins.
-    let isWanted = run.withLock { run in
-      guard run?.token == token else { return false }
-      run?.work = work
-      run?.making = nil
-      return true
-    }
-    guard isWanted else {
+    let isWanted: Void? = change(id, token) { ($0.work, $0.making) = (work, nil) }
+    guard isWanted != nil else {
       work.stop()
       throw .stopped
     }
@@ -500,28 +582,23 @@ nonisolated final class Handovers: Sendable {
     (start.session, start.isResumed, start.steps, start.tokens) = (ConversationNumber(), false, [], 0)
     if start.words.hasPrefix(Self.carryOn) { start.words.replace(Self.carryOn, with: Self.finish, maxReplacements: 1) }
     if start.origin == .new { start.origin = .earlier }
-    let isStill = run.withLock { run in
-      guard run?.token == token else { return false }
-      run?.session = start.session
-      run?.work = nil
-      return true
-    }
-    guard isStill else { return start }
+    let isStill: Void? = change(id, token) { [start] in ($0.session, $0.work) = (start.session, nil) }
+    guard isStill != nil else { return start }
     mark(id) { [start] work in
       (work.session, work.hasBegun, work.hasEarlierWork) = (start.session, false, true)
-      (work.steps, work.tokens, work.knowsSteps, work.unsaid) = ([], 0, true, start.words)
+      (work.steps, work.tokens, work.unsaid) = ([], 0, start.words)
     }
     update(id, step: Self.isAnew)
     return start
   }
 
-  private func isCurrent(_ token: UUID) -> Bool { run.withLock { $0?.token == token } }
+  private func isCurrent(_ id: Int, _ token: UUID) -> Bool { runs.withLock { $0[id]?.token == token } }
 
   private func heard(_ event: AgentWorkEvent, _ id: Int, _ token: UUID, _ work: any AgentWork) {
-    guard isCurrent(token) else { return }
+    guard isCurrent(id, token) else { return }
     switch event {
     case .began(let number):
-      if let number { run.withLock { run in if run?.token == token { run?.session = number } } }
+      if let number { change(id, token) { $0.session = number } }
       mark(id) { work in
         (work.hasBegun, work.hasEarlierWork, work.unsaid) = (true, false, nil)
         if let number { work.session = number }
@@ -532,6 +609,7 @@ nonisolated final class Handovers: Sendable {
       mark(id) { $0.steps = steps }
       let doing = desk.current.job(id: id)?.work?.doing
       if let doing, doing != before { update(id, step: doing) }
+      noteTokens(id)
     case .says(let words):
       let said = JobBoard.cut(Self.plain(words), AgentNote.limit)
       mark(id) { $0.says(said) }
@@ -550,9 +628,9 @@ nonisolated final class Handovers: Sendable {
       }
       add(.step(id: ask, what), id, token)
     case .commits(let one, let message):
-      Task { work.committed(one, await commit(id, message) { !self.isCurrent(token) }) }
+      Task { work.committed(one, await commit(id, message) { !self.isCurrent(id, token) }) }
     case .withdrew(let ask):
-      run.withLock { run in if run?.token == token { run?.asks.removeAll { $0.id == ask } } }
+      change(id, token) { $0.asks.removeAll { $0.id == ask } }
       showAsk(id)
     case .usage(let new): if let agent = desk.current.job(id: id)?.work?.agent { usage(agent, new) }
     case .tokens(let count): mark(id) { $0.tokens = count }
@@ -561,7 +639,7 @@ nonisolated final class Handovers: Sendable {
   }
 
   private func add(_ ask: Ask, _ id: Int, _ token: UUID) {
-    run.withLock { run in if run?.token == token { run?.asks.append(ask) } }
+    change(id, token) { $0.asks.append(ask) }
     showAsk(id)
   }
 
@@ -587,7 +665,7 @@ nonisolated final class Handovers: Sendable {
   /// The card shows the first thing it waits for, or that it is at work again.
   private func showAsk(_ id: Int) {
     showing.withLock { _ in
-      let (isRunning, first) = run.withLock { run in (run?.id == id, run?.id == id ? run?.asks.first : nil) }
+      let (isRunning, first) = runs.withLock { ($0[id] != nil, $0[id]?.asks.first) }
       guard isRunning else { return }
       if let shown = first?.shown {
         update(id, state: .needsYou, question: shown.question, answers: shown.answers)
@@ -612,10 +690,17 @@ nonisolated final class Handovers: Sendable {
     _ = try? desk.change { board throws(JobBoard.Failure) in board.handed(id, change) }
   }
 
+  /// So that the count goes on after Sosia quits. At each step and at the end: the count itself changes every few seconds.
+  private func noteTokens(_ id: Int) {
+    // Until it has begun, the note is still the conversation's before it, perhaps another agent's.
+    guard let work = desk.current.job(id: id)?.work, work.hasBegun else { return }
+    records.change(work.folder) { $0.tokens = work.tokens }
+  }
+
   private func fail(_ id: Int, _ token: UUID, _ why: String) { ended(.failed(why), id, token) }
 
   private func ended(_ end: AgentWorkEnd, _ id: Int, _ token: UUID) {
-    if end == .gone, let start = run.withLock({ $0?.token == token ? $0?.start : nil }), start.isResumed {
+    if end == .gone, let start = runs.withLock({ $0[id]?.token == token ? $0[id]?.start : nil }), start.isResumed {
       let again = anew(start, id, token)
       Task { try? await launch(id, token, again) }
       return
@@ -624,19 +709,21 @@ nonisolated final class Handovers: Sendable {
     let isFinished = if case .finished = end { true } else { false }
     // Sosia has a part of its own to do then. The run is held until that is done, so Stop reaches it.
     let hasMore = isFinished && job?.work.map { !$0.isMade || $0.branch != nil } == true
-    let ended = run.withLock { run -> Run? in
-      guard run?.token == token else { return nil }
-      let ended = run
-      if hasMore {
-        run?.work = nil
-        run?.asks = []
-      } else {
-        run = nil
+    // And so is one that goes on at once with what was agreed.
+    let goesOn = isFinished && !hasMore && job?.work?.goesNext != nil
+    let ended = runs.withLock { runs -> Run? in
+      guard let ended = runs[id], ended.token == token else { return nil }
+      runs[id] = nil
+      if hasMore || goesOn {
+        var rest = ended
+        (rest.work, rest.asks) = (nil, [])
+        runs[id] = rest
       }
       return ended
     }
     guard let ended else { return }
     mark(id) { $0.ended = .now }
+    noteTokens(id)
     let folder = job?.work?.folder
     switch end {
     case .finished(let words):
@@ -646,16 +733,25 @@ nonisolated final class Handovers: Sendable {
       let who = job?.work?.agent.name ?? ""
       let said = Self.plain(words)
       let end = said.isEmpty ? "\(who) says it’s done." : "\(who) says: \(said)"
-      let tell = desk.current.job(id: id)?.work?.goesNext != nil ? Self.with(Self.goesOn, end) : end
+      // What it wrote of a review it was sent, for this run and no older one (plan 107).
+      let tally = job?.work.flatMap { work in
+        HandedReview.tally(
+          work.sent.compactMap(\.review).map {
+            ($0, HandedReview.results($0.name, in: work.folder, since: work.began ?? .distantFuture))
+          })
+      }
+      let whole = tally.map { Self.with("\($0) \(Self.looksAgain)", end) } ?? end
+      let tell = desk.current.job(id: id)?.work?.goesNext != nil ? Self.with(Self.goesOn, whole) : whole
       if hasMore, let job, let work = job.work {
         Task {
-          let own = await wrapUp(job, work, words) { !self.isCurrent(token) }
+          let own = await wrapUp(job, work, words) { !self.isCurrent(id, token) }
           await noteHowItIs(work, hasCommitted: own.hasCommitted)
-          guard isCurrent(token) else { return }
-          drop(token)
+          guard isCurrent(id, token) else { return }
+          let goesOn = desk.current.job(id: id)?.work?.goesNext != nil
+          if !goesOn { drop(id, token) }
           update(id, state: .done, tell: Self.with(own.words, tell))
           left(id, true)
-          goOnAfter(id)
+          goOnAfter(id, held: goesOn ? token : nil)
         }
         return
       }
@@ -671,7 +767,7 @@ nonisolated final class Handovers: Sendable {
     if case .finished(let words) = end { keepVersion(id, words) } else { keepVersion(id) }
     if let work = job?.work { Task { await noteHowItIs(work) } }
     left(id, true)
-    goOnAfter(id)
+    goOnAfter(id, held: goesOn ? token : nil)
   }
 
   /// Sosia's own words after others. They are never the ones cut off.

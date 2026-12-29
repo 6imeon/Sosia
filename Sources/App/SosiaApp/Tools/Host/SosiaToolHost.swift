@@ -130,6 +130,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     var ways = DoorWays()
     /// How a control is put back (plan 77). Nil: with the hands.
     var putBack: PutBackWays?
+    /// How a browser's tabs are read and closed, and those Sosia opened, shared by every session (plan 109).
+    var tabWays: TabWays?
+    var openedTabs = OpenedTabs()
     /// The owner's standing orders (plan 75).
     var orders: OrderBook?
     var connectors = ConnectorDesk()
@@ -167,6 +170,10 @@ nonisolated final class SosiaToolHost: ToolHost {
     var runner: JobRunner? = nil
     /// What the user said in this turn, for `task tell`: these go to a task as they are. Sosia's own go only after a click (plan 103).
     var latestWords: @Sendable () -> String = { "" }
+    /// The last so many things the owner said, oldest first (plan 105).
+    var lastSaid: @Sendable (Int) -> [String] = { _ in [] }
+    /// Going through something together (plan 106). Nil: there are no reviews here.
+    var review: ReviewTalk? = nil
     /// The tasks' plan usage, for the turn note (plan 30).
     var taskUsage = TaskUsage()
     /// The coding programs' hooks, each offered once before the first task in one of its apps (plan 31).
@@ -248,11 +255,13 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// Tools that change nothing in any app, so they may run before the turn is confirmed: looks, marks, the
   /// checklist and the pace. The reply mode is saved, and a task's start and tell set a session working (plan 30),
   /// so `replies` and `task` wait for the turn like a step.
-  static let readOnly = looks.union(marks).union(["plan", "pace", "finish", "history", "agents", "help", waitTool])
+  static let readOnly = looks.union(marks).union([
+    "plan", "pace", "finish", "history", "agents", "help", "review", waitTool,
+  ])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
     "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", "finish",
-    "history", "agents", "hand_over", "help", waitTool,
+    "history", "agents", "hand_over", "help", "review", waitTool,
   ]
   /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
   /// which are never the last thing a turn does, and the wait for the owner, whose turn goes on. Lookups such as
@@ -289,6 +298,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var notebook: String?
     var doors: String?
     var selection: String?
+    /// The tabs Sosia opened (plan 109).
+    var tabs: String?
   }
 
   struct State {
@@ -512,6 +523,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private func conductorCall(_ call: ToolCall) async -> ToolResult {
+    if let held = reviewHolds(call) { return held }
     // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
     // session's question never replaces another's.
     if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
@@ -550,7 +562,18 @@ nonisolated final class SosiaToolHost: ToolHost {
     guard call.toolset == ComputerToolset.name || ToolSchemas.taskTools.contains(call.name) else {
       return .error("unknown_tool: \(call.name) isn't a background task's tool")
     }
-    if call.name == "report" { return report(call, task) }
+    if call.name == "report" {
+      let result = report(call, task)
+      if isTaskOver(task) {
+        parts.openedTabs.tidying(task.job) {
+          await self.tidyTabs()
+          self.parts.openedTabs.handOver(task.job)
+        }
+      }
+      return result
+    }
+    // Its tabs are closed where they are, once the owner's hands are still.
+    if call.name == "tabs" { return Self.pausedWords(await withHands(bringing: nil) { await self.dispatch(call) }) }
     // Research needs no hands: it starts a session of its own (plan 32).
     if call.name == "research" { return await dispatch(call) }
     // Looking needs no hands: accessibility reads the task's app in front or not, and a picture shows only its
@@ -561,7 +584,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     // A list takes the hands for each of its steps, not for all of them: the owner and the conductor come first
     // between steps too (plan 67).
     // So does one step that may be done behind the owner's app (plan 76).
-    if ["do", "finish", "ui_act", "type", "open"].contains(call.name) { return Self.pausedWords(await dispatch(call)) }
+    if ["do", "finish", "ui_act", "type", "open"].contains(call.name) {
+      return Self.pausedWords(await dispatch(call))
+    }
     // Every other tool holds the hands with the task's app in front: a point is found in the task's app, and its
     // question is asked only while no other session can ask.
     return Self.pausedWords(await withHands(bringing: Self.runningApp(task)) { await self.dispatch(call) })
@@ -651,10 +676,12 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "finish": return try await finish(args)
       case "routine": return withNotes(try await routine(args))
       case "undo": return withNotes(try await undo(args))
+      case "tabs": return withNotes(try await tabs(args))
       case "when": return withNotes(try await standing(args))
       case "reply": return withNotes(try await reply(args))
       case "history": return try history(args)
       case "help": return try await help(args)
+      case "review": return try await review(args)
       case "agents": return try await agents(args)
       case "hand_over": return try await handOver(args)
       case "voice":
@@ -776,6 +803,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "find_files": return "Finding files"
     case "script": return "Running a script"
     case "undo": return "Putting things back"
+    case "tabs": return args["action"]?.string == "keep" ? "Keeping it open" : "Closing tabs"
     case "when": return "Checking your standing orders"
     case "reply": return args["to"]?.string.map { "Answering \($0.prefix(30))" } ?? "Answering"
     case "connector":
@@ -791,6 +819,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "finish": return "Checking"
     case "history": return "Looking back"
     case "help": return args["show"] == nil ? "Looking it up" : "Showing you where"
+    case "review": return args["action"]?.string == "start" ? "Getting ready" : "Writing it down"
     case "agents": return "Checking on your agents"
     case "hand_over": return "Handing it over"
     case "routine":
@@ -859,5 +888,9 @@ nonisolated final class SosiaToolHost: ToolHost {
 
 nonisolated extension SosiaToolHost: SessionHost {
   var hasSavedGuide: Bool { task?.research?.saved == true }
-  func end() async { await sleep() }
+  func end() async {
+    // One that ended without a word leaves its tabs to the conductor.
+    if let task, !parts.openedTabs.isTidying(task.job) { parts.openedTabs.handOver(task.job) }
+    await sleep()
+  }
 }

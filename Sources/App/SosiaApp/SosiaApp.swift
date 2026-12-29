@@ -9,7 +9,8 @@ import WidgetFacts
 /// `--debug-settings [tab] [--colour name] [--dark | --light] [--welcome] [--widget kind]
 /// [--setup [--fetching]] [--wrong-folder]`, which opens the settings window
 /// with throwaway settings (plan 46). `--debug-permissions [--given n] [--offer]` shows the card of plan 79 with made-up answers,
-/// asking macOS for nothing. `--debug-behind <file>` tries steps in apps behind the front one (plan 76).
+/// asking macOS for nothing. `--debug-behind <file>` tries steps in apps behind the front one (plan 76). `--debug-tabs` tries
+/// tabs in a browser of its own (plan 109).
 public enum SosiaApp {
   public static func main() {
     let app = NSApplication.shared
@@ -51,6 +52,23 @@ public enum SosiaApp {
       if let out = value(after: "--debug-behind", in: arguments) {
         Task { @MainActor in
           await BehindProbe.run(to: out)
+          NSApp.terminate(nil)
+        }
+        app.run()
+        return
+      }
+      if let pid = value(after: "--debug-tabs", in: arguments).flatMap(pid_t.init),
+        let out = value(after: "--out", in: arguments)
+      {
+        Task { @MainActor in
+          await TabProbe.run(pid: pid, to: out) { page in
+            // The browser's own program, given its profile again, opens the page in the one that runs.
+            guard let folder = value(after: "--profile", in: arguments),
+              let pages = value(after: "--pages", in: arguments),
+              let program = NSRunningApplication(processIdentifier: pid)?.executableURL
+            else { return }
+            _ = try? Process.run(program, arguments: ["--user-data-dir=" + folder, pages + "/" + page])
+          }
           NSApp.terminate(nil)
         }
         app.run()

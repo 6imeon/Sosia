@@ -26,6 +26,7 @@ final class Talk {
   private let cameras: CameraCards
   private let agents: AgentCards
   private let waits: AgentWaits
+  private let reviewSign: ReviewSign
   private let setup: AgentSetup
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private let inputStream: AsyncStream<ListenerInput>
@@ -130,6 +131,7 @@ final class Talk {
       overlay: overlay, transcript: transcript, replies: replies, calling: calling, voice: voice,
       approvals: ApprovalsSetting(settings.approvals), hiddenApps: HiddenAppsSetting(settings.hiddenApps),
       doors: DoorsSetting(settings.doors), projects: ProjectHome(settings.projects),
+      jobsAtOnce: JobsAtOnce(settings.jobsAtOnce),
       notebook: NotebookSetting(
         on: settings.notebook,
         saved: { on in
@@ -236,10 +238,15 @@ final class Talk {
       onSteer: { [host = tools.host] words in await host.steerNote(words) },
       onHearing: { [warmer = tools.warmer] words in warmer.heard(words) },
       onUserSpoke: { [ownerTurn = tools.ownerTurn] in ownerTurn.spoke() },
-      onUserBegan: { [host = tools.host] in host.ownerBegan() },
+      onUserBegan: { [host = tools.host, review = tools.review] in
+        host.ownerBegan()
+        review.began()
+      },
+      review: ReviewEar(tools.review, turnBegins: { stop.resume() }),
       isPaused: { stop.halted == .userTookOver },
       onCut: { [host = tools.host] in host.replyCut() },
       onFinish: { [host = tools.host] in await host.drawingFinishes() },
+      onOver: { [host = tools.host] in host.replyOver() },
       onLong: { [brain, host = tools.host] in
         guard await host.canStartAfresh(), let spare = await brain.spare() else { return nil }
         return FreshStart(
@@ -251,6 +258,21 @@ final class Talk {
       onNote: { [host = tools.host] piece in await host.replyNote(piece) },
       onCard: { piece in await widgets.take(piece) })
     tools.presenter.conversation = conversation
+    let reviewSign = ReviewSign(
+      overlay: overlay, review: tools.review,
+      isLooking: { [foreground = tools.foreground] in foreground.reviewing($0) },
+      began: { [conversation] in
+        guard !store.settings.reviewed else { return }
+        store.settings.reviewed = true
+        Task { await conversation.notice(TalkWords.reviewSends) }
+      },
+      agent: { [runner = tools.runner, projects = tools.projects] review in
+        guard let handovers = runner.handovers else { return nil }
+        let project = SosiaToolHost.project(of: review, in: handovers.projects(in: projects.current))
+        return project?.last?.agent.name ?? "an agent"
+      })
+    self.reviewSign = reviewSign
+    tools.presenter.review = reviewSign
     widgets.tell = { [conversation] words in await conversation.chose(words) }
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)
@@ -280,6 +302,7 @@ final class Talk {
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
     overlay.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
+    reviewSign.ask = { [weak self] words in Task { _ = await self?.goOn(words) } }
     setup.resume = { [weak self] agent, wish in await self?.goOn(TalkWords.agentReady(agent, wish)) ?? false }
     // Jobs Sosia was quit in the middle of (plan 87).
     tools.runner.handovers?.restore()
@@ -324,6 +347,9 @@ final class Talk {
     for one in news { widgets.told(one, rings: !isSaid) }
     return isSaid
   }
+
+  /// Quitting: what was dropped from a finished list goes; the rest is on disk already.
+  func endReview() { tools.review.desk.close() }
 
   /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next
   /// turn's note. Asleep, the card opens by itself and the wake note says where each task is (plan 37).
@@ -543,12 +569,13 @@ final class Talk {
 
   private static let tryingWait: Duration = .seconds(20)
 
-  /// Sosia is quitting: the job handed over ends, and can be carried on after the next start.
+  /// Sosia is quitting: the jobs handed over end, and can be carried on after the next start.
   func endHandovers() { tools.runner.handovers?.haltAll() }
 
-  /// "Tell me when Claude Code needs me", or where new projects go, changed (plan 87).
+  /// "Tell me when Claude Code needs me", where new projects go, or how many jobs run at once, changed (plan 87).
   func codingSettingsChanged() {
     tools.projects.set(store.settings.projects)
+    tools.jobsAtOnce.set(store.settings.jobsAtOnce)
     if !store.settings.agentWaits { waits.end() }
   }
 
@@ -558,6 +585,11 @@ final class Talk {
   /// until the owner clears it or wakes Sosia.
   private func taskLeft(_ id: Int, byItself: Bool) {
     if dozing, byItself { endedAsleep.insert(id) }
+    // It asked about this one too: it asks afresh about the others, or not at all.
+    if overlay.asksToStop, askedAbout != handedAtWork {
+      overlay.hideConfirm()
+      askAboutJobs()
+    }
     checkDoze()
   }
 
@@ -582,15 +614,34 @@ final class Talk {
 
   /// Esc twice or Stop while Sosia dozes: each task's step halts and its confirm is cancelled at once and locally
   /// (SPEC §11), its card is stopped, and the sessions end.
-  func stopTasks() {
-    endTasks()
-    _ = try? tools.jobs.change { board throws(JobBoard.Failure) in board.stopAll() }
-    if dozing { endDoze() }
+  ///
+  /// `sparingHanded` leaves the jobs handed over at work, for `askAboutJobs`.
+  func stopTasks(sparingHanded: Bool = false) {
+    let spared = sparingHanded ? handedAtWork : []
+    endTasks(sparingHanded: !spared.isEmpty)
+    _ = try? tools.jobs.change { board throws(JobBoard.Failure) in board.stopAll(sparing: spared) }
+    if dozing, spared.isEmpty { endDoze() }
+  }
+
+  private var handedAtWork: Set<Int> { tools.runner.handovers?.ids ?? [] }
+
+  /// The jobs the question after Stop names.
+  private var askedAbout: Set<Int> = []
+
+  /// After Esc twice or Stop: Sosia itself has stopped, and the jobs handed over, which have no part of the screen, work on
+  /// until the owner says (plan 104). Return or a click ends them; anything else leaves them.
+  func askAboutJobs() {
+    let handed = handedAtWork
+    guard !overlay.asksToStop,
+      let card = StopQuestion.card(for: tools.jobs.current.jobs.filter { handed.contains($0.id) })
+    else { return }
+    askedAbout = handed
+    overlay.askToStop(card) { [weak self] yes in if yes { self?.stopTasks() } }
   }
 
   /// Each task's step halts and its confirm is cancelled at once and locally (SPEC §11); the sessions then end.
-  private func endTasks() {
-    tools.runner.haltAll()
+  private func endTasks(sparingHanded: Bool = false) {
+    tools.runner.haltAll(sparingHanded: sparingHanded)
     let runner = tools.runner
     Task { await runner.endAll() }
   }
@@ -992,7 +1043,8 @@ final class Talk {
   /// otherwise one that had turns, or whose settings changed, gets a fresh, warm brain for the next wake.
   ///
   /// A quiet spell or the shortcut leaves background tasks running (plan 37): Sosia dozes, and this returns true.
-  /// Stop, Esc twice and a sleep with no screen for the island end them.
+  /// Stop and Esc twice end them, all but the jobs handed over, which the owner is asked about (plan 104). A sleep with no
+  /// screen for the island ends those too.
   @discardableResult
   func sleep() -> Bool {
     let wasAwake = wanted
@@ -1003,13 +1055,17 @@ final class Talk {
     trying?.cancel()
     let why = sleepReason
     sleepReason = .other
-    let running = tools.runner.ids
-    let tasksRunOn = wasAwake && why.keepsTasks && !running.isEmpty
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). Unless they run on, the
     // tasks end with it, so none comes back stale on the next wake.
     tools.host.halt()
     tools.foreground.conductor(busy: false)
-    if !tasksRunOn { endTasks() }
+    // Stop ends a review and takes its list away; any other sleep pauses it. What was noted is on disk (plan 106).
+    if why == .stop { tools.host.parts.openedTabs.stopped() }
+    if why == .stop { tools.review.desk.close() } else if tools.review.desk.isOn { try? tools.review.desk.pause(true) }
+    // Only now: nothing new begins once the host has halted.
+    let running = why.keepsTasks ? tools.runner.ids : why == .stop ? handedAtWork : []
+    let tasksRunOn = wasAwake && !running.isEmpty
+    if !tasksRunOn || !why.keepsTasks { endTasks(sparingHanded: tasksRunOn) }
     tools.pace.reset(to: store.settings.pace)
     resetFence()
     // The input tap stays on while tasks run on: the owner's input pauses them (SPEC §11).
@@ -1045,7 +1101,11 @@ final class Talk {
       endedAsleep = []
       tools.jobs.hold()
     }
-    inToolsOrder { await host.sleep(keeping: keep != nil) }
+    inToolsOrder {
+      // After Stop nothing more is done, not even this.
+      if why != .stop { await host.tidyTabs(asleep: true) }
+      await host.sleep(keeping: keep != nil)
+    }
     let (conversation, brain, stale) = (conversation, brain, brainStale)
     brainStale = false
     if let keep {

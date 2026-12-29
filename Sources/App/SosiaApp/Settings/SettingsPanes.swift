@@ -354,6 +354,14 @@ private struct ModelPane: View {
         ) {
           Button("Choose…") { chooseProjects() }
         }
+        SettingsRow(
+          "Jobs at once", look,
+          detail: "How many projects your coding agents may work on at the same time. Each job uses its agent's plan."
+        ) {
+          SettingsPicker(
+            "Jobs at once", selection: Binding(get: { model.jobsAtOnce }, set: { model.setJobsAtOnce($0) }),
+            choices: JobsAtOnce.choices.map { ($0, "\($0)") })
+        }
       }
     }
   }

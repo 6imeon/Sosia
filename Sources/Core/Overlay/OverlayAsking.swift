@@ -13,6 +13,24 @@ extension Overlay {
     presentConfirm(card, takesKeys: typePanel == nil, answer: answer)
   }
 
+  /// After Stop: whether the jobs still at work are to end too (plan 104). A question of a step's own takes its place, and
+  /// so does waking; then nobody answered, and they work on. Unanswered for `wait` it is a no: it has the keyboard, and a
+  /// Return much later would be meant for something else.
+  public func askToStop(
+    _ card: ConfirmCard, wait: Duration = .seconds(60), answer: @escaping (Bool) -> Void
+  ) {
+    presentConfirm(card, takesKeys: true, answer: answer)
+    guard let panel = confirmPanel else { return }
+    asksToStop = true
+    Task { [weak self, weak panel] in
+      try? await Task.sleep(for: wait)
+      if let panel, self?.confirmPanel === panel { panel.dismiss() }
+    }
+  }
+
+  /// Esc, where the panel itself can't hear it: without Accessibility a hot key takes it.
+  public func leaveJobsAtWork() { if asksToStop { confirmPanel?.dismiss() } }
+
   // MARK: - Typing (plan 69)
 
   /// Opens the field with the beginning of a message in it, for the owner to finish (plan 96).
@@ -132,6 +150,7 @@ extension Overlay {
 
   /// Takes the question away and gives the keyboard back.
   public func hideConfirm() {
+    asksToStop = false
     guard let panel = confirmPanel else { return }
     confirmPanel = nil
     confirmTarget = nil

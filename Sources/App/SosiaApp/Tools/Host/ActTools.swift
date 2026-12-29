@@ -45,6 +45,8 @@ nonisolated extension SosiaToolHost {
     var isFollowed = false
     /// A message's step the owner already said yes to (`ask_confirm`): the chat as it was in the question (plan 80).
     var chat: ChatView? = nil
+    /// The page is opened only to find something out: its tab goes when that is done (plan 109).
+    var isForLooking = false
     var run: @Sendable () async throws(HandsError) -> StepResult
 
     /// The step as the rules judge it.
@@ -377,12 +379,15 @@ nonisolated extension SosiaToolHost {
         let said = try await placeOpened(app, openerWasOpen)
         return StepResult(via: .launch, changed: nil, elapsed: .now - start, said: said)
       }
-      return Step(
+      let isForLooking = try args.bool("just_look") ?? false
+      var step = Step(
         tool: "open", action: "url", kind: .open(app: appName, url: text),
         facts: TargetFacts(bundleID: bundleID, appName: appName), because: because,
         hashParts: ["open", text, bundleID ?? "", screen.map { String($0.number) } ?? ""],
         behind: { () throws(HandsError) in try await show(true) }, opens: openerID.map { ($0, appName ?? $0) }
       ) { () throws(HandsError) in try await show(false) }
+      step.isForLooking = isForLooking
+      return step
     }
     guard let appName, let appURL else { throw Failure("bad_args: give app or url") }
     let wasOpen = bundleID.flatMap(Apps.running(named:)) != nil

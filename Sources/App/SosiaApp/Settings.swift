@@ -71,8 +71,12 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var agentWaits = false
   /// Where jobs handed over make their folders; nil for the usual place.
   var projects: String?
+  /// How many jobs handed over may be at work at once (plan 104).
+  var jobsAtOnce = JobsAtOnce.standard
   /// The first wake's hello, and a few lines in the first days (plan 96).
   var firstDays = FirstDays()
+  /// The first review has said what goes to the model (plan 106).
+  var reviewed = false
   /// Other apps' recordings, screenshots and screen sharing show Sosia (plan 101). Off until the owner turns it on.
   var inRecordings = false
   /// What each routine's file was when the owner kept it, so one changed since can be told.
@@ -124,7 +128,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, hiddenApps,
       notebook, diary,
       routines,
-      routineMarks, orders, doors, agentWaits, projects, firstDays, inRecordings
+      routineMarks, orders, doors, agentWaits, projects, jobsAtOnce, firstDays, inRecordings, reviewed
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -201,7 +205,10 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     agentWaits = (try? container.decodeIfPresent(Bool.self, forKey: .agentWaits)) ?? defaults.agentWaits
     firstDays = (try? container.decodeIfPresent(FirstDays.self, forKey: .firstDays)) ?? defaults.firstDays
     inRecordings = (try? container.decodeIfPresent(Bool.self, forKey: .inRecordings)) ?? defaults.inRecordings
+    reviewed = (try? container.decodeIfPresent(Bool.self, forKey: .reviewed)) ?? defaults.reviewed
     projects = try? container.decodeIfPresent(String.self, forKey: .projects)
+    jobsAtOnce = JobsAtOnce.kept(
+      (try? container.decodeIfPresent(Int.self, forKey: .jobsAtOnce)) ?? defaults.jobsAtOnce)
     routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
     routineMarks =
       (try? container.decodeIfPresent([String: String].self, forKey: .routineMarks)) ?? defaults.routineMarks

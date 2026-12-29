@@ -441,6 +441,7 @@ final class SettingsModel {
   /// A card says when a session of the owner's waits for them, and where new projects go (plan 87).
   private(set) var agentWaits = false
   private(set) var projects = ProjectHome.standard
+  private(set) var jobsAtOnce = JobsAtOnce.standard
 
   /// It hears of a wait from the app's own notices.
   var canHearWaits: Bool { hookRows.contains { $0.tool == CodeAgent.waiting.tool && $0.state == .added } }
@@ -455,6 +456,11 @@ final class SettingsModel {
     codingChanged()
   }
 
+  func setJobsAtOnce(_ most: Int) {
+    store.settings.jobsAtOnce = JobsAtOnce.kept(most)
+    codingChanged()
+  }
+
   private func codingChanged() {
     readCoding()
     useCoding()
@@ -463,6 +469,7 @@ final class SettingsModel {
   private func readCoding() {
     agentWaits = store.settings.agentWaits
     projects = ProjectHome.url(store.settings.projects)
+    jobsAtOnce = store.settings.jobsAtOnce
   }
 
   struct HookRow: Identifiable, Equatable {

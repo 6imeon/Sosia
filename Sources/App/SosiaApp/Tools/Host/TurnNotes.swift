@@ -13,6 +13,10 @@ nonisolated extension SosiaToolHost {
     closeJob()
     turnBegins()
     dropDrawing()
+    // Tidying gives way to the new turn; the look below shouldn't see a page on its way out.
+    if task == nil {
+      _ = await InTime.within(.milliseconds(300)) { [tabs = parts.openedTabs] in await tabs.stopTidying(nil) }
+    }
     let serial = state.withLock { state in
       (state.isExplaining, state.isSpokenOver, state.isReplyCut) = (false, false, false)
       // The turn before was dropped with its note.
@@ -23,11 +27,18 @@ nonisolated extension SosiaToolHost {
       return state.noteSerial
     }
     // The screen first: the notes below mark things as given (a guide), so nothing waits after them.
-    let front = task == nil ? parts.frontWindow() : nil
+    // In a review the owner's words are about what they see, and each comes with its own picture.
+    let front = task == nil && parts.review?.desk.isOn != true ? parts.frontWindow() : nil
     let screen = await screenNote(of: front, serial)
     let pointing = await pointingNote(words, in: front, looked: screen != nil, serial)
+    let tabsNow = task == nil ? await tabsNote() : nil
     // A newer turn has begun, and this one is dropped.
     guard state.withLock({ $0.noteSerial }) == serial else { return nil }
+    // Once, and again when that changes.
+    let tabs = state.withLock { state in
+      defer { state.given.tabs = tabsNow }
+      return state.given.tabs == tabsNow ? nil : tabsNow
+    }
     readyBusyMap()
     // What the last step typed or pressed belongs to the turn before.
     state.withLock { state in
@@ -47,7 +58,7 @@ nonisolated extension SosiaToolHost {
       doorsNote(),
       screenLine(),
       parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
-      screen, pointing, task == nil ? messagesNote() : nil,
+      task == nil ? parts.review?.line : nil, tabs, screen, pointing, task == nil ? messagesNote() : nil,
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
@@ -62,7 +73,7 @@ nonisolated extension SosiaToolHost {
   private func screenNote(of app: AppInfo?, _ serial: Int) async -> String? {
     guard let app else { return nil }
     let late = Mutex(false)
-    let snapshot = await Self.within(Self.screenNoteLimit) {
+    let snapshot = await InTime.within(Self.screenNoteLimit) {
       try? await self.look(app, asking: false, keep: { !late.withLock { $0 } })
     } onLate: {
       late.withLock { $0 = true }
@@ -105,7 +116,7 @@ nonisolated extension SosiaToolHost {
     // Limited to one screen, a window that wasn't read may be on another.
     if looked || parts.fence.current == nil {
       let read = parts.selection ?? { [hands = parts.hands] in await hands?.selectedText(in: $0) }
-      let text = await Self.within(Self.selectionLimit) {
+      let text = await InTime.within(Self.selectionLimit) {
         await read(app)
       } onLate: {
       }
@@ -151,6 +162,8 @@ nonisolated extension SosiaToolHost {
   /// one its last step came back with.
   func steerNote(_ words: String) async -> String? {
     spokenOver()
+    // "Finish the review", said while a remark is being named.
+    if task == nil, parts.review?.desk.isOn == true { return parts.review?.line }
     guard task == nil, Pointing.isSaid(words) else { return nil }
     let front = parts.frontWindow()
     // Limited to one screen, a window on another isn't read.
@@ -179,27 +192,6 @@ nonisolated extension SosiaToolHost {
 
   static let sameScreenNote =
     "The front window is as you last saw it, and its ids still work. ui_snapshot lists it again."
-
-  /// `work`'s answer if it comes within `limit`, else nil at the limit, after `onLate`. Late work runs on and is
-  /// dropped.
-  static func within<T: Sendable>(
-    _ limit: Duration, _ work: @escaping @Sendable () async -> T?, onLate: @escaping @Sendable () -> Void
-  ) async -> T? {
-    let waiting = Mutex<CheckedContinuation<T?, Never>?>(nil)
-    return await withCheckedContinuation { continuation in
-      waiting.withLock { $0 = continuation }
-      Task {
-        let answer = await work()
-        waiting.withLock { $0.take() }?.resume(returning: answer)
-      }
-      Task {
-        try? await Task.sleep(for: limit)
-        guard let late = waiting.withLock({ $0.take() }) else { return }
-        onLate()
-        late.resume(returning: nil)
-      }
-    }
-  }
 
   /// The notebook (plan 68), once per conversation and again when it has changed.
   func notebookNote() -> String? {
@@ -267,7 +259,7 @@ nonisolated extension SosiaToolHost {
   /// of pace the model hasn't heard of yet (plan 18).
   func withNotes(_ result: ToolResult) -> ToolResult {
     let line = state.withLock { $0.planCarried ? nil : $0.plan?.progressLine }
-    let lines = [line, parts.pace.takeNote()].compactMap { $0 }
+    let lines = [newTabsLine(), line, parts.pace.takeNote()].compactMap { $0 }
     guard !lines.isEmpty else { return result }
     var result = result
     result.content += lines.map { .text($0) }

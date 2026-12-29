@@ -140,10 +140,21 @@ struct ClaudeJobTests {
     let news = reader.read(Self.update("2", "completed"))
     #expect(news.events.first == .began(nil))
     #expect(Self.states(news) == [.done, .done])
-    // Without the list it had, any count would be wrong.
-    var blind = ClaudeJobReader(steps: nil)
-    _ = blind.read(Self.making("c", "New"))
-    #expect(blind.read(Self.made("c", "8")).events.isEmpty)
+  }
+
+  /// As the real program printed it after a pick-up, on 28 December 2026.
+  @Test func afterSosiaQuitItsListIsReadAgain() {
+    var reader = ClaudeJobReader(tokens: 5_000)
+    let list =
+      #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"l"}]},"tool_use_result":{"tasks":[{"id":"1","subject":"Shape the hills","status":"completed","blockedBy":[]},{"id":"2","subject":"Add rain","status":"in_progress","blockedBy":[]}]}}"#
+    // What was done before isn't part of this job.
+    #expect(reader.read(list).events == [.steps([.init(id: "2", name: "Add rain", state: .doing)])])
+    _ = reader.read(Self.making("c", "New rivers"))
+    #expect(Self.states(reader.read(Self.made("c", "3"))) == [.doing, .waiting])
+    #expect(Self.states(reader.read(Self.update("2", "completed"))) == [.done, .waiting])
+    // Read again, it keeps what this job has done, and tells nothing new.
+    let same = list.replacing(#""in_progress""#, with: #""completed""#)
+    #expect(reader.read(same).events.isEmpty)
   }
 
   @Test func whatItDoesIsTold() {
@@ -197,9 +208,6 @@ struct ClaudeJobTests {
     var other = reader
     #expect(reader.read(end(2_100)).events == [.tokens(2_200), .ended(.finished("Done."))])
     #expect(other.read(end(100)).events == [.ended(.finished("Done."))])
-    // After a restart what came before isn't known, so nothing is told.
-    var blind = ClaudeJobReader(steps: nil)
-    #expect(blind.read(delta(600, 300)).events.isEmpty)
   }
 
   @Test func howItEnds() {

@@ -86,7 +86,7 @@ struct ConfirmSheet: View {
       HStack(spacing: 8) {
         Spacer(minLength: 0)
         KeyCap(key: .returnKey, title: card.button, theme: theme, isByClick: card.isByClick) { answer(true) }
-        KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: card.isByClick) { answer(false) }
+        KeyCap(key: .escape, title: card.cancel, theme: theme, isByClick: card.isByClick) { answer(false) }
       }
       .padding(.top, 2)
     }
@@ -104,7 +104,11 @@ struct ConfirmSheet: View {
   /// A short one beside its label, a long one under it.
   @ViewBuilder private func row(_ fact: AskedFact) -> some View {
     if fact.text.isEmpty {
-      words(fact.label, size: 12, weight: .semibold, ink: theme.ink2)
+      if fact.look == .term {
+        words(fact.label, size: 15, weight: .bold, ink: theme.ink)
+      } else {
+        words(fact.label, size: 12, weight: .semibold, ink: theme.ink2)
+      }
     } else if fact.isShort {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         label(fact.label).frame(width: 88, alignment: .leading)
@@ -113,8 +117,29 @@ struct ConfirmSheet: View {
     } else {
       VStack(alignment: .leading, spacing: 3) {
         label(fact.label)
-        words(fact.text, size: 13, weight: .medium, ink: theme.ink)
+        switch fact.look {
+        case .row: words(fact.text, size: 13, weight: .medium, ink: theme.ink)
+        case .quote: quote(fact.text)
+        case .term: words(fact.text, size: 18, weight: .bold, ink: theme.ink)
+        case .guess: words(fact.text, size: 13, weight: .regular, ink: theme.ink)
+        }
       }
+    }
+  }
+
+  /// Their own words, whole: a long speech scrolls, so that what Sosia made of it stays in sight.
+  @ViewBuilder private func quote(_ text: String) -> some View {
+    let all = words("“\(text)”", size: 13, weight: .regular, ink: theme.ink)
+    if AskedFact.linesShown(text) > AskedFact.quoteLines {
+      ScrollView { all.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14) }
+        .frame(height: 112)
+        .mask(
+          LinearGradient(
+            stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top,
+            endPoint: .bottom))
+      label("\(text.split(whereSeparator: \.isWhitespace).count) words. All of them are sent; scroll to read on")
+    } else {
+      all
     }
   }
 

@@ -48,12 +48,13 @@ Sosia doesn't update itself yet. For a new version, download it again and replac
 | "Make me an app that shows the tide times." | Hands it to your coding agent and shows how far it is |
 | "When the export finishes, tell me." | Watches, and tells you |
 | "Undo that." | Puts back what it changed |
+| "Close the tabs you opened." | Closes its own, never yours. A page it only looked something up on closes by itself |
 | "Where do I turn that on?" | Tells you, and on "show me" opens the place with a ring of light round it |
 
 | Press | To |
 |---|---|
 | **⌃Space** | Wake Sosia, or put it to sleep |
-| **Esc** twice | Stop everything |
+| **Esc** twice | Stop everything. If a coding agent is at work, it asks about that |
 | **Return**, or **Esc** | Say yes, or no, when it asks |
 | **⌃⌥M** | Mute the microphone, and again to unmute |
 | **⌃⌥W** | Type instead of talking |
@@ -69,6 +70,9 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
   shows each move.
 - **Points and draws.** Arrows, circles, notes and callouts on the screen, in any colour, font or size. Diagrams as you
   explain, and pictures with real curves and colours: in Excalidraw, in draw.io or straight on the screen.
+- **Goes through things with you.** Say "review this with me" and talk about your site, slides, app or game. It writes down each
+  thing with a picture, finds the proper words for it, and can send the list to your coding agent. Then it shows you each
+  place before and after. In a game it keeps the last 30 seconds in memory, so "its feet slid just then" isn't too late.
 - **Skips the clicking.** It can add reminders and events, find files, and run your Shortcuts or a short script you have
   read, without opening an app.
 - **Takes a steer.** Talk while it works and it changes course. Say "go faster" or "slow down".
@@ -79,7 +83,8 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
 ### Works with your coding agents
 
 - **Has things made.** Your own Claude Code, Codex, Grok Build, OpenCode or Hermes builds it in a new folder. A card shows how
-  far it is and the tokens used, and asks when the agent needs you.
+  far it is and the tokens used, and asks when the agent needs you. Two can work at once, each on its own project, or more if
+  you say so in Settings.
 - **Goes back to them.** "Go back to Tide and add a dark mode" works days later, and on your own projects in the same
   folder. If you have work there that isn't committed, it offers a new branch in a copy of its own.
 - **Sets them up.** If an agent isn't installed or signed in, a card does it at your click, with its maker's own commands.
@@ -162,7 +167,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Widgets | Which cards it may show, what each one sends and to whom, and My location |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
 | Working | Its pace, the screens it may use, when it sleeps, what it may do without clicking, and the apps it never looks at |
-| Model | How it reaches its model, your plan's usage, notices from Claude Code and Codex, and where new projects go |
+| Model | How it reaches its model, your plan's usage, notices from Claude Code and Codex, where new projects go, and how many jobs run at once |
 | Memory | The notebook, routines, standing orders, the diary, and what it learnt about apps |
 | This Mac | Getting ready, permissions, shortcuts, opening at login, and hints in the first days |
 

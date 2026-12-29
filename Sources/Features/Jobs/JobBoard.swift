@@ -58,6 +58,8 @@ nonisolated struct Job: Sendable, Equatable {
   var question: String?
   /// What the owner and Sosia agreed to tell it, until it has gone (plan 103). In memory only.
   var agreed: String?
+  /// The same with its parts, when it was in other words (plan 105).
+  var meant: InOtherWords?
   /// The answers the card offers for `question`; a click on one is the owner's choice.
   var answers: [String]
   /// The owner's words that started it.
@@ -82,7 +84,8 @@ nonisolated struct Job: Sendable, Equatable {
       case .done where work?.note != nil, .stopped where work?.note != nil, .failed where work?.note != nil:
         work?.note ?? ""
       case .queued: "Starts when another research finishes"
-      case .working: step ?? "Starting"
+      // An agent that has made no list is at work all the same.
+      case .working: step ?? work?.doing ?? (work?.shown.latest == nil ? "Starting" : "Working")
       case .done, .failed: tell.map { JobBoard.cut($0, JobBoard.stepLimit) } ?? step ?? state.words.capitalized
       default: step ?? state.words.capitalized
       }
@@ -212,8 +215,16 @@ nonisolated struct JobBoard: Sendable, Equatable {
   // MARK: What was agreed for one (plan 103)
 
   /// Kept until it has gone, whatever becomes of the question. Nil: there is nothing any more.
-  mutating func agree(_ id: Int, _ words: String?) {
-    if let index = jobs.firstIndex(where: { $0.id == id }) { jobs[index].agreed = words }
+  mutating func agree(_ id: Int, _ words: String?, as plain: InOtherWords? = nil) {
+    if let index = jobs.firstIndex(where: { $0.id == id }) { (jobs[index].agreed, jobs[index].meant) = (words, plain) }
+  }
+
+  /// It has been sent this in other words (plan 105). One kept from before was the same wish, not yet put right.
+  mutating func sent(_ id: Int, _ plain: [InOtherWords]) {
+    guard let index = jobs.firstIndex(where: { $0.id == id }), let sent = jobs[index].work?.sent, !plain.isEmpty
+    else { return }
+    jobs[index].work?.sent = (sent + plain).suffix(HandedWork.sentLimit)
+    if jobs[index].meant != nil { (jobs[index].agreed, jobs[index].meant) = (nil, nil) }
   }
 
   /// The owner's yes to `words` for when the run is finished, after any others. False when there will be no such end.
@@ -222,7 +233,8 @@ nonisolated struct JobBoard: Sendable, Equatable {
       jobs[index].state.isOpen || jobs[index].state == .done
     else { return false }
     work.goesNext = Self.joined(work.goesNext, words)
-    (jobs[index].work, jobs[index].agreed) = (work, nil)
+    if let plain = jobs[index].meant, plain.message == words { work.sentNext.append(plain) }
+    (jobs[index].work, jobs[index].agreed, jobs[index].meant) = (work, nil, nil)
     return true
   }
 
@@ -242,6 +254,9 @@ nonisolated struct JobBoard: Sendable, Equatable {
       let words = Self.joined(work.isGoing, work.goesNext)
     else { return }
     jobs[index].agreed = Self.joined(words, jobs[index].agreed)
+    // More than one thing in it: only the words are left.
+    jobs[index].meant = work.sentNext.last.flatMap { $0.message == jobs[index].agreed ? $0 : nil }
+    jobs[index].work?.sentNext = []
     jobs[index].work?.goesNext = nil
     jobs[index].work?.isGoing = nil
   }
@@ -250,7 +265,10 @@ nonisolated struct JobBoard: Sendable, Equatable {
   mutating func delivered(_ id: Int, _ words: String) {
     guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
     jobs[index].work?.isGoing = nil
-    if let kept = jobs[index].agreed, words.contains(kept) { jobs[index].agreed = nil }
+    if let kept = jobs[index].agreed, words.contains(kept) { (jobs[index].agreed, jobs[index].meant) = (nil, nil) }
+    let next = jobs[index].work?.sentNext ?? []
+    jobs[index].work?.sentNext = []
+    sent(id, next)
   }
 
   private static func joined(_ one: String?, _ other: String?) -> String? {
@@ -301,9 +319,9 @@ nonisolated struct JobBoard: Sendable, Equatable {
     return names
   }
 
-  /// Stop or Esc twice (plan 37): every open task is stopped, its last step kept, its question gone.
-  mutating func stopAll(now: ContinuousClock.Instant = .now) {
-    for index in jobs.indices where jobs[index].state.isOpen {
+  /// Stop or Esc twice (plan 37): every open task but those in `spared` is stopped, its last step kept, its question gone.
+  mutating func stopAll(sparing spared: Set<Int> = [], now: ContinuousClock.Instant = .now) {
+    for index in jobs.indices where jobs[index].state.isOpen && !spared.contains(jobs[index].id) {
       jobs[index].state = .stopped
       jobs[index].question = nil
       jobs[index].answers = []

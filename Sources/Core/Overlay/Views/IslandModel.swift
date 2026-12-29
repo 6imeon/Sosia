@@ -44,6 +44,8 @@ final class IslandModel {
   var plan: TaskList?
   /// "Screen 2 only" while the owner has limited Sosia to one screen (plan 28).
   var fenceTag: String?
+  /// "Reviewing · 3 noted" while a review is on (plan 106), in place of what Sosia does: it only listens then.
+  var reviewLine: String?
   var caption: Caption?
   /// With replies on screen (plan 56): the reply's note is being written, or it asks something and waits.
   var replying = false
@@ -85,6 +87,7 @@ final class IslandModel {
   /// limit when it is set. While waiting, the question is in the ask row, so it says "Waiting for you".
   var label: String {
     if dozing { return Self.asleepLabel }
+    if let reviewLine, ask == nil, !muted, !(asking && phase == .listening) { return reviewLine }
     guard !doing.isEmpty, let fenceTag else { return doing }
     return "\(fenceTag) · \(doing)"
   }
@@ -106,7 +109,7 @@ final class IslandModel {
   var isBusy: Bool { dozing || phase == .working || phase == .speaking || phase == .waiting || replying }
 
   /// The light runs round the pill: Sosia is at work, and isn't writing its reply, which then has the light.
-  var pillIsLit: Bool { showsPill && phase == .working && !replying && !display.reduceMotion }
+  var pillIsLit: Bool { showsPill && phase == .working && !replying && !display.reduceMotion && reviewLine == nil }
   /// What the pill's sound wave does.
   var wave: SoundWave.Mode {
     let sounds =

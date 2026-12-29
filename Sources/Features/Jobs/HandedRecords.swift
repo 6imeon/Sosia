@@ -15,6 +15,8 @@ nonisolated struct HandedRecord: Codable, Sendable, Equatable {
   var used: Date?
   /// It is done, or the owner cleared its card: it doesn't come back to the board by itself.
   var isOver: Bool?
+  /// How many tokens it has used. None in a record from before they were kept.
+  var tokens: Int?
   /// The disk's number of the folder, when Sosia made it.
   var made: Int?
 
@@ -29,17 +31,18 @@ nonisolated struct HandedRecord: Codable, Sendable, Equatable {
   init(name: String, _ work: HandedWork, used: Date? = .now) {
     (self.name, folder, session, agent) = (name, work.folder, work.session, work.agent)
     (self.used, made) = (used, work.isMade ? ProjectFolder.number(work.folder) : nil)
+    tokens = work.tokens
     (branch, wantsCommit) = (work.branch, work.wantsCommit ? true : nil)
   }
 
   /// The folder there now is the one Sosia made, and not another in its place, such as a repository of the owner's.
   var isMade: Bool { made != nil && made == ProjectFolder.number(folder) }
 
-  /// The job as it comes back: it can go on, and what it had done isn't known.
+  /// The job as it comes back: it can go on. Its steps aren't kept, being the agent's words: it tells them again.
   var work: HandedWork {
     HandedWork(
-      agent: agent ?? .original, folder: folder, session: session, began: nil, hasBegun: true,
-      isMade: isMade, knowsSteps: false, wantsCommit: wantsCommit ?? false, branch: branch,
+      agent: agent ?? .original, folder: folder, session: session, began: nil, tokens: tokens ?? 0,
+      hasBegun: true, isMade: isMade, wantsCommit: wantsCommit ?? false, branch: branch,
       note: HandedWork.unfinished)
   }
 }

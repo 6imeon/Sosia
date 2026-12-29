@@ -58,6 +58,7 @@ struct HandoverTests {
     let handovers: Handovers
 
     let isOpen = Mutex(false)
+    let most = JobsAtOnce()
     let kept = Mutex<[String]>([])
     let cantKeep = Mutex(false)
     /// Its conversations are no longer there.
@@ -70,7 +71,8 @@ struct HandoverTests {
       let get = { @Sendable in made.withLock { $0 } }
       handovers = Handovers(
         desk: desk, records: HandedRecords(file: file), trouble: { _ in trouble },
-        isOpen: { _, _ in get()?.isOpen.withLock { $0 } ?? false }, prepare: { try ProjectFolder.make($0) },
+        isOpen: { _, _ in get()?.isOpen.withLock { $0 } ?? false }, most: { [most] in most.current },
+        prepare: { try ProjectFolder.make($0) },
         keep: { _, words in
           get()?.kept.withLock { $0.append(words) }
           return get()?.cantKeep.withLock { $0 } != true
@@ -278,19 +280,178 @@ struct HandoverTests {
     try await eventually { lab.job(job.id)?.state == .done }
     #expect(lab.job(job.id)?.tell == "Claude Code says: It works. Open Tide.app.")
     #expect(lab.job(job.id)?.work?.shown.latest == nil)
-    #expect(lab.handovers.id == nil && lab.left.withLock { $0 } == [true])
+    #expect(lab.handovers.ids.isEmpty && lab.left.withLock { $0 } == [true])
     // Its note stays, to go back to.
     #expect(HandedRecords(file: lab.file).all.map(\.isOver) == [true])
     // Opened in Terminal from now on, it is the owner's.
     #expect(!lab.handovers.owns(try #require(job.work).session.text))
   }
 
-  @Test func oneAtATime() async throws {
+  // MARK: Side by side (plan 104)
+
+  /// The owner's own number, and it counts at once.
+  @Test func asManyAsTheOwnerAllows() async throws {
     let lab = Lab()
     defer { lab.clean() }
-    _ = try await lab.start()
-    await #expect(throws: Handovers.Failure.busy) { try await lab.start("Other") }
+    _ = try await lab.start("One")
+    _ = try await lab.start("Two", agent: .codex)
+    await #expect(throws: Handovers.Failure.full(2)) { try await lab.start("Three") }
+    #expect(lab.desk.current.jobs.count == 2)
+    lab.most.set(3)
+    _ = try await lab.start("Three")
+    // Fewer than are at work ends none of them.
+    lab.most.set(1)
+    #expect(lab.handovers.ids == [1, 2, 3])
+    await #expect(throws: Handovers.Failure.full(1)) { try await lab.start("Four") }
+    #expect(JobsAtOnce(0).current == 1 && JobsAtOnce(99).current == 6)
+  }
+
+  @Test func whatEachSaysStaysItsOwn() async throws {
+    let lab = Lab()
+    defer { lab.clean() }
+    let (one, two) = (try await lab.start("One").id, try await lab.start("Two", agent: .codex).id)
+    let works = lab.works.withLock { $0 }
+    for work in works { work.tell(.began(nil)) }
+    works[1].tell(.steps([AgentStep(id: "1", name: "Draw the fish", doing: "Drawing the fish", state: .doing)]))
+    works[0].tell(.asks(id: "q", [AgentQuestion("Which blue?", choices: ["Sky", "Navy"])]))
+    try await eventually { lab.job(one)?.state == .needsYou }
+    try await eventually { lab.job(two)?.step == "Drawing the fish" }
+    #expect(lab.job(two)?.state == .working && lab.job(one)?.work?.steps.isEmpty == true)
+    // Clicked on the other card, it answers nothing.
+    lab.handovers.answer(two, "Sky", to: "Which blue?")
+    #expect(works.allSatisfy { $0.all.isEmpty })
+    lab.handovers.answer(one, "Sky", to: "Which blue?")
+    #expect(lab.handovers.tell(two, "Use red"))
+    #expect(works[0].all == ["answer q Which blue?=Sky"] && works[1].all == ["say Use red"])
+    works[1].tell(.ended(.finished("Two is done")))
+    try await eventually { lab.job(two)?.state == .done }
+    #expect(lab.handovers.ids == [one] && lab.job(one)?.state == .working)
+    // Its place is free again.
+    _ = try await lab.start("Three")
+    lab.handovers.halt(one)
+    #expect(works[0].all.last == "stop" && lab.handovers.ids == [3])
+  }
+
+  @Test func escEndsAllOfThemAlsoOneThatIsStarting() async throws {
+    let gate = Mutex(true)
+    let lab = Lab(making: { while gate.withLock({ !$0 }) { try? await Task.sleep(for: .milliseconds(5)) } })
+    defer { lab.clean() }
+    _ = try await lab.start("One")
+    gate.withLock { $0 = false }
+    let second = Task { try await lab.start("Two") }
+    try await eventually { lab.handovers.ids.count == 2 }
+    lab.handovers.haltAll()
+    #expect(lab.handovers.ids.isEmpty && lab.work?.all == ["stop"])
+    gate.withLock { $0 = true }
+    await #expect(throws: Handovers.Failure.stopped) { try await second.value }
+    #expect(lab.works.withLock { $0.allSatisfy { $0.all == ["stop"] } })
+  }
+
+  /// Two agents in one folder would write over each other.
+  @Test func oneProjectHasOneAtATime() async throws {
+    let lab = Lab()
+    defer { lab.clean() }
+    _ = try await lab.start("Tide")
+    let folder = ProjectFolder.place("Other", in: lab.home).deletingLastPathComponent().appending(path: "Tide")
+    let project = PastProject(name: "Tide", folder: folder, used: nil, isMade: true)
+    await #expect(throws: Handovers.Failure.inUse("Claude Code")) {
+      try await lab.handovers.goBack(to: project, with: .codex, words: "Test it")
+    }
     #expect(lab.desk.current.jobs.count == 1)
+    // Two that start in one folder at the same moment: one has it.
+    let other = HandedWork(agent: .codex, folder: lab.home.appending(path: "Same"), session: ConversationNumber())
+    async let first = try? lab.handovers.start("A", words: "x", work: other)
+    async let second = try? lab.handovers.start("B", words: "x", work: other)
+    let both = await [first, second].compactMap(\.self)
+    #expect(both.count == 1 && lab.handovers.ids.count == 2)
+  }
+
+  @Test func aProjectIsTheSameInsideAndAsACopy() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "sosia-place-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let place = { (path: String) in Handovers.Place(title: "Tide", folder: home.appending(path: path)) }
+    let tide = place("Tide")
+    #expect(tide.isSame(as: place("tide/")) && tide.isSame(as: place("Tide/web")))
+    // The same name somewhere else is another project.
+    #expect(!tide.isSame(as: place("Tide 2")) && !tide.isSame(as: place("other/Tide")))
+    // What Git writes in a copy on a branch.
+    for (name, note) in [
+      ("Tide dark", "gitdir: \(home.path)/Tide/.git/worktrees/Tide-dark\n"),
+      ("Tide blue", "gitdir: ../Tide/.git/worktrees/Tide-blue\n"),
+    ] {
+      let copy = home.appending(path: name, directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+      try note.write(to: copy.appending(path: ".git"), atomically: true, encoding: .utf8)
+      #expect(tide.isSame(as: place(name)), "\(name)")
+    }
+    #expect(place("Tide dark").isSame(as: place("Tide blue")))
+  }
+
+  /// "When it's done, …" is work the owner already said yes to: Stop sees it all the way, and a lower number doesn't
+  /// take its place.
+  @Test func whatWasAgreedKeepsItsPlace() async throws {
+    let lab = Lab()
+    defer { lab.clean() }
+    let (one, two) = (try await lab.start("One").id, try await lab.start("Two").id)
+    let works = lab.works.withLock { $0 }
+    for work in works { work.tell(.began(nil)) }
+    try await eventually { lab.job(one)?.work?.hasBegun == true }
+    #expect(lab.handovers.goOn(one, whenDone: "Make it blue"))
+    lab.most.set(1)
+    // Looked at all the time while it goes from one run to the next.
+    let gaps = Mutex(0)
+    let watching = Task.detached {
+      while !Task.isCancelled { if !lab.handovers.ids.contains(one) { gaps.withLock { $0 += 1 } } }
+    }
+    works[0].tell(.ended(.finished("Done")))
+    try await eventually { lab.works.withLock { $0.count } == 3 }
+    watching.cancel()
+    #expect(gaps.withLock { $0 } == 0)
+    #expect(lab.starts.withLock { $0.last?.words } == "Make it blue" && lab.handovers.ids == [one, two])
+  }
+
+  /// Carrying on looks at a few things first. Stop reaches it then too.
+  @Test func stopReachesOneThatIsAboutToCarryOn() async throws {
+    let lab = Lab()
+    defer { lab.clean() }
+    let id = try await lab.start().id
+    lab.work?.tell(.began(nil))
+    try await eventually { lab.job(id)?.work?.hasBegun == true }
+    lab.handovers.halt(id)
+    _ = try lab.desk.change { board throws(JobBoard.Failure) in try board.stop("t1") }
+    let looking = Mutex(true)
+    let handovers = Handovers(
+      desk: lab.desk, records: HandedRecords(file: lab.file),
+      isOpen: { _, _ in
+        while looking.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        return false
+      }, prepare: { _ in }, make: { _ in FakeWork() })
+    let going = Task { try await handovers.carryOn(id) }
+    try await eventually { handovers.ids == [id] }
+    handovers.haltAll()
+    looking.withLock { $0 = false }
+    await #expect(throws: Handovers.Failure.stopped) { try await going.value }
+    #expect(handovers.ids.isEmpty && lab.job(id)?.state.isOpen == false)
+  }
+
+  @MainActor @Test func stopAsksAboutWhatIsAtWork() async throws {
+    let lab = Lab()
+    defer { lab.clean() }
+    #expect(StopQuestion.card(for: []) == nil)
+    _ = try await lab.start("Tide")
+    let one = try #require(StopQuestion.card(for: lab.desk.current.jobs))
+    #expect(one.summary.hasPrefix("Stop Claude Code too? What it has made stays") && one.facts.map(\.text) == ["Tide"])
+    #expect(one.button == "Stop it" && one.cancel == "Keep working")
+    _ = try await lab.start("Reef", agent: .codex)
+    let two = try #require(StopQuestion.card(for: lab.desk.current.jobs))
+    #expect(two.summary.hasPrefix("Stop both jobs too? ") && two.facts.map(\.label) == ["Claude Code", "Codex"])
+    // Until they say so, only Sosia's own tasks end.
+    let runner = JobRunner(handovers: lab.handovers) { _, _ in throw BrainFailure("none") }
+    runner.haltAll(sparingHanded: true)
+    try lab.desk.change { board throws(JobBoard.Failure) in board.stopAll(sparing: lab.handovers.ids) }
+    #expect(lab.handovers.ids.count == 2 && lab.desk.current.jobs.allSatisfy { $0.state == .working })
+    runner.haltAll()
+    #expect(lab.handovers.ids.isEmpty)
   }
 
   @Test func questionsAreAskedOneByOne() async throws {
@@ -363,7 +524,7 @@ struct HandoverTests {
     let first = lab.work
     lab.handovers.halt(job.id)
     _ = try? lab.desk.change { board throws(JobBoard.Failure) in try board.stop(job.name) }
-    #expect(first?.all == ["stop"] && lab.handovers.id == nil && lab.left.withLock { $0 } == [false])
+    #expect(first?.all == ["stop"] && lab.handovers.ids.isEmpty && lab.left.withLock { $0 } == [false])
     #expect(HandedRecords(file: lab.file).all.count == 1)
     // What the ended one still says is nothing.
     first?.tell(.ended(.finished("Done!")))
@@ -437,7 +598,7 @@ struct HandoverTests {
     let lab = Lab(making: { while !gate.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) } })
     defer { lab.clean() }
     let starting = Task { try await lab.start() }
-    try await eventually { lab.handovers.id != nil }
+    try await eventually { !lab.handovers.ids.isEmpty }
     lab.handovers.haltAll()
     gate.withLock { $0 = true }
     await #expect(throws: Handovers.Failure.stopped) { try await starting.value }
@@ -458,7 +619,7 @@ struct HandoverTests {
     let lab = Lab(failing: true)
     defer { lab.clean() }
     await #expect(throws: Handovers.Failure.self) { try await lab.start() }
-    #expect(lab.desk.current.jobs.first?.state == .failed && lab.handovers.id == nil)
+    #expect(lab.desk.current.jobs.first?.state == .failed && lab.handovers.ids.isEmpty)
   }
 
   @Test func theNextStartOffersToCarryOn() async throws {
@@ -466,20 +627,35 @@ struct HandoverTests {
     defer { lab.clean() }
     let job = try await lab.start()
     lab.work?.tell(.began(nil))
-    try await eventually { !HandedRecords(file: lab.file).all.isEmpty }
+    lab.work?.tell(.tokens(212_900))
+    lab.work?.tell(.steps([.init(id: "1", name: "Shape the hills", state: .doing)]))
+    try await eventually { HandedRecords(file: lab.file).all.first?.tokens == 212_900 }
+    // Its steps are the agent's words: none are kept.
+    #expect(try !String(contentsOf: lab.file, encoding: .utf8).contains("hills"))
     let next = JobDesk()
+    let work = FakeWork()
     let handovers = Handovers(
       desk: next, records: HandedRecords(file: lab.file), prepare: { _ in },
       make: { start in
-        #expect(start.isResumed && start.steps == nil)
-        return FakeWork()
+        #expect(start.isResumed && start.steps.isEmpty && start.tokens == 212_900)
+        #expect(start.wordsToSend.hasPrefix(Handovers.carryOn) && start.wordsToSend.contains("TaskList"))
+        return work
       })
     handovers.restore()
     let back = try #require(next.current.jobs.first)
     #expect(back.title == "Tide" && back.state == .stopped && back.work?.session == job.work?.session)
-    #expect(back.card.line == HandedWork.unfinished && back.card.work?.small(.now) == "Claude Code")
+    #expect(back.card.line == HandedWork.unfinished && back.card.work?.small(.now) == "Claude Code, 212k tokens")
     try await handovers.carryOn(back.id)
-    #expect(next.current.job(id: back.id)?.state.isOpen == true)
+    let card = { next.current.job(id: back.id)?.card }
+    #expect(card()?.line == "Starting" && card()?.work?.used == "212k tokens")
+    // At work without a list, it isn't still starting.
+    work.tell(.does(id: "a", .run))
+    try await eventually { card()?.line == "Working" }
+    // And with one it is as it was the first time.
+    work.tell(.steps([.init(id: "2", name: "Add rain", state: .doing), .init(id: "3", name: "Add deer")]))
+    work.tell(.tokens(230_000))
+    try await eventually { card()?.line == "Add rain" && card()?.work?.used == "230k tokens" }
+    #expect(card()?.work?.steps == 2)
     handovers.halt(back.id)
     handovers.cleared(back)
     #expect(HandedRecords(file: lab.file).all.map(\.isOver) == [true])
@@ -495,7 +671,7 @@ struct HandoverTests {
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let store = SettingsStore(defaults: defaults)
-    #expect(!store.settings.agentWaits && store.settings.projects == nil)
+    #expect(!store.settings.agentWaits && store.settings.projects == nil && store.settings.jobsAtOnce == 2)
     var told = 0
     let model = SettingsModel(
       store: store, keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
@@ -504,9 +680,10 @@ struct HandoverTests {
     #expect(!model.canHearWaits)
     model.setAgentWaits(true)
     model.setProjects(URL(filePath: "/Users/me/Work"))
-    #expect(told == 2 && model.projects.path == "/Users/me/Work")
+    model.setJobsAtOnce(4)
+    #expect(told == 3 && model.jobsAtOnce == 4 && model.projects.path == "/Users/me/Work")
     let kept = SettingsStore(defaults: defaults).settings
-    #expect(kept.agentWaits && kept.projects == "/Users/me/Work")
+    #expect(kept.agentWaits && kept.projects == "/Users/me/Work" && kept.jobsAtOnce == 4)
     #expect(ProjectHome.url(nil) == ProjectHome.standard)
   }
 
@@ -538,8 +715,19 @@ struct HandoverTests {
     #expect(asked.summary == "Start “Tide” with Claude Code?")
     #expect(asked.facts.contains { $0.text == "Show the tides" })
     #expect(asked.facts.contains { $0.text.hasSuffix("/Tide") } && asked.facts.contains { $0.label == "Uses" })
-    // One at a time; its own reports are its own.
-    #expect(await yes.call("hand_over", args).firstText?.hasPrefix("busy") == true)
+    // A second one says what is at work beside it.
+    let second: JSONValue = ["action": "start", "name": "Reef", "job": "Show fish", "because": "user"]
+    #expect(await yes.call("hand_over", second).firstText?.hasPrefix("ok: t2") == true)
+    #expect(
+      yes.asked.list.withLock { $0.last?.facts.last }
+        == AskedFact("Also at work", "Claude Code on “Tide”, on the same plan"))
+    // No question for one that can't start.
+    #expect(
+      await yes.call("hand_over", ["action": "start", "name": "Bay", "job": "x", "because": "user"]).firstText?
+        .hasPrefix("busy") == true)
+    let back: JSONValue = ["action": "carry_on", "name": "Tide", "job": "Test it", "agent": "Codex", "because": "user"]
+    #expect(await yes.call("hand_over", back).firstText?.contains("Claude Code is at work in that project") == true)
+    #expect(yes.asked.list.withLock { $0.count } == 2)
     let done = await yes.call("task", ["action": "done", "id": "t1", "step": "It works"]).firstText
     #expect(done?.contains("reports on its own") == true)
   }

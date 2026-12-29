@@ -168,6 +168,40 @@ import Testing
           + "when you next talk to it.", [], "Keep"),
       card("Turn off the lights (3 things):\nKitchen\nHall\nBedroom\nYou asked to be asked.", [], "Do it"),
       card("Send this reply to Dana?", [], "Send"),
+      card(
+        "Send this to Claude Code for “Offroad World”?",
+        [
+          AskedFact("You said", "The deer’s feet shouldn’t slide when it walks", look: .quote),
+          AskedFact("It’s called", "Foot sliding", look: .term),
+          AskedFact(
+            "It could be",
+            "Walking speed that doesn’t match the stride. If not that, lock the foot with inverse kinematics",
+            look: .guess),
+          AskedFact("Where", "The deer, on the forest track"),
+        ], "Send"),
+      card(
+        "Send this to Claude Code for “Offroad World”?",
+        [
+          AskedFact(
+            "You said",
+            "So I was driving up the hill by the river and the deer came out, and its feet were sliding along like it was on ice, "
+              + "and then further on all the trees just popped out of nowhere as I got near them, which looks really bad when you "
+              + "go fast. And the other thing, when I press the pedal it takes a moment before anything happens, so it feels "
+              + "like the truck is asleep. The river is lovely though, leave that as it is.", look: .quote),
+          AskedFact("1. Foot sliding", "", look: .term),
+          AskedFact("It could be", "Walking speed that doesn’t match the stride", look: .guess),
+          AskedFact("Where", "The deer, on the hill"), AskedFact("2. Pop-in", "", look: .term),
+          AskedFact("It could be", "Trees drawn too late: a longer draw distance, or a fade", look: .guess),
+          AskedFact("Where", "Trees, past the river"), AskedFact("3. Input lag", "", look: .term),
+          AskedFact("It could be", "The pedal is smoothed too much before it reaches the engine", look: .guess),
+        ], "Send"),
+      ConfirmCard(
+        summary: "Stop Claude Code too? What it has made stays, and you can carry on later.",
+        facts: [AskedFact("At work on", "Offroad World")], button: "Stop it", cancel: "Keep working", frame: nil),
+      ConfirmCard(
+        summary: "Stop both jobs too? What they have made stays, and you can carry on later.",
+        facts: [AskedFact("Claude Code", "Offroad World"), AskedFact("Codex", "Timer")], button: "Stop them",
+        cancel: "Keep working", frame: nil),
     ]
     for (name, theme) in [("day", Theme.day), ("night", .night)] {
       let all = VStack(spacing: 18) {

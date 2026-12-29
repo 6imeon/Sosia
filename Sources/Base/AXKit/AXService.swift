@@ -25,6 +25,10 @@ public actor AXService {
   private var heldElements: [Int: AXUIElement] = [:]
   private var lastHeld = 0
 
+  /// Browsers' tabs, each with a number that no other ever gets (plan 109), by the browser's process.
+  private var tabs: [pid_t: [AXUIElement: Int]] = [:]
+  public private(set) var newestTab = 0
+
   public init() {}
 
   /// Runs `body` on the accessibility queue, with the service isolated: elements can be used freely inside.
@@ -106,6 +110,22 @@ public actor AXService {
 
   public func held(_ key: Int) -> AXUIElement? { heldElements[key] }
   public func letGo(_ keys: [Int]) { for key in keys { heldElements[key] = nil } }
+
+  /// The tab's number: the same for as long as it is there.
+  public func number(ofTab element: AXUIElement, in pid: pid_t) -> Int {
+    if let number = tabs[pid]?[element] { return number }
+    newestTab += 1
+    tabs[pid, default: [:]][element] = newestTab
+    return newestTab
+  }
+
+  public func tab(_ number: Int, in pid: pid_t) -> AXUIElement? { tabs[pid]?.first { $0.value == number }?.key }
+
+  /// Forgets the tabs that aren't among these and `isGone` says are closed. One that is only missing from this reading keeps
+  /// its number, or it would count as new at the next.
+  public func forgetTabs(besides present: Set<Int>, in pid: pid_t, isGone: (AXUIElement) -> Bool) {
+    tabs[pid] = tabs[pid]?.filter { present.contains($0.value) || !isGone($0.key) }
+  }
 
   /// Forgets every element of the snapshots; ids start again from e1. Called when Sosia sleeps.
   public func reset() {

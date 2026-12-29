@@ -74,6 +74,8 @@ public final class Overlay {
   /// Each fading mark's timer, by serial.
   var fades: [Int: Task<Void, Never>] = [:]
   var confirmPanel: ConfirmPanel?
+  /// The question shown is the one after Stop, about jobs still at work (plan 104).
+  public internal(set) var asksToStop = false
   /// The field for typing to Sosia (plan 69), and the words left in it when it last closed.
   var typePanel: TypePanel?
   var typeDraft = TypePanel.Draft()
@@ -110,6 +112,9 @@ public final class Overlay {
   var writing: WrittenNote?
   /// What `onNotesChanged` last said.
   var shownNotes: [ShownNote] = []
+  /// The corners round the window being reviewed, and the finished list (plan 106; `OverlayReview.swift`).
+  var reviewFrame: ReviewFrame?
+  var reviewPanel: ReviewPanel?
   /// The transcript box under the island, made when first shown.
   var transcriptPanel: OverlayPanel?
   private let transcriptModel = TranscriptModel()
@@ -211,6 +216,7 @@ public final class Overlay {
     }
     isAwake = true
     model.dozing = false
+    if asksToStop { hideConfirm() }
     generation += 1
     closedReply = nil
     activeScreenFrame = target.frame

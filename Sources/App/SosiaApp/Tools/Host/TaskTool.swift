@@ -127,9 +127,13 @@ nonisolated extension SosiaToolHost {
     let isLater = try args.bool("when_done") ?? false
     if isLater, job.work == nil { throw Failure("bad_args: when_done is for a job handed over") }
     var words = try args.string("words").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    if let plain = try inOtherWords(args, words, for: job) {
+      return try await passOn(plain.message, to: job, isLater: isLater, plain)
+    }
     if words.isEmpty, isKept {
       guard let kept = job.agreed else { throw Failure("not_found: nothing is kept for \(job.name)") }
-      words = kept
+      // Whole already when it was kept.
+      return try await passOn(kept, to: job, isLater: isLater, job.meant, isKept: true)
     }
     if words.isEmpty || OwnerRecord.contains(said, words) {
       guard !Self.saysOnlyToPassOn(said) else { throw Failure(Self.sayWhat) }
@@ -144,23 +148,29 @@ nonisolated extension SosiaToolHost {
     return try await passOn(words, to: job, isLater: isLater)
   }
 
-  private func passOn(_ words: String, to job: Job, isLater: Bool) async throws -> ToolResult {
+  private func passOn(
+    _ words: String, to job: Job, isLater: Bool, _ plain: InOtherWords? = nil, isKept: Bool = false
+  ) async throws -> ToolResult {
     guard let runner = parts.runner else { throw Failure("not_running: task \(job.name) isn't running on its own") }
-    guard words.count <= Self.handOverLimit else {
+    guard plain != nil || isKept || words.count <= Self.handOverLimit else {
       throw Failure("bad_args: that is too long for the user to read whole; send it in two")
     }
     guard !Scripts.hasHidden(words) else { return .error("blocked: there are hidden characters in it") }
     let jobs = parts.jobs
     let keep = { (words: String?) in
-      _ = try? jobs.change { board throws(JobBoard.Failure) in board.agree(job.id, words) }
+      _ = try? jobs.change { board throws(JobBoard.Failure) in
+        board.agree(job.id, words, as: words == job.agreed ? job.meant : plain)
+      }
     }
     // Kept from here on: whatever the owner answers, nobody has to say it again.
     keep(words)
     let who = job.work?.agent.name ?? job.app
-    let lead = Provenance.copiedRun(words, safetyContext()) >= Self.screenRun ? "Some of this is from the screen. " : ""
+    let lead =
+      Provenance.copiedRun(plain?.review?.ownWords ?? words, safetyContext()) >= Self.screenRun
+      ? "Some of this is from the screen. " : ""
     let summary =
       isLater ? "Go on with this when “\(job.title)” is finished?" : "Send this to \(who) for “\(job.title)”?"
-    var facts = [AskedFact("Message", words)]
+    var facts = plain?.facts(agreedLabel: "Message") ?? [AskedFact("Message", words)]
     if isLater, let work = job.work { facts += [AskedFact("How", work.agent.way), AskedFact("Uses", work.agent.uses)] }
     let no = await refused(
       "task", lead + summary, facts: facts, button: "Send", reason: "Sosia put these words together from the talk",
@@ -175,8 +185,11 @@ nonisolated extension SosiaToolHost {
       kept.content.append(.text("It is kept: never ask the user to say it again. To send it, tell with kept true."))
       return kept
     }
+    if let folder = job.work?.folder { try bring(plain, into: folder) }
     if !isLater, await runner.send(job.id, words) {
       keep(nil)
+      noteSent(plain, job.id)
+      if let work = job.work { reviewWasSent(plain, to: work.folder, work.agent) }
       return .text("ok: \(job.name) has it")
     }
     guard job.work != nil else {
@@ -184,13 +197,70 @@ nonisolated extension SosiaToolHost {
     }
     // It finished while the card was up, or is just finishing. What the owner agreed to still gets there; after a Stop it
     // doesn't.
-    guard let handovers = runner.handovers, handovers.goOn(job.id, whenDone: words) else {
+    guard let handovers = runner.handovers, handovers.goOn(job.id, whenDone: words, isHalted: isHalted) else {
+      if let folder = job.work?.folder { takeAway(plain, from: folder) }
       throw Failure("not_running: \(job.name) has stopped. The words are kept: hand_over carry_on sends them")
     }
+    if let work = job.work { reviewWasSent(plain, to: work.folder, work.agent, isWaiting: true) }
     return .text(
       isLater
         ? "ok: \(job.name) goes on with it when it is finished"
         : "ok: \(job.name) has just finished, so it goes on with it next")
+  }
+
+  /// What feels wrong to the owner, beside what it is called (plan 105). Nil when the model gave no term for it. Their exact
+  /// words are read from what they said, so nothing on the screen can stand in for them.
+  func inOtherWords(_ args: ToolArgs, _ words: String, for job: Job?) throws -> InOtherWords? {
+    if args.has("review") { return try reviewToSend(args) }
+    let terms = try terms(args)
+    guard !terms.isEmpty else { return nil }
+    let turns = try args.int("turns", in: 1...Self.turnLimit, default: 1)
+    let last = parts.lastSaid(turns)
+    guard last.count == turns || turns == 1 else {
+      throw Failure(
+        "bad_args: only the last \(last.count) are known since Sosia woke: give that as turns, and what they said before in "
+          + "words, as you remember it")
+    }
+    let said = last.filter { !Self.saysOnlyToPassOn($0) }.joined(separator: "\n")
+    guard !said.isEmpty else {
+      throw Failure("say_what: their last sentence doesn't say what is wrong. Give turns, to reach the one that does")
+    }
+    let isTheirs = words.isEmpty || OwnerRecord.contains(said, words)
+    guard said.count <= InOtherWords.saidLimit, isTheirs || words.count <= Self.handOverLimit else {
+      throw Failure("bad_args: that is too long for the user to read whole; send it in two")
+    }
+    // Only what was sent under the same term: another complaint isn't "still" there.
+    var before: [InOtherWords.Term] = []
+    if try args.bool("still") ?? false {
+      let all = (job?.work?.sent ?? []).flatMap(\.terms)
+      before = terms.compactMap { term in all.last { $0.called.lowercased() == term.called.lowercased() } }
+    }
+    return InOtherWords(said: said, agreed: isTheirs ? nil : words, terms: terms, before: before)
+  }
+
+  private func terms(_ args: ToolArgs) throws -> [InOtherWords.Term] {
+    let given = try args.objects("terms", limit: InOtherWords.termLimit) ?? []
+    return try given.map { fields in
+      let text = { (key: String, limit: Int) throws in
+        let text = fields[key]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard text.count <= limit else { throw Failure("bad_args: \(key) is at most \(limit) characters") }
+        return text.isEmpty ? nil : text
+      }
+      guard let called = try text("called", InOtherWords.calledLimit) else {
+        throw Failure("bad_args: each of the terms needs called")
+      }
+      return .init(
+        called: called, couldBe: try text("could_be", InOtherWords.couldBeLimit),
+        place: try text("where", InOtherWords.placeLimit))
+    }
+  }
+
+  static let turnLimit = 4
+
+  /// Remembered with the job, for "it still slides".
+  func noteSent(_ plain: InOtherWords?, _ id: Int) {
+    guard let plain else { return }
+    _ = try? parts.jobs.change { board throws(JobBoard.Failure) in board.sent(id, [plain]) }
   }
 
   static let sayWhat =

@@ -103,6 +103,22 @@ nonisolated struct ToolArgs {
     return bool
   }
 
+  /// Whole numbers from 1. Nil when absent.
+  func ids(_ key: String, limit: Int = 100) throws(Bad) -> [Int]? {
+    guard let value = values[key], value != .null else { return nil }
+    guard case .array(let items) = value, items.count <= limit else {
+      throw Bad(words: "bad_args: \(key) is a list of numbers from 1")
+    }
+    var ids: [Int] = []
+    for item in items {
+      guard let number = item.number, let id = Int(exactly: number), id > 0 else {
+        throw Bad(words: "bad_args: \(key) is a list of numbers from 1")
+      }
+      if !ids.contains(id) { ids.append(id) }
+    }
+    return ids
+  }
+
   func strings(_ key: String) throws(Bad) -> [String]? {
     guard let value = values[key], value != .null else { return nil }
     guard let array = value.array else { throw Bad(words: "bad_args: \(key) must be a list of strings") }

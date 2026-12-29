@@ -48,6 +48,15 @@ nonisolated enum CodeAgent: String, Sendable, Codable, CaseIterable {
   }
 
   /// What the starting card says of how it works.
+  /// How it is asked for its steps when it goes on with a conversation.
+  var listAgain: String {
+    switch self {
+    // It keeps its list with the conversation, and Sosia reads it as it does.
+    case .claudeCode: "look at your list with TaskList first, then add the steps of this with TaskCreate"
+    case .codex, .grok, .openCode, .hermes: "first list the steps of this as you did at the start"
+    }
+  }
+
   var way: String {
     switch self {
     case .claudeCode: "By itself, in the background. It runs commands without asking about each"
@@ -112,17 +121,17 @@ nonisolated enum CodeAgent: String, Sendable, Codable, CaseIterable {
     case .claudeCode:
       // Its number is given by Sosia.
       try await ClaudeJob.start(
-        session: start.session.uuid ?? UUID(), name: start.name, words: start.words, folder: start.folder,
+        session: start.session.uuid ?? UUID(), name: start.name, words: start.wordsToSend, folder: start.folder,
         resuming: start.isResumed,
         origin: start.origin, steps: start.steps, tokens: start.tokens, checks: Self.checks)
     case .codex:
       try await CodexJob.start(
-        thread: resumed?.uuid, name: start.name, words: start.words, folder: start.folder,
+        thread: resumed?.uuid, name: start.name, words: start.wordsToSend, folder: start.folder,
         origin: start.origin)
     case .grok:
       try await GrokJob.start(
-        session: resumed?.uuid, name: start.name, words: start.words, folder: start.folder,
-        origin: start.origin, tokens: start.steps == nil ? nil : start.tokens)
+        session: resumed?.uuid, name: start.name, words: start.wordsToSend, folder: start.folder,
+        origin: start.origin, tokens: start.tokens)
     case .openCode: try await run(.openCode, start)
     case .hermes: try await run(.hermes, start)
     }
@@ -130,8 +139,8 @@ nonisolated enum CodeAgent: String, Sendable, Codable, CaseIterable {
 
   private func run(_ program: AcpProgram, _ start: HandedStart) async throws -> any AgentWork {
     try await program.start(
-      session: start.isResumed ? start.session : nil, name: start.name, words: start.words, folder: start.folder,
-      origin: start.origin, tokens: start.steps == nil ? nil : start.tokens)
+      session: start.isResumed ? start.session : nil, name: start.name, words: start.wordsToSend, folder: start.folder,
+      origin: start.origin, tokens: start.tokens)
   }
 
   /// Where a program is asked for its version.

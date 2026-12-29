@@ -135,10 +135,9 @@ public struct AcpProgram: Sendable {
     return programs.isEmpty ? .notInstalled : .failed
   }
 
-  /// Starts a job, or with `session` carries on the conversation of that number. `tokens` is what it has used so far; nil
-  /// when Sosia no longer knows, and then none are told, as any count would be wrong.
+  /// Starts a job, or with `session` carries on the conversation of that number. `tokens` is what it has used so far.
   @concurrent public func start(
-    session: ConversationNumber?, name: String, words: String, folder: URL, origin: ProjectOrigin, tokens: Int?
+    session: ConversationNumber?, name: String, words: String, folder: URL, origin: ProjectOrigin, tokens: Int
   ) async throws -> any AgentWork {
     let cli: String
     switch await find() {

@@ -141,6 +141,7 @@ final class Rig {
     onLong: @escaping @Sendable () async -> FreshStart? = { nil },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() },
+    review: ReviewEar = ReviewEar(),
     speakerPause: Duration = .milliseconds(1), script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)
@@ -150,7 +151,8 @@ final class Rig {
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
       timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled,
       onTurn: { _ in await onTurn() },
-      onUserSpoke: onUserSpoke, isPaused: isPaused, onFinish: onFinish, onLong: onLong, onNote: onNote, onCard: onCard)
+      onUserSpoke: onUserSpoke, review: review, isPaused: isPaused, onFinish: onFinish, onLong: onLong, onNote: onNote,
+      onCard: onCard)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
     let conversation = conversation

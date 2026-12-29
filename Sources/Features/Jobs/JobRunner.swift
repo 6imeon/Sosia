@@ -5,8 +5,8 @@ import Safety
 import Synchronization
 
 /// The background tasks' sessions (plan 30), at most three at once, and the research sessions beside them, three more
-/// (plan 55). The conductor starts, tells, answers and stops them; Esc twice and Stop end every one, and they run on
-/// while Sosia sleeps (plan 37). A session that ends by itself (done, failed) leaves.
+/// (plan 55). The conductor starts, tells, answers and stops them; Esc twice and Stop end every one, but ask about the
+/// jobs handed over (plan 104). They run on while Sosia sleeps (plan 37). A session that ends by itself (done, failed) leaves.
 nonisolated final class JobRunner: Sendable {
   /// Tasks at once: they share the mouse and keyboard.
   static let taskCap = 3
@@ -76,7 +76,7 @@ nonisolated final class JobRunner: Sendable {
 
   private let state = Mutex(State())
   private let make: Make
-  /// The job handed over to a coding agent (plan 87). It has no session here, but is told, stopped and counted as one.
+  /// The jobs handed over to coding agents (plan 87). They have no session here, but are told, stopped and counted as such.
   let handovers: Handovers?
   /// Called when a research session ends, however it ends (plan 32). It gives what the task that asked is told.
   private let researched: @Sendable (JobSpec, ResearchEnd) -> String
@@ -97,7 +97,7 @@ nonisolated final class JobRunner: Sendable {
   var running: [Int] { state.withLock { $0.sessions.keys.sorted() } }
   /// What runs on while Sosia sleeps (plan 37): what has a session, one being made, or waits its turn for one.
   var ids: Set<Int> {
-    let handed = handovers?.id.map { Set([$0]) } ?? []
+    let handed = handovers?.ids ?? []
     return state.withLock { Set($0.sessions.keys).union($0.starting.keys).union($0.waiting.map(\.id)).union(handed) }
   }
   var hasRoomForTask: Bool { state.withLock { $0.hasRoomForTask } }
@@ -178,10 +178,13 @@ nonisolated final class JobRunner: Sendable {
     await session.begin()
   }
 
+  /// Where a job handed over is looked after. Nil for a task of Sosia's own, or one that isn't at work.
+  private func handed(_ id: Int) -> Handovers? { handovers?.ids.contains(id) == true ? handovers : nil }
+
   /// Passes the owner's words to a task. False if it isn't running.
   @discardableResult
   func tell(_ id: Int, _ words: String) async -> Bool {
-    if let handovers, handovers.id == id { return handovers.tell(id, words) }
+    if let handovers = handed(id) { return handovers.tell(id, words) }
     guard let session = session(id) else { return false }
     await session.tell(words)
     return true
@@ -190,7 +193,7 @@ nonisolated final class JobRunner: Sendable {
   /// Passes on what Sosia put together from the talk, once the owner has said yes to it (plan 103). False if it isn't
   /// running.
   func send(_ id: Int, _ words: String) async -> Bool {
-    if let handovers, handovers.id == id { return handovers.send(id, words) }
+    if let handovers = handed(id) { return handovers.send(id, words) }
     guard let session = session(id) else { return false }
     await session.tell(words, areOwners: false)
     return true
@@ -222,7 +225,7 @@ nonisolated final class JobRunner: Sendable {
   /// A card's Stop: the task's step halts and its question is cancelled at once and locally, then its session
   /// ends. One still being made, or waiting its turn, never runs.
   func halt(_ id: Int) {
-    if let handovers, handovers.id == id { return handovers.halt(id) }
+    if let handovers = handed(id) { return handovers.halt(id) }
     let dropped = drop(id)
     if let session = session(id) {
       session.stop.stop()
@@ -233,7 +236,7 @@ nonisolated final class JobRunner: Sendable {
 
   /// Ends one task's session, or the start or the wait for one.
   func end(_ id: Int) async {
-    if let handovers, handovers.id == id { return handovers.halt(id) }
+    if let handovers = handed(id) { return handovers.halt(id) }
     await end(id, dropped: drop(id))
   }
 
@@ -266,8 +269,9 @@ nonisolated final class JobRunner: Sendable {
 
   /// Esc twice, Stop or sleep, first: every task's step halts and its confirm is cancelled, at once and locally,
   /// before the sessions end. What is being made or waits its turn is dropped, so none starts as they leave.
-  func haltAll() {
-    handovers?.haltAll()
+  /// `sparingHanded` leaves the jobs handed over at work: the owner is asked about them (plan 104).
+  func haltAll(sparingHanded: Bool = false) {
+    if !sparingHanded { handovers?.haltAll() }
     let sessions = state.withLock { state in
       state.starting = [:]
       state.waiting = []

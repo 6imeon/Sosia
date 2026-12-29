@@ -25,10 +25,6 @@ nonisolated struct HandedWork: Sendable, Equatable {
   var isMade = true
   /// There was work in the folder before this conversation.
   var hasEarlierWork = false
-  /// False after Sosia quit: it keeps no steps. Codex tells its own again when it carries on, and its tokens. Claude Code
-  /// tells neither whole, so for that there is no count from then on; Grok Build, OpenCode and Hermes tell their
-  /// steps and not their tokens.
-  var knowsSteps = true
   /// The owner asked for a commit in a project of their own, from an agent that can't make one: it has Sosia make them.
   var wantsCommit = false
   /// How many it has had made in this run.
@@ -43,6 +39,11 @@ nonisolated struct HandedWork: Sendable, Equatable {
   var goesNext: String?
   /// The same, on its way into another run. Stop takes it back.
   var isGoing: String?
+  /// What it was sent in other words, the last few, for when it still isn't right (plan 105). In memory only.
+  var sent: [InOtherWords] = []
+  static let sentLimit = 8
+  /// Those with a yes for when this run is finished: sent only once the next has begun.
+  var sentNext: [InOtherWords] = []
   /// What its card says instead of how it ended: that it can go on, or why it couldn't.
   var note: String?
 
@@ -118,8 +119,16 @@ nonisolated struct HandedStart: Sendable, Equatable {
   /// It carries on a conversation it had before.
   var isResumed: Bool
   var origin = ProjectOrigin.new
-  /// Its list of steps so far; nil when Sosia no longer knows it.
-  var steps: [AgentStep]? = []
+  /// Its list of steps so far. Empty when it is done with them, or Sosia quit meanwhile: it keeps none.
+  var steps: [AgentStep] = []
   /// What it has used so far.
   var tokens = 0
+
+  /// The owner's words, and Sosia's own after them when the agent is to list its steps again: without a word it often goes
+  /// straight to work, and its card would show none.
+  var wordsToSend: String {
+    guard isResumed, steps.isEmpty else { return words }
+    return words
+      + "\n\nFrom Sosia: unless this is a single step, \(agent.listAgain), and keep their state right as you go."
+  }
 }

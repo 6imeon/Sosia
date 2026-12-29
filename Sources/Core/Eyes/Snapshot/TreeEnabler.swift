@@ -16,6 +16,11 @@ final class TreeEnabler: Sendable {
     "com.vivaldi.Vivaldi", "company.thebrowser.Browser", "com.operasoftware.Opera", "com.spotify.client",
   ]
 
+  /// An app that shows almost nothing until its switch is set.
+  static func isThin(_ app: AppInfo) -> Bool {
+    app.bundleID.map(chromium.contains) == true || isElectron(pid: app.pid)
+  }
+
   private struct State {
     var tried: Set<pid_t> = []
     var chromium: Set<pid_t> = []

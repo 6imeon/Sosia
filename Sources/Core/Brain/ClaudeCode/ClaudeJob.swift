@@ -22,9 +22,9 @@ public final class ClaudeJob: AgentWork {
   private let end: @Sendable () -> Void
 
   /// `end` stops the program and everything it started.
-  /// `steps` and `tokens` are those of the run it carries on; no steps, not even an empty list, when they aren't known.
+  /// `steps` and `tokens` are those of the run it carries on, as far as Sosia knows them.
   init(
-    transport: any LineTransport, steps: [AgentStep]? = [], tokens: Int = 0, end: @escaping @Sendable () -> Void
+    transport: any LineTransport, steps: [AgentStep] = [], tokens: Int = 0, end: @escaping @Sendable () -> Void
   ) {
     state = Mutex(State(reader: ClaudeJobReader(steps: steps, tokens: tokens)))
     self.transport = transport
@@ -35,7 +35,7 @@ public final class ClaudeJob: AgentWork {
   /// Starts one. With `resuming`, it carries on a session that was cut short, or has more to do.
   @concurrent public static func start(
     session: UUID, name: String, words: String, folder: URL, resuming: Bool, origin: ProjectOrigin,
-    steps: [AgentStep]?, tokens: Int, checks: BrainFolder
+    steps: [AgentStep], tokens: Int, checks: BrainFolder
   ) async throws -> ClaudeJob {
     let cli = try await ClaudeCli.verifiedPath(folder: checks)
     let environment = ClaudeCli.jobEnvironment(
@@ -163,8 +163,6 @@ struct ClaudeJobReader {
   }
 
   private var steps: [AgentStep]
-  /// The job had steps before that Sosia doesn't know: none are told, as any count would be wrong.
-  private let isBlind: Bool
   private var hasBegun = false
   /// Steps being made, by the call that makes them: their number comes with the answer.
   private var making: [String: AgentStep] = [:]
@@ -176,9 +174,7 @@ struct ClaudeJobReader {
   private var tokens: Int
   private var writing = 0
 
-  init(steps: [AgentStep]? = [], tokens: Int = 0) {
-    (self.steps, isBlind, self.tokens) = (steps ?? [], steps == nil, tokens)
-  }
+  init(steps: [AgentStep] = [], tokens: Int = 0) { (self.steps, self.tokens) = (steps, tokens) }
 
   mutating func read(_ line: String) -> News {
     var news = News()
@@ -202,7 +198,7 @@ struct ClaudeJobReader {
         step(part, result: json["tool_use_result"])
         act(part, &news)
       }
-      if steps != before, !isBlind { news.events.append(.steps(steps)) }
+      if steps != before { news.events.append(.steps(steps)) }
     }
     switch ControlChannel.classify(line) {
     case .request(let id, let request): ask(id, request, &news)
@@ -244,7 +240,7 @@ struct ClaudeJobReader {
     case "message_delta":
       guard let usage = event?["usage"] else { return }
       writing = Self.sum(usage, ["input_tokens", "cache_creation_input_tokens", "output_tokens"])
-      if !isBlind { news.events.append(.tokens(tokens + writing)) }
+      news.events.append(.tokens(tokens + writing))
     default: break
     }
   }
@@ -254,7 +250,7 @@ struct ClaudeJobReader {
     let total = (models?.object ?? [:]).values.reduce(0) {
       $0 + Self.sum($1, ["inputTokens", "cacheCreationInputTokens", "outputTokens"])
     }
-    guard !isBlind, total > tokens + writing else { return }
+    guard total > tokens + writing else { return }
     (tokens, writing) = (total, 0)
     news.events.append(.tokens(total))
   }
@@ -299,20 +295,40 @@ struct ClaudeJobReader {
       guard let id = input?["taskId"]?.string, let index = steps.firstIndex(where: { $0.id == id }) else { return }
       if let name = input?["subject"]?.string { steps[index].name = name }
       if let doing = input?["activeForm"]?.string { steps[index].doing = doing }
-      switch input?["status"]?.string {
-      case "pending": steps[index].state = .waiting
-      case "in_progress": steps[index].state = .doing
-      case "completed": steps[index].state = .done
-      case "deleted": steps.remove(at: index)
-      default: break
-      }
+      let status = input?["status"]?.string
+      if let state = Self.state(status) { steps[index].state = state }
+      if status == "deleted" { steps.remove(at: index) }
     case ("tool_result", _):
+      if let all = result?["tasks"]?.array { return follow(all) }
       guard let call = part["tool_use_id"]?.string, var step = making.removeValue(forKey: call),
         let id = result?["task"]?["id"]?.string
       else { return }
       step.id = id
       steps.append(step)
     default: break
+    }
+  }
+
+  /// Its whole list, as it reads it itself. After Sosia quit that is where the names of its steps come from (plan 87). What
+  /// was done before Sosia followed it isn't part of this job.
+  private mutating func follow(_ all: [JSONValue]) {
+    for one in all {
+      guard let id = one["id"]?.string, let name = one["subject"]?.string, let state = Self.state(one["status"]?.string)
+      else { continue }
+      if let index = steps.firstIndex(where: { $0.id == id }) {
+        steps[index].state = state
+      } else if state != .done {
+        steps.append(AgentStep(id: id, name: name, state: state))
+      }
+    }
+  }
+
+  private static func state(_ status: String?) -> AgentStep.State? {
+    switch status {
+    case "pending": .waiting
+    case "in_progress": .doing
+    case "completed": .done
+    default: nil
     }
   }
 

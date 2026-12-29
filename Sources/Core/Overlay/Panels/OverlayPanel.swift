@@ -24,7 +24,7 @@ final class OverlayPanel: NSPanel {
   static func setRecorded(_ on: Bool) {
     isRecorded = on
     for window in NSApplication.shared.windows
-    where window is OverlayPanel || window is TypePanel || window is ConfirmPanel {
+    where window is OverlayPanel || window is TypePanel || window is ConfirmPanel || window is ReviewPanel {
       window.sharingType = sharing
     }
   }

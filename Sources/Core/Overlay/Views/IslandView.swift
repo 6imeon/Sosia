@@ -236,7 +236,7 @@ struct IslandView: View {
       if ask.isLine, IslandMetrics.textWidth(ask.summary, ConfirmPanel.questionFont) < 290 {
         KeyCap(key: .returnKey, title: ask.button, theme: theme, isByClick: ask.isByClick) { model.onAnswer(true) }
       }
-      KeyCap(key: .escape, title: "Cancel", theme: theme, isByClick: ask.isByClick) { model.onAnswer(false) }
+      KeyCap(key: .escape, title: ask.cancel, theme: theme, isByClick: ask.isByClick) { model.onAnswer(false) }
     }
     .padding(EdgeInsets(top: 8, leading: 9, bottom: 6, trailing: 6))
     .frame(height: Tokens.Island.askHeight)

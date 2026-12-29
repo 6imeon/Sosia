@@ -71,6 +71,38 @@ struct PastProjectTests {
     #expect(lab.desk.current.jobs.count == 1 && lab.starts.withLock { $0.last?.tokens } == 5_000)
   }
 
+  /// Another day, with its card long gone (plan 87): the count goes on, and it lists its steps again.
+  @Test func anotherDayItCountsOn() async throws {
+    let lab = Lab()
+    defer { lab.clean() }
+    let job = try await lab.start()
+    lab.work?.tell(.began(nil))
+    lab.work?.tell(.steps([.init(id: "1", name: "Shape the hills", state: .done)]))
+    lab.work?.tell(.tokens(5_000))
+    lab.work?.tell(.ended(.finished("Done.")))
+    try await eventually { lab.job(job.id)?.state == .done }
+    // With its card still up, what is done isn't counted into the next job.
+    let project = try #require(lab.handovers.projects(in: lab.home).first)
+    _ = try await lab.handovers.goBack(to: project, with: .claudeCode, words: "More")
+    let first = try #require(lab.starts.withLock { $0.last })
+    #expect(first.steps.isEmpty && first.wordsToSend.contains("TaskCreate"))
+    #expect(lab.job(job.id)?.work?.shown.steps == 0)
+    lab.handovers.halt(job.id)
+    try lab.desk.change { board throws(JobBoard.Failure) in
+      _ = try board.stop(job.name)
+      board.remove(job.id)
+    }
+    let later = try #require(lab.handovers.projects(in: lab.home).first)
+    let again = try await lab.handovers.goBack(to: later, with: .claudeCode, words: "Rain, please")
+    #expect(again.id != job.id && lab.starts.withLock { $0.last?.tokens } == 5_000)
+    #expect(again.work?.shown.used == "5k tokens")
+    // Another agent begins a count of its own.
+    lab.handovers.halt(again.id)
+    _ = try? lab.desk.change { board throws(JobBoard.Failure) in try board.stop(again.name) }
+    _ = try await lab.handovers.goBack(to: later, with: .codex, words: "Snow")
+    #expect(lab.starts.withLock { $0.last?.tokens } == 0)
+  }
+
   @MainActor @Test func anotherAgentReadsTheProjectFirst() async throws {
     let lab = Lab()
     defer { lab.clean() }

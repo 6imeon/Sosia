@@ -124,7 +124,7 @@ struct WhatIsItDoingTests {
     #expect(rig.asked.list.withLock { $0.isEmpty })
     #expect(await rig.call("task", ["action": "ask", "id": "t1"]).isError)
     lab.handovers.halt(1)
-    await until { lab.job(1)?.state.isOpen == false || lab.handovers.id == nil }
+    await until { lab.job(1)?.state.isOpen == false || lab.handovers.ids.isEmpty }
     #expect(await rig.call("task", ask).firstText?.contains("The villages") == false)
   }
 

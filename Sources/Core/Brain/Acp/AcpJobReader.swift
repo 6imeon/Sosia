@@ -94,8 +94,7 @@ struct AcpJobReader {
   var turn: String?
   /// What it is told to go on with, for one whose turn ends at a no or at a form given back empty.
   var onward: String?
-  /// None are told when it isn't known what was used before.
-  private var tokens: Int?
+  private var tokens: Int
   /// What was used before its counter began, once that is known.
   private var before: Int?
   private var steps: [AgentStep] = []
@@ -124,7 +123,7 @@ struct AcpJobReader {
   private var isLimited = false
 
   init(
-    _ program: AcpProgram, session: String, isResumed: Bool = false, tokens: Int? = 0,
+    _ program: AcpProgram, session: String, isResumed: Bool = false, tokens: Int = 0,
     isRunning: @escaping (Int) -> Bool = { kill(pid_t(truncatingIfNeeded: $0), 0) == 0 }
   ) {
     (self.program, self.session, self.isResumed, self.tokens) = (program, session, isResumed, tokens)
@@ -259,11 +258,11 @@ struct AcpJobReader {
   private mutating func count(_ usage: JSONValue?, _ news: inout News) {
     let names = ["inputTokens", "outputTokens", "thoughtTokens"].prefix(program.countsAll ? 2 : 3)
     let new = names.reduce(0) { $0 + max(0, usage?[$1]?.whole ?? 0) }
-    guard new > 0, let used = tokens else { return }
+    guard new > 0 else { return }
     // A counter of the whole conversation begins again with the program that keeps it, so one that is behind is another's.
-    if program.countsAll, before == nil { before = new > used ? 0 : used }
-    let all = program.countsAll ? (before ?? 0) + new : used + new
-    guard all > used else { return }
+    if program.countsAll, before == nil { before = new > tokens ? 0 : tokens }
+    let all = program.countsAll ? (before ?? 0) + new : tokens + new
+    guard all > tokens else { return }
     tokens = all
     news.events.append(.tokens(all))
   }

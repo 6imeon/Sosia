@@ -71,7 +71,9 @@ nonisolated extension SosiaToolHost {
   ) async -> ToolResult? {
     // In halves of a line: there is half a one between two facts, and a long text goes under its label.
     let halves = facts.reduce(2 * Self.linesShown(summary)) { halves, fact in
-      halves + (fact.isShort ? 3 : 3 + 2 * Self.linesShown(fact.text))
+      let lines = Self.linesShown(fact.text)
+      // Their own words scroll when they are long.
+      return halves + (fact.isShort ? 3 : 3 + 2 * (fact.look == .quote ? min(lines, AskedFact.quoteLines + 1) : lines))
     }
     guard halves <= 2 * Self.questionLines else {
       return .error("bad_args: that is too long for the user to read whole; make it shorter")
@@ -92,7 +94,7 @@ nonisolated extension SosiaToolHost {
   /// The lines a question may take, about: more wouldn't fit a small screen.
   static let questionLines = 42
   static func linesShown(_ summary: String) -> Int {
-    summary.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + 1 + $1.count / 40 }
+    AskedFact.linesShown(summary)
   }
 
   var isStopped: @Sendable () -> Bool { { [stop = parts.stop] in stop.halted == .stopped } }

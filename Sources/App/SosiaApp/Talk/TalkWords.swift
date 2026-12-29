@@ -13,6 +13,17 @@ nonisolated enum TalkWords {
       + now.formatted(style.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) + "."
   }
 
+  static let reviewPaused = "The review is paused: nothing was said for ten minutes. Say “go on” to carry on."
+  /// The list's own button, as words: the question that comes has everything on it (plan 107).
+  static let sendReview = "Send this review to my coding agent."
+  static func reviewSettled(_ id: Int, isGood: Bool, left: String) -> String {
+    "I clicked \(isGood ? "Good" : "Not yet") for \(id) of the review, and that is written down. \(left)."
+  }
+  static let remarkLost = "That couldn’t be written down: the disk may be full. Please say it again."
+  /// Once, the first time (plan 106).
+  static let reviewSends =
+    "Each thing you say goes to your model with pictures of this window. A coding agent gets nothing until you send it."
+
   /// On every spoken turn, never in the system prompt, so the prompt cache stays warm (SPEC §6.4). Adapted from
   /// Spark's `VoiceInput.Note` (backend/src/Spark.App/Sessions/VoiceInput.cs): "in a call" became "aloud", and
   /// "put tables and detail on screen" is dropped, because Sosia has no transcript to put them in yet. "Say what

@@ -60,9 +60,9 @@ colour. The logo keeps its own look: never recoloured, never cropped.
 | The owner's own set-up | Their Claude Code settings and `CLAUDE.md` load, as in their own sessions | It is their Claude at work. The brain's stay shut out |
 | What Claude is told | The owner's words, then: list the steps first, keep to this folder, don't push or publish, say how to run it | The list gives "4 of 7" |
 | "Tell it to use blue" | The owner's words go on to the job | |
-| How many | One at a time | Usage. More after a week of use, if missed |
-| Stop | On the card: that job. Esc twice: everything, this too. The files stay, and "Carry on" picks it up | SPEC §11 |
-| Sosia quits | The job ends. The next start offers "Carry on" | Only the name, folder and session's number are kept, in a file the owner can read and delete |
+| How many | One at a time (more since plan 104) | Usage. More after a week of use, if missed |
+| Stop | On the card: that job. Esc twice: everything, this too (since plan 104 it asks about the jobs). The files stay, and "Carry on" picks it up | SPEC §11 |
+| Sosia quits | The job ends. The next start offers "Carry on" | Only the name, folder, session's number and, since plan 104, the count of tokens are kept, in a file the owner can read and delete |
 | Shown twice | A job's own hook notices are matched by session and dropped | |
 | Done | "Claude says all 9 tests pass": its words, as its words | Sosia hasn't checked |
 | "Try it for me" | Sosia opens the app and looks at it, on the screen. The click is the yes | The only part that uses the screen |

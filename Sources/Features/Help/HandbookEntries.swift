@@ -16,7 +16,7 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .stop, title: "Stopping Sosia",
       what:
-        "Press Esc twice, or Stop on the island: everything stops at once, background tasks too, and Sosia goes to sleep. Saying \"stop\", or talking over it, ends only what it is saying or doing itself. Moving the mouse or typing pauses it.",
+        "Press Esc twice, or Stop on the island: everything stops at once, background tasks too, and Sosia goes to sleep. If a coding agent is at work on a job, a card asks whether to stop that too. Saying \"stop\", or talking over it, ends only what it is saying or doing itself. Moving the mouse or typing pauses it.",
       say: ["Stop"], place: .settings(.mac, .row("Stop at once")),
       words: "cancel quit halt abort interrupt pause emergency escape shut up take over"),
     HelpEntry(
@@ -121,6 +121,13 @@ nonisolated extension Handbook {
       say: ["Undo that"],
       words: "revert restore mistake wrong put back reverse", limits: "A message that was sent can't be taken back."),
     HelpEntry(
+      topic: .tabs, title: "The tabs it opens",
+      what:
+        "A page opened only to look something up closes by itself once you have your answer. One you asked to see stays, and so does one you have clicked or scrolled in.",
+      say: ["Close the tabs you opened", "Keep that page open"],
+      words: "tab browser page website clutter tidy left leave open close many Chrome Safari",
+      limits: "It never closes a tab of yours. A page alone in a Safari window stays."),
+    HelpEntry(
       topic: .music, title: "Music",
       what: "Plays, pauses and skips in Spotify or Music.", say: ["Pause the music", "Skip this song"],
       words: "song tunes play next spotify apple playlist track volume"),
@@ -195,9 +202,26 @@ nonisolated extension Handbook {
         "What's it working on?", "Show me how it looks",
       ],
       place: .settings(.model, .row("Projects folder")),
-      words: "build code program website script project develop create agent commit git",
+      words:
+        "build code program website script project develop create agent commit git",
       limits:
         "It uses your plan with that agent, or the model you chose in OpenCode or Hermes. What is in the project goes to that model's maker."
+    ),
+    HelpEntry(
+      topic: .inOtherWords, title: "Saying what's wrong when you don't know the word",
+      what:
+        "Say what you see or feel: \"the foot slides\", \"it feels cramped\". Sosia finds what the trade calls it and what it could be, and shows them beside your own words. One press sends all of it to the agent. Say \"no, only when it goes uphill\" to put it right.",
+      say: ["The foot shouldn't slide", "It feels cramped", "What's that called?"],
+      words: "in other words term translate jargon proper name describe explain feedback vague complaint feels off",
+      limits: "What it could be is a guess: Sosia sees the screen, not the code."),
+    HelpEntry(
+      topic: .review, title: "Going through something together",
+      what:
+        "Say \"review this with me\", then use your site, slides, app or game and say what you notice. Sosia keeps each thing with a picture and its place, and doesn't interrupt. \"Finish the review\" shows the list, where you change titles, join or drop, and send it to a coding agent with its pictures. When that is done, Sosia shows each place before and after. It is kept in a folder on this Mac.",
+      say: ["Review this with me", "Drop that one", "Finish the review", "Send it to Claude Code"],
+      words: "feedback go through walk through critique check list notes pins remarks website slides deck pause",
+      limits:
+        "Each remark goes to your model with a picture of that window, in a browser of the page alone without your tabs and bookmarks, and in a game eight moments from the last seconds, which are kept in memory only. Sosia does nothing in your apps while a review is on: pause it first."
     ),
     HelpEntry(
       topic: .agentSessions, title: "What your coding agents are doing",
@@ -207,6 +231,14 @@ nonisolated extension Handbook {
       words: "sessions status busy waiting done list",
       limits: "Only Claude Code says whether it works or waits. Hermes can\'t be listed."
     ),
+    HelpEntry(
+      topic: .jobsAtOnce, title: "Jobs at once",
+      what:
+        "How many projects your coding agents may work on at the same time, from one to six. Each project has one agent at a time.",
+      say: ["Get Codex to make a timer while Claude Code works"],
+      place: .settings(.model, .row("Jobs at once")),
+      words: "two both several agents parallel side by side together limit number second job busy",
+      limits: "Two jobs with one agent use up its plan sooner."),
     HelpEntry(
       topic: .projectsFolder, title: "The projects folder",
       what: "Where new projects go, and where Sosia finds yours by name.",

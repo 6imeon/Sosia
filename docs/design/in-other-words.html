@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-look="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In other words</title>
+<style>
+  /* The colours, sizes and words are the app's own card (ConfirmSheet, Tokens). */
+  :root { --desk: #C9D3E6; --desk2: #E9EEF7; --page: #14171F; --page2: #4A5263; --card: #fff; --ink: #14171F; --ink2: #4A5263;
+    --box: rgba(20,23,31,.07); --key: rgba(20,23,31,.13); --main: #4F86DA; --onmain: #fff; --edge: rgba(20,30,60,.12);
+    --shadow: rgba(20,30,60,.22); }
+  [data-look=night] { --desk: #2B3247; --desk2: #11141C; --page: #F1F3F8; --page2: #B9C0CF; --card: #1E2027; --ink: #F1F3F8;
+    --ink2: #B9C0CF; --box: rgba(241,243,248,.07); --key: rgba(241,243,248,.13); --main: #9DAED4; --onmain: #14171F;
+    --edge: rgba(255,255,255,.12); --shadow: rgba(0,0,0,.5); }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; font: 13px/1.4 -apple-system, "SF Pro Text", sans-serif; color: var(--page);
+    background: linear-gradient(200deg, var(--desk), var(--desk2)); display: grid; grid-template-columns: 330px 1fr; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; text-align: left; }
+  button:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+  nav { padding: 44px 0 32px 44px; display: flex; flex-direction: column; }
+  h1 { font-size: 15px; font-weight: 600; margin-bottom: 22px; color: var(--page2); }
+  nav button.say { font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; padding: 9px 0; opacity: .6;
+    transition: opacity .15s; }
+  nav button.say:hover { opacity: .85; } nav button.say[aria-pressed=true] { opacity: 1; }
+  nav .look { margin-top: auto; color: var(--page2); padding: 6px 0; }
+  main { padding: 44px 32px 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  .card { width: 380px; max-width: 100%; border-radius: 16px; padding: 14px; background: var(--card); color: var(--ink);
+    border: .5px solid var(--edge); box-shadow: 0 12px 34px var(--shadow); display: grid; gap: 10px; }
+  .card h2 { font-size: 14px; font-weight: 600; }
+  .facts { background: var(--box); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+  .facts small { display: block; font-size: 12px; color: var(--ink2); margin-bottom: 2px; }
+  .term { font-size: 18px; font-weight: 700; line-height: 1.25; }
+  .head { font-size: 15px; font-weight: 700; margin-top: 2px; }
+  .long { height: 112px; overflow-y: auto; padding-bottom: 14px; margin-bottom: 4px;
+    mask-image: linear-gradient(#000 80%, transparent); }
+  .row { display: grid; grid-template-columns: 88px 1fr; gap: 8px; } .row b { font-weight: 500; } .row small { margin: 0; }
+  .keys { display: flex; gap: 8px; justify-content: flex-end; padding-top: 2px; }
+  .keys button { height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; font-weight: 600; background: var(--key);
+    display: flex; gap: 6px; align-items: center; }
+  .keys button i { font-style: normal; font-weight: 500; opacity: .6; }
+  .keys .go { background: var(--main); color: var(--onmain); }
+  .sosia { width: 380px; max-width: 100%; font-size: 17px; line-height: 1.4; }
+  .sosia div { display: flex; gap: 14px; margin-top: 10px; }
+  .sosia button { font-weight: 600; border-bottom: 1.5px solid currentColor; }
+  .gets { width: 460px; max-width: 100%; }
+  .gets h3 { font-size: 12px; font-weight: 500; color: var(--page2); margin-bottom: 8px; }
+  .gets pre { font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; } nav { padding: 28px 24px 0; } main { padding: 28px 24px 48px; } }
+</style>
+</head>
+<body>
+<nav>
+  <h1>Say one of these</h1>
+  <div id="says"></div>
+  <button class="look" id="look"></button>
+</nav>
+<main id="stage" aria-live="polite"></main>
+<script>
+const examples = [
+  { say: "The foot shouldn’t slide", said: "The foot shouldn’t slide", term: "Foot sliding",
+    could: "Walking speed that doesn’t match the stride. If not that, lock the foot with inverse kinematics",
+    where: "The deer, on the forest track", job: "Offroad World" },
+  { say: "It still slides a bit", said: "It still slides a bit", term: "Foot sliding",
+    could: "Feet that aren’t held to the ground on a slope: inverse kinematics", where: "The deer, going uphill",
+    before: "Foot sliding: Walking speed that doesn’t match the stride", job: "Offroad World" },
+  { say: "It feels cramped", said: "It feels cramped", term: "Too little white space",
+    could: "More padding inside the cards and more space between the lines", where: "The three price cards", job: "Tide" },
+  { say: "So I was driving up the hill…", term: "", job: "Offroad World",
+    said: "So I was driving up the hill by the river and the deer came out, and its feet were sliding along like it was on ice, and then further on all the trees just popped out of nowhere as I got near them, which looks really bad when you go fast. And the other thing, when I press the pedal it takes a moment before anything happens, so it feels like the truck is asleep. The river is lovely though, leave that as it is.",
+    terms: [
+      { term: "Foot sliding", could: "Walking speed that doesn’t match the stride", where: "The deer, on the hill" },
+      { term: "Pop-in", could: "Trees drawn too late: a longer draw distance, or a fade", where: "Trees, past the river" },
+      { term: "Input lag", could: "The pedal is smoothed too much before it reaches the engine", where: "The truck" }] },
+  { say: "Make it pop", ask: "Stronger colour, or bigger?", answers: {
+      "Stronger colour": { term: "Contrast", could: "A brighter button on a quieter background" },
+      "Bigger": { term: "Visual hierarchy", could: "A larger headline, with smaller text around it" } },
+    where: "The top of the page", job: "Tide" },
+  { say: "Make the button blue", clear: true, job: "Tide" },
+];
+const stage = document.getElementById("stage"), says = document.getElementById("says"), look = document.getElementById("look");
+let now = 0, card = null;
+const make = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+
+function message(c) {
+  const lines = [c.said, "", "From Sosia, which sees the screen and not the code:"], all = c.terms ?? [c];
+  all.forEach((t, i) => {
+    const more = c.terms ? "   -" : "-";
+    lines.push(`${c.terms ? i + 1 + "." : "-"} It’s called: ${t.term}`,
+      `${more} It could be: ${t.could} (a guess: find the cause before you change anything)`, `${more} Where: ${t.where}`);
+  });
+  if (c.before) lines.push(`- Asked for before as “${c.before}”, and still not right: find out why first`);
+  lines.push("The owner’s own words come first: it is done when what they describe is put right.");
+  return lines.join("\n");
+}
+function gets(text, title = "Claude Code gets") {
+  const box = make("section", "", "gets"); box.append(make("h3", title), make("pre", text)); return box;
+}
+function showCard(c) {
+  card = c;
+  const box = make("section", "", "card"); box.append(make("h2", `Send this to Claude Code for “${c.job}”?`));
+  const facts = make("div", "", "facts");
+  const above = (label, text, cls) => { const d = make("div"); d.append(make("small", label), make("div", text, cls)); facts.append(d); };
+  const beside = (label, text) => {
+    if (text.length > 34) return above(label, text);
+    const d = make("div", "", "row"); d.append(make("small", label), make("b", text)); facts.append(d); };
+  above("You said", `“${c.said}”`);
+  if (c.said.length > 240) {
+    const quote = facts.lastChild.lastChild; quote.className = "long"; quote.tabIndex = 0;
+    quote.after(make("small", `${c.said.split(/\s+/).length} words. All of them are sent; scroll to read on`));
+  }
+  (c.terms ?? [c]).forEach((t, i) => {
+    if (c.terms) facts.append(make("div", `${i + 1}. ${t.term}`, "head")); else above("It’s called", t.term, "term");
+    above("It could be", t.could); beside("Where", t.where);
+  });
+  if (c.before) beside("Sent before", c.before);
+  const keys = make("div", "", "keys");
+  for (const [key, name, go] of [["↩", "Send", true], ["esc", "Cancel", false]]) {
+    const b = make("button", "", go ? "go" : ""); b.append(make("i", key), make("span", name)); b.onclick = () => answer(go); keys.append(b);
+  }
+  box.append(facts, keys); stage.replaceChildren(box);
+}
+function answer(yes) {
+  if (!card) return;
+  const c = card; card = null;
+  const again = make("button", "Show the card again"); again.onclick = () => showCard(c);
+  stage.replaceChildren(yes ? gets(message(c)) : make("p", "Nothing was sent. Sosia keeps it, so you needn’t say it again.", "sosia"), again);
+}
+function show(index) {
+  now = index; card = null;
+  [...says.children].forEach((b, i) => b.setAttribute("aria-pressed", i === index));
+  const e = examples[index];
+  if (e.clear) return stage.replaceChildren(make("p", "Clear already, so there is no card. It goes at once.", "sosia"), gets(e.say));
+  if (!e.ask) return showCard(e);
+  const p = make("div", "", "sosia"); p.append(make("p", `Sosia: “${e.ask}”`));
+  const row = make("div");
+  for (const [name, a] of Object.entries(e.answers)) {
+    const b = make("button", name); b.onclick = () => showCard({ ...e, ...a, said: `${e.say}\n${name}` }); row.append(b);
+  }
+  p.append(row); stage.replaceChildren(p);
+}
+examples.forEach((e, i) => { const b = make("button", `“${e.say}”`, "say"); b.style.display = "block"; b.onclick = () => show(i); says.append(b); });
+const paint = () => look.textContent = document.documentElement.dataset.look === "night" ? "Show it by day" : "Show it by night";
+look.onclick = () => { const d = document.documentElement.dataset; d.look = d.look === "night" ? "day" : "night"; paint(); };
+addEventListener("keydown", e => {
+  if (e.key === "Escape") answer(false);
+  if (e.key === "Enter" && card && !(e.target instanceof HTMLButtonElement && e.target.closest("nav"))) { e.preventDefault(); answer(true); }
+});
+paint(); show(0);
+</script>
+</body>
+</html>

@@ -120,6 +120,12 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 101 | `101-show-in-recordings.md` | A switch that shows Sosia in screen recordings and screen sharing (0.1.5) | 06, 95 | Built, to be tried by the owner |
 | 102 | `102-what-is-it-working-on.md` | "What's it working on?" answered from the agent's own notes, by asking it on the side, and from the project | 87, 90, 93 | Built, to be tried by the owner |
 | 103 | `103-pass-it-on.md` | "Tell Claude that" sends what was agreed, shown first for one press | 30, 87 | Built, to be tried by the owner |
+| 104 | `104-jobs-side-by-side.md` | More than one job handed over at once, each on its own card; Esc twice asks before it ends them | 87, 90 | Built and reviewed, to be tried by the owner |
+| 105 | `105-in-other-words.md` | Say what feels wrong; it finds the proper term, shows both, and sends it for one press | 103 | Built, 28 December. 40 of 40 phrases right. The test with an agent waits for a yes |
+| 106 | `106-review-together.md` | "Review this with me": it notes each thing you say about a site, deck or app, with a picture and its place | 105 | Built, 28 December, to be tried by the owner |
+| 107 | `107-send-the-review.md` | The list and its pictures go to a coding agent, then before and after for each item | 104, 106 | Built, 28 December, to be tried by the owner |
+| 108 | `108-review-a-game.md` | The same for games, with the last 30 seconds kept in memory | 106, 107 | Built, 28 December. Offroad World over the full screen still to be measured, and tried by the owner |
+| 109 | `109-leave-no-tabs.md` | A page Sosia opened only to look something up closes once it has answered; never one of yours | — | Built, 28 December, to be tried by the owner |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

@@ -10,7 +10,7 @@ nonisolated enum SleepReason: Sendable, Equatable {
   case other
 
   /// Whether background tasks run on through this sleep (plan 37): a quiet spell or the shortcut leaves them; Stop
-  /// and anything else end them.
+  /// and anything else end them. After Stop the owner is asked about the jobs handed over (plan 104).
   var keepsTasks: Bool { self == .shortcut || self == .idle }
 }
 

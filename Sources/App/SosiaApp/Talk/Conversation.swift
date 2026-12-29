@@ -92,6 +92,8 @@ actor Conversation {
   private let onCut: @Sendable () -> Void
   /// The brain has finished: returns once what it asked to be drawn is.
   private let onFinish: @Sendable () async -> Void
+  /// A reply was heard to its end, and it didn't end with a question (plan 109).
+  private let onOver: @Sendable () -> Void
   /// Gets a fresh brain ready for a talk that got long (plan 100). Gives what puts it in use, and what lets it go instead;
   /// nil when the talk can't be started afresh now.
   private let onLong: @Sendable () async -> FreshStart?
@@ -155,6 +157,9 @@ actor Conversation {
   private var begun = false
   /// A tool has run this turn: the brain is at work on a task, so the user's words steer it (plan 17).
   private var acting = false
+  /// The turn only names remarks (plan 106): no knock, no "still working", and a failure isn't said aloud.
+  private var isNaming = false
+  private let review: ReviewEar
   /// What the reply would have said while it's held: the user spoke again before hearing any of it. A turn with
   /// words drops it; speech that comes to nothing lets it go on.
   private var held: [Voiced]?
@@ -317,8 +322,10 @@ actor Conversation {
     onSteer: @escaping @Sendable (_ words: String) async -> String? = { _ in nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
     onUserSpoke: @escaping @Sendable () -> Void = {}, onUserBegan: @escaping @Sendable () -> Void = {},
+    review: ReviewEar = ReviewEar(),
     isPaused: @escaping @Sendable () -> Bool = { false },
     onCut: @escaping @Sendable () -> Void = {}, onFinish: @escaping @Sendable () async -> Void = {},
+    onOver: @escaping @Sendable () -> Void = {},
     onLong: @escaping @Sendable () async -> FreshStart? = { nil },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() }
@@ -326,9 +333,11 @@ actor Conversation {
     self.onHearing = onHearing
     self.onUserSpoke = onUserSpoke
     self.onUserBegan = onUserBegan
+    self.review = review
     self.isPaused = isPaused
     self.onCut = onCut
     self.onFinish = onFinish
+    self.onOver = onOver
     self.onLong = onLong
     self.onNote = onNote
     self.onCard = onCard
@@ -396,6 +405,7 @@ actor Conversation {
   func listeningRestarted() {
     guard awake else { return }
     let owned = turnAddressed
+    review.cameToNothing()
     speechStoppedMs = nil
     userWords = ""
     forgetWaits()
@@ -536,7 +546,8 @@ actor Conversation {
   /// Whether news can be said now: nothing else going on, no reply under way or on its way, the owner not
   /// speaking, no step waiting for Return, and no news line still playing.
   private var newsCanStart: Bool {
-    awake && !unsaid.isEmpty && !replyActive && startingTurns == 0 && !userSpeaking && confirming == nil
+    awake && !unsaid.isEmpty && !review.isOn() && !replyActive && startingTurns == 0 && !userSpeaking
+      && confirming == nil
       && newsReply == nil
   }
 
@@ -651,16 +662,47 @@ actor Conversation {
   }
 
   /// The owner's words, however they came: a change of pace, a change of course for the task, or a turn.
-  private func take(_ words: String, timing: TurnTiming, own: String? = nil, typed: Bool = false) async {
+  private func take(
+    _ words: String, timing: TurnTiming, own: String? = nil, typed: Bool = false, seen: ReviewWatch? = nil
+  ) async {
     // "Go faster" or "slow down" said alone changes the pace now, and nothing is cut: the model hears of it
     // with its next step (plan 18).
     if let change = SteerWords.pace(words) {
       await changePace(change)
       return
     }
+    if review.isOn(), !isStop(words), await remark(words, own: own, seen: seen) { return }
     // Mid-task, words that aren't a stop change the task's course instead of starting over (plan 17).
     if steerable, !isPaused(), !isStop(words), await steer(words, own: own, typed: typed) { return }
     await startTurn(words, timing: timing, own: own, typed: typed)
+  }
+
+  // MARK: - A review (plan 106)
+
+  /// Keeps what was said, ticks, and has it named: now, or once the turn under way is over. Nothing is cut for it.
+  private func remark(_ words: String, own: String?, seen: ReviewWatch?) async -> Bool {
+    let kept = await review.keep(words, own, seen)
+    guard awake else { return true }
+    if kept == .notForIt { return false }
+    if kept == .lost { showNotice(TalkWords.remarkLost) }
+    gate.speechCameToNothing()
+    quietSince = .now
+    publish()
+    if replyActive {
+      if kept == .kept { await speaker.cue(.noted, reply: reply) }
+      await release()
+    } else if !(await nameRemarks()) {
+      startIdle()
+    }
+    return true
+  }
+
+  /// Gives the model the remarks it hasn't had. Returns whether there were any.
+  @discardableResult
+  private func nameRemarks() async -> Bool {
+    guard awake, !replyActive, startingTurns == 0, confirming == nil, let ask = review.next() else { return false }
+    await startTurn(ask.text, timing: TurnTiming(speechEnd: .now), naming: ask)
+    return true
   }
 
   /// The owner reads for "Only my voice", or has done (plan 83). A quiet spell doesn't count meanwhile: they aren't
@@ -779,7 +821,10 @@ actor Conversation {
       speechStoppedMs = nil
       userSpeaking = false
       userWords = ""
-      let owned = turnAddressed || holding
+      // What was seen while they spoke, for a remark and nothing else.
+      let seen = review.claim()
+      defer { if let seen { Task { await seen.drop() } } }
+      let owned = turnAddressed || holding || seen != nil
       // Only this turn was held for: the room's next words aren't the owner's for it.
       if holding { (holding, nextTurnFree) = (false, false) }
       forgetWaits()
@@ -820,7 +865,7 @@ actor Conversation {
       turnTiming.mark(.turnEnd, at: arrived)
       turnTiming.hearing = hearing
       hearing = TurnTiming.Hearing()
-      await take(said, timing: turnTiming)
+      await take(said, timing: turnTiming, seen: seen)
     case .interrupted:
       // While a step waits for Return, talking can't cancel it: only Esc or Stop can.
       if confirming != nil { return }
@@ -831,6 +876,7 @@ actor Conversation {
       }
       await cutIn()
     case .speechIgnored:
+      review.cameToNothing()
       let owned = turnAddressed
       // Held and let go without a word: the room's next words aren't the owner's for it.
       if holding { (holding, nextTurnFree) = (false, false) }
@@ -924,7 +970,8 @@ actor Conversation {
     idleTask?.cancel()
     // The user went on speaking before hearing anything: the reply may answer half a turn, so it waits. If this
     // speech makes a turn, the turn supersedes it; if it comes to nothing (a cough), the reply goes on.
-    if replyActive && !begun && held == nil { held = [] }
+    // So does the question about a remark: it is heard once they have finished the next one (plan 106).
+    if replyActive && (!begun || (isNaming && !saidAnything)) && held == nil { held = [] }
     // Until the turn is confirmed, this speech holds its acting tools too.
     if replyActive { gate.speechStarted() }
     publish()
@@ -945,7 +992,8 @@ actor Conversation {
   }
 
   /// Speech needs the name before it is the owner's (plan 35): call by name is on, and nothing frees this turn.
-  private var needsName: Bool { calling.current.byName && !nextTurnFree && !holding }
+  /// Nor in the window of a review, where all they say is about what they see.
+  private var needsName: Bool { calling.current.byName && !nextTurnFree && !holding && !review.hears() }
 
   /// A stop phrase and nothing more, by the name it is called now.
   private func isStop(_ said: String) -> Bool { SteerWords.isStop(said, name: calling.current.matcher) }
@@ -954,7 +1002,7 @@ actor Conversation {
   /// stop phrase, or a turn the name isn't needed for (plan 35).
   private func addressed(_ said: String) -> Bool {
     let calling = calling.current
-    guard calling.byName else { return true }
+    guard calling.byName, !review.hears() else { return true }
     return nextTurnFree || holding || isStop(said) || calling.matcher.contains(said)
   }
 
@@ -1050,9 +1098,10 @@ actor Conversation {
   /// `said`: the owner spoke the words, so they count as theirs for approvals (SPEC §11). `own`: which of them do, when
   /// not all.
   private func startTurn(
-    _ text: String, timing turnTiming: TurnTiming, said: Bool = true, own: String? = nil, typed: Bool = false
+    _ text: String, timing turnTiming: TurnTiming, said: Bool = true, own: String? = nil, typed: Bool = false,
+    naming: ReviewTalk.Ask? = nil
   ) async {
-    if said { replies.answer(typed: typed) }
+    if said, naming == nil { replies.answer(typed: typed) }
     startingTurns += 1
     defer { startingTurns -= 1 }
     forgetMessage()
@@ -1069,13 +1118,19 @@ actor Conversation {
     await brainStop?.value
     guard mine == turns, awake else { return }
     // The turn note, with the front window's snapshot (plan 33): a newer turn or sleep meanwhile wins.
-    let left = await onTurn(text)
+    let left: String?
+    if let naming {
+      review.turnBegins()
+      left = TalkWords.today(.now) + "\n" + naming.note
+    } else {
+      left = await onTurn(text)
+    }
     guard mine == turns, awake else { return }
     let recap = transcript.recap
     // After a wake (plan 36): the recap if the brain was replaced, then what the sleep stopped.
     let restarted = recapOwed ? recap.map(startedAfresh ? TalkWords.recapWhenLong : TalkWords.recapAfterSleep) : nil
-    // Task news not said yet goes to the model to say (plan 38).
-    if !unsaid.isEmpty {
+    // Task news not said yet goes to the model to say (plan 38), but never in the middle of a review.
+    if !unsaid.isEmpty, naming == nil {
       newsNotes.append(TalkWords.taskNewsNote(unsaid, told: false))
       unsaid = []
     }
@@ -1088,7 +1143,12 @@ actor Conversation {
     questionAnswering = nil
     transcript.user(text)
     // A turn the owner didn't speak still moves the "last two turns" window on, so spoken words age out as usual.
-    heard.add(said ? own ?? text : "")
+    if let naming {
+      heard.add(naming.said.first ?? "")
+      for words in naming.said.dropFirst() { heard.add(words, newTurn: false) }
+    } else {
+      heard.add(said ? own ?? text : "")
+    }
     let reply = await speaker.beginReply()
     guard mine == turns, awake else { return }
     self.reply = reply
@@ -1097,6 +1157,7 @@ actor Conversation {
     talking = false
     begun = false
     acting = false
+    isNaming = naming != nil
     step = nil
     chunks = HeardReply()
     replyWords = ""
@@ -1125,15 +1186,20 @@ actor Conversation {
     messageIsOwnLine = false
     publish()
     gate.begin()
-    self.turnTiming = turnTiming
+    // Nobody waits for a remark's name, so it isn't in the timings.
+    self.turnTiming = isNaming ? nil : turnTiming
     mark(.sent)
     interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
-    let events = brain.send(TurnInput(text: text, note: note, recap: recap))
-    onTurnSent()
+    let pictures = naming?.pictures.map { ImageAttachment(data: $0, mimeType: "image/jpeg") } ?? []
+    let events = brain.send(TurnInput(text: text, note: note, images: pictures, recap: recap))
+    if naming == nil { onTurnSent() }
     // After the send, so the old turn is already cut when its wait ends: it can't ask the model once more.
     onUserSpoke()
     turnTask = Task { for await event in events { await self.brainSaid(event, turn: mine) } }
-    startProgress(reply: reply)
+    guard isNaming else { return startProgress(reply: reply) }
+    // The tick says it is written down. A question waits until they have stopped speaking.
+    await speaker.cue(.noted, reply: reply)
+    if userSpeaking, reply == self.reply, replyActive { held = held ?? [] }
   }
 
   // MARK: - Steering
@@ -1364,7 +1430,7 @@ actor Conversation {
         guard reply == self.reply, replyActive else { return }
       }
       // Something was done and there is nothing to say: a soft knock says it is done (quiet-replies.md §1).
-      if Self.knocks(end, brainSpoke: brainSpoke, lastStepDone: lastStepDone) {
+      if !isNaming, Self.knocks(end, brainSpoke: brainSpoke, lastStepDone: lastStepDone) {
         knocked = true
         await voice(.cue(.done), reply: reply)
         guard reply == self.reply, replyActive else { return }
@@ -1372,6 +1438,8 @@ actor Conversation {
       switch end {
       case .completed, .interrupted: break
       case .refused: await say(TalkWords.refused, reply: reply)
+      // The remark is kept; the next one asks again.
+      case .failed(let words) where isNaming: showNotice(words)
       case .failed(let words): await say(words, reply: reply)
       }
       await voice(.endOfReply, reply: reply)
@@ -1743,7 +1811,7 @@ actor Conversation {
   }
 
   private func slowCheck(reply: Int) async {
-    guard reply == self.reply, replyActive, !brainDone, !saidAnything, !slowSaid else { return }
+    guard reply == self.reply, replyActive, !brainDone, !saidAnything, !slowSaid, !isNaming else { return }
     slowSaid = true
     await say(TalkWords.slow(brain.maker), reply: reply)
   }
@@ -1848,6 +1916,7 @@ actor Conversation {
     endMessage()
     waitForAnswer()
     endReply()
+    if !nextTurnFree { onOver() }
     publish()
     startIdle()
   }
@@ -1917,10 +1986,12 @@ actor Conversation {
 
   private func startIdle() {
     // Sosia came to rest: task news waiting is said now (plan 38).
-    if !unsaid.isEmpty { Task { await tellNews() } }
+    // Not over a review: it is told in the first turn after.
+    let isReviewing = review.isOn()
+    if isReviewing { Task { await nameRemarks() } } else if !unsaid.isEmpty { Task { await tellNews() } }
     freshenWhenQuiet()
     idleTask?.cancel()
-    guard let wait = idleAfter, !typing, !isReading else { return }
+    guard let wait = isReviewing ? review.quiet : idleAfter, !typing, !isReading else { return }
     idleTask = Task {
       try? await Task.sleep(for: wait)
       if Task.isCancelled { return }
@@ -1930,6 +2001,12 @@ actor Conversation {
 
   private func idleDue() {
     guard awake, !replyActive, !userSpeaking, !typing, !isReading, confirming == nil else { return }
+    // Looking takes time, so a review pauses first, and only then may Sosia go to sleep (plan 106).
+    if review.isOn() {
+      review.pause()
+      showNotice(TalkWords.reviewPaused)
+      return startIdle()
+    }
     sink.yield(.idle)
   }
 

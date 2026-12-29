@@ -20,7 +20,7 @@ final class AcpJob: AgentWork {
   private let end: @Sendable () -> Void
 
   private init(
-    server: AppServer, program: AcpProgram, session: String, isResumed: Bool, tokens: Int?,
+    server: AppServer, program: AcpProgram, session: String, isResumed: Bool, tokens: Int,
     end: @escaping @Sendable () -> Void
   ) {
     (self.server, self.program, self.session, self.end) = (server, program, session, end)
@@ -31,7 +31,7 @@ final class AcpJob: AgentWork {
   /// Opens the conversation on a program that has started, and gives it the words. A program that can't do it is ended.
   static func open(
     _ transport: any LineTransport, _ program: AcpProgram, session: ConversationNumber?, name: String, words: String,
-    folder: URL, origin: ProjectOrigin = .new, tokens: Int? = 0, end: @escaping @Sendable () -> Void
+    folder: URL, origin: ProjectOrigin = .new, tokens: Int = 0, end: @escaping @Sendable () -> Void
   ) async throws -> AcpJob {
     let server = AppServer(transport, saysVersion: true)
     do {

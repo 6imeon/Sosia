@@ -22,7 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var workingShortcut: KeyCombo?
   /// The mute shortcut didn't register at the last wake, most likely because another app has it.
   private var muteShortcutFailed = false
-  private lazy var stopKeys = StopKeys { [weak self] in self?.stop() }
+  private lazy var stopKeys = StopKeys(
+    onStop: { [weak self] in self?.stop() }, onTaken: { [weak self] in self?.overlay.leaveJobsAtWork() })
   private lazy var talk: Talk = Talk(
     store: settingsStore, overlay: overlay, catalog: modelCatalog,
     transcript: { [weak self] shown in self?.setTranscript(shown) },
@@ -92,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     talk.diary.closeAll()
     talk.endConnectors()
     talk.endHandovers()
+    talk.endReview()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -381,11 +383,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if session.state == .awake { sleep(.shortcut) } else { session.wake() }
   }
 
-  /// Esc twice or Stop: awake, everything stops and Sosia sleeps; dozing, the tasks that ran on stop (plan 37).
+  /// Esc twice or Stop: awake, everything of Sosia's stops and it sleeps; dozing, the tasks that ran on stop (plan 37).
+  /// Only then are the jobs handed over asked about (plan 104).
   private func stop() {
     settingsWindow.stopSample()
     overlay.clearWidgets()
-    if session.state == .awake { sleep(.stop) } else { talk.stopTasks() }
+    if session.state == .awake { sleep(.stop) } else { talk.stopTasks(sparingHanded: true) }
+    talk.askAboutJobs()
   }
 
   /// Every sleep goes through here, so the next wake can tell the model how Sosia went to sleep (plan 36).

@@ -53,6 +53,81 @@ private func render(_ result: WalkResult<FakeNode>) -> [String] {
   result.nodes.map { SnapshotFormatter.line($0, display: display) }
 }
 
+/// No password field may be missed: not sure is as good as no (plan 106).
+@Suite struct SecretSearchTests {
+  private let secret = CGRect(x: 100, y: 200, width: 200, height: 30)
+
+  private func field(_ frame: CGRect) -> FakeNode { node("AXTextField", frame: frame, subrole: "AXSecureTextField") }
+  private func search(_ root: FakeNode, nodes: Int = 6_000, children: Int = 1_000) -> SecretSearch<FakeSource>.Found? {
+    SecretSearch(source: FakeSource(), nodes: nodes, children: children, time: .seconds(5)).all(in: root, seen: window)
+  }
+
+  @Test func itFindsThoseThatShow() {
+    let below = CGRect(x: 0, y: 900, width: 800, height: 400)
+    let page = node(
+      "AXWebArea", frame: CGRect(x: 0, y: 0, width: 800, height: 3_000),
+      children: [
+        node("AXGroup", frame: .zero, children: [field(secret)]),
+        node("AXGroup", frame: below, children: (0..<50).map { _ in field(below) }),
+      ])
+    let found = search(node("AXWindow", frame: window, children: [page]), nodes: 10)
+    #expect(found == .init(frames: [secret], hasPage: true))
+  }
+
+  @Test func whenItCantBeSureItSaysSo() {
+    let many = node("AXWindow", frame: window, children: (0..<40).map { _ in node("AXButton") })
+    #expect(search(many) == .init())
+    #expect(search(many, nodes: 20) == nil)
+    #expect(search(many, children: 20) == nil)
+    let nowhere = FakeNode(RawNode(axRole: "AXTextField", axSubrole: "AXSecureTextField"))
+    #expect(search(node("AXWindow", frame: window, children: [nowhere])) == nil)
+  }
+}
+
+@Suite struct PageFrameTests {
+  private let page = CGRect(x: 0, y: 120, width: 1_200, height: 700)
+
+  @Test func whatTheBrowserDrawsOverAPageIsLeftOut() {
+    // Above it, touching: as it is.
+    let tabs = CGRect(x: 0, y: 0, width: 1_200, height: 120)
+    #expect(PageFrame.clear(page, of: [tabs]) == page)
+    // The page goes on under the bars, and under a list at the side.
+    let under = CGRect(x: 0, y: 0, width: 1_200, height: 820)
+    let bookmark = CGRect(x: 40, y: 90, width: 80, height: 24)
+    #expect(PageFrame.clear(under, of: [CGRect(x: 0, y: 0, width: 1_200, height: 88), bookmark])?.minY == 114)
+    #expect(PageFrame.clear(under, of: [CGRect(x: 0, y: 0, width: 240, height: 820)])?.minX == 240)
+    #expect(PageFrame.clear(under, of: [CGRect(x: 960, y: 0, width: 240, height: 820)])?.maxX == 960)
+    // Whole points, never a part of one more. A screen to the left of or above the main one counts below zero.
+    let half = CGRect(x: -1_920.5, y: -300.5, width: 1_200, height: 700)
+    #expect(PageFrame.clear(half, of: []) == CGRect(x: -1_920, y: -300, width: 1_199, height: 699))
+    // Something far down isn't a bar, and what holds the page isn't over it.
+    #expect(PageFrame.clear(page, of: [CGRect(x: 500, y: 500, width: 90, height: 30), under]) == page)
+    #expect(PageFrame.clear(CGRect(x: 0, y: 0, width: 150, height: 700), of: []) == nil)
+  }
+
+  @Test func aBrowsersOwnPageIsntOfTheWeb() {
+    for own in ["chrome://bookmarks-side-panel.top-chrome/", "devtools://devtools/x.html", nil] {
+      #expect(!PageFrame.isOnTheWeb(own))
+    }
+    for page in ["https://tide.app/", "http://localhost:5173/", "file:///a.html"] {
+      #expect(PageFrame.isOnTheWeb(page))
+    }
+  }
+
+  @Test func pagesAndControlsAreFoundWithoutGoingIntoAPage() throws {
+    let inside = node("AXButton", "On the page", frame: CGRect(x: 0, y: 200, width: 50, height: 20))
+    let window = node(
+      "AXWindow",
+      children: [
+        node("AXToolbar", frame: CGRect(x: 0, y: 40, width: 900, height: 40)),
+        node("AXGroup", children: [node("AXWebArea", "A page", children: [inside])]),
+      ])
+    let found = try #require(PageLook(source: FakeSource()).all(in: window))
+    #expect(found.pages.count == 1 && found.bars == [CGRect(x: 0, y: 40, width: 900, height: 40)])
+    #expect(PageLook(source: FakeSource(), nodes: 2).all(in: window) == nil)
+  }
+}
+
 @Suite struct PageSearchTests {
   /// A browser full of tabs, and a page whose zoom is on its last button.
   private func browser(tabs: Int) -> FakeNode {

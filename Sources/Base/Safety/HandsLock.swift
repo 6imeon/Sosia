@@ -1,3 +1,4 @@
+import Darwin
 import Synchronization
 
 // One mouse, one keyboard, one owner (docs/research/long-tasks.md, "The hard limit"; docs/plan/30-background-tasks.md).
@@ -95,6 +96,8 @@ public final class HandsLock: Sendable {
 public final class OwnerIdle: Sendable {
   private let last = Mutex<ContinuousClock.Instant?>(nil)
   private let lastReach = Mutex<ContinuousClock.Instant?>(nil)
+  /// When the owner last clicked, typed or scrolled in each app (plan 109).
+  private let uses = Mutex<[pid_t: ContinuousClock.Instant]>([:])
 
   public init() {}
 
@@ -107,6 +110,13 @@ public final class OwnerIdle: Sendable {
   /// Whether the owner did something within `time` that could have brought another app forward.
   public func reached(within time: Duration, now: ContinuousClock.Instant = .now) -> Bool {
     lastReach.withLock { $0 }.map { now - $0 <= time } ?? false
+  }
+
+  public func use(of app: pid_t, at now: ContinuousClock.Instant = .now) { uses.withLock { $0[app] = now } }
+
+  /// Whether the owner has clicked, typed or scrolled in that app since `time`.
+  public func used(_ app: pid_t, since time: ContinuousClock.Instant) -> Bool {
+    uses.withLock { $0[app] }.map { $0 >= time } ?? false
   }
 
   /// Whether the owner has used nothing for `quiet`. True if they haven't used anything since Sosia started.

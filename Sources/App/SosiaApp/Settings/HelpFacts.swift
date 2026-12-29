@@ -94,10 +94,8 @@ nonisolated struct HelpFacts {
     if let kind = topic.widget { return onOff(settings.widgets.isOn(kind)) }
     switch topic {
     case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: return nil
-    case .stop, .explain, .operate, .point, .teach, .diagrams, .pictures, .undo, .music, .backgroundTasks,
-      .agentSessions,
-      .privacy,
-      .codingAgents:
+    case .stop, .explain, .operate, .point, .teach, .diagrams, .pictures, .undo, .tabs, .music, .backgroundTasks,
+      .agentSessions, .inOtherWords, .review, .privacy, .codingAgents:
       return nil
     case .version: return version
     case .setup: return setup ?? "all done"
@@ -124,6 +122,7 @@ nonisolated struct HelpFacts {
     case .pace: return pace.name
     case .screens: return isOnOneScreen ? "one screen only" : "every screen"
     case .hiddenApps: return "\(settings.hiddenApps.count) added, besides password managers"
+    case .jobsAtOnce: return "at most \(settings.jobsAtOnce) at work at once"
     case .projectsFolder:
       return settings.projects == nil ? "the usual one, Developer in the home folder" : "one the user chose"
     case .codingNotices:

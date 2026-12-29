@@ -12,7 +12,7 @@ import WidgetFacts
 
   @Test func whatWorksComesFirst() {
     let off = Idea.picks(HelpNow(states: [.weather: "off", .home: "off: not connected", .reminders: "off"]))
-    #expect(off.count == 5 && Set(off.map(\.topic)).count == 5)
+    #expect(off.count == 6 && Set(off.map(\.topic)).count == 6)
     #expect(off.prefix(3).allSatisfy { $0.needs == nil })
     #expect(off.suffix(2).map(\.topic) == [.weather, .reminders])
     let on = Idea.picks(HelpNow(states: [.weather: "on", .home: "on"]))

@@ -124,7 +124,7 @@ struct GrokJobTests {
     let events = Mutex<[AgentWorkEvent]>([])
     init(_ fake: FakeGrok = FakeGrok()) { self.fake = fake }
 
-    func start(_ session: UUID? = nil, tokens: Int? = 0) async throws -> GrokJob {
+    func start(_ session: UUID? = nil, tokens: Int = 0) async throws -> GrokJob {
       let job = try await GrokJob.open(
         fake, session: session, name: "Tide", words: "Show the tides", folder: URL(filePath: "/tmp/Tide"),
         tokens: tokens
@@ -167,14 +167,6 @@ struct GrokJobTests {
     lab.fake.says("On it.")
     #expect(await lab.heard(.tokens(1_450)))
     job.stop()
-    // A count Sosia has lost isn't begun again from nothing.
-    let blind = Lab()
-    let other = try await blind.start(Self.number, tokens: nil)
-    blind.fake.says("On it.")
-    blind.fake.ends()
-    #expect(await blind.heard(.ended(.finished("On it."))))
-    #expect(blind.events.withLock { !$0.contains { if case .tokens = $0 { true } else { false } } })
-    other.stop()
     let gone = Lab(FakeGrok(isGone: true))
     await #expect(throws: ConversationGone()) { try await gone.start(Self.number) }
     #expect(gone.ends.withLock { $0 } == 1)

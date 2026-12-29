@@ -14,13 +14,26 @@ public enum ConfirmAnswer: String, Sendable, Codable {
 
 /// One thing a question is about, such as "Page: Shopping". With no text, the label heads the ones after it.
 public struct AskedFact: Sendable, Equatable {
+  /// How its text looks. A row has its label beside it when it is short; the others always have it above.
+  public enum Look: Sendable { case row, quote, term, guess }
+
   public let label: String
   public let text: String
+  public let look: Look
 
-  public init(_ label: String, _ text: String) { (self.label, self.text) = (label, text) }
+  public init(_ label: String, _ text: String, look: Look = .row) {
+    (self.label, self.text, self.look) = (label, text, look)
+  }
+
+  /// A quotation longer than this scrolls.
+  public static let quoteLines = 6
+  /// The lines a text takes on a card, about.
+  public static func linesShown(_ text: String) -> Int {
+    text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + 1 + $1.count / 40 }
+  }
 
   /// It fits on the label's own line.
-  public var isShort: Bool { text.count <= 34 && !text.contains("\n") && label.count <= 14 }
+  public var isShort: Bool { look == .row && text.count <= 34 && !text.contains("\n") && label.count <= 14 }
 }
 
 /// One question on the confirm row. `actionHash` binds the approval to one exact action.

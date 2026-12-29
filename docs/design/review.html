@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-way="talk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review together</title>
+<style>
+  :root { --glass: #1E2027; --ink: #F1F3F8; --ink2: #B9C0CF; --box: rgba(241,243,248,.07); --key: rgba(241,243,248,.13);
+    --main: #9DAED4; --glow: #93A8D6; --edge: rgba(255,255,255,.12); --mark: #FFB86B; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 13px/1.4 -apple-system, "SF Pro Text", sans-serif; color: var(--ink); background: #0F1219; min-height: 100vh; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+  button:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+  header { display: flex; flex-wrap: wrap; gap: 14px 44px; align-items: baseline; padding: 24px 36px 18px; }
+  .ways { display: flex; gap: 26px; } .ways button { font-size: 20px; font-weight: 600; letter-spacing: -.01em; opacity: .55; }
+  .when { display: flex; gap: 20px; margin-left: auto; } .when button { opacity: .6; font-size: 14px; padding: 4px 0; }
+  header button[aria-pressed=true] { opacity: 1; } .when button[aria-pressed=true] { box-shadow: 0 1.5px var(--main); }
+  .about { padding: 0 36px 16px; color: var(--ink2); font-size: 14px; }
+  .desk { position: relative; width: 1180px; height: 690px; margin: 0 auto 40px; border-radius: 14px; overflow: hidden;
+    background: linear-gradient(205deg, #3D4F73, #27304A 55%, #1A2033); }
+
+  /* The page being reviewed */
+  .window { position: absolute; left: 120px; top: 72px; width: 940px; height: 560px; border-radius: 12px; background: #fff;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+  .bar { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 13px; background: #EDEFF3; border-radius: 12px 12px 0 0;
+    color: #5B6270; } .bar i { width: 11px; height: 11px; border-radius: 50%; background: #CBD0D9; } .bar span { margin: 0 auto; }
+  .site { position: relative; width: 940px; height: 526px; background: #FBFAF6; color: #17323A; overflow: hidden; cursor: crosshair;
+    border-radius: 0 0 12px 12px; font-family: "Iowan Old Style", Georgia, serif; }
+  .sea { position: absolute; inset: 0 0 auto; height: 268px; background: linear-gradient(#9CC4CC, #DDE9E2 62%, #6E9CA2 62%, #2F6470); }
+  .sea svg { position: absolute; bottom: 0; width: 100%; height: 120px; }
+  .site h2 { position: absolute; left: 56px; top: 70px; font-size: 50px; line-height: 1.02; color: #E6F0EC; font-weight: 600; width: 520px; }
+  .site p.lead { position: absolute; left: 56px; top: 184px; font-size: 16px; color: #fff; }
+  .site .buy { position: absolute; left: 56px; top: 206px; background: #17323A; color: #fff; padding: 9px 18px; font-size: 15px; }
+  .plans { position: absolute; left: 56px; right: 56px; top: 296px; display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; }
+  .plans div { border: 1px solid #17323A; padding: 6px 7px; font-size: 14px; line-height: 1.12; height: 170px; }
+  .plans b { display: block; font-size: 22px; }
+
+  /* Sosia's island */
+  .island { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); height: 36px; border-radius: 18px; background: var(--glass);
+    border: .5px solid var(--edge); display: flex; align-items: center; gap: 10px; padding: 0 15px 0 8px; font-weight: 500; white-space: nowrap; z-index: 5; }
+  .orb { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #E6ECF8, #9DAED4 45%, #4E6292); }
+  .island small { font-size: 13px; color: var(--ink2); }
+
+  .layer { position: absolute; inset: 0; pointer-events: none; }
+  .layer button, .layer .panel { pointer-events: auto; }
+  /* 1 pins */
+  .corner { position: absolute; width: 34px; height: 34px; border: 3px solid var(--mark); }
+  .pin { position: absolute; width: 26px; height: 26px; border-radius: 50% 50% 50% 4px; background: var(--mark); color: #2B1A05; font-weight: 700;
+    display: grid; place-items: center; box-shadow: 0 3px 10px rgba(0,0,0,.35); animation: land .28s cubic-bezier(.2,.9,.3,1); }
+  @keyframes land { from { transform: translateY(-14px); opacity: 0; } }
+  .pin.gone { opacity: 0; transition: opacity .6s; }
+  .pin.big { width: 30px; height: 30px; font-size: 14px; }
+
+  .key { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--key); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+  .go { background: var(--main); color: #14171F; }
+
+  /* One by one: the page as it was, lit where you pointed */
+  .still { position: absolute; left: 120px; top: 72px; width: 940px; height: 526px; border-radius: 12px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+  .still .site { border-radius: 0; cursor: default; }
+  .light { position: absolute; border-radius: 10px; box-shadow: 0 0 0 2.5px var(--mark), 0 0 0 2000px rgba(12,15,24,.62);
+    transition: all .42s cubic-bezier(.3,.8,.3,1); }
+  .onpage { position: absolute; transition: all .42s cubic-bezier(.3,.8,.3,1); animation: none; }
+  .note { position: absolute; width: 300px; border-radius: 16px; padding: 16px; background: var(--glass); border: .5px solid var(--edge);
+    box-shadow: 0 16px 44px rgba(0,0,0,.5); animation: rise .3s .12s cubic-bezier(.2,.9,.3,1) both; pointer-events: auto; }
+  @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+  .note h3 { font-size: 18px; line-height: 1.22; font-weight: 700; letter-spacing: -.01em; border-radius: 5px; outline: 0; }
+  .note h3:hover, .note h3:focus { background: var(--box); box-shadow: 0 0 0 4px var(--box); }
+  .said { color: var(--ink2); margin-top: 4px; }
+  .note .term { font-weight: 600; margin-top: 12px; }
+  .note .acts { display: flex; gap: 16px; margin-top: 14px; color: var(--ink2); } .note .acts button:hover { color: var(--ink); }
+  .dock { position: absolute; left: 120px; right: 120px; bottom: 26px; height: 46px; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+  .dock .dot { width: 30px; height: 30px; border-radius: 50%; background: var(--glass); border: .5px solid var(--edge); display: grid; place-items: center; font-weight: 700; }
+  .dock .dot.seen { color: var(--mark); } .dock .dot[aria-pressed=true] { background: var(--mark); color: #2B1A05; }
+  .dock .dot.gone { text-decoration: line-through; opacity: .5; }
+  .dock .fill { flex: 1; } .dock .key { height: 32px; } .dock .key:not(.go) { background: var(--glass); }
+
+  /* All at once: a marked-up proof */
+  .proof { position: absolute; left: 288px; top: 158px; width: 604px; height: 338px; border-radius: 8px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+  .proof .site { transform: scale(.6426); transform-origin: 0 0; border-radius: 0; cursor: default; }
+  .threads { position: absolute; inset: 0; width: 100%; height: 100%; } .threads path { fill: none; stroke: var(--mark); stroke-width: 1.5; opacity: .8; transition: opacity .15s; }
+  .side { position: absolute; width: 214px; pointer-events: auto; transition: opacity .15s; } .side h3 { font-size: 16px; line-height: 1.22; font-weight: 700; margin-bottom: 3px; }
+  .side .term { margin-top: 6px; } .side.left { left: 36px; } .side.right { left: 930px; }
+  .has .side:not(.on), .has path:not(.on) { opacity: .3; }
+  .hot { position: absolute; border-radius: 6px; box-shadow: 0 0 0 2px var(--mark), 0 0 0 2000px rgba(12,15,24,.45); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<header><div class="ways" id="ways"></div></header>
+<p class="about" id="about"></p>
+<div class="desk" id="desk">
+  <div class="island"><span class="orb"></span><span id="line"></span></div>
+  <div class="window" id="window">
+    <div class="bar"><i></i><i></i><i></i><span>localhost:5173</span></div>
+    <div class="site" id="site">
+      <div class="sea"><svg viewBox="0 0 940 120" preserveAspectRatio="none"><path d="M0 60C120 10 230 100 360 62S610 14 720 58s150 30 220 2V120H0Z" fill="#1F4B56"/></svg></div>
+      <h2>Know when the sea comes back</h2><p class="lead">Tide times for every beach in Britain.</p><span class="buy">Find my beach</span>
+      <div class="plans"><div><b>Paddler</b>One beach, today’s tides, and a nudge when the water is an hour away from you.</div>
+        <div><b>Swimmer</b>Ten beaches, a week ahead, water warmth, wind and a nudge at the best hour.</div>
+        <div><b>Skipper</b>Every beach and harbour, a year ahead, with charts you can print and take.</div></div>
+    </div>
+  </div>
+  <div class="layer" id="layer"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id), root = document.documentElement.dataset;
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const put = (e, l, t, w, h) => { Object.assign(e.style, { left: l + "px", top: t + "px" }, w ? { width: w + "px", height: h + "px" } : {}); return e; };
+const ways = {
+  talk: ["While you talk", "Click the page to say one more thing. A pin shows what Sosia thinks you meant, then fades."],
+  one: ["Finish, one by one", "Your page again, lit where you pointed. Use ← and →, or click a number. Click a title to change it."],
+  all: ["Finish, all at once", "Everything on one page, like a marked-up proof. Point at a note to find its place."],
+};
+// Where, in the page: left, top, width, height.
+const items = [
+  { title: "Button too close to the text", said: "This button is too close to the text", term: "Too little white space", could: "More room above the button", at: [48, 180, 300, 70], side: "left", y: 330 },
+  { title: "Headline hard to read", said: "I can’t really read this", term: "Low contrast", could: "A darker sky behind it, or darker letters", at: [48, 64, 508, 112], side: "left", y: 150 },
+  { title: "Cards feel cramped", said: "These feel cramped", term: "Tight padding", could: "More padding inside, wider gaps between them", at: [48, 288, 844, 184], side: "right", y: 330 },
+  { title: "No plan stands out", said: "I don’t know which one I’m meant to pick", term: "Weak hierarchy", could: "Mark one of them as the usual choice", at: [330, 288, 280, 184], side: "right", y: 160 },
+];
+let count = 0, open = 0, joining = null; const seen = new Set([0]), gone = new Set();
+const page = () => { const p = $("site").cloneNode(true); p.removeAttribute("id"); return p; };
+const left = () => items.filter((_, i) => !gone.has(i));
+const send = () => make("button", "key go", `Send ${left().length} to Claude Code`);
+
+function corners(layer) {
+  for (const [l, t, v, h] of [[111, 63, "Top", "Left"], [1035, 63, "Top", "Right"], [111, 607, "Bottom", "Left"], [1035, 607, "Bottom", "Right"]]) {
+    const c = put(make("div", "corner"), l, t); c.style.borderWidth = "0";
+    c.style[`border${v}Width`] = c.style[`border${h}Width`] = "3px"; c.style[`border${v}${h}Radius`] = "14px"; layer.append(c);
+  }
+}
+function pinAt(i) {
+  const [x, y, w] = items[i].at, p = put(make("div", "pin", i + 1), 120 + x + w - 12, 106 + y - 14); $("layer").append(p);
+  setTimeout(() => p.classList.add("gone"), 2600);
+}
+let lamp, pin, card;
+function light() {
+  const n = items[open], [x, y, w, h] = n.at; seen.add(open);
+  put(lamp, x - 4, y - 4, w + 8, h + 8); put(pin, x + w - 10, y - 20); pin.textContent = open + 1;
+  card?.remove(); card = make("div", "note");
+  // Beside it when there is room, else over it.
+  const right = x + w + 26 + 300 < 940, top = right ? Math.max(16, y - 6) : y - 214;
+  put(card, 120 + (right ? x + w + 26 : Math.min(x + w - 320, 620)), 72 + top);
+  const h3 = make("h3", "", n.title); h3.contentEditable = "plaintext-only"; h3.spellcheck = false; h3.oninput = () => n.title = h3.textContent;
+  const acts = make("div", "acts"), drop = make("button", "", gone.has(open) ? "Put back" : "Drop"), join = make("button", "", "Join with another");
+  drop.onclick = () => { gone.has(open) ? gone.delete(open) : gone.add(open); dock(); light(); }; acts.append(drop, join);
+  card.append(h3, make("div", "said", `“${n.said}”`), make("div", "term", n.term), make("div", "", n.could), acts);
+  join.onclick = () => { joining = open; join.textContent = "Click the number it belongs with"; };
+  if (gone.has(open)) card.style.opacity = ".6";
+  $("layer").append(card); dock();
+}
+function dock() {
+  document.querySelector(".dock")?.remove(); const d = make("div", "dock");
+  items.forEach((_, i) => { const b = make("button", "dot" + (seen.has(i) ? " seen" : "") + (gone.has(i) ? " gone" : ""), i + 1); b.setAttribute("aria-pressed", i === open);
+    b.onclick = () => {
+      if (joining != null && joining !== i) { items[i].said += "” “" + items[joining].said; gone.add(joining); }
+      joining = null; open = i; light(); }; d.append(b); });
+  d.append(make("span", "fill"), make("button", "key", "Show in Finder"), send()); $("layer").append(d);
+}
+function oneByOne(layer) {
+  const still = make("div", "still"); lamp = make("div", "light"); pin = make("div", "pin big onpage"); still.append(page(), lamp, pin); layer.append(still); light();
+}
+function allAtOnce(layer) {
+  const proof = make("div", "proof"), k = .6426; proof.append(page());
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "threads"); layer.append(proof, svg);
+  items.forEach((n, i) => {
+    if (gone.has(i)) return;
+    const [x, y, w, h] = n.at, l = n.side === "left", px = 288 + (l ? x : x + w) * k, py = 158 + (y + (i === 3 ? 26 : h / 2)) * k;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path"), nx = l ? 256 : 924, ny = n.y + 38, mid = (px + nx) / 2;
+    path.setAttribute("d", `M${px} ${py}C${mid} ${py} ${mid} ${ny} ${nx} ${ny}`); svg.append(path);
+    const s = make("div", "side " + n.side); s.style.top = n.y + 26 + "px";
+    s.append(make("h3", "", n.title), make("div", "said", `“${n.said}”`), make("div", "term", `${n.term}. ${n.could}`)); layer.append(s);
+    const p = put(make("div", "pin", i + 1), px - 13, py - 13); p.style.borderRadius = "50%"; layer.append(p);
+    let hot; s.onmouseenter = () => { layer.classList.add("has"); s.classList.add("on"); path.classList.add("on"); hot = put(make("div", "hot"), x * k - 3, y * k - 3, w * k + 6, h * k + 6); proof.append(hot); };
+    s.onmouseleave = () => { layer.classList.remove("has"); s.classList.remove("on"); path.classList.remove("on"); hot.remove(); };
+  });
+  const d = make("div", "dock"); d.append(make("span", "", `${left().length} things on localhost:5173`), make("span", "fill"), make("button", "key", "Show in Finder"), send()); layer.append(d);
+}
+function draw() {
+  const layer = $("layer"), way = root.way; layer.replaceChildren(); layer.classList.remove("has"); card = null;
+  $("about").textContent = ways[way][1]; $("window").style.visibility = way === "talk" ? "" : "hidden";
+  $("line").innerHTML = way === "talk" ? `Reviewing <small>${count} noted</small>` : "Review finished";
+  for (const b of $("ways").children) b.setAttribute("aria-pressed", b.dataset.id === way);
+  if (way === "talk") corners(layer); else way === "one" ? oneByOne(layer) : allAtOnce(layer);
+}
+for (const [id, [name]] of Object.entries(ways)) { const b = make("button", "", name); b.dataset.id = id; b.onclick = () => { root.way = id; if (id === "talk") count = 0; draw(); }; $("ways").append(b); }
+$("site").onclick = () => { if (root.way === "talk" && count < items.length) { pinAt(count); count++; $("line").innerHTML = `Reviewing <small>${count} noted</small>`; } };
+addEventListener("keydown", e => { const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (by && root.way === "one" && !document.activeElement.isContentEditable) { open = (open + by + items.length) % items.length; light(); } });
+const from = new URLSearchParams(location.hash.slice(1)); if (from.get("way")) root.way = from.get("way"); open = +(from.get("open") ?? 0);
+draw(); if (root.way === "talk") { pinAt(0); count = 1; $("line").innerHTML = "Reviewing <small>1 noted</small>"; }
+</script>
+</body>
+</html>

@@ -84,6 +84,34 @@ import Testing
     #expect(!overlay.startTyping("Make me ") && overlay.typeDraft.text.isEmpty)
   }
 
+  /// The question after Stop shows while Sosia dozes, and goes unanswered at a wake or when another takes its place.
+  @Test func theQuestionAfterStopShowsAsleep() async {
+    let overlay = Overlay()
+    guard overlay.wake() else { return }
+    defer { overlay.sleep() }
+    let card = ConfirmCard(summary: "Stop it too?", button: "Stop it", cancel: "Keep working", frame: nil)
+    var answers: [Bool] = []
+    overlay.doze()
+    overlay.askToStop(card) { answers.append($0) }
+    #expect(overlay.asksToStop && overlay.confirmPanel != nil)
+    _ = overlay.wake()
+    #expect(!overlay.asksToStop && overlay.confirmPanel == nil)
+    overlay.askToStop(card) { answers.append($0) }
+    overlay.showConfirm(ConfirmCard(summary: "Send it?", button: "Send", frame: nil)) { _ in }
+    #expect(!overlay.asksToStop && overlay.confirmPanel != nil && answers.isEmpty)
+    // It has the keyboard, so it doesn't wait for ever; Esc by the hot key is a no too.
+    overlay.askToStop(card, wait: .milliseconds(20)) { answers.append($0) }
+    for _ in 0..<200 where answers.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+    #expect(answers == [false] && !overlay.asksToStop && overlay.confirmPanel == nil)
+    overlay.askToStop(card) { answers.append($0) }
+    overlay.leaveJobsAtWork()
+    #expect(answers == [false, false] && !overlay.asksToStop)
+    // With nowhere to show it, the answer is no, and it isn't up.
+    overlay.sleep()
+    overlay.askToStop(card) { answers.append($0) }
+    #expect(answers == [false, false, false] && !overlay.asksToStop)
+  }
+
   /// The Mac has just started: Sosia hasn't been woken yet.
   @Test func oneOfItsOwnShowsBeforeTheFirstWake() {
     let overlay = Overlay()
@@ -111,8 +139,9 @@ import Testing
     let then = try #require(widget.box)
     #expect(then.maxY == first.maxY && then.minX == first.minX && then.height > first.height)
     #expect(widget.panel.sharingType == .none)
-    // It takes clicks only under the pointer, which may be resting there as this runs.
-    #expect(widget.panel.ignoresMouseEvents != widget.panel.frame.contains(NSEvent.mouseLocation))
+    // It takes clicks only under the pointer, which may be resting there as this runs. Its panel is larger than the card:
+    // the clear edge round it lets them through.
+    #expect(widget.panel.ignoresMouseEvents != then.contains(NSEvent.mouseLocation))
   }
 
   /// Where the owner puts one is where it is, whatever comes on it after.

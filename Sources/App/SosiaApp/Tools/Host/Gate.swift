@@ -322,6 +322,7 @@ nonisolated extension SosiaToolHost {
     }
     if RiskRules.writesMessage(action), !sends { await willWrite(step) }
     let held = await holdBefore(step)
+    let tabs = await tabsBefore(step)
     let before = await parts.capture.before()
     let start = ContinuousClock.now
     let result: StepResult
@@ -346,6 +347,7 @@ nonisolated extension SosiaToolHost {
     if sends { forgetChat() }
     record(step)
     made(step, held, job: state.withLock { $0.job })
+    findTab(tabs, after: step, isAsked: confirm != nil)
     // A player's state is the whole answer: no snapshot of the app is needed.
     if step.tool == "media" { return .text(result.words) }
     if step.isFollowed { return .text(result.words) }
@@ -443,6 +445,10 @@ nonisolated extension SosiaToolHost {
     if step == nil {
       await parts.log.write(
         ActionLogEntry(tool: "ask_confirm", risk: asked.name, confirm: answer.rawValue, result: answer.rawValue))
+    }
+    // What it asked about leaves a page worth keeping.
+    if step == nil {
+      parts.openedTabs.change(.owners) { [job = task?.job] tab in tab.job == job && tab.purpose == .look }
     }
     guard let step else { return .text("confirmed: the user pressed Return; go ahead with exactly what you described") }
     return withNotes(await perform(step, approved: true))

@@ -19,16 +19,15 @@ public final class GrokJob: AgentWork {
   /// Stops the program and everything it started.
   private let end: @Sendable () -> Void
 
-  init(server: AppServer, session: String, tokens: Int?, end: @escaping @Sendable () -> Void) {
+  init(server: AppServer, session: String, tokens: Int, end: @escaping @Sendable () -> Void) {
     (self.server, self.session, self.end) = (server, session, end)
     state = Mutex(State(reader: GrokJobReader(session: session, tokens: tokens)))
     (events, feed) = AsyncStream.makeStream()
   }
 
-  /// Starts one, or with `session` carries on the conversation of that number. `tokens` is what it has used so far; nil when
-  /// Sosia no longer knows, and then none are told, as any count would be wrong.
+  /// Starts one, or with `session` carries on the conversation of that number. `tokens` is what it has used so far.
   @concurrent public static func start(
-    session: UUID?, name: String, words: String, folder: URL, origin: ProjectOrigin, tokens: Int?
+    session: UUID?, name: String, words: String, folder: URL, origin: ProjectOrigin, tokens: Int
   ) async throws -> GrokJob {
     let cli: String
     switch await GrokCli.find() {
@@ -55,7 +54,7 @@ public final class GrokJob: AgentWork {
   /// `signIn` is another only when a test uses a pretend model.
   static func open(
     _ transport: any LineTransport, session: UUID?, name: String, words: String, folder: URL,
-    origin: ProjectOrigin = .new, tokens: Int? = 0, signIn: String = GrokCli.planSignIn,
+    origin: ProjectOrigin = .new, tokens: Int = 0, signIn: String = GrokCli.planSignIn,
     end: @escaping @Sendable () -> Void
   ) async throws -> GrokJob {
     let server = AppServer(transport, saysVersion: true)
@@ -284,7 +283,7 @@ struct GrokJobReader {
   let session: String
   /// The request its turn began with.
   var turn: String?
-  private var tokens: Int?
+  private var tokens: Int
   /// Counted since its turn began. 1.0 tells each reply's; 2.0 only the turn's, at its end.
   private var counted = 0
   private var steps: [AgentStep] = []
@@ -296,7 +295,7 @@ struct GrokJobReader {
   /// Its turn has ended, but not with all the owner's words in it: it begins another for them.
   private var isOwed = false
 
-  init(session: String, tokens: Int? = 0) { (self.session, self.tokens) = (session, tokens) }
+  init(session: String, tokens: Int = 0) { (self.session, self.tokens) = (session, tokens) }
 
   mutating func said() { sent += 1 }
 
@@ -388,9 +387,9 @@ struct GrokJobReader {
   }
 
   private mutating func add(_ new: Int, _ news: inout News) {
-    guard new > 0, let used = tokens else { return }
-    tokens = used + new
-    news.events.append(.tokens(used + new))
+    guard new > 0 else { return }
+    tokens += new
+    news.events.append(.tokens(tokens))
   }
 
   private mutating func ask(_ id: JSONValue, _ method: String, _ params: JSONValue, _ news: inout News) {

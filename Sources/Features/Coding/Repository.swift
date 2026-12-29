@@ -142,6 +142,17 @@ nonisolated enum Repository {
     var folder: URL
   }
 
+  /// The project a copy on a branch was made from. Nil for one that is no copy. It only reads Git's own note in the copy.
+  static func original(of folder: URL) -> URL? {
+    let note = folder.appending(path: ".git", directoryHint: .notDirectory)
+    guard let words = try? String(contentsOf: note, encoding: .utf8), words.hasPrefix("gitdir: ") else { return nil }
+    let place = words.dropFirst("gitdir: ".count).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let end = place.range(of: "/.git/worktrees/", options: .backwards) else { return nil }
+    let root = String(place[..<end.lowerBound])
+    // Newer versions of Git can write it from the copy's own folder.
+    return root.hasPrefix("/") ? URL(filePath: root) : folder.appending(path: root).standardizedFileURL
+  }
+
   /// The branch a job would get, named after its first words. Nothing is made yet.
   static func proposed(for words: String, in folder: URL, home: URL) async -> Branch? {
     guard let run = await runner(folder), await word(run, ["rev-parse", "--verify"]) != nil else { return nil }
@@ -185,7 +196,7 @@ nonisolated enum Repository {
 
   /// What no version keeps: what is made again by building, and what may hold a key.
   private static let leftOut = [
-    ".DS_Store", ".build/", "node_modules/", "*.app/", ".env", ".env.local", ".env.*.local",
+    ".DS_Store", ".sosia/", ".build/", "node_modules/", "*.app/", ".env", ".env.local", ".env.*.local",
   ]
 
   /// For Git: every file but those.

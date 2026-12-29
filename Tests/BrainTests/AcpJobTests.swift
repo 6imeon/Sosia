@@ -115,7 +115,7 @@ final class FakeAcp: LineTransport {
 @Suite(.timeLimit(.minutes(1)))
 struct AcpJobTests {
   private static func open(
-    _ fake: FakeAcp, _ program: AcpProgram, resuming: Bool = false, words: String = "Make it.", tokens: Int? = 0
+    _ fake: FakeAcp, _ program: AcpProgram, resuming: Bool = false, words: String = "Make it.", tokens: Int = 0
   ) async throws -> AcpJob {
     try await AcpJob.open(
       fake, program, session: resuming ? ConversationNumber(FakeAcp.number) : nil, name: "Tide  app", words: words,
@@ -186,9 +186,6 @@ struct AcpJobTests {
     let usage: JSONValue = ["stopReason": "end_turn", "usage": ["inputTokens": 1_200, "outputTokens": 50]]
     // One that is ahead has counted those before.
     #expect(reader.read(.answer(id: "1", .success(usage))).events == [.tokens(1_250)])
-    var unknown = AcpJobReader(.hermes, session: "s", tokens: nil)
-    unknown.turn = "1"
-    #expect(unknown.read(.answer(id: "1", .success(usage))).events.isEmpty)
   }
 
   @Test(arguments: [true, false])

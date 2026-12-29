@@ -45,9 +45,11 @@ struct ToolKit {
   let runner: JobRunner
   /// Where new projects go, for a job handed over (plan 87).
   let projects: ProjectHome
+  let jobsAtOnce: JobsAtOnce
   /// The conductor's turn and the tasks working in front: a background task waits for the conductor's turn, and
   /// switches apps only once the foreground is quiet (plans 30 and 34).
   let foreground: Foreground
+  let review: ReviewTalk
   /// Each coding program's hook: the owner's answer, and the socket its notices come to (plan 31).
   let hookOffers: [HookOffer]
 
@@ -67,6 +69,7 @@ struct ToolKit {
     voice: VoiceSetting = VoiceSetting(),
     approvals: ApprovalsSetting = ApprovalsSetting(), hiddenApps: HiddenAppsSetting = HiddenAppsSetting(),
     doors: DoorsSetting = DoorsSetting(), projects: ProjectHome = ProjectHome(),
+    jobsAtOnce: JobsAtOnce = JobsAtOnce(),
     notebook: NotebookSetting? = nil, diary: JobDiary = JobDiary(),
     routines: RoutineBook? = nil, orders: OrderBook? = nil,
     makeTaskBrain:
@@ -118,6 +121,11 @@ struct ToolKit {
     }
     let snapshotter = makeSnapshotter(ax)
     let presenter = ToolPresenter(overlay: overlay)
+    // Its own way to look, so that a review never waits behind the model's looks (plan 106).
+    let review = ReviewTalk(
+      desk: ReviewDesk { _ in Task { @MainActor in presenter.review?.changed() } },
+      sight: .real(makeSnapshotter(AXService()), isBrowser: Browsers.isOne), film: WindowReel())
+    self.review = review
     let broker = ConfirmBroker { request in presenter.present(request) }
     presenter.broker = broker
     let heard = SpokenWords()
@@ -132,12 +140,14 @@ struct ToolKit {
     let watch = HotKeyCenter.watch
     let cardTouch = overlay.cardTouch
     let typing = overlay.typingTouch
+    let appUse = AppUse(pauses.idle)
     let watcher = InputWatcher(
       isShortcut: { code, flags in watch.isOwn(KeyCombo(keyCode: code, flags: flags)) },
       isToSosia: { code, flags in typing.isOn || watch.isToSosia(KeyCombo(keyCode: code, flags: flags)) }
     ) { input in
       // The idle clock hears every input, even an answer to a question: a task waits until the owner is quiet.
       pauses.idle.input(mayReachAnApp: input.mayReachAnApp)
+      appUse.input(input, isForSosia: broker.isAnswering || input.kind == .click && cardTouch.isOn)
       guard !broker.isAnswering else { return }
       pauses.input()
       // Words typed to Sosia (plan 69) steer the turn, and aren't the step it showed. A step that is acting still
@@ -204,6 +214,9 @@ struct ToolKit {
     // Research sessions (plan 32) and their guides; the tasks and the conductor share them.
     let researcher = Researcher(desk: jobs)
     let conversations = TaskConversations()
+    // The tabs Sosia opened are one list, whoever opened them, so they are all read through one service (plan 109).
+    let openedTabs = OpenedTabs()
+    let tabWays = Hands(ax: AXService(), stop: StopController()).map(SosiaToolHost.TabWays.init)
     let makeTaskHost: @Sendable (SosiaToolHost.TaskRole, StopController) -> SosiaToolHost = { role, taskStop in
       let ax = AXService()
       return SosiaToolHost(
@@ -214,7 +227,8 @@ struct ToolKit {
           stop: taskStop, excluded: excluded, userWords: { role.record.all }, willAct: { watcher.resetMovement() },
           canWatch: { watcher.isRunning }, screen: taskScreen, typingEnds: { await gate.typingEnds() },
           pace: pace, replies: replies, approvals: approvals,
-          notebook: notebook, diary: diary, recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence,
+          notebook: notebook, diary: diary, tabWays: tabWays, openedTabs: openedTabs,
+          recentWords: { role.record.recent }, ownerTurn: OwnerTurn(), fence: fence,
           screenDetails: screenDetails,
           jobs: jobs, role: .task(role), sharing: sharing, conversations: conversations,
           researcher: role.research == nil ? researcher : nil))
@@ -226,7 +240,7 @@ struct ToolKit {
     let handovers = Handovers(
       desk: jobs, records: HandedRecords(),
       trouble: { agent in await agent.trouble() },
-      isOpen: { agent, session in await agent.isOpen(session) },
+      isOpen: { agent, session in await agent.isOpen(session) }, most: { jobsAtOnce.current },
       prepare: { folder in
         try ProjectFolder.make(folder)
         await Repository.begin(folder)
@@ -335,13 +349,14 @@ struct ToolKit {
         tell: { words in await presenter.conversation?.tell(words) ?? .begun },
         pace: pace, replies: replies,
         calling: calling, voice: voice, approvals: approvals, notebook: notebook, diary: diary, routines: routines,
-        doors: doors, orders: orders, home: homeDesk, agents: agents,
+        doors: doors, tabWays: tabWays, openedTabs: openedTabs, orders: orders, home: homeDesk, agents: agents,
         projects: projects,
         recentWords: { heard.recent },
         notes: notes,
         ownerTurn: ownerTurn,
         fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
+        lastSaid: { heard.last($0) }, review: review,
         taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher,
         messageSent: { text, to, app in Task { @MainActor in messages?.sent(text, to: to, in: app) } }))
     researcher.attach(runner)
@@ -349,7 +364,7 @@ struct ToolKit {
     overlay.screenHolds = { [host] in host.screenHolds() }
     self.hookOffers = hookOffers
     self.runner = runner
-    self.projects = projects
+    (self.projects, self.jobsAtOnce) = (projects, jobsAtOnce)
     self.foreground = foreground
     self.ownerTurn = ownerTurn
     self.gate = gate
@@ -384,6 +399,8 @@ final class ToolPresenter {
   weak var setup: AgentSetup?
   /// Says that a session of the owner's waits for them (plan 87).
   weak var waits: AgentWaits?
+  /// How a review stands (plan 106).
+  weak var review: ReviewSign?
   /// Signs in to a service, and shows the connectors' window (plan 85).
   var connect: ((String) async -> ConnectEnd)?
   var showConnectors: ((String?) -> Void)?
@@ -401,12 +418,18 @@ final class ToolPresenter {
 
   /// Shows a confirm question, or (nil) takes it away. Only the user's own Return or click answers yes.
   func present(_ request: ConfirmRequest?) {
+    // Sosia was stopped: a step's question that was on its way is a no, and the one about the jobs stays (plan 104).
+    if let request, overlay.asksToStop {
+      broker?.answer(.cancelled, to: request.id)
+      return
+    }
     let conversation = conversation
     // A click made by VoiceOver can't be told from a program's, so there the keys answer as ever.
     let isByClick = request?.isByClick == true && !NSWorkspace.shared.isVoiceOverEnabled
     Task { await conversation?.confirm(pending: request?.summary, isByClick: isByClick) }
     guard let request else {
-      overlay.hideConfirm()
+      // The step's own is gone already when Stop asks about the jobs at work (plan 104).
+      if !overlay.asksToStop { overlay.hideConfirm() }
       return
     }
     let card = ConfirmCard(

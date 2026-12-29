@@ -89,6 +89,11 @@ nonisolated extension SosiaToolHost {
     }
   }
 
+  /// The task has reported its end, so what it opened only to look at can go.
+  func isTaskOver(_ task: TaskRole) -> Bool {
+    parts.jobs.current.jobs.first { $0.id == task.job }?.state.isOpen != true
+  }
+
   /// The task's own status on its card. It changes nothing in any app.
   func report(_ call: ToolCall, _ task: TaskRole) -> ToolResult {
     do {

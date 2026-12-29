@@ -21,6 +21,9 @@ nonisolated final class Foreground: Sendable {
     var conductorBusy = false
     /// The owner is typing to Sosia (plan 69), which counts as the conductor's turn.
     var typing = false
+    /// A review is on (plan 106): the owner is looking at their app, and nothing comes in front of it.
+    var reviewing = false
+    var isTheirs: Bool { conductorBusy || typing || reviewing }
     var conductorEnded: ContinuousClock.Instant?
     /// The tasks whose turns run now, by board id.
     var turns: [Int: TaskApp] = [:]
@@ -41,13 +44,20 @@ nonisolated final class Foreground: Sendable {
   }
 
   /// A turn of the conductor's is under way: no task acts, in front or not.
-  var conductorBusy: Bool { state.withLock { $0.conductorBusy || $0.typing } }
+  var conductorBusy: Bool { state.withLock { $0.isTheirs } }
 
   /// The field for typing to Sosia opened or closed.
   func typing(_ on: Bool, at now: ContinuousClock.Instant = .now) {
     state.withLock { state in
       if state.typing, !on { state.conductorEnded = now }
       state.typing = on
+    }
+  }
+
+  func reviewing(_ on: Bool, at now: ContinuousClock.Instant = .now) {
+    state.withLock { state in
+      if state.reviewing, !on { state.conductorEnded = now }
+      state.reviewing = on
     }
   }
 
@@ -74,7 +84,7 @@ nonisolated final class Foreground: Sendable {
   /// the last `quietAfter`, and no other task's turn runs, or ended in the last `quietAfter`, in the front app.
   func mayBringForward(_ job: Int, over front: AppInfo, at now: ContinuousClock.Instant = .now) -> Bool {
     state.withLock { state in
-      if state.conductorBusy || state.typing { return false }
+      if state.isTheirs { return false }
       if let ended = state.conductorEnded, now - ended < quietAfter { return false }
       if state.turns.contains(where: { $0.key != job && $0.value.matches(front) }) { return false }
       return !state.ended.contains { $0.key != job && $0.value.app.matches(front) && now - $0.value.at < quietAfter }

@@ -18,6 +18,36 @@ nonisolated enum ToolSchemas {
   where Value.RawValue == String {
     ["type": "string", "enum": .array(Value.allCases.map { .string($0.rawValue) })]
   }
+  /// What `task` tell and `hand_over` take beside the user's words (plan 105). How to use them is in system.md.
+  enum InOtherWordsPart {
+    static let terms: JSONValue = [
+      "type": "array", "maxItems": .number(Double(InOtherWords.termLimit)),
+      "description": "In other words: one for each different thing that feels wrong, in their order",
+      "items": ToolSchemas.object(
+        [
+          "called": text(InOtherWords.calledLimit, "The trade's term, such as Foot sliding"),
+          "could_be": text(
+            InOtherWords.couldBeLimit,
+            "The likely cause or cure, such as Walking speed that doesn't match the stride"),
+          "where": text(InOtherWords.placeLimit, "What and where, such as The deer, on the forest track"),
+        ], required: ["called"]),
+    ]
+    static let turns: JSONValue = [
+      "type": "integer", "minimum": 1, "maximum": .number(Double(SosiaToolHost.turnLimit)),
+      "description": "With terms: how many of the user's last messages say it; default 1",
+    ]
+    static let still: JSONValue = [
+      "type": "boolean", "description": "With terms: it was sent before, under the same term, and still isn't right",
+    ]
+    static let review: JSONValue = [
+      "type": "array", "items": ["type": "integer", "minimum": 1], "maxItems": 100,
+      "description":
+        "Instead of words: sends the last review, by the numbers of its things; [] is all still open. With carry_on, name only if they gave one",
+    ]
+    private static func text(_ most: Int, _ words: String) -> JSONValue {
+      ["type": "string", "maxLength": .number(Double(most)), "description": .string(words)]
+    }
+  }
   static let because: JSONValue = [
     "type": "string", "enum": ["user", "screen"],
     "description":
@@ -108,7 +138,7 @@ nonisolated enum ToolSchemas {
   /// Its `research` says how a task gets the guide.
   static let taskTools: Set<String> = [
     "ui_snapshot", "screenshot", "ui_act", "click", "type", "key", "scroll", "open", "ask_confirm", "report",
-    "research", "do", "finish",
+    "research", "do", "finish", "tabs",
   ]
 
   static let forTask: [ToolSpec] = (all + [report]).filter { taskTools.contains($0.name) }.map { spec in
@@ -311,12 +341,29 @@ nonisolated enum ToolSchemas {
         [
           "app": ["type": "string", "description": "App name or bundle id"],
           "url": ["type": "string"],
+          "just_look": [
+            "type": "boolean",
+            "description":
+              "With url: true when you only need the page to find something out and the user didn't ask to see it. Its tab closes by itself once you have answered",
+          ],
           "display": [
             "type": "integer", "minimum": 1,
             "description": "Display number to put the window on; default where it opens",
           ],
           "because": because,
         ], required: ["because"])),
+    ToolSpec(
+      name: "tabs",
+      description:
+        "The browser tabs you opened yourself, by the names results and the turn's note give them. close: those nobody needs any more, in front or not; prefer it to cmd+w, which may close the user's. keep: one opened with just_look stays. The user's own tabs aren't among them.",
+      inputSchema: object(
+        [
+          "action": oneOf(SosiaToolHost.TabAction.self),
+          "which": [
+            "type": "array", "items": ["type": "string"],
+            "description": "Such as [\"tab3\"]; leave out for all of yours but those the user has used or kept",
+          ],
+        ], required: ["action"])),
     ToolSpec(
       name: "screens",
       description:
@@ -476,6 +523,8 @@ nonisolated enum ToolSchemas {
             "type": "boolean", "description": "tell: a handed-over job goes on with it once it is finished",
           ],
           "kept": ["type": "boolean", "description": "tell: send what is kept, without words"],
+          "terms": InOtherWordsPart.terms, "turns": InOtherWordsPart.turns, "still": InOtherWordsPart.still,
+          "review": InOtherWordsPart.review,
           "step": [
             "type": "string", "maxLength": .number(Double(JobBoard.stepLimit)),
             "description": "What it is doing now, or how it ended",
@@ -735,6 +784,45 @@ nonisolated enum ToolSchemas {
         "row": ["type": "string", "maxLength": 60],
       ])),
     ToolSpec(
+      name: "review",
+      description:
+        "Going through something together: the user uses their site, slides, app or game and says what they notice, and you keep the list. For \"review this with me\" or \"let's go through my site\". start watches the window in front (name only when they gave one). Each thing they say is on the list at once with a picture; then, for each remark in the turn: note (id, title and what you see), split (id, title) for a second thing in one remark, join (id, with) when it only adds to another or answers your question, drop (id) when it was no remark. note again changes one. A game or anything that moves: start with moves true, and each remark also has a strip of the moments round it; note with moves true keeps the strip, and moment (id, from, to, and x, y to go closer) picks others. go_on with moves true turns that on later. pause, go_on and finish as they ask; finish puts the list on their screen. show brings the last one back. To send it to a coding agent, use hand_over carry_on (or task tell, when a job is at work there) with review. When the agent is done and they want to look: check, then look and settle for each.",
+      inputSchema: object(
+        [
+          "action": oneOf(ReviewAction.self),
+          "name": ["type": "string", "maxLength": 60, "description": "start: what they call it"],
+          "id": ["type": "integer", "minimum": 1, "description": "The remark's number"],
+          "with": ["type": "integer", "minimum": 1, "description": "join: the one it belongs to"],
+          "title": [
+            "type": "string", "maxLength": .number(Double(ReviewItem.titleLimit)),
+            "description": "What is wrong, in a few plain words",
+          ],
+          "called": [
+            "type": "string", "maxLength": 80, "description": "What the trade calls it, when there is a word",
+          ],
+          "could_be": [
+            "type": "string", "maxLength": .number(Double(ReviewItem.seenLimit)),
+            "description": "The likely cause or cure, only a guess",
+          ],
+          "seen": [
+            "type": "string", "maxLength": .number(Double(ReviewItem.seenLimit)),
+            "description": "What the picture shows of it, so somebody can find it",
+          ],
+          "priority": oneOf(ReviewItem.Priority.self),
+          "moves": [
+            "type": "boolean",
+            "description": "start, go_on: it is a game or moves. note, split: the remark is about a movement",
+          ],
+          "from": ["type": "number", "description": "moment: seconds from when they began to speak, such as -3"],
+          "to": ["type": "number", "description": "moment: such as -1.5"],
+          "x": ["type": "number", "description": "moment: 0 to 1 across the window"],
+          "y": ["type": "number", "description": "moment: 0 to 1 down the window"],
+          "good": ["type": "boolean", "description": "settle: what the user said of it"],
+          "anyway": [
+            "type": "boolean", "description": "look: the page is another length now, and the right part shows",
+          ],
+        ], required: ["action"])),
+    ToolSpec(
       name: "agents",
       description:
         "What the user's own coding agents are doing now: their open Claude Code sessions, in any app, and the Codex, Grok Build and OpenCode conversations of the last hour, with Grok Build's that are open, each with its name, folder and how it is, and your own tasks. Hermes's own can't be listed: say so if asked about it. For \"what's Claude Code working on?\", \"is Codex done?\" or \"does anything need me?\". It only looks, and uses no screen.",
@@ -742,7 +830,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "hand_over",
       description:
-        "Hands a coding project to the user's own coding agent, Claude Code, Codex, Grok Build, OpenCode or Hermes, which builds it by itself in the background, in its own folder, while you and the user do other things: for \"make a new app called Tide that shows the tide times\", a script, a website. start (name, job, and agent only when the user named one; otherwise the first of these that can be used gets it): job is what the user asked for, in their words, with every wish they said and nothing you made up; ask first only if you can't tell what they want made. Sosia asks them before it starts. carry_on (id, and job for new words): a job on the board that stopped, failed or is done and should go on. carry_on (name and job, no id; agent only when the user named one): goes back to a project from before whose card is gone, by its name: \"go back to Tide and add a dark mode\". projects: lists the ones there are, for \"what have you built?\" or when a name isn't clear. For a project anywhere else, or when the user wants another coding app, use task in that app. While it works, it is a task on the board: pass words on with task tell, stop it with task stop.",
+        "Hands a coding project to the user's own coding agent, Claude Code, Codex, Grok Build, OpenCode or Hermes, which builds it by itself in the background, in its own folder, while you and the user do other things: for \"make a new app called Tide that shows the tide times\", a script, a website. start (name, job, and agent only when the user named one; otherwise the first of these that can be used gets it): job is what the user asked for, in their words, with every wish they said and nothing you made up; ask first only if you can't tell what they want made. Sosia asks them before it starts. carry_on (id, and job for new words): a job on the board that stopped, failed or is done and should go on. carry_on (name and job, no id; agent only when the user named one): goes back to a project from before whose card is gone, by its name: \"go back to Tide and add a dark mode\". projects: lists the ones there are, for \"what have you built?\" or when a name isn't clear. For a project anywhere else, or when the user wants another coding app, use task in that app. While it works, it is a task on the board: pass words on with task tell, stop it with task stop. More than one can be at work, up to the user's own number in Settings, but only one in each project: words for a project that has one at work go to that one with task tell.",
       inputSchema: object(
         [
           "action": oneOf(HandOverAction.self),
@@ -770,6 +858,8 @@ nonisolated enum ToolSchemas {
             "description":
               "carry_on: where to work, only as the user said: asked for a branch, or when this tool told you to ask",
           ],
+          "terms": InOtherWordsPart.terms, "turns": InOtherWordsPart.turns, "still": InOtherWordsPart.still,
+          "review": InOtherWordsPart.review,
           "because": because,
         ], required: ["action", "because"])),
     ToolSpec(

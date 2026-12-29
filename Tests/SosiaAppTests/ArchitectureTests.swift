@@ -8,6 +8,7 @@ import Testing
   private static let mayUse: KeyValuePairs<String, Set<String>> = [
     "Shared": [],
     "Coding": ["Shared"],
+    "Review": ["Shared"],
     "Diagram": ["Shared"],
     "Sketching": ["Diagram", "Shared"],
     "Memory": ["Shared"],

@@ -32,6 +32,7 @@ nonisolated struct Idea: Equatable, Sendable {
       Idea(topic: .explain, words: "What am I looking at?", needs: allowed(.explain)),
       Idea(topic: .operate, words: "Open Notes and start a list.", needs: allowed(.operate)),
       Idea(topic: .codingAgents, words: "Make me an app that…", click: .begin("Make me an app that ")),
+      Idea(topic: .review, words: "Review this with me.", needs: allowed(.explain)),
       Idea(topic: .weather, words: "Will it rain tomorrow?", needs: on(.weather, "Turn on Weather")),
       now.isOff(.home)
         // Few have Home Assistant, and everyone has a tomorrow.

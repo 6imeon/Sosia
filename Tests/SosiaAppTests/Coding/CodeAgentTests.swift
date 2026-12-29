@@ -28,7 +28,7 @@ import WidgetFacts
   @Test func aRecordFromBeforeThereWereTwoIsClaudes() throws {
     let old = #"[{"name":"Tide","folder":"file:///w/Tide","session":"01A2B2BB-B4A2-7960-B309-A41872813B5C"}]"#
     let record = try #require(try JSONDecoder().decode([HandedRecord].self, from: Data(old.utf8)).first)
-    #expect(record.work.agent == .claudeCode && record.work.hasBegun && !record.work.knowsSteps)
+    #expect(record.work.agent == .claudeCode && record.work.hasBegun && record.work.tokens == 0)
     let work = HandedWork(agent: .codex, folder: URL(filePath: "/w/Tide"), session: ConversationNumber())
     let kept = try JSONDecoder().decode(HandedRecord.self, from: JSONEncoder().encode(HandedRecord(name: "T", work)))
     #expect(kept.work.agent == .codex && kept.session == work.session)

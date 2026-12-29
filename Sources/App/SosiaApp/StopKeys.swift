@@ -25,7 +25,7 @@ struct DoubleTapDetector: Sendable {
   mutating func reset() { last = nil }
 }
 
-/// Esc twice within a second stops everything (SPEC §10). Armed only while awake. With Accessibility it watches
+/// Esc twice within a second stops everything of Sosia's (SPEC §10). Armed only while awake. With Accessibility it watches
 /// keys through `NSEvent` monitors and leaves Esc to the front app; without it, it falls back to a Carbon hot key
 /// on Esc, which takes Esc from the front app while awake (docs/research/app-shell.md §4.2).
 final class StopKeys {
@@ -34,9 +34,11 @@ final class StopKeys {
   private var monitors: [Any] = []
   private var usingHotKey = false
   private let onStop: () -> Void
+  /// One Esc that no window can hear, as the hot key took it.
+  private let onTaken: () -> Void
 
-  init(onStop: @escaping () -> Void) {
-    self.onStop = onStop
+  init(onStop: @escaping () -> Void, onTaken: @escaping () -> Void = {}) {
+    (self.onStop, self.onTaken) = (onStop, onTaken)
   }
 
   /// Arms the monitors when Accessibility is granted and the global monitor installs; otherwise the Carbon Esc
@@ -94,6 +96,6 @@ final class StopKeys {
   }
 
   private func escape(at time: Double) {
-    if detector.press(at: time) { onStop() }
+    if detector.press(at: time) { onStop() } else if usingHotKey { onTaken() }
   }
 }

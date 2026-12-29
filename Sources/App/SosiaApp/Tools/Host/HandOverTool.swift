@@ -30,24 +30,28 @@ nonisolated extension SosiaToolHost {
     let action = try args.required("action", of: HandOverAction.self)
     if action == .projects { return projects(handovers.projects(in: parts.projects.current)) }
     if let halt = parts.stop.halted { return .notDone(halt.words) }
-    if handovers.id != nil { throw Failure(Handovers.Failure.busy.words) }
     switch action {
     case .start:
+      guard !args.has("review") else { throw Failure("bad_args: a review goes to a project there is: use carry_on") }
       let given = try args.requiredString("name")
       guard let name = ProjectFolder.name(given) else {
         throw Failure("bad_args: name needs letters or digits, such as Tide")
       }
-      let words = try args.requiredString("job")
+      let asked = try args.requiredString("job")
+      let plain = try inOtherWords(args, asked, for: nil)
+      let words = plain?.message ?? asked
       let folder = ProjectFolder.place(name, in: parts.projects.current)
+      if let no = handovers.refusal(.init(title: name, folder: folder)) { throw Failure(no.words) }
       let (agent, trouble) = await CodeAgent.ready(try named(args), trouble: handovers.trouble)
       if let no = try await notReady(args, agent, trouble, words, "start “\(name)”") { return no }
       guard !Scripts.hasHidden(words) else { return .error("blocked: there are hidden characters in it") }
       let no = await refused(
         "hand_over", try lead(words, args) + "Start “\(name)” with \(agent.name)?",
-        facts: [
-          AskedFact("Job", words), AskedFact("New folder", ProjectFolder.shown(folder)),
-          AskedFact("How", agent.way), AskedFact("Uses", agent.uses),
-        ], button: "Start", reason: Self.handOverReason, hash: ["start", agent.rawValue, name, folder.path, words])
+        facts: jobFacts(words, plain) + [
+          AskedFact("New folder", ProjectFolder.shown(folder)), AskedFact("How", agent.way),
+          AskedFact("Uses", agent.uses),
+        ] + alsoAtWork(handovers, agent), button: "Start", reason: Self.handOverReason,
+        hash: ["start", agent.rawValue, name, folder.path, words])
       if let no { return no }
       let job: Job
       do {
@@ -55,16 +59,23 @@ nonisolated extension SosiaToolHost {
           name, words: words, work: HandedWork(agent: agent, folder: folder, session: ConversationNumber()),
           isHalted: isHalted)
       } catch { throw Failure(error.words) }
+      noteSent(plain, job.id)
       return .text(
         "ok: \(job.name) “\(name)” is with \(agent.name), in \(ProjectFolder.shown(folder)). It works by itself and "
           + "uses none of the screen. Its card is beside the island, and Sosia says when it is done or asks something. Pass "
           + "on what the user says about it with task tell.")
     case .carryOn:
-      guard let name = try args.string("id") else { return try await goBack(args, handovers) }
+      guard let name = try args.string("id") else {
+        if args.has("review"), !args.has("name") { return try await sendReview(args, handovers) }
+        return try await goBack(args, handovers)
+      }
       guard let job = parts.jobs.current.job(named: name), let work = job.work else {
         throw Failure(Handovers.Failure.gone.words)
       }
       guard !job.state.isOpen else { throw Failure("bad_args: \(job.name) is at work; use task tell") }
+      if let no = handovers.refusal(.init(job, work)) {
+        throw Failure(no.words)
+      }
       guard handovers.isMade(work) else {
         let all = handovers.projects(in: parts.projects.current)
         guard let project = all.first(where: { $0.isIn(work.folder) }) else {
@@ -72,23 +83,31 @@ nonisolated extension SosiaToolHost {
         }
         return try await goBack(args, handovers, to: project)
       }
-      let words = try args.string("job") ?? job.agreed ?? Handovers.carryOn
+      let asked = try args.string("job")
+      let plain = try inOtherWords(args, asked ?? "", for: job) ?? (asked == nil ? job.meant : nil)
+      let words = plain?.message ?? asked ?? job.agreed ?? Handovers.carryOn
       let trouble = await handovers.trouble(work.agent)
       if let no = try await notReady(args, work.agent, trouble, words, "carry on with \(job.name) “\(job.title)”") {
         return no
       }
       guard !Scripts.hasHidden(words) else { return .error("blocked: there are hidden characters in it") }
       let no = await refused(
-        "hand_over", try lead(words, args) + "Carry on with “\(job.title)” in \(work.agent.name)?",
-        facts: [
-          AskedFact("Job", words), AskedFact("Folder", ProjectFolder.shown(work.folder)),
-          AskedFact("How", work.agent.way),
+        "hand_over",
+        try lead(plain?.review?.ownWords ?? words, args) + "Carry on with “\(job.title)” in \(work.agent.name)?",
+        facts: jobFacts(words, plain) + [
+          AskedFact("Folder", ProjectFolder.shown(work.folder)), AskedFact("How", work.agent.way),
           AskedFact("Conversation", work.hasBegun ? "The one it had" : "A new one"),
           AskedFact("Uses", work.agent.uses),
-        ],
+        ] + alsoAtWork(handovers, work.agent),
         button: "Carry on", reason: Self.handOverReason, hash: ["carry on", work.folder.path, words])
       if let no { return no }
-      do { try await handovers.carryOn(job.id, words: words, isHalted: isHalted) } catch { throw Failure(error.words) }
+      try bring(plain, into: work.folder)
+      do { try await handovers.carryOn(job.id, words: words, isHalted: isHalted) } catch {
+        takeAway(plain, from: work.folder)
+        throw Failure(error.words)
+      }
+      noteSent(plain, job.id)
+      reviewWasSent(plain, to: work.folder, work.agent)
       return .text("ok: \(job.name) “\(job.title)” carries on")
     case .projects: throw Failure("unavailable")
     }
@@ -104,8 +123,9 @@ nonisolated extension SosiaToolHost {
       return nil
     }
     let plain = ToolResult.error("unavailable: \(trouble.words)")
-    guard let need = trouble.need, try !isFromScreen(words, args), !Scripts.hasHidden(words),
-      await parts.screen.setUp(agent, need, "\(wish): \(words)")
+    let isReview = args.has("review")
+    guard let need = trouble.need, try isReview || !isFromScreen(words, args), !Scripts.hasHidden(words),
+      await parts.screen.setUp(agent, need, isReview ? "\(wish), and send it the review" : "\(wish): \(words)")
     else { return plain }
     return .error(
       "not_ready: \(agent.name): \(agent.setupTitle(need)). A card on the screen offers to put that right, by the user's "
@@ -131,8 +151,15 @@ nonisolated extension SosiaToolHost {
   }
 
   private func goBack(_ args: ToolArgs, _ handovers: Handovers, to project: PastProject) async throws -> ToolResult {
-    let kept = try args.string("id").flatMap { parts.jobs.current.job(named: $0)?.agreed }
-    let given = try args.string("job") ?? kept
+    if let no = handovers.refusal(.init(title: project.name, folder: project.folder)) { throw Failure(no.words) }
+    // Its card on the board, named or not: what was sent before is there.
+    let board = parts.jobs.current
+    let card =
+      try args.string("id").flatMap { board.job(named: $0) }
+      ?? board.jobs.last { $0.work.map { project.isIn($0.folder) } == true }
+    let asked = try args.string("job")
+    let plain = try inOtherWords(args, asked ?? "", for: card) ?? (asked == nil ? card?.meant : nil)
+    let given = plain?.message ?? asked ?? card?.agreed
     // With its card still up, "carry on" is enough.
     let words = try given ?? (args.string("id") == nil ? args.requiredString("job") : Handovers.carryOn)
     guard !Scripts.hasHidden(words) else { return .error("blocked: there are hidden characters in it") }
@@ -150,7 +177,8 @@ nonisolated extension SosiaToolHost {
     if own == .uncommitted, choice == nil { throw Failure(Self.askWhere) }
     var branch: Repository.Branch?
     if choice == .newBranch, !project.isMade {
-      branch = await Repository.proposed(for: words, in: project.folder, home: parts.projects.current)
+      branch = await Repository.proposed(
+        for: plain?.review.map { "review \($0.subject)" } ?? words, in: project.folder, home: parts.projects.current)
       guard branch != nil else {
         throw Failure(
           own == .nothingCommitted
@@ -165,9 +193,9 @@ nonisolated extension SosiaToolHost {
       ? await handovers.waiting(in: project.folder) : nil
     let isSame = branch == nil && project.session(for: agent) != nil
     let now = Date.now
-    var facts = [
-      AskedFact("Job", words), AskedFact("Folder", ProjectFolder.shown(branch?.folder ?? project.folder)),
-      AskedFact("How", agent.way),
+    var facts = jobFacts(words, plain)
+    facts += [
+      AskedFact("Folder", ProjectFolder.shown(branch?.folder ?? project.folder)), AskedFact("How", agent.way),
       AskedFact(
         "Conversation",
         isSame
@@ -175,31 +203,81 @@ nonisolated extension SosiaToolHost {
           : "A new one: it reads the project first"),
       AskedFact("Uses", agent.uses),
     ]
+    facts += alsoAtWork(handovers, agent)
     if let own { facts += Self.own(own, agent, branch, commits: commits, first: first, from: project.folder) }
     let no = await refused(
-      "hand_over", try lead(words, args) + "Go back to “\(project.name)” with \(agent.name)?", facts: facts,
+      "hand_over",
+      try lead(plain?.review?.ownWords ?? words, args) + "Go back to “\(project.name)” with \(agent.name)?",
+      facts: facts,
       button: "Carry on", reason: Self.handOverReason,
       hash: [
         "go back", agent.rawValue, project.folder.path, words, branch?.name ?? "", "\(commits)",
         first?.fingerprint ?? "",
       ])
     if let no { return no }
+    if branch == nil { try bring(plain, into: project.folder) }
     let job: Job
     do {
       job =
         if let branch {
-          try await handovers.goBack(to: project, on: branch, with: agent, words: words, isHalted: isHalted)
+          try await handovers.goBack(
+            to: project, on: branch, with: agent, words: words, bring: { try plain?.review?.bring(into: $0) },
+            isHalted: isHalted)
         } else {
           try await handovers.goBack(
             to: project, with: agent, words: words, commits: commits, first: first, isHalted: isHalted)
         }
-    } catch { throw Failure(error.words) }
+    } catch {
+      takeAway(plain, from: branch?.folder ?? project.folder)
+      throw Failure(error.words)
+    }
+    if let card, card.id != job.id {
+      for one in card.work?.sent ?? [] { noteSent(one, job.id) }
+    }
+    noteSent(plain, job.id)
+    reviewWasSent(plain, to: branch?.folder ?? project.folder, agent)
     return .text(
       "ok: \(job.name) “\(job.title)” goes on with \(agent.name), in \(ProjectFolder.shown(branch?.folder ?? project.folder))"
         + (branch.map { ", on the new branch \($0.name)" } ?? "")
         + (!isSame
           ? ", in a new conversation" : job.work?.session != project.session(for: agent) ? ". \(Handovers.isAnew)" : "")
         + ". Its card is beside the island.")
+  }
+
+  /// The review, to the project it is about (plan 107).
+  private func sendReview(_ args: ToolArgs, _ handovers: Handovers) async throws -> ToolResult {
+    let all = handovers.projects(in: parts.projects.current)
+    guard let review = parts.review?.desk.latest?.review else { throw Failure("not_found: there is no review yet") }
+    guard let project = Self.project(of: review, in: all) else {
+      return projects(
+        all, note: "\nIt isn't clear which of them the review is about: ask the user, then give its name.", failed: true
+      )
+    }
+    // It may be at work there: then the review goes to that job.
+    if let job = parts.jobs.current.jobs.last(where: { job in
+      job.state.isOpen && job.work.map { project.isIn($0.folder) } == true
+    }) {
+      throw Failure(
+        "busy: \(job.name) is at work in that project: send it with task tell, id \(job.name) and the same review")
+    }
+    return try await goBack(args, handovers, to: project)
+  }
+
+  /// Where it was sent before, else where what was looked at is made. One Sosia has no note of is the repository that folder
+  /// is in: the owner sees which on the card.
+  static func project(of review: Review, in all: [PastProject]) -> PastProject? {
+    let places = [review.sent?.last?.project, review.folder].compactMap { $0.map { URL(filePath: $0) } }
+    for place in places {
+      if let found = ReviewSource.innermost(place, of: all, at: \.folder) { return found }
+    }
+    return places.lazy.compactMap { ReviewSource.repository(round: $0) }.first.map { folder in
+      PastProject(
+        name: DataWords.plain(folder.lastPathComponent, JobBoard.titleLimit), folder: folder, isMade: false)
+    }
+  }
+
+  private func jobFacts(_ words: String, _ plain: InOtherWords?) -> [AskedFact] {
+    plain?.facts(agreedLabel: "Job") ?? [AskedFact("Job", words)]
   }
 
   static let askWhere =
@@ -281,6 +359,12 @@ nonisolated extension SosiaToolHost {
   static let agentNames = CodeAgent.allCases.map(\.name).joined(separator: ", ")
 
   private static let handOverReason = "it uses the user's plan, or a model they chose, and makes files"
+
+  /// Two on one plan use it up sooner, and one's tests can upset the other's: the owner sees it before they say yes.
+  private func alsoAtWork(_ handovers: Handovers, _ agent: CodeAgent) -> [AskedFact] {
+    let others = handovers.others(than: agent)
+    return others.isEmpty ? [] : [AskedFact("Also at work", others.joined(separator: "; "))]
+  }
 
   private func lead(_ words: String, _ args: ToolArgs) throws -> String {
     try isFromScreen(words, args) ? "From the screen, not from you. " : ""

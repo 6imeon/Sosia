@@ -18,6 +18,8 @@ nonisolated struct PastProject: Sendable, Equatable {
   struct LastRun: Sendable, Equatable {
     var agent: CodeAgent
     var number: ConversationNumber
+    /// How many tokens it had used.
+    var tokens = 0
   }
 
   /// The conversation to go on with; nil when that was another agent's, or there is none.
@@ -43,7 +45,8 @@ nonisolated struct PastProject: Sendable, Equatable {
     let noted = records.filter { ProjectFolder.isTaken($0.folder) }.map { record in
       PastProject(
         name: record.name, folder: record.folder,
-        last: LastRun(agent: record.agent ?? .original, number: record.session), used: record.used,
+        last: LastRun(agent: record.agent ?? .original, number: record.session, tokens: record.tokens ?? 0),
+        used: record.used,
         isMade: record.isMade, branch: record.branch)
     }.sorted { ($0.used ?? .distantPast) > ($1.used ?? .distantPast) }
     let others = ProjectFolder.all(in: home).filter { one in !noted.contains { $0.isIn(one.folder) } }.map { one in
