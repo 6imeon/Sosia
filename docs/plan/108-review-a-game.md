@@ -68,7 +68,7 @@ seconds with the finished code: 14 MB held for 29 seconds, 0.14 seconds for a st
 ### Finish
 - [x] SPEC §8 and §11
 - [x] `sosia-code-review`, and its fixes
-- [ ] Tried by the owner: Offroad World, five remarks, sent and checked
+- [x] Tried by the owner over the full screen (29 December): Offroad World, five remarks, sent and checked
 
 ## Code review — 28 December 2026, against 59c4d81
 

@@ -67,7 +67,7 @@
 ### Finish
 - [x] SPEC §10 and §11, and the tool table
 - [x] `sosia-code-review`, and its fixes
-- [ ] Tried by the owner: one site, sent, fixed and checked twice round
+- [x] Tried by the owner (29 December): one site, sent, fixed and checked twice round
 
 ## Code review — 28 December 2026, against 59c4d81
 

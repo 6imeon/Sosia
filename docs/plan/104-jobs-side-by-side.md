@@ -93,8 +93,8 @@ says without a step. The rule is gone: a pick-up shows what a first start does.
 - [ ] The owner picks up a project after quitting Sosia, and sees steps and tokens
 
 ### Tried by the owner
-- [ ] Claude Code and Codex at work on two projects
-- [ ] Esc twice with a job at work: "Keep working", and "Stop it"
+- [x] Claude Code and Codex at work on two projects (29 December)
+- [x] Esc twice with a job at work: "Keep working", and "Stop it" (29 December)
 
 ## Code review — 28 December 2026, against 59c4d81
 

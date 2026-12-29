@@ -157,7 +157,7 @@ sent, to the agent. The first plan took the whole window for every app, and nobo
 - [x] Every size: a real Chrome with a bookmarks bar, from 500 by 480 to 2294 by 1402, half off the screen, and at half points. The
   page's own size and the picture's were the same each time (`scripts/measure/tabs.sh`). Finding it takes 8 ms
 - [x] The list on screens from 1024 by 640 to 6016 by 3384, standing and very wide
-- [ ] Safari, which can draw a page on under its bars: only tried with made-up places
+- [x] Safari, which can draw a page on under its bars: tried by the owner (29 December)
 - [ ] On two screens at once: only one was connected. Places left of and above the main screen are in the tests
 
 Reviews from before this keep their pictures as they are. Looked at again, they show another size than now, so before and after stand

@@ -11,8 +11,53 @@ One short line.
 ### New, Better or Fixed
 - **A name.** What it does for you.
 
+A version may open with its story: a ### title of its own, then a few short paragraphs. A list after them is drawn as pairs.
+
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
+
+## 0.1.5-beta, 29 December 2026
+We built a game to find out what was missing.
+
+### Why a game?
+To learn what a desktop double lacks, we gave Sosia a real job: build a whole game from the ground up, without us ever looking at the code.
+
+So everything had to be said out loud. “Open it up and show me.” “What’s left?” “I like the truck.” “It floated too long just then.”
+
+A day later we had an open-world driving game, and a much better idea of what Sosia couldn’t do yet. So we built what was missing.
+
+It turned out to be useful far beyond games. Say “Review this with me” about your site or your app, and Sosia takes you through it.
+
+### New
+- **“Review this with me.”** Go through your site, app or game and say what you like and what you don’t. Sosia keeps each thing with a picture and its place. In a browser that’s only the page, never your tabs or bookmarks.
+- **Send the list.** One press sends all of it, pictures too, to Claude Code, Codex or Grok Build. When it’s done, Sosia shows you each one, before and after.
+- **“It floated too long just then.”** In a game, Sosia keeps the last 30 seconds in memory. It finds the moment you mean and shows it in eight frames.
+- **“Pass it on.”** Talk it through with Sosia, then send what you agreed with one press. It works with Claude Code, Codex, Grok Build, OpenCode and Hermes.
+- **“What’s left?”** Sosia reads the agent’s notes, or asks it on the side while it works on.
+- **Two jobs at once.** Claude Code on one project, Codex on another. Press Esc twice, and Sosia asks before it stops them.
+- **Sosia in your recordings.** Turn it on in Settings to show people how you work. It’s off until you do.
+
+### In other words
+You can see something is off, but you don’t know what it’s called. Say it your way. Sosia finds the proper name and what might be causing it, and shows you before anything is sent.
+
+Your agent gets your own words too, exactly as you said them. It’s told the cause is a guess, to check before it changes anything, because Sosia sees your screen and not the code.
+
+Not quite right? Say “no, only when it goes uphill”, and the card comes back corrected. If you say “make it pop”, Sosia asks what you mean first. And if you’re only curious, ask “what’s that called?”
+
+- **“It feels cramped.”** Not enough white space
+- **“Everything jumps when the pictures come in.”** Layout shift
+- **“The ground flickers by the road.”** Z-fighting
+- **“The list judders when I scroll.”** Dropped frames
+- **“One word sits alone on the last line.”** A widow
+
+### Better
+- **Half the memory.** About 560 MB instead of 1.1 GB, from the second time you open it. It needs 5 GB of free disk space for that.
+- **No tabs left behind.** Pages it opened only to look something up close once it has answered. Yours stay.
+- **One “stop” is enough.** Even in the middle of a story.
+
+### Fixed
+- **Arrows in diagrams.** They meet their shapes, however far you zoom.
+- **Going back to a project.** Its card shows the steps and tokens again, as it did the first time.
 
 ## 0.1.4-beta, 27 December 2026
 Sosia learnt to draw.
