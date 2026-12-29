@@ -110,7 +110,7 @@ On this Mac, of a small test window, without the search for password fields: the
 ### Finish
 - [x] SPEC: the mode, the tool, and in §11 the one place where pictures are written to disk
 - [x] `sosia-code-review`, and its fixes
-- [ ] Tried by the owner: their site (works, 28 December), and a deck in Keynote (still to try)
+- [x] Tried by the owner: their site (works, 28 December), and a deck in Keynote with mistakes planted in it, before and after too (works, 29 December)
 
 ## Code review — 28 December 2026, against 59c4d81
 

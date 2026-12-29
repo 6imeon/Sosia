@@ -29,7 +29,7 @@ A day later we had an open-world driving game, and a much better idea of what So
 It turned out to be useful far beyond games. Say “Review this with me” about your site or your app, and Sosia takes you through it.
 
 ### New
-- **“Review this with me.”** Go through your site, app or game and say what you like and what you don’t. Sosia keeps each thing with a picture and its place. In a browser that’s only the page, never your tabs or bookmarks.
+- **“Review this with me.”** Go through your site, slides, app or game and say what you like and what you don’t. Sosia keeps each thing with a picture and its place. In a browser that’s only the page, never your tabs or bookmarks.
 - **Send the list.** One press sends all of it, pictures too, to Claude Code, Codex or Grok Build. When it’s done, Sosia shows you each one, before and after.
 - **“It floated too long just then.”** In a game, Sosia keeps the last 30 seconds in memory. It finds the moment you mean and shows it in eight frames.
 - **“Pass it on.”** Talk it through with Sosia, then send what you agreed with one press. It works with Claude Code, Codex, Grok Build, OpenCode and Hermes.
