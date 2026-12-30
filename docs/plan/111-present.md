@@ -95,7 +95,7 @@ with "Show Sosia in recordings" on. The surround covers the screen the window is
 
 ### Finish
 - [ ] `sosia-code-review`, and its fixes
-- [ ] Tried by the owner: a deck, then a product
+- [x] Tried by the owner: a deck, then a product
 
 ## The owner's try — 2026-12-29
 
@@ -239,6 +239,7 @@ plain dark grey as in VS Code (`#181818`) in place of the bluish one of Sosia's 
 - [x] `sosia-code-review`, with plans 112 and 113 (see below)
 - [x] A change asked for aloud is about the presentation, scene and line that are open in the window. Before, without its name, it was the newest one
 - [x] Tried by the owner, 30 December: the opening changed by voice, one line kept and one undone, a scene made key by voice
+- [x] Tried by the owner, 30 December: a click holds it, "we only have five minutes", "open my email" refused, Esc twice ends it
 - [ ] Seen in a real run: the pictures a check takes, a page that fails, a question to the room, a recording
 - [ ] Tried by the owner
 

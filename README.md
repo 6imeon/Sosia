@@ -46,6 +46,7 @@ Sosia doesn't update itself yet. For a new version, download it again and replac
 | "Teach me how to cut a clip in this app." | Shows one step, waits for you to do it, then shows the next |
 | "Will it rain tomorrow?" | Opens a small card with the answer |
 | "Make me an app that shows the tide times." | Hands it to your coding agent and shows how far it is |
+| "Make a demo of our app for the board." | Writes a script from your documents, and presents it once you approve it |
 | "When the export finishes, tell me." | Watches, and tells you |
 | "Undo that." | Puts back what it changed |
 | "Close the tabs you opened." | Closes its own, never yours. A page it only looked something up on closes by itself |
@@ -71,8 +72,13 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
 - **Points and draws.** Arrows, circles, notes and callouts on the screen, in any colour, font or size. Diagrams as you
   explain, and pictures with real curves and colours: in Excalidraw, in draw.io or straight on the screen.
 - **Goes through things with you.** Say "review this with me" and talk about your site, slides, app or game. It writes down each
-  thing with a picture, finds the proper words for it, and can send the list to your coding agent. Then it shows you each
-  place before and after. In a game it keeps the last 30 seconds in memory, so "its feet slid just then" isn't too late.
+  thing with a picture, finds the proper words for it, and can send the list to your coding agent. In slides, a document or a
+  site builder you can also say "you fix it", and it makes the changes itself. Then it shows you each place before and
+  after. In a game it keeps the last 30 seconds in memory, so "its feet slid just then" isn't too late.
+- **Presents for you.** Give it documents, a project or a deck. It writes a script, and you change what you like and approve
+  it. Then it presents aloud: slides, your live product, or two products that work together. It can only show and click the
+  apps and pages in the script. Anybody can ask it a question by name, and it draws a diagram when that helps. For a video,
+  choose Recording. Live websites have been tried in Chrome so far, not yet in Safari.
 - **Skips the clicking.** It can add reminders and events, find files, and run your Shortcuts or a short script you have
   read, without opening an app.
 - **Takes a steer.** Talk while it works and it changes course. Say "go faster" or "slow down".
