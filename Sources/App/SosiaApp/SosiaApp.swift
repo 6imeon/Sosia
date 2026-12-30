@@ -61,6 +61,16 @@ public enum SosiaApp {
         let out = value(after: "--out", in: arguments)
       {
         Task { @MainActor in
+          if let script = value(after: "--script", in: arguments) {
+            await TabProbe.script(script, pid: pid, to: out)
+            NSApp.terminate(nil)
+            return
+          }
+          if arguments.contains("--places") {
+            await TabProbe.places(pid: pid, to: out)
+            NSApp.terminate(nil)
+            return
+          }
           await TabProbe.run(pid: pid, to: out) { page in
             // The browser's own program, given its profile again, opens the page in the one that runs.
             guard let folder = value(after: "--profile", in: arguments),

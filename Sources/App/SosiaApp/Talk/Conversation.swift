@@ -109,6 +109,7 @@ actor Conversation {
   private let signposter = OSSignposter(subsystem: "app.sosia", category: "turn")
 
   private var awake = false
+  var isAwake: Bool { awake }
   /// The user is talking: from speech starting until the turn ends, or the speech is ignored.
   private var userSpeaking = false {
     didSet { if userSpeaking, !oldValue { onUserBegan() } }
@@ -160,6 +161,9 @@ actor Conversation {
   /// The turn only names remarks (plan 106): no knock, no "still working", and a failure isn't said aloud.
   private var isNaming = false
   private let review: ReviewEar
+  private let show: ShowEar
+  /// The reply under way says a presentation's script: no brain is behind it (plan 111).
+  private var isShow = false
   /// What the reply would have said while it's held: the user spoke again before hearing any of it. A turn with
   /// words drops it; speech that comes to nothing lets it go on.
   private var held: [Voiced]?
@@ -322,7 +326,7 @@ actor Conversation {
     onSteer: @escaping @Sendable (_ words: String) async -> String? = { _ in nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
     onUserSpoke: @escaping @Sendable () -> Void = {}, onUserBegan: @escaping @Sendable () -> Void = {},
-    review: ReviewEar = ReviewEar(),
+    review: ReviewEar = ReviewEar(), show: ShowEar = ShowEar(),
     isPaused: @escaping @Sendable () -> Bool = { false },
     onCut: @escaping @Sendable () -> Void = {}, onFinish: @escaping @Sendable () async -> Void = {},
     onOver: @escaping @Sendable () -> Void = {},
@@ -334,6 +338,7 @@ actor Conversation {
     self.onUserSpoke = onUserSpoke
     self.onUserBegan = onUserBegan
     self.review = review
+    self.show = show
     self.isPaused = isPaused
     self.onCut = onCut
     self.onFinish = onFinish
@@ -783,6 +788,7 @@ actor Conversation {
       heardAsleep(event)
       return
     }
+    if show.isOn() { noteHeard(event) }
     switch event {
     case .speechStarted:
       // With the option on, speech is the owner's only once the name is heard (plan 35): until then it doesn't
@@ -790,7 +796,8 @@ actor Conversation {
       // turn's acting steps, as it may yet be the owner's.
       if needsName {
         startWaitsForName = true
-        if replyActive { gate.speechStarted() }
+        // The room may talk while Sosia presents: that holds nothing up.
+        if replyActive, !isShow { gate.speechStarted() }
       } else {
         ownerStartedSpeaking()
       }
@@ -847,6 +854,10 @@ actor Conversation {
         return
       }
       finishUserLine(said)
+      if show.isOn(), confirming == nil, isOnlyName(said) {
+        await calledInShow()
+        return
+      }
       if confirming != nil {
         // A spoken "yes" is not an answer: say how to answer, and drop the words. The turn they came during stands.
         gate.speechCameToNothing()
@@ -993,7 +1004,9 @@ actor Conversation {
 
   /// Speech needs the name before it is the owner's (plan 35): call by name is on, and nothing frees this turn.
   /// Nor in the window of a review, where all they say is about what they see.
-  private var needsName: Bool { calling.current.byName && !nextTurnFree && !holding && !review.hears() }
+  private var needsName: Bool {
+    (calling.current.byName || show.isOn()) && !nextTurnFree && !holding && !review.hears()
+  }
 
   /// A stop phrase and nothing more, by the name it is called now.
   private func isStop(_ said: String) -> Bool { SteerWords.isStop(said, name: calling.current.matcher) }
@@ -1002,8 +1015,10 @@ actor Conversation {
   /// stop phrase, or a turn the name isn't needed for (plan 35).
   private func addressed(_ said: String) -> Bool {
     let calling = calling.current
-    guard calling.byName, !review.hears() else { return true }
+    guard calling.byName || show.isOn(), !review.hears() else { return true }
+    // In a presentation its own name works beside the one the owner gave it: the room only knows Sosia.
     return nextTurnFree || holding || isStop(said) || calling.matcher.contains(said)
+      || show.isOn() && CallName.sosia.contains(said)
   }
 
   /// A turn ended or came to nothing: nothing waits for the name any more.
@@ -1151,13 +1166,33 @@ actor Conversation {
     }
     let reply = await speaker.beginReply()
     guard mine == turns, awake else { return }
+    begin(reply, isNaming: naming != nil)
+    // Nobody waits for a remark's name, so it isn't in the timings.
+    self.turnTiming = isNaming ? nil : turnTiming
+    mark(.sent)
+    interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
+    let pictures = naming?.pictures.map { ImageAttachment(data: $0, mimeType: "image/jpeg") } ?? []
+    let events = brain.send(TurnInput(text: text, note: note, images: pictures, recap: recap))
+    if naming == nil { onTurnSent() }
+    // After the send, so the old turn is already cut when its wait ends: it can't ask the model once more.
+    onUserSpoke()
+    turnTask = Task { for await event in events { await self.brainSaid(event, turn: mine) } }
+    guard isNaming else { return startProgress(reply: reply) }
+    // The tick says it is written down. A question waits until they have stopped speaking.
+    await speaker.cue(.noted, reply: reply)
+    if userSpeaking, reply == self.reply, replyActive { held = held ?? [] }
+  }
+
+  /// A reply begins: nothing of the one before is left.
+  private func begin(_ reply: Int, isNaming: Bool = false) {
     self.reply = reply
     replyActive = true
     brainDone = false
     talking = false
     begun = false
     acting = false
-    isNaming = naming != nil
+    self.isNaming = isNaming
+    isShow = false
     step = nil
     chunks = HeardReply()
     replyWords = ""
@@ -1186,20 +1221,157 @@ actor Conversation {
     messageIsOwnLine = false
     publish()
     gate.begin()
-    // Nobody waits for a remark's name, so it isn't in the timings.
-    self.turnTiming = isNaming ? nil : turnTiming
-    mark(.sent)
-    interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
-    let pictures = naming?.pictures.map { ImageAttachment(data: $0, mimeType: "image/jpeg") } ?? []
-    let events = brain.send(TurnInput(text: text, note: note, images: pictures, recap: recap))
-    if naming == nil { onTurnSent() }
-    // After the send, so the old turn is already cut when its wait ends: it can't ask the model once more.
+  }
+
+  // MARK: - A presentation (plan 111)
+
+  /// Begins a reply that says a script, with no brain behind it. It waits for what is going on; with `atOnce`, a click, it
+  /// takes its place. False when it can't be had.
+  func beginShow(atOnce: Bool = false) async -> Bool {
+    let end = ContinuousClock.now + Self.showWait
+    if atOnce { await cutReply(.superseded) }
+    while awake, replyActive || startingTurns > 0 || userSpeaking || confirming != nil {
+      guard .now < end, !Task.isCancelled else { return false }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    guard awake, !Task.isCancelled else { return false }
+    startingTurns += 1
+    defer { startingTurns -= 1 }
+    await stopNews()
+    await matchVoice()
+    turns += 1
+    let mine = turns
+    let reply = await speaker.beginReply()
+    guard mine == turns, awake else { return false }
+    nextTurnFree = false
+    begin(reply)
+    isShow = true
+    turnTiming = nil
+    captionUntil = .now
     onUserSpoke()
-    turnTask = Task { for await event in events { await self.brainSaid(event, turn: mine) } }
-    guard isNaming else { return startProgress(reply: reply) }
-    // The tick says it is written down. A question waits until they have stopped speaking.
-    await speaker.cue(.noted, reply: reply)
-    if userSpeaking, reply == self.reply, replyActive { held = held ?? [] }
+    return true
+  }
+
+  private static let showWait: Duration = .seconds(60)
+
+  /// Says a sentence of the script, and returns as it begins to be heard. False: the reply was cut, and nothing of the
+  /// script may be said in the one that answers the question.
+  func sayOfShow(_ words: String) async -> Bool {
+    let mine = turns
+    guard isShow, replyActive else { return false }
+    // The same words again are said again.
+    lastTold = nil
+    return await tell(words) == .begun && mine == turns && replyActive
+  }
+
+  /// Waits until all that was said has been heard, or read. False, at once, when the reply was cut.
+  func toldIsHeard() async -> Bool {
+    let mine = turns
+    guard isShow, replyActive else { return false }
+    if !voiceOn {
+      while mine == turns, replyActive, .now < captionUntil, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+      return mine == turns && replyActive
+    }
+    // A sentence with no words: it begins where the one before ends.
+    if let end = await sentenceBegins("") {
+      while mine == turns, replyActive, playback.played < end, playback.isPlaying, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+    }
+    return mine == turns && replyActive
+  }
+
+  /// Its script is over, or it was paused: the reply ends once it has been heard.
+  func endShow() async {
+    guard isShow, replyActive, !brainDone else { return }
+    brainDone = true
+    await voice(.endOfReply, reply: reply)
+  }
+
+  private func isOnlyName(_ said: String) -> Bool {
+    calling.current.matcher.heard(in: said) == .alone || CallName.sosia.heard(in: said) == .alone
+  }
+
+  /// Somebody called it, and hasn't asked yet: it stops, and what comes next needs no name.
+  private func calledInShow() async {
+    finishUserLine("")
+    gate.speechCameToNothing()
+    // Cut already when it was said over the voice, just before.
+    let wasSaying = isShow
+    if isShow, replyActive { await cutReply(.cutIn) }
+    isShow = false
+    nextTurnFree = true
+    publish()
+    if !replyActive { startIdle() }
+    show.called(wasSaying)
+  }
+
+  /// It asked the people there something: what comes next needs no name. False: something else began meanwhile.
+  func giveFloor() async -> Bool {
+    await endShow()
+    let mine = turns
+    while awake, mine == turns, replyActive, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+    guard awake, mine == turns, startingTurns == 0 else { return false }
+    isShow = false
+    nextTurnFree = true
+    publish()
+    startIdle()
+    return true
+  }
+
+  /// Nobody took it: from here on its name is needed again.
+  func takeFloor() {
+    guard awake, nextTurnFree, !replyActive, startingTurns == 0, !userSpeaking else { return }
+    nextTurnFree = false
+    publish()
+  }
+
+  /// Nothing is being answered or begun.
+  var isAnswered: Bool { !awake || !replyActive && startingTurns == 0 }
+
+  enum Asking: Sendable { case waiting, speaking, asked }
+
+  /// Whether the question after the name is still to come.
+  func asking() -> Asking {
+    guard awake, nextTurnFree, !replyActive, startingTurns == 0 else { return .asked }
+    return userSpeaking ? .speaking : .waiting
+  }
+
+  /// How the room was heard, to find out why a question wasn't taken. Never the words, only how many.
+  private func noteHeard(_ event: ListenEvent) {
+    let what: String
+    switch event {
+    case .speechStarted: what = "speech"
+    case .speechStopped: what = "pause"
+    case .speechIgnored: what = "came to nothing"
+    case .interrupted: what = "over the voice"
+    case .words(_, let text, _): what = Self.count(text, isForIt: addressed(text))
+    case .turnEnded(_, let text, _): what = "turn: " + Self.count(text, isForIt: addressed(text))
+    case .someoneElse(_, let text, let mayBeOwner):
+      what = "someone else, near \(mayBeOwner): " + Self.count(text, isForIt: addressed(text))
+    case .turnDecision, .hearsEveryone: return
+    }
+    Self.showLog.notice("heard \(what, privacy: .public); speaking \(self.replyActive)")
+  }
+
+  private static func count(_ text: String, isForIt: Bool) -> String {
+    "\(text.split(whereSeparator: \.isWhitespace).count) words, for Sosia \(isForIt)"
+  }
+
+  private static let showLog = Logger(subsystem: "app.sosia", category: "show")
+
+  /// Stops saying it, at once.
+  func hushShow() async {
+    guard isShow, replyActive else {
+      // While it was on, nothing counted the quiet.
+      if awake, !replyActive, startingTurns == 0, !userSpeaking { startIdle() }
+      return
+    }
+    await cutReply(.cutIn)
+    publish()
+    if !userSpeaking { startIdle() }
   }
 
   // MARK: - Steering
@@ -1598,6 +1770,23 @@ actor Conversation {
       showWords()
       endMessage()
     }
+    let reply = reply
+    if let start = await sentenceBegins(words) {
+      let end = ContinuousClock.now + timing.sentenceWait
+      while playback.played < start, reply == self.reply, playback.isPlaying, .now < end, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(10))
+      }
+    }
+    guard await ownerIsDone(in: mine) else { return .over }
+    guard steers == before else {
+      lastTold = nil
+      return .spokenOver
+    }
+    return .begun
+  }
+
+  /// Has a sentence said after what is being said. Where it begins in what is played; nil when the reply ended first.
+  private func sentenceBegins(_ words: String) async -> Int? {
     sentenceSerial += 1
     let (began, sink) = AsyncStream.makeStream(of: Int.self)
     sentences[sentenceSerial] = sink
@@ -1608,19 +1797,8 @@ actor Conversation {
       if !Task.isCancelled { sink.finish() }
     }
     await voice(.sentence(words, id: sentenceSerial), reply: reply)
-    if let start = await began.first(where: { _ in true }) {
-      let end = ContinuousClock.now + timing.sentenceWait
-      while playback.played < start, reply == self.reply, playback.isPlaying, .now < end, !Task.isCancelled {
-        try? await Task.sleep(for: .milliseconds(10))
-      }
-    }
-    limit.cancel()
-    guard await ownerIsDone(in: mine) else { return .over }
-    guard steers == before else {
-      lastTold = nil
-      return .spokenOver
-    }
-    return .begun
+    defer { limit.cancel() }
+    return await began.first(where: { _ in true })
   }
 
   /// Waits while the owner speaks, or while what they said is on its way to the brain. False once the turn is over.
@@ -1830,7 +2008,8 @@ actor Conversation {
     cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
     record(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
-    let brainWasDone = brainDone
+    let brainWasDone = brainDone || isShow
+    if isShow { show.cut() }
     endMessage()
     endReply()
     turns += 1
@@ -1991,7 +2170,10 @@ actor Conversation {
     if isReviewing { Task { await nameRemarks() } } else if !unsaid.isEmpty { Task { await tellNews() } }
     freshenWhenQuiet()
     idleTask?.cancel()
-    guard let wait = isReviewing ? review.quiet : idleAfter, !typing, !isReading else { return }
+    // A presentation stays until its owner ends it, however long the room is quiet.
+    guard let wait = isReviewing ? review.quiet : show.isOn() ? nil : idleAfter, !typing, !isReading else {
+      return
+    }
     idleTask = Task {
       try? await Task.sleep(for: wait)
       if Task.isCancelled { return }

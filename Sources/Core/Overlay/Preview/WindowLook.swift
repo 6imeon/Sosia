@@ -13,7 +13,9 @@ nonisolated public struct WindowLook: Equatable, Sendable {
   /// The least contrast of an accent on the window: WCAG AA for text.
   static let accentContrast = 4.5
 
-  public init(_ colour: OrbColour, dark: Bool) {
+  /// `isPlain`: grey with no tint, darker by night and white by day, for a window that is about pictures (plan 111): any colour
+  /// of its own would change how theirs look.
+  public init(_ colour: OrbColour, dark: Bool, isPlain: Bool = false) {
     theme = Theme.of(dark: dark).tinted(colour)
     // Grey at the blue's brightness is too pale by day, as for the orb (plan 22).
     let dimming = dark ? 1 : min(0.94, colour.brightness(night: false))
@@ -23,9 +25,9 @@ nonisolated public struct WindowLook: Equatable, Sendable {
     // By night the panel ends near black, so the window doesn't glow.
     panelBottomTone = dark ? RGBA(0x14161C) : colour.apply(RGBA(0x173470), dimming: colour.brightness(night: false))
     // By day a shade off white, so the cards stand out on it.
-    windowTone = dark ? theme.window : RGBA(0xF6F7FB)
+    windowTone = isPlain ? RGBA(dark ? 0x181818 : 0xFFFFFF) : dark ? theme.window : RGBA(0xF6F7FB)
     accentTone = Self.readable(theme.body, on: windowTone, dark: dark)
-    cardTone = dark ? RGBA(0x272A33) : RGBA(0xFFFFFF)
+    cardTone = isPlain ? RGBA(dark ? 0x262626 : 0xF1F1F1) : dark ? RGBA(0x272A33) : RGBA(0xFFFFFF)
     lineTone = dark ? RGBA(0xFFFFFF, alpha: 0.1) : RGBA(0x141E3C, alpha: 0.12)
   }
 

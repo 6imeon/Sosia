@@ -15,6 +15,7 @@ nonisolated extension SosiaToolHost {
     let because = try args.because()
     let request = try DiagramRequest(args)
     let say = try args.say()
+    if task == nil, parts.present?.isOn == true { return try await diagramForRoom(request, say) }
     let isThere = await boardLoads()
     if let untold = await tell(say) { return untold }
     let app = try? frontApp()
@@ -32,6 +33,28 @@ nonisolated extension SosiaToolHost {
     } catch {
       return withNotes(.error(Failure.words(error)))
     }
+  }
+
+  /// While Sosia presents: on the presentation's own board, never in an app, whatever is in front (plan 113). One that is no
+  /// longer on the screen isn't gone on with: the next question has a drawing of its own.
+  private func diagramForRoom(_ request: DiagramRequest, _ say: String?) async throws -> ToolResult {
+    if let halt = parts.stop.halted { return .notDone(halt.words) }
+    let before = await parts.showWays.isDrawn() ? state.withLock { $0.shownDiagram } : nil
+    let after: DiagramBoard
+    do {
+      after =
+        try DiagramPlanner.apply(
+          DiagramShowing.placed(request), on: before ?? DiagramBoard(), area: DiagramShowing.area,
+          in: DiagramShowing.whereDrawn
+        ).last?.board ?? before ?? DiagramBoard()
+    } catch { throw Failure(error.words) }
+    // As its sentence begins.
+    if let untold = await tell(say) { return untold }
+    guard await parts.showWays.draw(DiagramShowing.board(after)) else {
+      return .notDone("not_shown: the script is running, so nothing was drawn")
+    }
+    state.withLock { $0.shownDiagram = after }
+    return .text("ok: " + after.render(in: DiagramShowing.whereDrawn))
   }
 
   /// What a diagram call comes to in a whiteboard app: gestures to make, or nothing, as when clearing a drawing

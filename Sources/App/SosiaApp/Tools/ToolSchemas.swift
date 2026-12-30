@@ -122,6 +122,43 @@ nonisolated enum ToolSchemas {
     return .object(schema)
   }
 
+  /// A step of a presentation (plan 111): as in `do`, or a page to open.
+  static let presentStep: JSONValue = object(
+    [
+      "do": [
+        "type": "string",
+        "enum": .array((ListedStep.Verb.allCases.map(\.rawValue) + [ShowStep.go]).map { .string($0) }),
+        "description": "As in the do tool. open: an app, or a page by url. go: to one of the places, as it was left",
+      ],
+      "on": ["type": "string", "description": "The control's exact words"],
+      "role": ["type": "string"], "near": ["type": "string"], "text": ["type": "string"], "keys": ["type": "string"],
+      "path": ["type": "array", "items": ["type": "string"]], "app": ["type": "string"], "url": ["type": "string"],
+      "to": ["type": "string", "description": "go: the place's name"],
+      "then": ["type": "string", "description": "Words that must appear, which weren't on the page before"],
+    ], required: ["do"])
+
+  static let presentBeat: JSONValue = object(
+    [
+      "say": [
+        "type": "string", "maxLength": .number(Double(Show.sayLimit)), "description": "One or two spoken sentences",
+      ],
+      "slide": ["type": "integer", "minimum": 1, "description": "The slide it is about"],
+      "steps": ["type": "array", "items": presentStep, "description": "Done as its words begin"],
+      "light": object(
+        [
+          "on": ["type": "string", "description": "A control or text, by its exact words"],
+          "role": ["type": "string"], "near": ["type": "string"],
+          "area": [
+            "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4,
+            "description": "Instead: [x, y, width, height] of the slide or page, 0 to 1",
+          ],
+        ], required: []),
+      "asks": [
+        "type": "boolean",
+        "description": "True for a question to the people there: it waits for their answer. Left out of a recording",
+      ],
+    ], required: ["say"])
+
   /// The longest `doing`: the pill shows 24 characters of it.
   static let doingLimit = 40
   static let doing: JSONValue = [
@@ -823,6 +860,106 @@ nonisolated enum ToolSchemas {
           ],
         ], required: ["action"])),
     ToolSpec(
+      name: "present",
+      description:
+        "Sosia as the presenter: writes a presentation of a deck, live products or both from the user's documents, and gives it aloud on the screen. For \"make a demo of our app for the board\", \"present this deck\". read (file: a folder, project, document or deck by its whole path; without file, a window lets them choose) asks them first and gives you the text, a project's code in short, or a deck's slides and their notes; as_slides for a PDF of slides. look_up (words) finds passages in what was read for a presentation, also while it is on. draft writes the script (title, audience, places, deck, scenes, notes), shows it in its window and keeps it. change edits one (name; at and scenes put scenes in from that number instead of instead_of of them; scenes [] with instead_of 1 removes one; or title, audience, places, notes, close, questions, recorded). script reads it back, with what they changed by hand. check does every step silently and names what doesn't work; rehearse says it all; run is the real thing, and only what they approved with a click in the window. from: a scene to begin at. While one is on: go_on (short true when time is short), pause, back, skip; show (place or slide) brings another product or a slide on for a question; after the last scene it stays on for questions: wrap_up says its closing words; end takes it off the screen, only when they ask for that.",
+      inputSchema: object(
+        [
+          "action": oneOf(PresentAction.self),
+          "file": ["type": "string", "description": "read: a whole path"],
+          "names": [
+            "type": "array", "items": ["type": "string"],
+            "description": "read: only these files of the folder, code too. look_up: a whole file, as it named it",
+          ],
+          "words": [
+            "type": "string", "maxLength": 200,
+            "description":
+              "look_up: what to find, in several words, with others for the same: database storage postgres",
+          ],
+          "as_slides": ["type": "boolean", "description": "read: this PDF is a deck of slides"],
+          "deck": ["type": "string", "description": "draft: the path of the deck it goes through, read before"],
+          "name": ["type": "string", "description": "Which presentation, by its title; without it, the newest"],
+          "title": ["type": "string", "maxLength": 80],
+          "audience": ["type": "string", "maxLength": 80, "description": "Who it is for, such as the board"],
+          "places": [
+            "type": "array", "maxItems": .number(Double(ShowStage.limit)),
+            "description":
+              "The only apps it may show and touch, and in a browser the only sites. [] for a deck alone",
+            "items": object(
+              [
+                "name": [
+                  "type": "string", "description": "What the product is called; with several places, each has one",
+                ],
+                "app": ["type": "string", "description": "Its name, such as Safari"],
+                "sites": [
+                  "type": "array", "items": ["type": "string"],
+                  "description": "Such as app.example.com, example.com/demo or localhost:3000",
+                ],
+                "home": ["type": "string", "description": "In a browser: the whole address it begins on"],
+              ], required: ["app"]),
+          ],
+          "scenes": [
+            "type": "array", "maxItems": .number(Double(Show.sceneLimit)),
+            "items": object(
+              [
+                "title": ["type": "string"],
+                "start": [
+                  "type": "array", "items": presentStep,
+                  "description":
+                    "How to get to its page from anywhere, done each time before its first words, so not again in beats. The first scene of a product needs it. With several places it begins with go. One that goes on where the last ended, or needs what that did, has none",
+                ],
+                "beats": [
+                  "type": "array", "maxItems": .number(Double(Show.beatLimit)), "items": presentBeat,
+                ],
+                "weight": [
+                  "type": "string", "enum": .array(Show.Weight.allCases.map { .string($0.rawValue) }),
+                  "description":
+                    "How much it matters: key for the one part that matters most, brief for one only touched on",
+                ],
+                "brief": [
+                  "type": "string", "maxLength": .number(Double(Show.sayLimit)),
+                  "description":
+                    "The whole scene in one or two sentences, said when it is brief or time is short. Every scene has it",
+                ],
+                "extra": [
+                  "type": "array", "maxItems": .number(Double(Show.extraLimit)), "items": presentBeat,
+                  "description":
+                    "Said after its beats when it is key: one real example or what it means for them. No steps",
+                ],
+              ], required: ["title", "beats"]),
+          ],
+          "recorded": [
+            "type": "boolean", "description": "It is for a recording or a video, not for people who are there",
+          ],
+          "close": [
+            "type": "string", "maxLength": .number(Double(Show.sayLimit)),
+            "description": "The last words, said after the questions: the one point, and what is wanted of them",
+          ],
+          "questions": [
+            "type": "array", "maxItems": .number(Double(Show.questionLimit)),
+            "description":
+              "What these people are likely to ask, all of them each time; for one nothing you read answers, no answer",
+            "items": object(
+              [
+                "ask": ["type": "string", "maxLength": 200],
+                "answer": ["type": "string", "maxLength": .number(Double(Show.answerLimit))],
+                "from": ["type": "string", "description": "The file it is from, or your view"],
+              ], required: ["ask"]),
+          ],
+          "short": ["type": "boolean", "description": "go_on: the rest in short, but for what is key"],
+          "notes": [
+            "type": "string", "maxLength": .number(Double(Show.notesLimit)),
+            "description": "What questions may be answered from: facts out of the documents, in plain lines",
+          ],
+          "place": ["type": "string", "description": "show: a place's name"],
+          "slide": ["type": "integer", "minimum": 1, "description": "show: a slide of the deck"],
+          "at": ["type": "integer", "minimum": 1, "description": "change: the scene to begin at"],
+          "instead_of": [
+            "type": "integer", "minimum": 0, "description": "change: how many scenes go; 0 puts new ones in",
+          ],
+          "from": ["type": "integer", "minimum": 1, "description": "The scene, or for read the slide, to begin at"],
+        ], required: ["action"])),
+    ToolSpec(
       name: "agents",
       description:
         "What the user's own coding agents are doing now: their open Claude Code sessions, in any app, and the Codex, Grok Build and OpenCode conversations of the last hour, with Grok Build's that are open, each with its name, folder and how it is, and your own tasks. Hermes's own can't be listed: say so if asked about it. For \"what's Claude Code working on?\", \"is Codex done?\" or \"does anything need me?\". It only looks, and uses no screen.",
@@ -865,7 +1002,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "diagram",
       description:
-        "Draw a diagram of boxes and arrows, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen. Give everything you know in one call: every box and every arrow of what the user just described, or the whole diagram when they ask for one. Sosia draws it a piece at a time, each box then its arrows, as the user watches, in seconds; several calls in a row only make it slower. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. clear takes away everything Sosia drew, first, so a new diagram can go in the same call; never select all and delete instead. Never redraw what is there. Returns every box by name.",
+        "Draw a diagram of boxes and arrows, and change it by name. It goes in the whiteboard app in front when Sosia can draw there (Excalidraw, draw.io), else on Sosia's overlay over the screen; during a presentation, on a board of its own that the room sees. Give everything you know in one call: every box and every arrow of what the user just described, or the whole diagram when they ask for one. Sosia draws it a piece at a time, each box then its arrows, as the user watches, in seconds; several calls in a row only make it slower. add places each new box beside a box you name (below, above, right_of, left_of) or at [x,y]; Sosia lays it out. link joins two boxes with an arrow. change gives a box a new label or color; remove takes boxes away with their arrows. clear takes away everything Sosia drew, first, so a new diagram can go in the same call; never select all and delete instead. Never redraw what is there. Returns every box by name.",
       inputSchema: object(
         [
           "add": [

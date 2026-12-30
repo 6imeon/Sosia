@@ -42,6 +42,131 @@
       return true
     }
 
+    /// Goes through a presentation's script the way Sosia's own steps do, in a browser that has its products open: each step, what
+    /// should come of it, and each thing to light (plan 112). `file`: its show.json.
+    static func script(_ file: String, pid: pid_t, to out: String) async {
+      // Each line as it comes, so that what it hangs on shows. "end" is the last.
+      var lines: [String] = [] {
+        didSet { try? lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8) }
+      }
+      defer { lines.append("end") }
+      let app = AppInfo(pid: pid, bundleID: "com.google.Chrome", name: "The browser")
+      let ax = AXService()
+      let eyes = Snapshotter(
+        ax: ax, limits: .whole,
+        isRisky: { node, app in
+          RiskRules.wouldConfirmPress(
+            TargetFacts(
+              bundleID: app.bundleID, appName: app.name, role: node.axRole, label: node.label,
+              identifier: node.identifier))
+        })
+      guard let hands = Hands(ax: ax, stop: StopController()),
+        let data = FileManager.default.contents(atPath: file),
+        let show = try? JSONDecoder().decode(Show.self, from: data)
+      else { return }
+      await eyes.warm(app) { true }
+      func look() async throws -> UISnapshot { try await eyes.snapshot(of: app) }
+      let runner = StepRunner(
+        hooks: .init(
+          look: look, settle: { try? await Task.sleep(for: .milliseconds(250)) },
+          act: { tool, arguments in
+            guard tool == "ui_act", case .object(let fields) = arguments, case .string(let id)? = fields["id"],
+              let node = try? await look().nodes.first(where: { $0.id.description == id }),
+              let action = UIAction(verb: "press", value: nil)
+            else { return .notDone("this check only presses") }
+            if node.flags.contains(.risk) { return .notDone("Sosia would ask first") }
+            return (try? await hands.act(node.id, action)) == nil ? .notDone("it couldn't be pressed") : .text("ok")
+          }, goesOn: { true }, tick: { _ in }))
+
+      func go(_ step: ShowStep) async -> String? {
+        let name = step.fields["to"] ?? ""
+        guard let tab = await hands.tabs(in: app)?.tabs.first(where: { $0.title.contains(name) }),
+          await hands.show(tab: tab.key, in: app)
+        else { return "no tab of \(name)" }
+        guard let then = step.fields["then"] else { return nil }
+        for turn in 0..<60 {
+          if let seen = try? await look(), !ControlFinder(seen).saying(then).isEmpty { return nil }
+          if turn == 20 { _ = await hands.reload(app) }
+          try? await Task.sleep(for: .milliseconds(200))
+        }
+        return "“\(then)” didn't come"
+      }
+
+      func take(_ step: ShowStep) async {
+        var wrong: String?
+        if step.goes {
+          wrong = await go(step)
+        } else if let listed = try? step.listed() {
+          let end = await runner.run([listed], because: "user")
+          if end != .done { wrong = StepRunner.words(end, [listed]) }
+        }
+        lines.append("\(wrong == nil ? "right" : "WRONG"): \(step.words)\(wrong.map { ": " + $0 } ?? "")")
+      }
+
+      for scene in show.scenes {
+        for step in scene.start ?? [] { await take(step) }
+        for beat in scene.beats {
+          for step in beat.steps ?? [] { await take(step) }
+          guard let light = beat.light, let on = light.on else { continue }
+          let fields = ["do": "wait", "on": on, "role": light.role, "near": light.near].compactMapValues { $0 }
+          var found: ControlFinder.Found = .none
+          for _ in 0..<10 {
+            if let listed = try? ShowStep(fields: fields).listed(), let seen = try? await look() {
+              found = ControlFinder(seen).find(listed)
+            }
+            if case .one = found { break }
+            try? await Task.sleep(for: .milliseconds(200))
+          }
+          if case .one = found {
+            lines.append("right: lights “\(on)”")
+          } else {
+            lines.append("WRONG: light “\(on)”: \(found)")
+          }
+        }
+      }
+      await eyes.restoreTrees()
+    }
+
+    /// Only that a presentation finds its tabs again and can load a page once more (plan 112). Nothing comes forward.
+    static func places(pid: pid_t, to out: String) async {
+      var lines: [String] = []
+      defer { try? lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8) }
+      let app = AppInfo(pid: pid, bundleID: "com.google.Chrome", name: "The browser")
+      guard let hands = Hands(ax: AXService(), stop: StopController()) else { return }
+      func say(_ what: String, _ isRight: Bool) { lines.append("\(isRight ? "right" : "WRONG"): \(what)") }
+      let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+      let tabs = await hands.tabs(in: app)?.tabs ?? []
+      say("\(tabs.count) tabs", tabs.count == 3)
+      for tab in tabs + tabs.reversed() {
+        let start = ContinuousClock.now
+        let isShown = await hands.show(tab: tab.key, in: app)
+        let took = (ContinuousClock.now - start).wholeMilliseconds
+        var page: String?
+        for _ in 0..<20 where page == nil {
+          page = await hands.address(ofTab: tab.key, in: app)?.lastPathComponent
+          if page == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        let now = await hands.tabs(in: app)?.tabs.first(where: \.isInFront)?.key
+        say("shown in \(took) ms: \(page ?? "?")", isShown && now == tab.key)
+      }
+      if let counted = tabs.first(where: { $0.title.hasPrefix("loaded") }) {
+        _ = await hands.show(tab: counted.key, in: app)
+        func title() async -> String { await hands.tabs(in: app)?.tabs.first { $0.key == counted.key }?.title ?? "" }
+        let before = await title()
+        let isTold = await hands.reload(app)
+        var after = before
+        for _ in 0..<40 where after == before {
+          try? await Task.sleep(for: .milliseconds(100))
+          after = await title()
+        }
+        say("loaded again: “\(before)” then “\(after)”", isTold && after != before)
+      } else {
+        say("the page that counts is there", false)
+      }
+      say("a tab that isn't there isn't shown", await !hands.show(tab: 99_999, in: app))
+      say("nothing came forward", NSWorkspace.shared.frontmostApplication?.processIdentifier == front)
+    }
+
     static func run(pid: pid_t, to out: String, open: @escaping (String) -> Void) async {
       var lines: [String] = []
       defer { try? lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8) }

@@ -1,6 +1,6 @@
 // Ported from Spark: backend/src/Spark.Speech/Listening/Listener.cs, line by line. Same settings (SPEC §6.1).
-// Not from Spark, and marked where they are: hold-to-talk (plan 69), "Only my voice" (plan 83), and a stop
-// phrase that cuts in however short it is (plan 100).
+// Not from Spark, and marked where they are: hold-to-talk (plan 69), "Only my voice" (plan 83), a stop
+// phrase that cuts in however short it is (plan 100), and a name that does the same (plan 111).
 import AudioIO
 import Foundation
 import SpeechModels
@@ -56,6 +56,10 @@ public final class Listener {
   // A quick "stop" can be over before speech counts as begun: from three windows of it, it is heard this much later.
   private static let quickWindows = 3
   private static let afterQuick: Int64 = 16_000 * 15 / 100
+  // Not in Spark: a name called over the assistant's voice (plan 111). Said alone it may be written wrong and be dropped; what
+  // follows within this much is heard again together with it, as Parakeet gets a name right in a sentence.
+  private static let nameWaits: Int64 = 16_000 * 5 / 2
+  private static let longestCall: Int64 = 10 * 16_000
   // Not in Spark: hold-to-talk. People often start on the word as they press, and less than this holds no word.
   private static let holdPreRoll: Int64 = 16_000 * 3 / 10
   private static let shortestHold: Int64 = 16_000 * 3 / 10
@@ -73,6 +77,8 @@ public final class Listener {
   private final class Turn {
     let start: Int64
     var gated: Bool
+    /// Where its first speech began, or the short sound before it that may have been the name (plan 111).
+    var from: Int64
     /// The words of the turn's earlier stretches, kept once it passed 10 s.
     var kept: [String] = []
     /// The words of the stretch since then, at its last pause.
@@ -83,8 +89,9 @@ public final class Listener {
     /// With "Only my voice", the owner's parts of the sound the latest words were taken from.
     var owners: OwnerFilter.Parts?
 
-    init(start: Int64, gated: Bool) {
+    init(start: Int64, gated: Bool, from: Int64) {
       self.start = start
+      self.from = from
       self.gated = gated
     }
 
@@ -96,6 +103,10 @@ public final class Listener {
   private let vocabulary: Vocabulary
   /// "Only my voice" (plan 83; not in Spark); nil hears everybody.
   private var filter: OwnerFilter?
+  /// Whether words hold the name somebody calls it by; nil when no name is waited for (plan 111; not in Spark).
+  private var isCalled: ((String) -> Bool)?
+  /// A sound over the assistant's voice that was dropped, and when: it may have been the name.
+  private var dropped: (from: Int64, at: Int64)?
   private let emit: (ListenEvent) -> Void
   private var audio = AudioHistory()
   private var window = [Float](repeating: 0, count: Listener.window)
@@ -202,6 +213,9 @@ public final class Listener {
     do { filter = OwnerFilter(owner: voice, printer: try models.newVoicePrinter()) } catch { hearEveryone() }
   }
 
+  /// While others are in the room only a name counts, and then it cuts in by itself, as a stop does (plan 111; not in Spark).
+  public func waitForName(_ isCalled: ((String) -> Bool)?) { (self.isCalled, dropped) = (isCalled, nil) }
+
   /// The voice model failed: hearing somebody else is better than not hearing the owner.
   private func hearEveryone() {
     filter = nil
@@ -235,7 +249,7 @@ public final class Listener {
     if on {
       emit(.speechStarted(atMs: Self.msOfAudio(now)))
       if assistantSpeaking { emit(.interrupted(atMs: Self.msOfAudio(now))) }
-      let turn = turn ?? Turn(start: now, gated: false)
+      let turn = turn ?? Turn(start: now, gated: false, from: now)
       (turn.gated, turn.stoppedAt) = (false, nil)
       self.turn = turn
       heldFrom = max(now - Self.holdPreRoll, audio.start)
@@ -339,6 +353,11 @@ public final class Listener {
       let began = max(filter.began ?? now, now - Self.maxWords)
       keep = min(keep, now - OwnerFilter.window - Self.wordsPreRoll, began)
     }
+    if isCalled != nil {
+      if let dropped, turn == nil, now - dropped.at > Self.nameWaits + Self.turnPreRoll { self.dropped = nil }
+      let first = [dropped?.from, turn?.from, quick?.from].compactMap { $0 }.min() ?? now
+      keep = min(keep, max(first - Self.beforeStop, now - Self.longestCall))
+    }
     audio.forgetBefore(max(0, keep))
     filter?.forgetBefore(audio.start)
   }
@@ -381,8 +400,8 @@ public final class Listener {
     guard turn == nil, assistantSpeaking else { return }
     let from = max(from - Self.beforeStop, wordsDone, audio.start)
     let words = try wordsOf(from: from, to: now)
-    guard StopWords.isPlainStop(words.text) else { return }
-    let turn = Turn(start: from, gated: false)
+    guard StopWords.isPlainStop(words.text) || isCalled?(words.text) == true else { return drop(from, now) }
+    let turn = Turn(start: from, gated: false, from: from)
     turn.latest = words.text
     self.turn = turn
     interruptions += 1
@@ -400,7 +419,9 @@ public final class Listener {
     if let current = self.turn {
       turn = current
     } else {
-      turn = Turn(start: max(now - Self.turnPreRoll, audio.start), gated: assistantSpeaking)
+      if let dropped, now - dropped.at > Self.nameWaits { self.dropped = nil }
+      turn = Turn(
+        start: max(now - Self.turnPreRoll, audio.start), gated: assistantSpeaking, from: dropped?.from ?? speechFrom)
       self.turn = turn
       longEnough = false
     }
@@ -468,10 +489,20 @@ public final class Listener {
     var words = words
     if turn.gated, filter == nil, !StopWords.isStop(words.text), now - speechFrom <= Self.shortSpeech {
       let again = try wordsOf(from: max(speechFrom - Self.beforeStop, wordsDone, audio.start), to: now)
-      if StopWords.isStop(again.text) { words = (again.text, words.ms + again.ms) }
+      if StopWords.isStop(again.text) || isCalled?(again.text) == true { words = (again.text, words.ms + again.ms) }
+    }
+    // Without the assistant's words before it, and with the short sound that came first, the name may be there after all.
+    let isHeardTwice = turn.gated && turn.from == speechFrom && now - speechFrom <= Self.shortSpeech
+    if let isCalled, filter == nil, !isHeardTwice, turn.kept.isEmpty, !StopWords.isStop(words.text),
+      !isCalled(words.text)
+    {
+      let again = try wordsOf(
+        from: max(turn.from - Self.beforeStop, now - Self.longestCall, audio.start), to: now)
+      if isCalled(again.text) { words = (again.text, words.ms + again.ms) }
     }
     if turn.gated {
-      if !Self.cutsIn(words.text, longEnough: longEnough) {
+      if !Self.cutsIn(words.text, longEnough: longEnough), isCalled?(words.text) != true {
+        drop(turn.from, now)
         emit(.speechIgnored(atMs: Self.msOfAudio(now)))
         forget(now)
         return false
@@ -485,6 +516,10 @@ public final class Listener {
     return true
   }
 
+  private func drop(_ from: Int64, _ now: Int64) {
+    if isCalled != nil { dropped = (from, now) }
+  }
+
   /// Keeps the words so far; the next words begin with the next speech, or here if it's still going.
   private func keepWords(_ now: Int64) {
     guard let turn else { return }
@@ -496,6 +531,10 @@ public final class Listener {
 
   private func endTurn(_ now: Int64, reason: TurnEndReason) {
     let text = turn?.text ?? ""
+    // Short words without the name may have been the name, written wrong: "It could" for "Echo".
+    let mayBeName = isCalled?(text) == false && turn.map { now - $0.from <= Self.shortSpeech } == true
+    dropped = nil
+    if mayBeName, let turn { drop(turn.from, now) }
     forget(now)
     // Not in Spark, which said nothing here: the owner needs to know the speech came to nothing (a cough, a door),
     // or it waits for a turn that never comes.

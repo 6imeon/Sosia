@@ -174,6 +174,9 @@ nonisolated final class SosiaToolHost: ToolHost {
     var lastSaid: @Sendable (Int) -> [String] = { _ in [] }
     /// Going through something together (plan 106). Nil: there are no reviews here.
     var review: ReviewTalk? = nil
+    /// Presentations (plan 111). Nil: there are none here.
+    var present: ShowDesk? = nil
+    var showWays = ShowWays()
     /// The tasks' plan usage, for the turn note (plan 30).
     var taskUsage = TaskUsage()
     /// The coding programs' hooks, each offered once before the first task in one of its apps (plan 31).
@@ -256,12 +259,12 @@ nonisolated final class SosiaToolHost: ToolHost {
   /// checklist and the pace. The reply mode is saved, and a task's start and tell set a session working (plan 30),
   /// so `replies` and `task` wait for the turn like a step.
   static let readOnly = looks.union(marks).union([
-    "plan", "pace", "finish", "history", "agents", "help", "review", waitTool,
+    "plan", "pace", "finish", "history", "agents", "help", "review", "present", waitTool,
   ])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
     "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", "finish",
-    "history", "agents", "hand_over", "help", "review", waitTool,
+    "history", "agents", "hand_over", "help", "review", "present", waitTool,
   ]
   /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
   /// which are never the last thing a turn does, and the wait for the owner, whose turn goes on. Lookups such as
@@ -343,6 +346,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var boardOpened: ContinuousClock.Instant?
     /// The diagram drawn on the overlay when no whiteboard app was in front (plan 20).
     var overlayDiagram: DiagramBoard?
+    /// The one drawn for the room while Sosia presents (plan 113).
+    var shownDiagram: DiagramBoard?
     /// The chat as the model last looked at it, and as it was at the look a message was written on (plan 80). Screen
     /// text: never logged.
     var lookedAt: KeptChat?
@@ -523,13 +528,13 @@ nonisolated final class SosiaToolHost: ToolHost {
   }
 
   private func conductorCall(_ call: ToolCall) async -> ToolResult {
-    if let held = reviewHolds(call) { return held }
+    if let held = reviewHolds(call) ?? showHolds(call) { return held }
     // The confirm row is shared (plan 30): a question is asked only while its session holds the hands, so one
     // session's question never replaces another's.
     if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
       .contains(call.name)
       || (call.name == "routine" && call.arguments["action"]?.string != "run") || Self.passesOn(call)
-      || Self.opensHelp(call)
+      || Self.opensHelp(call) || (call.name == "present" && call.arguments["action"]?.string == "read")
       || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
     {
       return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
@@ -682,6 +687,14 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "history": return try history(args)
       case "help": return try await help(args)
       case "review": return try await review(args)
+      case "present":
+        // What sets something going waits for the turn, as a step does.
+        if ["run", "rehearse", "check", "read", "go_on"].contains(try args.string("action")),
+          !(await parts.turnConfirmed())
+        {
+          return .notDone(parts.stop.halted?.words ?? Self.superseded)
+        }
+        return try await present(args)
       case "agents": return try await agents(args)
       case "hand_over": return try await handOver(args)
       case "voice":
@@ -819,6 +832,7 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "finish": return "Checking"
     case "history": return "Looking back"
     case "help": return args["show"] == nil ? "Looking it up" : "Showing you where"
+    case "present": return Self.presentSummary(args["action"]?.string)
     case "review": return args["action"]?.string == "start" ? "Getting ready" : "Writing it down"
     case "agents": return "Checking on your agents"
     case "hand_over": return "Handing it over"

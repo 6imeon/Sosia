@@ -294,6 +294,18 @@ struct SnapshotWalkerTests {
     #expect(result.cut)
   }
 
+  @Test func aPanelAtTheEndOfALongPageIsFoundByAStep() {
+    let rows = (0..<60).map { row in
+      node("AXGroup", "Row \(row)", children: (0..<6).map { node("AXButton", "Shift \(row).\($0)") })
+    }
+    let panel = node("AXButton", "Assign Maya")
+    let page = node("AXWindow", "W", frame: window, children: rows + [panel])
+    #expect(walk(page).cut)
+    let whole = walk(page, limits: .whole)
+    #expect(!whole.cut && !whole.partial)
+    #expect(whole.nodes.last?.label == "Assign Maya")
+  }
+
   @Test func theNodeCapMarksItPartial() {
     var limits = SnapshotLimits()
     limits.nodes = 10

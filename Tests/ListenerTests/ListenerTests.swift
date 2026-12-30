@@ -134,6 +134,34 @@ import Testing
     #expect(models.judged == expected)
   }
 
+  /// The name alone over its voice, as a stop does (plan 111); without a name to wait for it is dropped, as in Spark.
+  @Test(arguments: [true, false]) func aNameAloneCutsInWhenItIsWaitedFor(_ waits: Bool) throws {
+    models.words = ["Echo", "Echo", "Echo"]
+    let call = try call()
+    if waits { call.listener.waitForName { $0.contains("Echo") } }
+    call.listener.assistantSpeaking(true)
+
+    try call.hear(Fixtures.join(silence(1), tone(0.6), silence(1)))
+
+    #expect(call.interrupted == (waits ? 1 : 0))
+    #expect(call.ended.map(\.text) == (waits ? ["Echo"] : []))
+  }
+
+  /// "Echo", written as something else, then the question: heard again as one.
+  @Test func aNameThatWasDroppedIsHeardWithTheQuestionAfterIt() throws {
+    models.words = ["Eh", "Eh", "how long did it take", "how long did it take", "Echo, how long did it take"]
+    let call = try call()
+    call.listener.waitForName { $0.contains("Echo") }
+    call.listener.assistantSpeaking(true)
+
+    try call.hear(Fixtures.join(silence(1), tone(0.6), silence(0.8), tone(1.5), silence(1)))
+
+    #expect(call.ignored == 1)
+    #expect(try call.onlyEnded().text == "Echo, how long did it take")
+    // From before the first sound: both of them and the pause.
+    #expect((models.transcribed.last ?? 0) > Int(2.8 * Double(rate)))
+  }
+
   @Test func twoWordsAfter0_4sOverTheAssistantsVoiceInterruptAndStartATurn() throws {
     models.words = ["Wait, stop there please."]
     let call = try call()

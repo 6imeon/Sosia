@@ -230,6 +230,18 @@ struct StepListTests {
     #expect(world.state.withLock { $0.ticked }.isEmpty)
   }
 
+  /// An Undo that was greyed out until there was something to undo does show it. One that goes grey doesn't.
+  @Test func aButtonThatComesToLifeShowsIt() async throws {
+    var grey = Self.node(8, "AXButton", "Undo")
+    grey.flags = .disabled
+    let live = Self.node(8, "AXButton", "Undo")
+    let steps: [JSONValue] = [["do": "press", "on": "Assign", "then": "Undo"]]
+    let before = Self.window([grey, Self.node(2, "AXButton", "Assign")])
+    let after = Self.window([live, Self.node(2, "AXButton", "Assign")])
+    #expect(try await World([before, after]).run(steps) == .done)
+    #expect(try await World([after, before]).run(steps) == .unexpected(after: 0, missing: "Undo", already: true))
+  }
+
   /// Another app that comes to the front gets none of the list's keys; one the list opened does.
   @Test func theListStaysInItsApp() async throws {
     var chat = Self.window([Self.node(2, "AXButton", "Reply")])

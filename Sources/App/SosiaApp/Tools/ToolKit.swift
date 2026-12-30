@@ -50,6 +50,7 @@ struct ToolKit {
   /// switches apps only once the foreground is quiet (plans 30 and 34).
   let foreground: Foreground
   let review: ReviewTalk
+  let shows: ShowDesk
   /// Each coding program's hook: the owner's answer, and the socket its notices come to (plan 31).
   let hookOffers: [HookOffer]
 
@@ -71,7 +72,7 @@ struct ToolKit {
     doors: DoorsSetting = DoorsSetting(), projects: ProjectHome = ProjectHome(),
     jobsAtOnce: JobsAtOnce = JobsAtOnce(),
     notebook: NotebookSetting? = nil, diary: JobDiary = JobDiary(),
-    routines: RoutineBook? = nil, orders: OrderBook? = nil,
+    routines: RoutineBook? = nil, orders: OrderBook? = nil, shows book: ShowBook = ShowBook(),
     makeTaskBrain:
       @escaping @Sendable (SosiaToolHost, _ purpose: BrainPurpose) async throws -> (brain: any Brain, lentBy: String?) =
       {
@@ -126,6 +127,15 @@ struct ToolKit {
       desk: ReviewDesk { _ in Task { @MainActor in presenter.review?.changed() } },
       sight: .real(makeSnapshotter(AXService()), isBrowser: Browsers.isOne), film: WindowReel())
     self.review = review
+    let sight = review.sight
+    let shows = ShowDesk(book: book) { app in
+      guard let frame = sight.window(app.pid, nil)?.frame else { return ShowDesk.Window() }
+      async let read = sight.read(app, frame)
+      async let area = sight.area(app, frame)
+      let (words, page) = await (read, area)
+      return ShowDesk.Window(title: words.title, address: words.address, area: page.rect)
+    }
+    self.shows = shows
     let broker = ConfirmBroker { request in presenter.present(request) }
     presenter.broker = broker
     let heard = SpokenWords()
@@ -150,6 +160,12 @@ struct ToolKit {
       appUse.input(input, isForSosia: broker.isAnswering || input.kind == .click && cardTouch.isOn)
       guard !broker.isAnswering else { return }
       pauses.input()
+      // A click or a key in an app is the owner stepping in. Moving the mouse isn't: a presenter's hand rests on it.
+      if shows.now?.isRunning == true, [.click, .key].contains(input.kind), !input.isToSosia, !input.isShortcut,
+        input.kind != .click || !cardTouch.isOn
+      {
+        Task { @MainActor in presenter.shows?.touched() }
+      }
       // Words typed to Sosia (plan 69) steer the turn, and aren't the step it showed. A step that is acting still
       // stops at any key.
       if input.isToSosia, !stop.isActing { return }
@@ -356,7 +372,19 @@ struct ToolKit {
         ownerTurn: ownerTurn,
         fence: fence,
         screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
-        lastSaid: { heard.last($0) }, review: review,
+        lastSaid: { heard.last($0) }, review: review, present: shows,
+        showWays: ShowWays(
+          open: { presenter.shows?.window.show($0) },
+          begin: { id, mode, scene in
+            guard let shows = presenter.shows else { return "unavailable: Sosia can't present here" }
+            return shows.begin(id, mode, scene)
+          },
+          goOn: { await presenter.shows?.goOn(from: $0, isShort: $1) }, pause: { presenter.shows?.pause() },
+          back: { presenter.shows?.back() }, skip: { presenter.shows?.skip() }, end: { presenter.shows?.end() },
+          wrapUp: { presenter.shows?.wrapUp() ?? false },
+          show: { await presenter.shows?.show(place: $0, slide: $1) },
+          draw: { presenter.shows?.draw($0) ?? false }, isDrawn: { presenter.shows?.isDrawn ?? false },
+          acting: { presenter.shows?.acting() }, choose: ShowDirector.choose),
         taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher,
         messageSent: { text, to, app in Task { @MainActor in messages?.sent(text, to: to, in: app) } }))
     researcher.attach(runner)
@@ -401,6 +429,8 @@ final class ToolPresenter {
   weak var waits: AgentWaits?
   /// How a review stands (plan 106).
   weak var review: ReviewSign?
+  /// Runs a presentation (plan 111).
+  weak var shows: ShowDirector?
   /// Signs in to a service, and shows the connectors' window (plan 85).
   var connect: ((String) async -> ConnectEnd)?
   var showConnectors: ((String?) -> Void)?

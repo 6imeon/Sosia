@@ -54,6 +54,25 @@ extension Hands {
     await ax.run { service in service.tab(key, in: app.pid).flatMap(AXTabs.address) }
   }
 
+  /// Shows that very tab in its window, and looks that it does. Sosia moves only to tabs a presentation opened (plan 112).
+  public func show(tab key: Int, in app: AppInfo) async -> Bool {
+    let isPressed = await ax.run { service in
+      guard let element = service.tab(key, in: app.pid), AXTabs.isThere(element) else { return false }
+      return AXTabs.show(element)
+    }
+    guard isPressed else { return false }
+    for _ in 0..<20 {
+      if await ax.run({ service in service.tab(key, in: app.pid).map(AXTabs.isShowing) ?? false }) { return true }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return false
+  }
+
+  /// Loads the page in the browser's front window again. False: it has no such item in its menus.
+  public func reload(_ app: AppInfo) async -> Bool {
+    await ax.run { _ in AXTabs.reload(AXRead.app(app.pid)) }
+  }
+
   /// Closes that very tab, in front or not, and looks that it went. It answers no question the page asks, and with no sure
   /// way to close this one it closes nothing: another tab may be the owner's.
   public func close(tab key: Int, in app: AppInfo) async -> TabEnd {
@@ -173,10 +192,22 @@ enum AXTabs {
     return closeByMenu(element, app: app)
   }
 
+  static func show(_ element: AXUIElement) -> Bool {
+    if let window = AXRead.element(element, kAXWindowAttribute) {
+      AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+      AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+    return isShowing(element) || press(element)
+  }
+
+  static func reload(_ app: AXUIElement) -> Bool { menuItem(app, key: "R", among: 7).map(press) ?? false }
+
   /// A browser that shows no close button to others: the tab is shown, and the menu's ⌘W pressed once it is certain that this
   /// is the one it would close.
   private static func closeByMenu(_ element: AXUIElement, app: AXUIElement) -> Bool {
-    guard let window = AXRead.element(element, kAXWindowAttribute), let item = closeItem(app) else { return false }
+    guard let window = AXRead.element(element, kAXWindowAttribute), let item = menuItem(app, key: "W", among: 5) else {
+      return false
+    }
     if !isShowing(element) {
       guard press(element) else { return false }
       for _ in 0..<10 where !isShowing(element) { Thread.sleep(forTimeInterval: 0.03) }
@@ -188,13 +219,13 @@ enum AXTabs {
     return press(item)
   }
 
-  /// The menu bar's item for ⌘W, by its key: its name is in the owner's language.
-  private static func closeItem(_ app: AXUIElement) -> AXUIElement? {
+  /// The menu bar's item for ⌘W or another key, by that: its name is in the owner's language. `among`: the first menus.
+  private static func menuItem(_ app: AXUIElement, key: String, among: Int) -> AXUIElement? {
     guard let bar = AXRead.element(app, kAXMenuBarAttribute) else { return nil }
-    for title in AXRead.elements(bar, kAXChildrenAttribute, limit: 5) {
+    for title in AXRead.elements(bar, kAXChildrenAttribute, limit: among) {
       guard let menu = AXRead.elements(title, kAXChildrenAttribute, limit: 1).first else { continue }
       for item in AXRead.elements(menu, kAXChildrenAttribute, limit: 60)
-      where string(item, kAXMenuItemCmdCharAttribute)?.uppercased() == "W"
+      where string(item, kAXMenuItemCmdCharAttribute)?.uppercased() == key
         && AXRead.number(AXRead.copy(item, kAXMenuItemCmdModifiersAttribute)) == 0
       {
         return item
@@ -226,7 +257,7 @@ enum AXTabs {
     return nil
   }
 
-  private static func isShowing(_ tab: AXUIElement) -> Bool {
+  static func isShowing(_ tab: AXUIElement) -> Bool {
     AXRead.bool(AXRead.copy(tab, kAXValueAttribute)) ?? AXRead.bool(AXRead.copy(tab, kAXSelectedAttribute)) ?? false
   }
 

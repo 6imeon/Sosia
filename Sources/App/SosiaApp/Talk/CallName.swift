@@ -7,6 +7,8 @@ nonisolated struct CallName: Sendable, Equatable {
   /// The name as the owner wrote it, trimmed, with single spaces.
   let name: String
   private let sounds: [Character]
+  /// The same with its "ch" said as a k, as in Echo; nil without one.
+  private let hard: [Character]?
   private let wordCount: Int
 
   /// The name every install starts with.
@@ -25,6 +27,8 @@ nonisolated struct CallName: Sendable, Equatable {
     name = valid
     let words = Self.words(valid)
     sounds = words.flatMap { $0 }
+    let folded = Self.fold(valid)
+    hard = folded.contains("ch") ? Self.words(folded.replacing("ch", with: "k")).flatMap { $0 } : nil
     wordCount = words.count
   }
 
@@ -40,9 +44,15 @@ nonisolated struct CallName: Sendable, Equatable {
 
   func heard(in text: String) -> Heard {
     let words = Self.words(text)
-    guard let found = find(in: words) else { return .none }
-    let rest = words.indices.filter { !found.contains($0) && !Self.greetings.contains(words[$0]) }
-    return rest.isEmpty ? .alone : .request
+    guard var found = find(in: words) else { return .none }
+    // Called more than once, it is still only the name.
+    var rest = words
+    while true {
+      rest.removeSubrange(found)
+      guard let again = find(in: rest) else { break }
+      found = again
+    }
+    return rest.allSatisfy(Self.greetings.contains) ? .alone : .request
   }
 
   func contains(_ text: String) -> Bool { heard(in: text) != .none }
@@ -65,7 +75,11 @@ nonisolated struct CallName: Sendable, Equatable {
         let joined = words[start..<(start + size)].flatMap { $0 }
         let limit = size == wordCount ? allowed : allowed - 0.5
         // Costs are halves, so sums are exact; the margin only guards the comparison.
-        if limit >= 0, Self.distance(joined, sounds) <= limit + 0.001 { return start..<(start + size) }
+        if limit >= 0,
+          min(Self.distance(joined, sounds), hard.map { Self.distance(joined, $0) } ?? .infinity) <= limit + 0.001
+        {
+          return start..<(start + size)
+        }
       }
     }
     return nil

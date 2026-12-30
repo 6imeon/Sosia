@@ -218,7 +218,7 @@ struct ReviewView: View {
 }
 
 /// Dark all over but for a rounded hole, which glides.
-nonisolated private struct Hole: Shape {
+nonisolated struct Hole: Shape {
   var hole: CGRect
   var animatableData: CGRect.AnimatableData {
     get { hole.animatableData }

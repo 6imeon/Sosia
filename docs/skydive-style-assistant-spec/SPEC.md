@@ -215,7 +215,7 @@ Port these exactly. They were found by measurement, and small changes move the s
 | Early recognition | Fire on the second window of the pause (at least 0.05 s in: 64 ms), 128 ms before the stop is confirmed |
 | Keep words after | 10 s; longest single recognition pass 30 s (a turn has no length limit) |
 | Padding | No trailing zeros. Restore vocabulary after decoding |
-| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm"). Sosia change (plan 100): a stop phrase said alone interrupts however short it is. Under 0.2 s only the plain ones count ("stop", "cancel", not "wait"), and none with "Only my voice" on. Up to 2 s of speech in which no stop was heard is heard once more, with the 0.2 s before it |
+| Interrupt | Needs 0.4 s of speech **and** at least 2 words; otherwise it's ignored (a cough, "mm"). Sosia change (plan 100): a stop phrase said alone interrupts however short it is. Under 0.2 s only the plain ones count ("stop", "cancel", not "wait"), and none with "Only my voice" on. Up to 2 s of speech in which no stop was heard is heard once more, with the 0.2 s before it. While presenting (plan 111), its name said alone interrupts too, and a short sound that was dropped is heard again with the question that follows within 2.5 s |
 | Warm-up | Run each model once at start, at input lengths from 0.5 to 8 s |
 
 ### 6.2 Speaking (`Spark.App/Voice` → Swift)
@@ -455,6 +455,7 @@ Claude Console.
 | `when(action, say?, at?, repeats?, folder?, file?, from?, device?, becomes?, …, because)` | Something to tell the owner later: at a time, when a new file is in a folder, when somebody writes (plan 81), or when a device at home changes (plan 82). Kept on Return |
 | `home(action, names?, room?, kinds?, to?, …, because)` | Looks at or changes the owner's home through their Home Assistant: lights, blinds, speakers, heating, locks. Speaks on a speaker, or passes words to an Echo. Off until turned on; locks, doors, plugs and the like ask (plan 82). Shows a camera's live picture on a card, which the model never sees (plan 84) |
 | `review(action, id?, with?, title?, called?, could_be?, seen?, priority?, name?, moves?, from?, to?, x?, y?, good?, anyway?)` | Goes through the owner's site, slides, app or game with them (plan 106): `start`, then `note`, `split`, `join` or `drop` for each remark, `pause`, `go_on`, `finish`, `show`. It changes only the list. While it is on, no tool acts in any app. Once an agent has worked on it: `check`, then `look` and `settle` for each (plan 107). For what moves, `moment` picks another strip from the film (plan 108) |
+| `present(action, …)` | Sosia as the presenter (plan 111). `read` reads the documents, the deck or a project's code the owner named, after a press; `look_up` finds passages in what was read for this presentation, also while it is on; `draft`, `change` and `script` write and read the script, with what is said in short, the likely questions and the closing words; `open` shows it. `check`, `rehearse` and `run` do it: `run` only what was approved with a click. What a check finds, Sosia corrects itself from what the page had, and checks again, twice at most; the owner keeps or undoes it. `pause`, `go_on`, `back`, `skip` while it is on; `show` brings another product or a slide on for a question; `diagram` draws on a board of the presentation's own, to answer how something works (plan 113); `wrap_up` says the closing words, `end` takes it off (plan 112). While one is on, most other tools aren't used |
 | `connector(action, name?, tool?, arguments?, because)` | What a connected service can do (`tools`, `about`), one thing done with it (`call`), the rest of a long answer (`more`), or the window where they are (`show`). Offers to connect one it is ready for. Looks go at once in those; the rest asks (plan 85) |
 | `agents()` | Which Claude Code sessions run on this Mac, and the Codex, Grok Build and OpenCode conversations of the last hour, with Grok Build's that are open, and how each is, with Sosia's own tasks, and a card of them. Only when asked; reads no conversation (plans 87, 88, 91, 94) |
 | `hand_over(action, name?, job?, agent?, id?, commit?, uncommitted?, terms?, turns?, still?, review?, because)` | Gives a new coding project to the owner's own Claude Code, Codex, Grok Build, OpenCode or Hermes (`start`), or goes on with one, on the board or from before (`carry_on`). Both always wait for Return. From then on it is a task on the board. `projects` lists those from before, and asks nothing. As many at once as the owner set, two at first, and one in each project: otherwise `busy`. When the agent isn't ready, a card offers to get it ready (`not_ready`). Not a task tool (plans 87 to 94, 104) |
@@ -642,6 +643,11 @@ Shared rules, whichever look:
   card's facts, never from the model. It is drawn from shapes, with no picture files, and Increase Contrast takes the
   drawing away. Its smallest words keep a contrast of 4.5 to 1, but for what is dimmed because it
   is over.
+- **A presentation (plan 111)**: a dark surround over the screen it is on, with a hole for the window it is about, or a slide. What Sosia talks about
+  is lit and the rest dimmed. Unlike the rest of the overlay, others on a shared screen see the surround and the light; the bar with back,
+  pause, skip and end only the owner sees. With more than one product, the one on show is named above its page (plan 112). After the last scene the last thing stays, and the bar has
+  the closing words and End. The display doesn't sleep meanwhile. The script's window has the picture the room sees at a line, big, the scene's words beside it, and every scene along the foot, as wide as it is
+  long. Its ground is a plain dark grey by night and white by day, so that no colour of its own changes the pictures'. What Sosia changed is marked, to keep or undo.
 - **Directions (plan 58)**: every way to travel is asked for at once. The card opens with the first answer and fills in,
   one tab for each way, with its steps, its own map and buttons that open the same trip in Google Maps or Apple Maps.
   London's public transport comes from TfL, the rest from Transitous, and everything else from Apple's maps. A trip can be for a day and
@@ -840,6 +846,26 @@ This thing can click anything you can. Treat that as the main design problem, no
   the model a strip of eight moments; the strip is written with the remark, and goes when that is named as something else, or at the latest when the review is
   closed; only one about a movement keeps it. Looking at one again films the window for six seconds, by the same rules, and ends
   when the owner leaves that window. Their playing then is no takeover, as Sosia only watches.
+- **Presenting (plan 111).** Sosia says and does a script that the owner read and approved with a click; any change, also one made in
+  the file, takes the approval away. No model decides anything while it runs. The script names the apps and sites it may
+  show and touch, and Sosia's code holds that before every step, for the script and for a question alike: another app or site, a
+  browser's tabs, menus, address and shortcuts, and any point outside the page are refused. A page that
+  the approved script opens doesn't ask again; what sends, deletes, pays or changes a setting asks as always. The rest of that screen is
+  covered. Meanwhile others are in the room: only words with Sosia's name count, whoever says them, also with "Only my voice" on; nothing of the owner's own goes to the model or is
+  said, and pictures for the model hold only the window on show. A click or a key pauses it. Stop ends it and uncovers the screen.
+  After a question the script itself put to the room, the next words need no name. After the last scene the first question needs none for 45
+  seconds, nor one that follows an answer within 12; then its name is needed again. It stays on, also through a long silence, until the
+  owner ends it, says so, or stops Sosia; Sosia doesn't go to sleep by itself meanwhile.
+  **Several products (plan 112).** Each place may have a name and a first page. Before the first word Sosia opens each that the script goes
+  to, in a tab of its own, and moves only between those: never to another tab of the owner's. When words that should have come through from
+  the other product aren't there, it loads that page again, twice at most. A page that asks somebody to sign in is named, and Sosia never
+  signs in. The next run closes the tabs the last one opened, unless the owner used them. A script for a recording asks nothing, and "Only my voice" holds.
+  What is said when time is short, or of a scene that matters more or less, is written and approved with the rest. Two sentences are Sosia's own and not in the
+  script: “What would you like to ask?”, when its last line didn't ask, and the one that says a picture is a picture: checking the steps takes one at each line, of that window or page alone, kept
+  beside the script on this Mac, and if a page doesn't come in front of people it is shown, never as if it were live. A step the owner said no to isn't tried again.
+  Documents are read after one press that names them, never hidden files or ones named as secrets; what looks like a key is
+  taken out. They go to the owner's model. Questions are answered from them too, for everybody there to hear: only from what the owner let it
+  read for that presentation, or added in its window; that list is with Sosia's settings, not in the script's file. Scripts are in `~/Library/Application Support/Sosia/Presentations/` until the owner deletes them.
 - **A review sent to an agent (plan 107).** One press on a card with the whole list, the number of pictures, the project and the agent.
   Only then are the pictures copied, into `.sosia` in that project, which keeps itself out of Git; Sosia's own commits leave it out
   too. The copy goes when every item is right or the review is deleted. What the agent writes back is data: only "fixed", "not fixed"

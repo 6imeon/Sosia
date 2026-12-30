@@ -65,16 +65,20 @@ nonisolated extension SosiaToolHost {
   /// nobody asked for (the turn note's) doesn't raise the Accessibility prompt.
   /// `keep` says, once the snapshot is taken, whether it still counts: the turn note's look gives up past its time
   /// limit (plan 33).
+  /// `isWhole`: for steps that find a control by its words, past what the model is shown of a long page (plan 112).
   func look(
-    _ app: AppInfo, scope: SnapshotScope = .window, asking: Bool = true,
+    _ app: AppInfo, scope: SnapshotScope = .window, asking: Bool = true, isWhole: Bool = false,
     keep: @Sendable () -> Bool = { true }
   ) async throws -> UISnapshot {
     let wake = wakes.withLock { $0 }
     // Checked before the snapshot is taken, so a refused look doesn't push out the ids of the last good one.
     try await checkFence(before: app, scope: scope)
+    if let refusal = await stageRefusal(in: app) { throw Failure(refusal) }
     let snapshot: UISnapshot
     do throws(SnapshotError) {
-      snapshot = try await parts.snapshotter.snapshot(of: app, scope: scope)
+      var eyes = parts.snapshotter
+      if isWhole { eyes.limits = .whole }
+      snapshot = try await eyes.snapshot(of: app, scope: scope)
     } catch .notTrusted {
       if asking { await need(.accessibility) }
       throw SnapshotError.notTrusted
@@ -123,8 +127,10 @@ nonisolated extension SosiaToolHost {
 
   /// The frame for a look. A task's look outside a step shows only the looked-at app's windows, as that app may be
   /// behind the owner's (plan 34); after a step done in front, the stream's frame from after it is used.
+  /// In a presentation only its own app's windows are ever seen (plan 111).
   func frame(of snapshot: UISnapshot, after: AfterStep?) async throws(CaptureError) -> ScreenFrame {
-    if task != nil, after == nil || Apps.front()?.pid != snapshot.app.pid {
+    let isOnStage = task == nil && parts.present?.isOn == true
+    if isOnStage || task != nil && (after == nil || Apps.front()?.pid != snapshot.app.pid) {
       return try await parts.capture.capture(display: snapshot.display, region: nil, only: snapshot.app)
     }
     return try await parts.capture.frame(of: snapshot.display, newerThan: after?.end)
@@ -207,6 +213,8 @@ nonisolated extension SosiaToolHost {
 
   /// No snapshot to go with it, but a step made of events still shows what it did (plan 16).
   private func withFrameOnly(_ content: [ToolContent], after: AfterStep?) async -> ToolResult {
+    // Without a look at a window there is none to picture alone, as a presentation asks (plan 111).
+    guard task != nil || parts.present?.isOn != true else { return ToolResult(content: content) }
     guard Self.wantsFrame(thin: false, after: after), ScreenCapture.allowed, let display = try? display(0),
       var frame = try? await parts.capture.frame(of: display, newerThan: after?.end)
     else { return ToolResult(content: content) }

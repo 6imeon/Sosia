@@ -13,7 +13,7 @@ nonisolated enum HelpTopic: String, CaseIterable, Sendable {
   case weather, money, trip, flight, fares, location, written, timer, list, time, mac, day
   // While you work
   case backgroundTasks = "background_tasks", codingAgents = "coding_agents", agentSessions = "agent_sessions",
-    inOtherWords = "in_other_words", review,
+    inOtherWords = "in_other_words", review, presenting,
     projectsFolder = "projects_folder", jobsAtOnce = "jobs_at_once", codingNotices = "coding_notices", standingOrders =
     "standing_orders", messages
   // Your things
@@ -37,7 +37,8 @@ nonisolated extension HelpTopic {
       .hiddenApps:
       .screen
     case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: .answers
-    case .backgroundTasks, .codingAgents, .agentSessions, .inOtherWords, .review, .projectsFolder, .jobsAtOnce,
+    case .backgroundTasks, .codingAgents, .agentSessions, .inOtherWords, .review, .presenting, .projectsFolder,
+      .jobsAtOnce,
       .codingNotices,
       .standingOrders,
       .messages:

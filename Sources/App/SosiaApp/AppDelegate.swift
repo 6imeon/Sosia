@@ -242,6 +242,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let ideas = NSMenuItem(title: "What Can Sosia Do?", action: #selector(showIdeas), keyEquivalent: "")
     ideas.target = self
     menu.addItem(ideas)
+    let shows = NSMenuItem(title: "Presentations…", action: #selector(openPresentations), keyEquivalent: "")
+    shows.target = self
+    menu.addItem(shows)
     let connectors = NSMenuItem(title: "Connectors…", action: #selector(openConnectors), keyEquivalent: "")
     connectors.target = self
     menu.addItem(connectors)
@@ -292,6 +295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if let picture = await overlay.orbPicture(pixels: 380) { AnswerDesk.orb.withLock { $0 = picture } }
     }
   }
+
+  @objc private func openPresentations() { talk.showPresentations() }
 
   @objc private func openConnectors() {
     connectorsWindow.show()

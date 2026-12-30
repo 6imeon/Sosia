@@ -19,7 +19,7 @@ nonisolated extension SosiaToolHost {
   /// Does a list, then what `finish` does if it ends the job. `more`: what to tell the model when it stops early.
   func runSteps(
     _ steps: [ListedStep], because: Provenance, finishing: (did: String, checks: [DoneCheck])?,
-    isQuiet: Bool = false, rest: (_ from: Int) -> String? = { _ in nil }
+    isQuiet: Bool = false, rest: (_ from: Int) -> String? = { _ in nil }, ended: (StepRunner.End) -> Void = { _ in }
   ) async throws -> ToolResult {
     state.withLock { ($0.listing, $0.lastDone, $0.finishedPlan) = (true, nil, false) }
     defer { state.withLock { ($0.listing, $0.lastDone) = (false, nil) } }
@@ -41,7 +41,7 @@ nonisolated extension SosiaToolHost {
     }
     let runner = StepRunner(
       hooks: StepRunner.Hooks(
-        look: { try await self.look(self.frontApp()) }, settle: settleLast,
+        look: { try await self.look(self.frontApp(), isWhole: true) }, settle: settleLast,
         act: { tool, arguments in
           do {
             guard let names = ToolSchemas.argumentNames[tool] else { return .error("unknown_tool: \(tool)") }
@@ -64,6 +64,7 @@ nonisolated extension SosiaToolHost {
           return await self.parts.turnConfirmed()
         }, tick: { await self.tick($0) }))
     let end = await runner.run(steps, because: because.rawValue)
+    ended(end)
     // What each step's own result said, such as that nothing changed.
     var words =
       StepRunner.words(end, steps, isQuiet: isQuiet)

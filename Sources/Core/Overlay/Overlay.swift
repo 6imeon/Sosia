@@ -115,6 +115,9 @@ public final class Overlay {
   /// The corners round the window being reviewed, and the finished list (plan 106; `OverlayReview.swift`).
   var reviewFrame: ReviewFrame?
   var reviewPanel: ReviewPanel?
+  /// What hides the rest of the screen while Sosia presents, and its buttons (plan 111; `OverlayPresent.swift`).
+  var presentPanel: PresentPanel?
+  var presentBar: PresentBar?
   /// The transcript box under the island, made when first shown.
   var transcriptPanel: OverlayPanel?
   private let transcriptModel = TranscriptModel()
@@ -815,7 +818,7 @@ public final class Overlay {
   private func noteCardTouch() {
     let isOn =
       openPanels.contains { !$0.panel.ignoresMouseEvents }
-      || widgets.contains { !$0.panel.ignoresMouseEvents }
+      || widgets.contains { !$0.panel.ignoresMouseEvents } || presentBar?.ignoresMouseEvents == false
     cardTouch.set(isOn)
   }
 
@@ -857,6 +860,7 @@ public final class Overlay {
         isAwake && isOwners && panel.card.isDone && NoteMetrics.hitRects(of: panel.box).contains { $0.contains(mouse) })
     }
     openWidgets(mouse: mouse, isOwners: isOwners)
+    presentBar?.setOpen(isOwners && presentBar?.frame.contains(mouse) == true)
     noteCardTouch()
   }
 

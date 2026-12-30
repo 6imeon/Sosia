@@ -81,6 +81,10 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var inRecordings = false
   /// What each routine's file was when the owner kept it, so one changed since can be told.
   var routineMarks: [String: String] = [:]
+  /// Which presentations the owner approved, each by what is in it (plan 111).
+  var showMarks: [String: String] = [:]
+  /// What each presentation may answer questions from (plan 111): paths the owner let Sosia read for it.
+  var showSources: [String: [String]] = [:]
 
   init() {}
 
@@ -128,7 +132,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, hiddenApps,
       notebook, diary,
       routines,
-      routineMarks, orders, doors, agentWaits, projects, jobsAtOnce, firstDays, inRecordings, reviewed
+      routineMarks, showMarks, showSources, orders, doors, agentWaits, projects, jobsAtOnce, firstDays, inRecordings,
+      reviewed
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -210,6 +215,9 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     jobsAtOnce = JobsAtOnce.kept(
       (try? container.decodeIfPresent(Int.self, forKey: .jobsAtOnce)) ?? defaults.jobsAtOnce)
     routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
+    showMarks = (try? container.decodeIfPresent([String: String].self, forKey: .showMarks)) ?? defaults.showMarks
+    showSources =
+      (try? container.decodeIfPresent([String: [String]].self, forKey: .showSources)) ?? defaults.showSources
     routineMarks =
       (try? container.decodeIfPresent([String: String].self, forKey: .routineMarks)) ?? defaults.routineMarks
   }

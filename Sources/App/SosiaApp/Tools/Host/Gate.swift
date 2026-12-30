@@ -257,6 +257,12 @@ nonisolated extension SosiaToolHost {
       await log(step, verdict, confirm: nil, result: "fenced")
       return .error(refusal)
     }
+    // Nor one out of the places of a presentation (plan 111).
+    if let refusal = await stageRefusal(step) {
+      await log(step, verdict, confirm: nil, result: "off_stage")
+      return .error(refusal)
+    }
+    if task == nil, parts.present?.now?.isRunning == false { await parts.showWays.acting() }
     // The log says when only the owner's settings let a step through, so a step that went without asking can be
     // traced to them.
     var confirm: String? = RiskRules.allowedOnlyBySettings(action, verdict, context) ? Self.bySettings : nil
@@ -303,6 +309,10 @@ nonisolated extension SosiaToolHost {
       // The window may have been dragged to another screen while the question waited (plan 28).
       if let refusal = await fenceRefusalAfterWait(step) {
         await log(step, verdict, confirm: confirm, result: "fenced")
+        return .error(refusal)
+      }
+      if let refusal = await stageRefusal(step) {
+        await log(step, verdict, confirm: confirm, result: "off_stage")
         return .error(refusal)
       }
     }

@@ -171,6 +171,24 @@ nonisolated struct ControlFinder {
   /// The labels and texts that say `words`, as whole words: "Invoice 1" isn't said by "Invoice 10".
   func saying(_ words: String) -> [String] { nodes.flatMap { Self.said(words, by: $0) } }
 
+  /// What says some words, to tell whether a step brought them.
+  struct Signs {
+    var all: [String] = []
+    /// Not greyed out. A button such as Undo is often there from the start, and comes to life when there is something to undo.
+    var live: [String] = []
+
+    func isMore(than before: Signs) -> Bool {
+      all.count > before.all.count || live.count > before.live.count || all.contains { !before.all.contains($0) }
+        || live.contains { !before.live.contains($0) }
+    }
+  }
+
+  func signs(of words: String) -> Signs {
+    Signs(
+      all: saying(words),
+      live: nodes.filter { !$0.flags.contains(.disabled) }.flatMap { Self.said(words, by: $0) })
+  }
+
   private static func said(_ words: String, by node: UINode) -> [String] {
     let words = plain(words).split { !$0.isLetter && !$0.isNumber }
     guard !words.isEmpty else { return [] }
@@ -313,7 +331,7 @@ nonisolated struct StepRunner {
         }
         place = shown?.app
       }
-      let before = step.then.map { then in shown.map { ControlFinder($0).saying(then) } ?? [] } ?? []
+      let before = step.then.flatMap { then in shown.map { ControlFinder($0).signs(of: then) } }
       if let call = step.call(id, because: because) {
         guard await hooks.goesOn() else { return .halted(at: index) }
         let answer = await hooks.act(call.tool, call.arguments)
@@ -327,7 +345,7 @@ nonisolated struct StepRunner {
         }
       }
       if let then = step.then {
-        switch await appears(then, besides: before) {
+        switch await appears(then, besides: before ?? .init()) {
         case .came: break
         case .missing: return .unexpected(after: index, missing: then, already: false)
         case .wasThere: return .unexpected(after: index, missing: then, already: true)
@@ -391,16 +409,16 @@ nonisolated struct StepRunner {
   private enum Appearance { case came, missing, wasThere }
 
   /// Waits for something that says `words` and wasn't there before the step.
-  private func appears(_ words: String, besides before: [String]) async -> Appearance {
+  private func appears(_ words: String, besides before: ControlFinder.Signs) async -> Appearance {
     await hooks.settle()
     var waited = Duration.zero
-    var now: [String] = []
+    var now = ControlFinder.Signs()
     while true {
       if let snapshot = try? await hooks.look() {
-        now = ControlFinder(snapshot).saying(words)
-        if now.count > before.count || now.contains(where: { !before.contains($0) }) { return .came }
+        now = ControlFinder(snapshot).signs(of: words)
+        if now.isMore(than: before) { return .came }
       }
-      guard waited < Self.patience, await hooks.goesOn() else { return now.isEmpty ? .missing : .wasThere }
+      guard waited < Self.patience, await hooks.goesOn() else { return now.all.isEmpty ? .missing : .wasThere }
       await hooks.sleep(Self.pause)
       waited += Self.pause
     }

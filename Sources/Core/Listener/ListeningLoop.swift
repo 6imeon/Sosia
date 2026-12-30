@@ -17,6 +17,8 @@ public enum ListenerInput: Sendable {
   case hold(Bool)
   /// Only this voice counts from here (plan 83); nil hears everybody.
   case onlyVoice(VoicePrint?)
+  /// Words with a name in them cut in from here, however few (plan 111); nil: as always.
+  case waitForName((@Sendable (String) -> Bool)?)
   /// Somebody is about to speak, perhaps after hours of quiet (plan 100).
   case getReady
 }
@@ -64,6 +66,7 @@ public actor ListeningLoop {
       case .mute(let muted): listener.mute(muted)
       case .hold(let held): try listener.hold(held)
       case .onlyVoice(let voice): listener.onlyVoice(voice)
+      case .waitForName(let isCalled): listener.waitForName(isCalled)
       case .getReady: try listener.getReady()
       }
     } catch {

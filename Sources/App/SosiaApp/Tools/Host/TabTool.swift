@@ -14,6 +14,11 @@ nonisolated extension SosiaToolHost {
     var tabs: @Sendable (AppInfo) async -> TabsNow? = { _ in nil }
     var address: @Sendable (Int, AppInfo) async -> URL? = { _, _ in nil }
     var close: @Sendable (Int, AppInfo) async -> TabEnd = { _, _ in .stays }
+    /// Shows one, or loads the page again that shows. False: it couldn't.
+    var show: @Sendable (Int, AppInfo) async -> Bool = { _, _ in false }
+    var reload: @Sendable (AppInfo) async -> Bool = { _ in false }
+    /// How long a page that was behind gets to say what is new before it is loaded again.
+    var stale: Duration = .seconds(4)
     var front: @Sendable () -> AppInfo? = { nil }
     var giveFront: @Sendable (AppInfo) async -> Void = { _ in }
     /// How long a lone new tab with another address than the one opened is waited on: a site may send you on.
@@ -25,6 +30,8 @@ nonisolated extension SosiaToolHost {
       tabs = { await hands.tabs(in: $0) }
       address = { await hands.address(ofTab: $0, in: $1) }
       close = { await hands.close(tab: $0, in: $1) }
+      show = { await hands.show(tab: $0, in: $1) }
+      reload = { await hands.reload($0) }
       front = { Apps.front() }
       giveFront = { await hands.launcher.giveFront(to: $0) }
     }
@@ -34,7 +41,7 @@ nonisolated extension SosiaToolHost {
   private var openedTabs: OpenedTabs { parts.openedTabs }
 
   /// Reads a browser's tabs, and notes what the owner did there meanwhile.
-  private func readTabs(_ app: AppInfo) async -> TabsNow? {
+  func readTabs(_ app: AppInfo) async -> TabsNow? {
     guard let now = await tabWays.tabs(app) else { return nil }
     let idle = parts.sharing?.idle
     openedTabs.refresh(now, in: app.pid) { idle?.used(app.pid, since: $0) == true }
@@ -203,7 +210,7 @@ nonisolated extension SosiaToolHost {
   private static let calm: Duration = .seconds(1)
 
   /// Closes one, and logs that without a word of what was in it.
-  private func close(_ tab: OpenedTab) async -> TabEnd {
+  func close(_ tab: OpenedTab) async -> TabEnd {
     let start = ContinuousClock.now
     let end = await tabWays.close(tab.key, tab.app)
     if end == .stays {

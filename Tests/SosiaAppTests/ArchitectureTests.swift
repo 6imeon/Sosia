@@ -9,6 +9,7 @@ import Testing
     "Shared": [],
     "Coding": ["Shared"],
     "Review": ["Shared"],
+    "Presenting": ["Shared"],
     "Diagram": ["Shared"],
     "Sketching": ["Diagram", "Shared"],
     "Memory": ["Shared"],

@@ -95,7 +95,7 @@ nonisolated struct HelpFacts {
     switch topic {
     case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: return nil
     case .stop, .explain, .operate, .point, .teach, .diagrams, .pictures, .undo, .tabs, .music, .backgroundTasks,
-      .agentSessions, .inOtherWords, .review, .privacy, .codingAgents:
+      .agentSessions, .inOtherWords, .review, .presenting, .privacy, .codingAgents:
       return nil
     case .version: return version
     case .setup: return setup ?? "all done"

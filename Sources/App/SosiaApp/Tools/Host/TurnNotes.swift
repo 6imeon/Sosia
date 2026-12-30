@@ -30,6 +30,10 @@ nonisolated extension SosiaToolHost {
     // In a review the owner's words are about what they see, and each comes with its own picture.
     let front = task == nil && parts.review?.desk.isOn != true ? parts.frontWindow() : nil
     let screen = await screenNote(of: front, serial)
+    // Others are in the room: nothing of the owner's own goes with their words (plan 111).
+    if task == nil, let line = parts.present?.line(words) {
+      return [line, screen].compactMap { $0 }.joined(separator: "\n")
+    }
     let pointing = await pointingNote(words, in: front, looked: screen != nil, serial)
     let tabsNow = task == nil ? await tabsNote() : nil
     // A newer turn has begun, and this one is dropped.
@@ -156,6 +160,7 @@ nonisolated extension SosiaToolHost {
   /// The turn went to the model with its note: what the note told needn't be told again.
   func turnSent() {
     state.withLock { $0.givenBefore = nil }
+    if task == nil { parts.present?.told() }
   }
 
   /// For words said while Sosia works (plan 17): what "this" is now, when they point at something. The last look is the

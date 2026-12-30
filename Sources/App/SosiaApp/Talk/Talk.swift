@@ -27,6 +27,7 @@ final class Talk {
   private let agents: AgentCards
   private let waits: AgentWaits
   private let reviewSign: ReviewSign
+  private let shows: ShowDirector
   private let setup: AgentSetup
   private let inputs: AsyncStream<ListenerInput>.Continuation
   private let inputStream: AsyncStream<ListenerInput>
@@ -157,6 +158,10 @@ final class Talk {
             settingsSaved()
           }
         }),
+      shows: ShowBook(
+        marks: settings.showMarks, saved: { marks in Task { @MainActor in store.settings.showMarks = marks } },
+        sources: settings.showSources,
+        savedSources: { sources in Task { @MainActor in store.settings.showSources = sources } }),
       makeTaskBrain: { host, purpose in
         guard purpose == .research else {
           return (try await Self.makeBrain(store, catalog, host: host, purpose: purpose), nil)
@@ -243,6 +248,15 @@ final class Talk {
         review.began()
       },
       review: ReviewEar(tools.review, turnBegins: { stop.resume() }),
+      show: ShowEar(
+        isOn: { [shows = tools.shows] in shows.isOn },
+        cut: { [shows = tools.shows, presenter = tools.presenter] in
+          shows.cut()
+          Task { @MainActor in presenter.shows?.cut() }
+        },
+        called: { [presenter = tools.presenter] isSaying in
+          Task { @MainActor in presenter.shows?.called(isSaying: isSaying) }
+        }),
       isPaused: { stop.halted == .userTookOver },
       onCut: { [host = tools.host] in host.replyCut() },
       onFinish: { [host = tools.host] in await host.drawingFinishes() },
@@ -273,6 +287,11 @@ final class Talk {
       })
     self.reviewSign = reviewSign
     tools.presenter.review = reviewSign
+    shows = ShowDirector(
+      overlay: overlay, desk: tools.shows, host: tools.host, conversation: conversation,
+      window: ShowWindow(model: ShowModel(book: tools.shows.book), colour: { store.settings.orbColour }),
+      isOnStage: { [foreground = tools.foreground] in foreground.reviewing($0) })
+    tools.presenter.shows = shows
     widgets.tell = { [conversation] words in await conversation.chose(words) }
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)
@@ -302,6 +321,26 @@ final class Talk {
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
     overlay.onJobAction = { [weak self] id, action in self?.jobClicked(id, action) }
+    shows.wake = { [weak self] in self?.wakeByName?() }
+    shows.name = { [calling] in calling.current.matcher.name }
+    // Anybody in the room may ask, by its name: "Only my voice" waits until the presentation is over (plan 111).
+    shows.hearsRoom = { [weak self, calling] on in
+      guard let self else { return }
+      let isCalled: @Sendable (String) -> Bool = {
+        calling.current.matcher.contains($0) || CallName.sosia.contains($0)
+      }
+      inputs.yield(.onlyVoice(on ? nil : ownVoice))
+      inputs.yield(.waitForName(on ? isCalled : nil))
+    }
+    shows.window.model.name = { [calling] in calling.current.matcher.name }
+    shows.window.model.ask = { [weak self, conversation] words in
+      guard await self?.goOn(words) == true else { return false }
+      // Until its turn is over: by then the script has changed, or it has asked something.
+      repeat {
+        try? await Task.sleep(for: .milliseconds(400))
+      } while await !conversation.isAnswered && !Task.isCancelled
+      return true
+    }
     reviewSign.ask = { [weak self] words in Task { _ = await self?.goOn(words) } }
     setup.resume = { [weak self] agent, wish in await self?.goOn(TalkWords.agentReady(agent, wish)) ?? false }
     // Jobs Sosia was quit in the middle of (plan 87).
@@ -402,7 +441,11 @@ final class Talk {
   // MARK: - Only my voice (plan 83)
 
   /// The voice that counts from the next sound, or everybody's with nil.
-  func setOwnVoice(_ voice: VoicePrint?) { inputs.yield(.onlyVoice(voice)) }
+  func setOwnVoice(_ voice: VoicePrint?) {
+    ownVoice = voice
+    if !shows.isOn { inputs.yield(.onlyVoice(voice)) }
+  }
+  private var ownVoice: VoicePrint?
 
   /// Ends a reading. In the queue with waking and sleeping.
   func stopReadingVoice() async {
@@ -571,6 +614,9 @@ final class Talk {
 
   /// Sosia is quitting: the jobs handed over end, and can be carried on after the next start.
   func endHandovers() { tools.runner.handovers?.haltAll() }
+
+  /// The presentations' window, from the menu (plan 111).
+  func showPresentations() { shows.window.show() }
 
   /// "Tell me when Claude Code needs me", where new projects go, or how many jobs run at once, changed (plan 87).
   func codingSettingsChanged() {
@@ -1058,6 +1104,7 @@ final class Talk {
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). Unless they run on, the
     // tasks end with it, so none comes back stale on the next wake.
     tools.host.halt()
+    shows.end()
     tools.foreground.conductor(busy: false)
     // Stop ends a review and takes its list away; any other sleep pauses it. What was noted is on disk (plan 106).
     if why == .stop { tools.host.parts.openedTabs.stopped() }

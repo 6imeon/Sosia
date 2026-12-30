@@ -67,6 +67,17 @@ public struct SnapshotLimits: Sendable, Equatable {
   public var staticText = 120
 
   public init() {}
+
+  /// For a look that only Sosia's own steps read, by a control's words: the model is sent none of it, so it goes on
+  /// to the end of a long page, where a page often keeps its panels and dialogs (plan 112).
+  public static let whole = {
+    var limits = SnapshotLimits()
+    limits.nodes = 8_000
+    limits.lines = 2_000
+    limits.children = 500
+    limits.time = .seconds(1)
+    return limits
+  }()
 }
 
 public struct WalkResult<Node> {

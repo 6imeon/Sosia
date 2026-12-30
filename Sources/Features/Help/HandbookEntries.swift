@@ -224,6 +224,20 @@ nonisolated extension Handbook {
         "Each remark goes to your model with a picture of that window, in a browser of the page alone without your tabs and bookmarks, and in a game eight moments from the last seconds, which are kept in memory only. Sosia does nothing in your apps while a review is on: pause it first."
     ),
     HelpEntry(
+      topic: .presenting, title: "Presenting a deck or a product",
+      what:
+        "Give Sosia your documents and say \"make a demo of our app for the board\", or \"present this deck\". It writes a script: slides, a live product, or two that work together. Its window, under Presentations in the menu, shows what the room sees at each line, to change and approve. Anybody can ask it by name. After the last scene it stays for questions until you press End. For a video, choose Recording.",
+      say: [
+        "Make a demo of our app for the board", "Present this deck", "Make the second scene shorter",
+        "Spend longer on the rota", "Present the deck, then show the app", "Show how the two apps work together",
+        "We have five minutes", "Sosia, how do the two work together?", "Sosia, go on",
+      ],
+      words:
+        "presentation demo diagram draw drawing technical slides keynote powerpoint pdf pitch walkthrough board meeting script rehearse talk show questions answers architecture code repo video record live audience tabs two products integration end closing key brief focus emphasis shorter longer change line lock picture closing",
+      limits:
+        "It shows and touches only the apps and sites in the script; the rest of that screen is dark. With several products each gets its own browser tab, opened before it begins; sign in to them first. What sends, pays or deletes still asks you. A click or a key pauses it. Slides are shown as pages, without their animations. What it reads in your documents and code goes to your model, and everybody there hears the answers; keys and hidden files are left out. Its views on what to do are suggestions. Asked how something works, it draws a diagram as it explains, then goes back. Checking the steps takes a picture at each line, kept beside the script on this Mac; a step that doesn't work it corrects itself, from what the page says, and checks again, for you to keep or undo. If a page doesn't come in front of people, it shows that picture and says so."
+    ),
+    HelpEntry(
       topic: .agentSessions, title: "What your coding agents are doing",
       what:
         "A card of your open Claude Code sessions, and the last hour's in Codex, Grok Build and OpenCode. Click one to go to it.",
