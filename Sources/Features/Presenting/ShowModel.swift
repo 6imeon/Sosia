@@ -15,6 +15,9 @@ final class ShowModel {
 
   enum Page { case script, questions }
 
+  /// How telling Sosia something went. Stopped: the owner ended its turn, so nothing follows from it.
+  enum AskEnd { case done, notTold, stopped }
+
   let book: ShowBook
   private(set) var all: [ShowBook.Entry] = []
   private(set) var entry: ShowBook.Entry?
@@ -43,8 +46,8 @@ final class ShowModel {
   private(set) var isWriting = false
 
   @ObservationIgnored var begin: (String, ShowRun.Mode, Int) -> Void = { _, _, _ in }
-  /// Tells Sosia to change something, and returns when its turn is over. False: it couldn't be told.
-  @ObservationIgnored var ask: (String) async -> Bool = { _ in false }
+  /// Tells Sosia to change something, and returns when its turn is over.
+  @ObservationIgnored var ask: (String) async -> AskEnd = { _ in .notTold }
   @ObservationIgnored var hear: (String) -> Void = { _ in }
   /// What Sosia is called now.
   @ObservationIgnored var name: () -> String = { "Sosia" }
@@ -81,7 +84,7 @@ final class ShowModel {
   /// The picture of one of a scene's own beats: its slide, or the product as the check found it.
   func key(_ scene: Int, _ at: Int) -> String? {
     guard let show, show.scenes.indices.contains(scene) else { return nil }
-    let own = show.scenes[scene].beats + (show.scenes[scene].extra ?? [])
+    let own = show.scenes[scene].own
     guard own.indices.contains(at) else { return nil }
     if show.deck != nil, let slide = own[...at].last(where: { $0.slide != nil || $0.steps != nil })?.slide {
       return "slide \(slide)"
@@ -96,14 +99,14 @@ final class ShowModel {
     return switch line.part {
     case .beats: min(line.row.now, count - 1)
     case .extra: count + line.row.now
-    case .brief: count - 1
+    case .brief: Show.brief("", show.scenes[scene]).at
     }
   }
 
   /// What is lit, from 0 to 1.
   func light(_ line: Line, _ scene: Int) -> CGRect? {
     guard let show, show.scenes.indices.contains(scene) else { return nil }
-    let light = line.part == .brief ? show.scenes[scene].beats.last?.light : line.beat.light
+    let light = line.part == .brief ? Show.brief("", show.scenes[scene]).beat.light : line.beat.light
     let area = light?.area ?? light?.on.flatMap { on in key(scene, at(line, scene)).flatMap { lights[$0]?[on] } }
     return area.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
   }
@@ -115,7 +118,7 @@ final class ShowModel {
     lights = taken.lights
     let keys = Set(
       show.scenes.indices.flatMap { scene in
-        (0..<(show.scenes[scene].beats.count + (show.scenes[scene].extra?.count ?? 0))).compactMap { key(scene, $0) }
+        show.scenes[scene].own.indices.compactMap { key(scene, $0) }
       }
     ).subtracting(pictures.keys)
     Task { [weak self] in
@@ -153,7 +156,8 @@ final class ShowModel {
   private static func parts(_ scene: Show.Scene) -> [Part] {
     switch scene.counts {
     case .brief: scene.brief?.isEmpty == false ? [.brief] : [.beats]
-    case .normal: [.beats]
+    // Said when time is short, and approved with the rest: so it is there to read.
+    case .normal: scene.brief?.isEmpty == false ? [.beats, .brief] : [.beats]
     case .key: [.beats, .extra]
     }
   }
@@ -178,6 +182,17 @@ final class ShowModel {
   func choose(_ scene: Int, _ line: Int) {
     (self.scene, self.line) = (scene, line)
     stay()
+  }
+
+  /// What the owner has before them, for the model.
+  var looked: String? {
+    guard let show, show.scenes.indices.contains(scene) else { return nil }
+    let line = lines(scene).indices.contains(line) ? lines(scene)[line].beat.say : nil
+    return "Their Presentations window is open on “\(DataWords.plain(show.title, 80))”, at scene \(scene + 1), "
+      + "“\(DataWords.plain(show.scenes[scene].title, 80))”"
+      + (line.map { ", line “\(DataWords.plain($0, 200))”" } ?? "")
+      + ". What they ask to change without naming another is about that one: present change with its name. “This scene” and "
+      + "“this line” are those."
   }
 
   /// What was looked at may be gone.
@@ -211,12 +226,17 @@ final class ShowModel {
   }
 
   private func edit(_ line: Line, _ scene: Int, _ edit: @escaping (inout Show.Beat) -> Void) {
+    changeLine(line, scene) { edit(&$0[$1]) }
+  }
+
+  /// `edit`: the lines it is among, and which it is.
+  private func changeLine(_ line: Line, _ scene: Int, _ edit: @escaping (inout [Show.Beat], Int) -> Void) {
     guard let show else { return }
     let was = before.flatMap { ShowDiff.before(scene, of: show, in: $0) }
     let apply = { (scene: inout Show.Scene, place: Int) in
       var beats = Self.beats(line.part, scene)
       guard beats.indices.contains(place) else { return }
-      edit(&beats[place])
+      edit(&beats, place)
       Self.put(beats, line.part, in: &scene)
     }
     change {
@@ -234,22 +254,10 @@ final class ShowModel {
 
   /// Out of the script. Its steps go with it.
   func leaveOut(_ line: Line, _ scene: Int) {
-    guard let show else { return }
-    let was = before.flatMap { ShowDiff.before(scene, of: show, in: $0) }
-    let apply = { (scene: inout Show.Scene, place: Int) in
-      var beats = Self.beats(line.part, scene)
-      guard beats.indices.contains(place) else { return }
-      beats.remove(at: place)
-      Self.put(beats, line.part, in: &scene)
-    }
-    change {
-      if $0.scenes.indices.contains(scene) { apply(&$0.scenes[scene], line.row.now) }
-    } earlier: {
-      if let was, line.row.kind == .same { apply(&$0.scenes[was], line.row.was) }
-    }
+    changeLine(line, scene) { $0.remove(at: $1) }
   }
 
-  /// `title`: the scene in the script before, too.
+  /// In the script as it was before Sosia changed it, too: there by its title.
   private func changeScene(_ index: Int, _ edit: @escaping (inout Show, Int) -> Void) {
     guard let show, show.scenes.indices.contains(index) else { return }
     let title = show.scenes[index].title
@@ -336,6 +344,12 @@ final class ShowModel {
   var changes: String? {
     guard let show, let before else { return nil }
     let count = show.scenes.indices.map { lines($0).filter(\.row.isChange).count }.reduce(0, +)
+    let others = [
+      show.scenes.map(\.start) == before.scenes.map(\.start) || show.scenes.count != before.scenes.count
+        ? nil : "the way to a scene",
+      show.stage == before.stage ? nil : "what it may show", show.notes == before.notes ? nil : "its notes",
+      show.questions == before.questions ? nil : "the questions", show.close == before.close ? nil : "its last words",
+    ].compactMap { $0 }
     let titles = Set(show.scenes.map(\.title))
     let gone = before.scenes.filter { !titles.contains($0.title) }.count
     let new = show.scenes.indices.filter { ShowDiff.before($0, of: show, in: before) == nil }.count
@@ -345,7 +359,8 @@ final class ShowModel {
       new == 0 ? nil : new == 1 ? "1 new scene" : "\(new) new scenes",
       gone == 0 || new > 0 && gone <= new && show.scenes.count == before.scenes.count
         ? nil : gone == 1 ? "1 scene taken out" : "\(gone) scenes taken out",
-      count == 0 && new == 0 && gone == 0 ? "\(name()) changed it" : nil,
+      others.isEmpty ? nil : "changed: \(others.formatted(.list(type: .and).locale(Locale(identifier: "en_GB"))))",
+      count == 0 && new == 0 && gone == 0 && others.isEmpty ? "\(name()) changed it" : nil,
       abs(time) < 2 ? nil : "\(abs(time)) s \(time > 0 ? "longer" : "shorter")",
     ].compactMap { $0 }.joined(separator: ", ")
   }
@@ -362,10 +377,17 @@ final class ShowModel {
         + "their light, so that the same thing is shown, with words that are on the page. then must be something the step brings, "
         + "that wasn't there before. Change what is said only where it is no longer true. Don't check it yourself: it is checked "
         + "again as soon as you are done. If it can't be put right, change nothing and say why."
-    ) { [weak self] in
+    ) { [weak self] told in
       guard let self else { return }
       mending = nil
-      guard show != was, show?.trouble == nil else {
+      guard told != .stopped else { return mends = (0, 0) }
+      // The press was for the pages that were in it then. Another is the owner's to look at first.
+      guard let show, let was, show.pages.isSubset(of: was.pages) else {
+        mends = (0, 0)
+        message = "\(name()) put in a page that wasn't there before. Look at it, then check the steps again."
+        return
+      }
+      guard show != was, show.trouble == nil else {
         mends = (0, 0)
         message = message ?? "\(name()) couldn't put it right. What would you like it to do there?"
         return
@@ -375,7 +397,7 @@ final class ShowModel {
   }
 
   /// Tells Sosia what to change.
-  func write(_ words: String, then: (() -> Void)? = nil) {
+  func write(_ words: String, then: ((AskEnd) -> Void)? = nil) {
     let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !words.isEmpty, !isWriting, let entry else { return }
     keepNow()
@@ -383,14 +405,14 @@ final class ShowModel {
     isWriting = true
     let title = entry.show.title
     Task { [weak self] in
-      let isTold = await self?.ask(
+      let told = await self?.ask(
         "This is about the presentation “\(title)”, typed in its window. Use present change with name “\(title)”, after script if you "
           + "don't know it as it is now. Do only what is asked, and leave every other line word for word. Then say one short sentence.\n"
           + words)
       guard let self else { return }
       isWriting = false
-      if isTold != true { message = "\(name()) couldn't be told just now. Try again in a moment." }
-      then?()
+      if told == .notTold { message = "\(name()) couldn't be told just now. Try again in a moment." }
+      then?(told ?? .stopped)
     }
   }
 

@@ -231,7 +231,8 @@ final class HostRig {
         userWords: { "" }, willAct: {}, canWatch: { canWatch },
         screen: SosiaToolHost.Screen(
           point: { _, label in shown.points.withLock { $0.append(label) } }, highlight: { _, _, _, _ in },
-          clearMarks: {}, needs: { _ in shown.needs.withLock { $0 += 1 } },
+          clearMarks: {}, makeRoom: { review?.desk.stepAside() ?? false },
+          needs: { _ in shown.needs.withLock { $0 += 1 } },
           movePointer: { _ in
             seen.add("move")
             moving(stop)

@@ -4,7 +4,7 @@
 **Goal:** Sosia presents the deck, then shows the product live, then goes on in a second product that works with the first, in another tab.
 At the end it stays, takes questions, and goes only when the owner says so.
 **Based on:** `docs/research/presenting.md` ("From slides to a product, and from one product to the next"). **Needs:** plans 109, 111.
-**State:** Built on 30 December 2026. Nothing committed. To be tried by the owner.
+**State:** Built, and committed on 30 December 2026 for 0.1.6.
 
 The owner: "what if I wanted Sosia to do a presentation and then a live demo of a SaaS site? What if it's two that work together, in two
 different tabs? It begins in one tab and proceeds to the next. Also, when Sosia finishes it just exits. Keep it on until the user exits.
@@ -76,10 +76,10 @@ If there are questions, we want Sosia to be able to answer."
 - [x] One check finds all there is: it goes on after a step that worked but showed something else
 - [x] What it finds is put right by itself, and checked again (see below)
 - [x] A script gone through whole by `scripts/measure/script.sh`, as Sosia does it, before the owner gets it
-- [ ] The putting right seen with a real model, by the owner
+- [x] The putting right seen with a real model, by the owner, 30 December: two steps made wrong on purpose, both put right, every spoken line left as it was
 - [ ] Safari, with the owner
 - [x] Tried by the owner: deck, then Rowan, then Tally, then questions: "works well", in Live. Set to Recording it asks nobody and needs its name
-- [ ] `sosia-code-review`, with plan 111's
+- [x] `sosia-code-review`, with plan 111's: the fixes are listed there
 
 ## Found in the owner's try
 

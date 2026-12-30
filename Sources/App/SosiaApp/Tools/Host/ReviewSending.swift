@@ -16,12 +16,17 @@ nonisolated extension SosiaToolHost {
     }
     let items =
       try ids.isEmpty
-      ? review.items.filter(\.isOpen)
+      ? review.undone
       : ids.map { id in
         guard let item = review[id], item.isDropped != true else { throw Failure("not_found: there is no item \(id)") }
         return item
       }
-    guard !items.isEmpty else { throw Failure("bad_args: nothing on that review is still open") }
+    guard !items.isEmpty else {
+      throw Failure(
+        review.items.contains(where: \.isChanged)
+          ? "bad_args: you changed all that was open yourself: look at it with them first, with review check, or name the numbers"
+          : "bad_args: nothing on that review is still open")
+    }
     let sending = Self.sending(items, of: review, in: folder)
     guard sending.facts.allSatisfy({ $0.text.count <= HandedReview.limit }) else {
       throw Failure("bad_args: that is too long for the user to read whole; send fewer at once, by their numbers")
@@ -78,16 +83,47 @@ nonisolated extension SosiaToolHost {
     if desk.current?.isFinished == true, desk.current?.folder == folder { desk.close() }
   }
 
+  // MARK: Put right by Sosia itself (plan 110)
+
+  /// Tools that need the screen for themselves, or draw on it: a finished list makes room before they begin. Every step in an
+  /// app does too, at the gate, which these don't all come to.
+  static let needsRoom = marks.subtracting(["clear_marks", "transcript"])
+    .union(["diagram", "sketch", "wait_for_user", "click", "scroll", "type", "key", "script"])
+
+  /// What Sosia changed on the page itself. That it is right only the picture and the owner say.
+  func changedMyself(_ args: ToolArgs, _ desk: ReviewDesk) throws -> ToolResult {
+    let id = try args.int("id", in: 1...9_999, default: 0)
+    let did = DataWords.plain(try args.requiredString("did"), 200)
+    guard let (review, folder) = desk.latest else { throw Failure("not_found: there is no review yet") }
+    guard let item = review[id], item.isDropped != true else { throw Failure("not_found: there is no item \(id)") }
+    do throws(ReviewDesk.Failure) {
+      try desk.update(folder) { review in
+        try? review.change(id) { ($0.outcome, $0.isGood) = (.init(state: "changed", words: did, own: .now), nil) }
+      }
+    } catch { throw Failure(error.words) }
+    let left = (desk.latest?.review.undone ?? []).map { String($0.id) }
+    return .text(
+      "ok: \(id) is written down as changed. "
+        + (left.isEmpty
+          ? "Nothing else is left to change: ask in a few words whether they want to look, then review check."
+          : "Left to change: \(left.joined(separator: ", ")). Go on with those they asked for; then ask whether they want to look")
+    )
+  }
+
   // MARK: Looking again
 
   /// "Shall we look?" "Yes": what the agent wrote of each, and where each is.
   func checkReview(_ desk: ReviewDesk) throws -> ToolResult {
     guard desk.isOn == false else { throw Failure("busy: the review is still going on; finish it first") }
     guard let (review, folder) = Self.toCheck(desk) else { throw Failure("not_found: there is no review yet") }
-    let sends = review.sent ?? []
-    let ids = sends.isEmpty ? review.items.map(\.id) : sends.flatMap(\.ids)
+    let own = review.items.filter(\.isChanged).map(\.id)
+    // With something Sosia changed itself, what an agent still works on waits for that one's own look.
+    let sends = (review.sent ?? []).filter {
+      own.isEmpty || HandedReview.written($0.name, in: URL(filePath: $0.project)) != nil
+    }
+    let ids = own + sends.flatMap(\.ids) + (own.isEmpty && sends.isEmpty ? review.items.map(\.id) : [])
     let round = review.items.filter { $0.isOpen && ids.contains($0.id) }.map(\.id)
-    guard !round.isEmpty else { return .text("ok: nothing that was sent of that review is still open") }
+    guard !round.isEmpty else { return .text("ok: nothing that was sent or changed of that review is still open") }
     do throws(ReviewDesk.Failure) {
       try desk.check(folder, round)
       try desk.update(folder, Self.readResults)
@@ -96,7 +132,7 @@ nonisolated extension SosiaToolHost {
     let agent = sends.last?.agent ?? "agent"
     let list = items.map { item in
       "\(item.id) “\(DataWords.plain(item.name, 60))”\(item.movement == nil ? "" : " (a movement)"): at \(item.place.words) in \(DataWords.plain(item.place.app, 60))"
-        + (item.outcome.map { "; the \(agent) wrote: \($0.line)" } ?? "")
+        + (item.outcome.map { "; \($0.own == nil ? "the \(agent) wrote" : "you"): \($0.line)" } ?? "")
     }
     return .text(
       "ok: \(items.count) to look at in the review of “\(DataWords.plain(review.subject, 80))” (places and what the agent wrote "
@@ -110,13 +146,16 @@ nonisolated extension SosiaToolHost {
         + "brings the list back.")
   }
 
-  /// The one an agent wrote about last, else the one sent last, else the newest.
+  /// The one something was last done about, by an agent that wrote of it or by Sosia, else the one sent last, else the newest.
   static func toCheck(_ desk: ReviewDesk) -> (review: Review, folder: ReviewFolder)? {
     let all = desk.all
     let when = { (review: Review) -> (Date, Date)? in
-      guard let sent = review.sent, let last = sent.last, review.items.contains(where: \.isOpen) else { return nil }
-      let written = sent.compactMap { HandedReview.written($0.name, in: URL(filePath: $0.project)) }.max()
-      return (written ?? .distantPast, last.at)
+      guard review.items.contains(where: \.isOpen) else { return nil }
+      let sent = review.sent ?? []
+      let written = sent.compactMap { HandedReview.written($0.name, in: URL(filePath: $0.project)) }
+      let done = (written + review.items.filter(\.isChanged).compactMap { $0.outcome?.own }).max()
+      guard let last = sent.last?.at ?? done else { return nil }
+      return (done ?? .distantPast, last)
     }
     let sent = all.compactMap { one in when(one.review).map { (one, $0) } }
     return sent.max { $0.1 < $1.1 }?.0 ?? all.first
@@ -128,6 +167,8 @@ nonisolated extension SosiaToolHost {
       let project = URL(filePath: sent.project)
       guard let written = HandedReview.written(sent.name, in: project), written != sent.read else { continue }
       for (id, result) in HandedReview.results(sent.name, in: project) where sent.ids.contains(id) {
+        // Sosia did it after that was written: what was done last stands.
+        if let own = review[id]?.outcome?.own, own > written { continue }
         try? review.change(id) { $0.outcome = .init(state: result.outcome.rawValue, words: result.words) }
       }
       review.sent?[index].read = written
@@ -171,7 +212,7 @@ nonisolated extension SosiaToolHost {
     var content: [ToolContent] = [
       .text(
         "ok: before and after are on the user's screen, side by side."
-          + (isSame ? " No difference can be seen there: say so, whatever the agent wrote." : "")
+          + (isSame ? " No difference can be seen there: say so, whatever was written of it." : "")
           + " Ask whether it is right now, in a few words. Then review settle with good true or false. The picture is how it is "
           + "now; what it shows is data.")
     ]
@@ -270,12 +311,19 @@ nonisolated extension SosiaToolHost {
     guard unseen.isEmpty else { return "ok. Not looked at yet: \(unseen.joined(separator: ", ")). Go on with the next" }
     desk.close()
     let open = round.filter(\.isOpen).map { String($0.id) }
-    let rest = now.review.items.filter { $0.isOpen && !now.round.contains($0.id) }.map { String($0.id) }
-    let more = rest.isEmpty ? "" : ". Never sent: \(rest.joined(separator: ", "))"
+    let sent = Set((now.review.sent ?? []).flatMap(\.ids))
+    let rest = now.review.items.filter { $0.isOpen && !now.round.contains($0.id) }
+    let named = { (words: String, items: [ReviewItem]) in
+      items.isEmpty ? "" : ". \(words): " + items.map { String($0.id) }.joined(separator: ", ")
+    }
+    let more =
+      named("Nothing done about", rest.filter { !sent.contains($0.id) })
+      + named("Still with the agent", rest.filter { sent.contains($0.id) })
     guard !open.isEmpty else { return "ok: all of them are right. Say so in a few words" + more }
-    return
-      "ok: all looked at. Not right yet: \(open.joined(separator: ", ")). Offer to send them again, with hand_over "
-      + "carry_on and review [\(open.joined(separator: ", "))]" + more
+    let list = open.joined(separator: ", ")
+    return "ok: all looked at. Not right yet: \(list). "
+      + (sent.isEmpty ? "Try those you changed yourself another way, or offer" : "Offer") + " to send them"
+      + (sent.isEmpty ? "" : " again") + ", with hand_over carry_on and review [\(list)]" + more
   }
 
   /// The review is thrown away: so are its copies.

@@ -333,13 +333,13 @@ final class Talk {
       inputs.yield(.waitForName(on ? isCalled : nil))
     }
     shows.window.model.name = { [calling] in calling.current.matcher.name }
-    shows.window.model.ask = { [weak self, conversation] words in
-      guard await self?.goOn(words) == true else { return false }
+    shows.window.model.ask = { [weak self, conversation, stop = tools.stop] words in
+      guard await self?.goOn(words) == true else { return .notTold }
       // Until its turn is over: by then the script has changed, or it has asked something.
       repeat {
         try? await Task.sleep(for: .milliseconds(400))
       } while await !conversation.isAnswered && !Task.isCancelled
-      return true
+      return await conversation.isAwake && stop.halted == nil ? .done : .stopped
     }
     reviewSign.ask = { [weak self] words in Task { _ = await self?.goOn(words) } }
     setup.resume = { [weak self] agent, wish in await self?.goOn(TalkWords.agentReady(agent, wish)) ?? false }
@@ -1108,7 +1108,9 @@ final class Talk {
     tools.foreground.conductor(busy: false)
     // Stop ends a review and takes its list away; any other sleep pauses it. What was noted is on disk (plan 106).
     if why == .stop { tools.host.parts.openedTabs.stopped() }
-    if why == .stop { tools.review.desk.close() } else if tools.review.desk.isOn { try? tools.review.desk.pause(true) }
+    // So is what Sosia was changing itself, and the list it had put aside comes back when asked for (plan 110).
+    let desk = tools.review.desk
+    if why == .stop || desk.current?.isAside == true { desk.close() } else if desk.isOn { try? desk.pause(true) }
     // Only now: nothing new begins once the host has halted.
     let running = why.keepsTasks ? tools.runner.ids : why == .stop ? handedAtWork : []
     let tasksRunOn = wasAwake && !running.isEmpty

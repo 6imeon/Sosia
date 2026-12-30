@@ -108,10 +108,9 @@
         for beat in scene.beats {
           for step in beat.steps ?? [] { await take(step) }
           guard let light = beat.light, let on = light.on else { continue }
-          let fields = ["do": "wait", "on": on, "role": light.role, "near": light.near].compactMapValues { $0 }
           var found: ControlFinder.Found = .none
           for _ in 0..<10 {
-            if let listed = try? ShowStep(fields: fields).listed(), let seen = try? await look() {
+            if let listed = try? light.found?.listed(), let seen = try? await look() {
               found = ControlFinder(seen).find(listed)
             }
             if case .one = found { break }

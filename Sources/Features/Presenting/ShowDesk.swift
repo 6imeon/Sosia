@@ -59,8 +59,9 @@ nonisolated final class ShowDesk: Sendable {
   /// Decks made into pages, by path and when they were changed.
   private let slides = Mutex<[String: Slides]>([:])
 
-  /// Read since the last script was written: what the next one may answer from.
-  private let gathered = Mutex<[String]>([])
+  /// Read since the last script was written, by the presentation it was read for; without one, for a new one. It is what that one
+  /// may answer from, and no other.
+  private let gathered = Mutex<[String: [String]]>([:])
   /// The last one searched in, being read or ready. By the presentation and its sources.
   private let library = Mutex<(key: [String], made: Task<ShowLibrary, Never>)?>(nil)
   /// The same, once it is read, with what the model is told of it at first.
@@ -77,6 +78,8 @@ nonisolated final class ShowDesk: Sendable {
     /// The places this run has opened.
     var opened: Set<Int> = []
     var at: [Int: Tab] = [:]
+    /// Those that were seen not to ask for a sign-in.
+    var signedIn: Set<Int> = []
     /// What earlier runs opened.
     var old: [Tab] = []
   }
@@ -85,6 +88,9 @@ nonisolated final class ShowDesk: Sendable {
   func tab(_ place: Int) -> Tab? { tabs.withLock { $0.at[place] } }
   func isOpen(_ place: Int) -> Bool { tabs.withLock { $0.opened.contains(place) } }
   func opened(_ place: Int) { tabs.withLock { _ = $0.opened.insert(place) } }
+
+  func isSignedIn(_ place: Int) -> Bool { tabs.withLock { $0.signedIn.contains(place) } }
+  func signedIn(_ place: Int) { tabs.withLock { _ = $0.signedIn.insert(place) } }
 
   /// Where a place was left. Only one this run opened: a page from the last run, or the owner's own, isn't it. A tab has one
   /// place, as a link may have led it from one product to another.
@@ -99,13 +105,14 @@ nonisolated final class ShowDesk: Sendable {
   func forget(_ place: Int) {
     tabs.withLock {
       $0.opened.remove(place)
+      $0.signedIn.remove(place)
       if let tab = $0.at.removeValue(forKey: place) { $0.old.append(tab) }
     }
   }
   func startAfresh() {
     tabs.withLock {
       for tab in $0.at.values where !$0.old.contains(tab) { $0.old.append(tab) }
-      ($0.at, $0.opened) = ([:], [])
+      ($0.at, $0.opened, $0.signedIn) = ([:], [], [])
     }
   }
   func takeOld() -> [Tab] {
@@ -164,16 +171,28 @@ nonisolated final class ShowDesk: Sendable {
     }
   }
 
-  func gather(_ path: String) { gathered.withLock { if !$0.contains(path) { $0.append(path) } } }
+  func gather(_ path: String, for id: String? = nil) {
+    gathered.withLock { if $0[id ?? ""]?.contains(path) != true { $0[id ?? "", default: []].append(path) } }
+  }
 
   /// What was read for it is what it may answer from.
-  func give(_ id: String) {
+  func give(_ id: String, isNew: Bool = false) {
     let new = gathered.withLock { paths in
-      defer { paths = [] }
-      return paths
+      (paths.removeValue(forKey: id) ?? []) + (isNew ? paths.removeValue(forKey: "") ?? [] : [])
     }
     let old = book.sources(id)
     if new.contains(where: { !old.contains($0) }) { book.setSources(id, old + new.filter { !old.contains($0) }) }
+  }
+
+  /// Where in a window the room may look, and which of the places it is. Nil: it isn't in the presentation, such as after a wrong
+  /// link. No area: nobody can say where a browser's page is.
+  func seen(_ app: AppInfo, _ frame: CGRect, _ stage: ShowStage, isBrowser: Bool) async -> (area: CGRect?, place: Int?)?
+  {
+    let window = await window(app)
+    guard stage.refusal(in: app, isBrowser: isBrowser, address: window.address) == nil else { return nil }
+    return (
+      window.area ?? (isBrowser ? nil : frame), stage.index(of: app, isBrowser: isBrowser, address: window.address)
+    )
   }
 
   func change(_ edit: (inout Now) -> Void) { running.withLock { if var now = $0 { edit(&now); $0 = now } } }
@@ -432,6 +451,8 @@ nonisolated struct ShowWays: Sendable {
   var isDrawn: @MainActor @Sendable () -> Bool = { false }
   /// A step is about to be done for a question.
   var acting: @MainActor @Sendable () -> Void = {}
+  /// Which presentation the owner has open in its window, and where in it.
+  var looking: @MainActor @Sendable () -> String? = { nil }
   /// A window to choose a folder or a file in.
   var choose: @MainActor @Sendable () -> URL? = { nil }
 }

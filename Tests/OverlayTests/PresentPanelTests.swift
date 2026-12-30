@@ -11,7 +11,8 @@ import Testing
     let panel = PresentPanel(PresentModel(.title("Tide", nil), size: screen.size, motion: false), on: screen)
     #expect(panel.sharingType == .readOnly && panel.ignoresMouseEvents && !panel.canBecomeKey)
     let bar = PresentBar(PresentState(line: "1 of 2", isPaused: false), on: screen) { _ in }
-    #expect(bar.sharingType == OverlayPanel.sharing || bar.sharingType == .none)
+    // Also with Sosia shown in recordings: the buttons are the presenter's own.
+    #expect(OverlayPanel.capturable || bar.sharingType == .none)
     #expect(bar.level > panel.level)
   }
 

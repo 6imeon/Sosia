@@ -21,6 +21,8 @@ nonisolated struct ShowPapers: Sendable {
   let root: URL
   /// The ones that say what it is come first.
   let files: [URL]
+  /// Slides in the folder, each to be read by itself.
+  let decks: [URL]
   /// A project's own code, what it is built with first. Never read with the documents: by name, or by a search.
   let code: [URL]
 
@@ -31,10 +33,10 @@ nonisolated struct ShowPapers: Sendable {
     self.root = root
     var isFolder: ObjCBool = false
     guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isFolder) else {
-      (files, code) = ([], [])
+      (files, decks, code) = ([], [], [])
       return
     }
-    (files, code) = isFolder.boolValue ? Self.find(in: root) : (Self.mayRead(root) ? [root] : [], [])
+    (files, decks, code) = isFolder.boolValue ? Self.find(in: root) : (Self.mayRead(root) ? [root] : [], [], [])
   }
 
   static let kinds: Set = ["md", "markdown", "txt", "rst", "html", "htm", "pdf", "docx", "rtf", "csv"]
@@ -79,13 +81,13 @@ nonisolated struct ShowPapers: Sendable {
     return builtWith.contains(name) || codeKinds.contains(file.pathExtension.lowercased())
   }
 
-  private static func find(in root: URL) -> (files: [URL], code: [URL]) {
+  private static func find(in root: URL) -> (files: [URL], decks: [URL], code: [URL]) {
     let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
     guard
       let walk = FileManager.default.enumerator(
         at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])
-    else { return ([], []) }
-    var (found, code, walked) = ([URL](), [URL](), 0)
+    else { return ([], [], []) }
+    var (found, decks, code, walked) = ([URL](), [URL](), [URL](), 0)
     for case let file as URL in walk {
       walked += 1
       guard walked < mostWalked else { break }
@@ -93,16 +95,32 @@ nonisolated struct ShowPapers: Sendable {
       // A link may lead out of the folder.
       if values?.isSymbolicLink == true { continue }
       if values?.isDirectory == true {
-        if skipped.contains(file.lastPathComponent.lowercased()) || walk.level > 9 { walk.skipDescendants() }
+        // Keynote may keep a deck as a folder.
+        if isSlides(file) { decks.append(file) }
+        if isSlides(file) || skipped.contains(file.lastPathComponent.lowercased()) || walk.level > 9 {
+          walk.skipDescendants()
+        }
       } else if mayRead(file), (values?.fileSize ?? 0) < mostBytes {
         if found.count < mostFiles { found.append(file) }
+      } else if isSlides(file) {
+        if decks.count < mostDecks { decks.append(file) }
       } else if isCode(file), (values?.fileSize ?? 0) < mostCodeBytes, code.count < mostCode {
         code.append(file)
       }
     }
     return (
-      sorted(found, root), sorted(code.filter(isBuiltWith), root) + sorted(code.filter { !isBuiltWith($0) }, root)
+      sorted(found, root), sorted(decks, root),
+      sorted(code.filter(isBuiltWith), root) + sorted(code.filter { !isBuiltWith($0) }, root)
     )
+  }
+
+  private static let mostDecks = 20
+  /// Not a PDF: that is a document until somebody says it is slides.
+  private static func isSlides(_ file: URL) -> Bool {
+    let name = file.lastPathComponent.lowercased()
+    return Slides.isDeck(file) && file.pathExtension.lowercased() != "pdf" && !name.hasPrefix(".")
+      && !name.hasPrefix("~$")
+      && !secretNames.contains(where: name.contains)
   }
 
   private static func isBuiltWith(_ file: URL) -> Bool { builtWith.contains(file.lastPathComponent.lowercased()) }

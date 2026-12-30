@@ -19,12 +19,20 @@ nonisolated extension SosiaToolHost {
     "ask_confirm", "diagram",
   ])
 
+  /// What sets something going waits until the turn is confirmed, as a step does.
+  static func setsGoing(_ action: PresentAction) -> Bool {
+    switch action {
+    case .read, .check, .rehearse, .run, .goOn, .back, .skip, .show, .wrapUp: true
+    case .lookUp, .draft, .change, .script, .list, .open, .pause, .end: false
+    }
+  }
+
   /// The island's line while the tool is at work.
   static func presentSummary(_ action: String?) -> String {
-    switch action {
-    case "read": "Reading the documents"
-    case "look_up": "Looking it up"
-    case "draft", "change": "Writing the script"
+    switch action.flatMap(PresentAction.init) {
+    case .read: "Reading the documents"
+    case .lookUp: "Looking it up"
+    case .draft, .change: "Writing the script"
     default: "Getting ready"
     }
   }
@@ -80,8 +88,13 @@ nonisolated extension SosiaToolHost {
     if chords.contains(where: Self.isBrowsers) { return sorry + "that key is the browser's, not the page's" }
     if case .menu = step.kind { return sorry + "the browser's menus aren't in this presentation" }
     let points = [step.aim, step.drop].compactMap { $0 } + step.touches
-    guard !points.isEmpty else { return nil }
+    // Letters and keys go to whatever has the keyboard: the address bar may.
+    let typed = points.isEmpty && step.writes ? await parts.hands?.focusedFrame(in: app) : nil
+    guard !points.isEmpty || typed != nil else { return nil }
     guard let page = await parts.present?.window(app).area else { return sorry + "it can't be told where the page is" }
+    if let typed, !typed.intersects(page) {
+      return sorry + "something of the browser's has the keyboard, not the page; click the field in the page first"
+    }
     return points.allSatisfy(page.contains) ? nil : sorry + "that is outside the page"
   }
 
@@ -101,14 +114,21 @@ nonisolated extension SosiaToolHost {
 
   /// Does a step of the script. `mayOpen`: the owner's click covered the pages it opens, by their addresses; everything else
   /// asks as it always does.
-  func showStep(_ step: ShowStep, mayOpen: Bool) async -> ShowRun.Went {
+  /// `isOwn`: it is in the script itself, rather than how a place is got to.
+  func showStep(_ step: ShowStep, mayOpen: Bool, isOwn: Bool = true) async -> ShowRun.Went {
     do {
-      if step.opensPage { return try await openPage(step, mayOpen: mayOpen) }
-      if step.goes { return try await goTo(step) { await self.showStep($0, mayOpen: mayOpen) } }
+      if step.opensPage {
+        let went = try await openPage(step, mayOpen: mayOpen)
+        if went == .done, isOwn { await startsOver(step) }
+        return went
+      }
+      if step.goes { return try await goTo(step) { await self.showStep($0, mayOpen: mayOpen, isOwn: false) } }
       guard let listed = try step.listed() else { return .done }
       var end: StepRunner.End?
       let result = try await runSteps([listed], because: .user, finishing: nil, isQuiet: true, ended: { end = $0 })
-      if let halt = parts.stop.halted { return halt == .userTookOver ? .cut : .trouble(halt.words) }
+      // Done just before they stepped in, it is done: twice would be wrong.
+      if case .unexpected = end, parts.stop.halted == .userTookOver { return .done }
+      if end != .done, let halt = parts.stop.halted { return halt == .userTookOver ? .cut : .trouble(halt.words) }
       switch end {
       case .done where !result.isError: return .done
       case .halted: return .cut
@@ -131,9 +151,7 @@ nonisolated extension SosiaToolHost {
 
   /// Where a control is now, by its words; nil when it isn't there soon.
   func place(of light: Show.Light) async -> CGRect? {
-    guard let on = light.on else { return nil }
-    let fields = ["do": "wait", "on": on, "role": light.role, "near": light.near].compactMapValues { $0 }
-    guard let step = try? ShowStep(fields: fields).listed() else { return nil }
+    guard let step = try? light.found?.listed() else { return nil }
     let end = ContinuousClock.now + .seconds(2)
     repeat {
       guard let app = parts.frontWindow(), let seen = try? await look(app, isWhole: true) else { return nil }
@@ -201,7 +219,19 @@ nonisolated extension SosiaToolHost {
       return .text("ok: it waits")
     case .back, .skip:
       guard desk.isOn else { throw Failure("not_found: no presentation is on") }
-      if try args.required("action", of: PresentAction.self) == .back { await ways.back() } else { await ways.skip() }
+      if try args.required("action", of: PresentAction.self) == .back {
+        guard desk.now?.isOver != true else {
+          return .notDone("it is over: end it, then run it with from: the scene they want")
+        }
+        await ways.back()
+      } else {
+        await ways.skip()
+      }
+      if let now = desk.now, now.isOver {
+        return .text(
+          "ok: that was the last scene. "
+            + (now.show.isRecorded ? "Say nothing" : "Ask in a few words what they would like to know"))
+      }
       if let trouble = await ways.goOn(nil, false) { return .notDone(trouble) }
       return .text("ok: it goes on there as soon as your turn ends. End it now, with no more words")
     case .show:
@@ -231,13 +261,12 @@ nonisolated extension SosiaToolHost {
   static func toMend(_ found: [ShowRun.Trouble]) -> String {
     guard !found.isEmpty else { return "" }
     let each = found.enumerated().map { index, trouble in
-      "\(index + 1). Scene \(trouble.scene + 1), \(trouble.beat.map { "beat \($0 + 1)" } ?? "start")"
-        + (trouble.step.map { ", \(DataWords.plain($0, 300))" } ?? ", light")
-        + ": \(DataWords.plain(trouble.words, 300))"
-        + (trouble.page.isEmpty
-          ? ""
-          : "\n<page>\n"
-            + trouble.page.map { DataWords.plain($0, 200) }.joined(separator: "\n").prefix(6_000) + "\n</page>")
+      let place = "Scene \(trouble.scene + 1), \(trouble.beat.map { "beat \($0 + 1)" } ?? "start")"
+      let what = trouble.step.map { DataWords.plain($0, 300) } ?? "light"
+      let leave = trouble.canMend ? "" : ". Leave this one as it is: another step won't help"
+      let page = trouble.page.map { DataWords.plain($0, 200) }.joined(separator: "\n").prefix(6_000)
+      return "\(index + 1). \(place), \(what): \(DataWords.plain(trouble.words, 300))\(leave)"
+        + (page.isEmpty ? "" : "\n<page>\n\(page)\n</page>")
     }
     return
       "\nThe last check found these wrong. <page> is what the page had after that step; + is what wasn't there before it, so "
@@ -269,6 +298,9 @@ nonisolated extension SosiaToolHost {
       let isDeck = Slides.isDeck(file)
       let (count, code) = (papers.files.count, papers.code.count)
       guard isDeck || count + code > 0 else {
+        guard papers.decks.isEmpty else {
+          throw Failure("bad_args: there are only decks in it; read one by its own path: \(Self.paths(papers.decks))")
+        }
         throw Failure(
           "not_found: there is nothing there that can be read: text, Markdown, web pages, PDF, Word, slides or code")
       }
@@ -286,9 +318,8 @@ nonisolated extension SosiaToolHost {
         summary: "Read \(what) to make a presentation?",
         facts: [AskedFact("Where", DataWords.plain((file.path as NSString).abbreviatingWithTildeInPath, 200))],
         button: "Read",
-        reason: isDeck
-          ? "What is in them goes to your model."
-          : "What is in them goes to your model. While presenting, it also answers questions from them, for everybody there to hear.",
+        reason:
+          "What is in them goes to your model. While presenting, it also answers questions from them, for everybody there to hear.",
         actionHash: ActionHash.of(["present", "read", file.path]))
       guard answer == .confirmed else { return .notDone(Self.declined(answer)) }
       desk.allow(papers, named)
@@ -308,7 +339,9 @@ nonisolated extension SosiaToolHost {
     let names = try args.strings("names")
     let ((read, left), shape) = await Task.detached { (papers.read(names), names == nil ? papers.shape() : nil) }.value
     guard !read.isEmpty || shape != nil else { throw Failure("not_found: nothing in it could be read") }
-    desk.gather(file.path)
+    // For one there is already, or for the next that is written.
+    let isFor = args.has("name") ? try entry(args, desk).id : nil
+    desk.gather(file.path, for: isFor)
     // What they say is data, for the rules as well as for the model.
     pasted((read.map(\.text) + [shape ?? ""]).joined(separator: "\n"))
     let decks = papers.files.filter { $0.pathExtension.lowercased() == "pdf" }
@@ -324,7 +357,12 @@ nonisolated extension SosiaToolHost {
         + (left.isEmpty
           ? ""
           : "\nNot read yet, for lack of room; read again with the same file and names: \(left.prefix(60).joined(separator: ", "))")
+        + (papers.decks.isEmpty ? "" : "\nDecks in it, each to be read by its own path: \(Self.paths(papers.decks))")
         + (decks.isEmpty ? "" : "\nA PDF that is a deck of slides: read it with as_slides to see its slides."))
+  }
+
+  private static func paths(_ files: [URL]) -> String {
+    files.map { DataWords.plain($0.path, 300) }.joined(separator: ", ")
   }
 
   /// Passages of what this presentation may answer from, by their words, or a file of it whole. The owner let it be read, so
@@ -396,7 +434,7 @@ nonisolated extension SosiaToolHost {
     do { kept = try desk.book.keep(show, slides: pages?.file) } catch {
       throw Failure("unavailable: it couldn't be kept")
     }
-    desk.give(kept.id)
+    desk.give(kept.id, isNew: true)
     let advice = Self.advice(show, slides: pages?.pages.map(\.text) ?? [])
     await parts.showWays.open(kept.id)
     return .text(
@@ -450,7 +488,7 @@ nonisolated extension SosiaToolHost {
   }
 
   private static func checkSlides(_ show: Show, _ count: Int) throws {
-    if let wrong = show.scenes.flatMap(\.beats).compactMap(\.slide).first(where: { $0 > count }) {
+    if let wrong = show.scenes.flatMap(\.own).compactMap(\.slide).first(where: { $0 > count }) {
       throw Failure("bad_args: there is no slide \(wrong); the deck has \(count)")
     }
   }

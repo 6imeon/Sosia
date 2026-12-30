@@ -23,6 +23,7 @@ nonisolated final class ShowBook: Sendable {
   /// What each may answer from: the folders and files the owner let it read for it. Not in its file, so that a file changed by
   /// anybody opens no other folder.
   private let papers: Mutex<[String: [String]]>
+  private let slideMarks = Mutex<[String: String]>([:])
   private let savedPapers: @Sendable ([String: [String]]) -> Void
 
   init(
@@ -60,7 +61,20 @@ nonisolated final class ShowBook: Sendable {
 
   /// Of the script and of the pages it is about.
   private func mark(_ show: Show, _ id: String) -> String {
-    show.deck == nil ? show.mark : show.mark + Slides.mark(slides(id))
+    show.deck == nil ? show.mark : show.mark + slidesMark(slides(id))
+  }
+
+  /// The deck's own mark, worked out once for as long as its file is the same one: it is asked for with each opening.
+  private func slidesMark(_ file: URL) -> String {
+    let facts = try? FileManager.default.attributesOfItem(atPath: file.path)
+    guard let changed = facts?[.modificationDate] as? Date, let size = facts?[.size] as? Int,
+      let number = facts?[.systemFileNumber] as? Int
+    else { return "" }
+    let key = "\(file.path) \(changed.timeIntervalSinceReferenceDate) \(size) \(number)"
+    if let known = slideMarks.withLock({ $0[key] }) { return known }
+    let mark = Slides.mark(file)
+    slideMarks.withLock { $0[key] = mark }
+    return mark
   }
 
   func pictures(_ id: String) -> ShowPictures {

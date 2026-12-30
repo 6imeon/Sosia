@@ -1321,6 +1321,14 @@ actor Conversation {
     return true
   }
 
+  /// It is over: the next words are for Sosia only by the owner's own rules.
+  func showEnded() {
+    isShow = false
+    guard nextTurnFree, !userSpeaking else { return }
+    nextTurnFree = false
+    publish()
+  }
+
   /// Nobody took it: from here on its name is needed again.
   func takeFloor() {
     guard awake, nextTurnFree, !replyActive, startingTurns == 0, !userSpeaking else { return }

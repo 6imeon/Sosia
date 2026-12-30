@@ -278,6 +278,20 @@ struct ReviewSendingTests {
     #expect(no(1_010, false) == nil && no(600, false)?.contains("wrong_size") == true && no(600, true) == nil)
   }
 
+  /// The agent couldn't, and Sosia did it after that: what was done last stands.
+  @Test func anOlderAnswerDoesntTakeSosiasPlace() async throws {
+    let bench = try await Bench()
+    defer { bench.clean() }
+    let rig = bench.rig()
+    #expect(await rig.call("hand_over", Self.send([2])).isDone)
+    try bench.writes("2: not fixed - no idea")
+    try await bench.finishes()
+    bench.talk.desk.finish()
+    #expect(await rig.call("review", ["action": "fixed", "id": 2, "did": "Darker text"]).isDone)
+    let list = try #require(await rig.call("review", ["action": "check"]).firstText)
+    #expect(list.contains("changed: Darker text") && !list.contains("no idea"), "\(list)")
+  }
+
   /// Two sends to one job: each has its own results, and both are counted and looked at. What was never sent isn't.
   @Test func twoSendsAreTwoResults() async throws {
     let bench = try await Bench()

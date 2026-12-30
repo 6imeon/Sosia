@@ -217,11 +217,12 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .review, title: "Going through something together",
       what:
-        "Say \"review this with me\", then use your site, slides, app or game and say what you notice. Sosia keeps each thing with a picture and its place, and doesn't interrupt. \"Finish the review\" shows the list, where you change titles, join or drop, and send it to a coding agent with its pictures. When that is done, Sosia shows each place before and after. It is kept in a folder on this Mac.",
-      say: ["Review this with me", "Drop that one", "Finish the review", "Send it to Claude Code"],
-      words: "feedback go through walk through critique check list notes pins remarks website slides deck pause",
+        "Say \"review this with me\", then use your site, slides, app or game and say what you notice. Sosia keeps each thing with a picture and its place. \"Finish the review\" shows the list, to change and send to a coding agent. Or say \"you fix it\": the list steps aside while Sosia changes your slides, document or site builder itself, then shows each place before and after. It is kept on this Mac.",
+      say: ["Review this with me", "Drop that one", "Finish the review", "You fix it", "Send it to Claude Code"],
+      words:
+        "feedback fix yourself go through walk through critique check list notes pins remarks website slides deck pause",
       limits:
-        "Each remark goes to your model with a picture of that window, in a browser of the page alone without your tabs and bookmarks, and in a game eight moments from the last seconds, which are kept in memory only. Sosia does nothing in your apps while a review is on: pause it first."
+        "Each remark goes to your model with a picture of that window, in a browser of the page alone without your tabs and bookmarks, and in a game eight moments from the last seconds, which are kept in memory only. A site made of code has to go to a coding agent: in the browser there is nothing to change. Sosia does nothing in your apps while a review is on: pause it first."
     ),
     HelpEntry(
       topic: .presenting, title: "Presenting a deck or a product",

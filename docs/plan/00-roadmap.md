@@ -126,10 +126,10 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 107 | `107-send-the-review.md` | The list and its pictures go to a coding agent, then before and after for each item | 104, 106 | Built, 28 December, to be tried by the owner |
 | 108 | `108-review-a-game.md` | The same for games, with the last 30 seconds kept in memory | 106, 107 | Built, 28 December. Offroad World over the full screen still to be measured, and tried by the owner |
 | 109 | `109-leave-no-tabs.md` | A page Sosia opened only to look something up closes once it has answered; never one of yours | — | Built, 28 December, to be tried by the owner |
-| 110 | `110-sosia-fixes-the-list.md` | "You fix it" with the finished list on the screen: the list steps aside and Sosia makes the changes itself | 106, 107 | Written, 29 December. Not to be built until the owner says so |
-| 111 | `111-present.md` | Sosia presents a deck or a live product aloud, from a script you approved, and can touch nothing else | 28, 35, 67, 99, 101, 106 | A prototype, being built, 29 December |
-| 112 | `112-several-products.md` | Slides and several products in one presentation, each in its own tab, and an ending that stays for questions | 109, 111 | Built, to be tried, 30 December |
-| 113 | `113-drawing-for-a-question.md` | A diagram drawn on the presentation's own board, for a question on how something works | 20, 111 | Built, to be tried, 30 December |
+| 110 | `110-sosia-fixes-the-list.md` | "You fix it" with the finished list on the screen: the list steps aside and Sosia makes the changes itself | 106, 107 | Built, tried by the owner, 30 December |
+| 111 | `111-present.md` | Sosia presents a deck or a live product aloud, from a script you approved, and can touch nothing else | 28, 35, 67, 99, 101, 106 | Built, partly tried by the owner, 30 December |
+| 112 | `112-several-products.md` | Slides and several products in one presentation, each in its own tab, and an ending that stays for questions | 109, 111 | Built, tried by the owner, 30 December |
+| 113 | `113-drawing-for-a-question.md` | A diagram drawn on the presentation's own board, for a question on how something works | 20, 111 | Built, tried by the owner, 30 December |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

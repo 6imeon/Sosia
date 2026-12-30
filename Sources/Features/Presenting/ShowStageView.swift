@@ -182,6 +182,10 @@ private struct ShowLineView: View {
         model.choose(scene, number)
         isTyping = true
       }
+      if line.part == .brief, model.show?.scenes[safe: scene]?.counts == .normal {
+        note("Said in place of all that when time is short", look.ink2)
+      }
+      if let does { note(does, look.done) }
       if let hint { note(hint, look.warning) }
       if let left { note(left, look.ink2) }
       if line.row.isChange {
@@ -219,6 +223,20 @@ private struct ShowLineView: View {
     guard isRecorded else { return line.beat.asks == true ? "It waits here for what they say" : nil }
     if isLeftOut { return "Left out of the recording: it asks people who aren't there" }
     return isLast && Show.withoutQuestion(line.beat.say) != nil ? "The recording ends before the question" : nil
+  }
+
+  /// The same words, with something else done or lit.
+  private var does: String? {
+    guard case .changed(let was) = line.row.kind, was.say == line.beat.say else { return nil }
+    let now = line.beat
+    return [
+      was.steps == now.steps
+        ? nil
+        : (now.steps ?? []).isEmpty
+          ? "Does nothing now" : "Now: " + (now.steps ?? []).map(\.words).joined(separator: ", "),
+      was.light == now.light ? nil : now.light?.on.map { "Lights “\($0)”" } ?? "Lights something else",
+      was.slide == now.slide ? nil : now.slide.map { "Slide \($0)" } ?? "No slide",
+    ].compactMap { $0 }.joined(separator: ". ")
   }
 
   private func note(_ words: String, _ tone: Color) -> some View {

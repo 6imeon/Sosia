@@ -36,6 +36,7 @@ nonisolated extension SosiaToolHost {
     }
     let pointing = await pointingNote(words, in: front, looked: screen != nil, serial)
     let tabsNow = task == nil ? await tabsNote() : nil
+    let script = task == nil ? await parts.showWays.looking() : nil
     // A newer turn has begun, and this one is dropped.
     guard state.withLock({ $0.noteSerial }) == serial else { return nil }
     // Once, and again when that changes.
@@ -62,7 +63,7 @@ nonisolated extension SosiaToolHost {
       doorsNote(),
       screenLine(),
       parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
-      task == nil ? parts.review?.line : nil, tabs, screen, pointing, task == nil ? messagesNote() : nil,
+      task == nil ? parts.review?.line : nil, script, tabs, screen, pointing, task == nil ? messagesNote() : nil,
     ]
     .compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: "\n")
@@ -169,7 +170,8 @@ nonisolated extension SosiaToolHost {
     spokenOver()
     // "Finish the review", said while a remark is being named.
     if task == nil, parts.review?.desk.isOn == true { return parts.review?.line }
-    guard task == nil, Pointing.isSaid(words) else { return nil }
+    // Nor anything of the owner's own while others are in the room (plan 111).
+    guard task == nil, parts.present?.isOn != true, Pointing.isSaid(words) else { return nil }
     let front = parts.frontWindow()
     // Limited to one screen, a window on another isn't read.
     if let fence = parts.fence.current {

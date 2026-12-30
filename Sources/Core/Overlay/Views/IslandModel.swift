@@ -46,6 +46,9 @@ final class IslandModel {
   var fenceTag: String?
   /// "Reviewing · 3 noted" while a review is on (plan 106), in place of what Sosia does: it only listens then.
   var reviewLine: String?
+  /// "Your list · 2 to go" while Sosia puts a review right itself (plan 110). Only in place of "Listening": what Sosia does
+  /// comes first.
+  var asideLine: String?
   var caption: Caption?
   /// With replies on screen (plan 56): the reply's note is being written, or it asks something and waits.
   var replying = false
@@ -98,7 +101,9 @@ final class IslandModel {
     // "Thinking" until the first tool names what Sosia is doing (plan 24).
     case .working: replying ? "Replying" : plan?.label ?? step ?? "Thinking"
     case .listening, .hearing:
-      muted ? Self.mutedLabel : asking && phase == .listening ? OverlayPhase.yourTurn : phase.word
+      muted
+        ? Self.mutedLabel
+        : asking && phase == .listening ? OverlayPhase.yourTurn : (phase == .listening ? asideLine : nil) ?? phase.word
     // The owner's step in a lesson (plan 26), not a question for Return.
     case .waiting: ask == nil && step == OverlayPhase.yourTurn ? OverlayPhase.yourTurn : phase.word
     case .idle, .speaking: phase.word

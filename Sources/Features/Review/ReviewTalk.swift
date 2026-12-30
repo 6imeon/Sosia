@@ -284,9 +284,19 @@ nonisolated enum ReviewWords {
         "You and the user are looking at the things of the review of \(subject) again, with review look and settle. "
         + (left.isEmpty ? "None is left." : "Still open: \(left.joined(separator: "; ")).")
     }
+    if now.isAside {
+      let open = now.review.undone.suffix(12).map { "\($0.id) \(DataWords.plain($0.name, 60)) (at \($0.place.words))" }
+      let changed = now.review.items.filter(\.isChanged).map { String($0.id) }
+      return
+        "The finished review of \(subject) is aside while you put things on it right yourself; review show brings the list "
+        + "back. "
+        + (open.isEmpty ? "Nothing on it is left to change." : "Still to change: \(open.joined(separator: "; ")).")
+        + (changed.isEmpty ? "" : " Changed by you, not looked at yet: \(changed.joined(separator: ", ")).")
+    }
     let how =
       now.isFinished
-      ? "The finished review of \(subject) is on the user's screen as a list, which they can change by hand or through you."
+      ? "The finished review of \(subject) is on the user's screen as a list, which they can change by hand or through you. "
+        + "When you do something in an app, it makes room by itself."
       : now.isPaused
         ? "A review of \(subject) is paused: nothing is looked at until they go on with it."
         : "A review of \(subject) is on. What they say about it is kept by itself; you do nothing in any app meanwhile."

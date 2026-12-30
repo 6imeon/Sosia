@@ -60,8 +60,9 @@ final class ShowRun {
     var canMend: Bool {
       !page.isEmpty && !words.hasSuffix(ShowRun.signIn)
         && [
-          ShowRun.absent, ShowRun.wasThere, ShowRun.unlit, "is greyed out", "here are called", "nothing here is called",
-          "here is in the same row",
+          ShowRun.absent, ShowRun.wasThere, ShowRun.unlit, StepRunner.greyedOut, StepRunner.several,
+          StepRunner.notCalled,
+          StepRunner.notNear,
         ]
         .contains(where: words.contains)
     }
@@ -117,7 +118,7 @@ final class ShowRun {
   /// What is said of the scene it is at. A check goes through everything that may ever be said.
   var lines: [Show.Line] {
     guard mode == .check else { return show.lines(ofScene: place.scene, isShort: isShort(place.scene)) }
-    return ((scene?.beats ?? []) + (scene?.extra ?? [])).enumerated().map { .init(beat: $0.element, at: $0.offset) }
+    return (scene?.own ?? []).enumerated().map { .init(beat: $0.element, at: $0.offset) }
   }
   private var line: Show.Line? { lines.indices.contains(place.beat) ? lines[place.beat] : nil }
 
@@ -212,7 +213,9 @@ final class ShowRun {
   private func play(_ line: Show.Line, _ mine: Int) async -> Went {
     let beat = line.beat
     if picturedScene == place.scene {
-      return await inPicture(line, mine, isSaid: false) ?? .trouble("there is no picture")
+      if let went = await inPicture(line, mine, isSaid: false) { return went }
+      // There is none of this very moment: the one before stays, and the words are said.
+      return await hooks.tell(beat.say) ? .done : .cut
     }
     while let step = way.first {
       let went = await take(step, mine)
@@ -263,11 +266,14 @@ final class ShowRun {
       await note(words, step: step)
       return .done
     }
-    guard mode == .show, case .trouble(let words) = went, Self.mayPass(words) else { return went }
+    // A place that was gone to has had its page loaded twice more already.
+    guard mode == .show, case .trouble(let words) = went, Self.mayPass(words),
+      !step.goes || !words.hasSuffix(Self.absent)
+    else { return went }
     await hooks.sleep(Self.beforeRetry)
     guard mine == serial, state == .running else { return .cut }
     // It was pressed: only what should have come of it is looked for again.
-    if words.hasSuffix(Self.absent), !step.goes, let then = step.fields["then"] {
+    if words.hasSuffix(Self.absent), let then = step.fields["then"] {
       return await hooks.step(ShowStep(fields: ["do": "wait", "on": then]))
     }
     return await hooks.step(step)
@@ -276,10 +282,11 @@ final class ShowRun {
   nonisolated static let absent = "didn't appear"
   nonisolated static let wasThere = "was there before the step, so it doesn't show that it worked"
   nonisolated static let unlit = "to light"
+  nonisolated static let unopened = "the page didn't open"
   nonisolated static let signIn = "wants somebody to sign in"
   /// Not when a step was refused, or the owner said no.
   static func mayPass(_ words: String) -> Bool {
-    words.contains(absent) || words.hasPrefix("nothing here is called") || words == "the page didn't open"
+    words.contains(absent) || words.hasPrefix(StepRunner.notCalled) || words == unopened
       || words.hasSuffix(signIn)
   }
 

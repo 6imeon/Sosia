@@ -161,7 +161,7 @@ struct ToolKit {
       guard !broker.isAnswering else { return }
       pauses.input()
       // A click or a key in an app is the owner stepping in. Moving the mouse isn't: a presenter's hand rests on it.
-      if shows.now?.isRunning == true, [.click, .key].contains(input.kind), !input.isToSosia, !input.isShortcut,
+      if let now = shows.now, !now.isOver, [.click, .key].contains(input.kind), !input.isToSosia, !input.isShortcut,
         input.kind != .click || !cardTouch.isOn
       {
         Task { @MainActor in presenter.shows?.touched() }
@@ -182,6 +182,7 @@ struct ToolKit {
         overlay?.highlight(rect, label: label, sticky: sticky, tag: tag)
       },
       clearMarks: { [weak overlay] in overlay?.clearMarks() },
+      makeRoom: { await presenter.review?.makeRoom() ?? false },
       needs: { need in presenter.needs(need) },
       movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
       click: { [weak overlay] in overlay?.click() },
@@ -224,7 +225,9 @@ struct ToolKit {
     // A task's host has its own accessibility service, snapshots, hands and stop controller; it shares the confirm
     // row, the log, the settings and the ghost pointer. It draws no marks of its own.
     let taskScreen = SosiaToolHost.Screen(
-      point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {}, needs: { need in presenter.needs(need) },
+      point: { _, _ in }, highlight: { _, _, _, _ in }, clearMarks: {},
+      makeRoom: { await presenter.review?.makeRoom() ?? false },
+      needs: { need in presenter.needs(need) },
       movePointer: { [weak overlay] point in await overlay?.movePointer(to: point) },
       click: { [weak overlay] in overlay?.click() })
     // Research sessions (plan 32) and their guides; the tasks and the conductor share them.
@@ -380,11 +383,12 @@ struct ToolKit {
             return shows.begin(id, mode, scene)
           },
           goOn: { await presenter.shows?.goOn(from: $0, isShort: $1) }, pause: { presenter.shows?.pause() },
-          back: { presenter.shows?.back() }, skip: { presenter.shows?.skip() }, end: { presenter.shows?.end() },
+          back: { presenter.shows?.back() }, skip: { presenter.shows?.skip(isInvited: true) },
+          end: { presenter.shows?.end() },
           wrapUp: { presenter.shows?.wrapUp() ?? false },
           show: { await presenter.shows?.show(place: $0, slide: $1) },
           draw: { presenter.shows?.draw($0) ?? false }, isDrawn: { presenter.shows?.isDrawn ?? false },
-          acting: { presenter.shows?.acting() }, choose: ShowDirector.choose),
+          acting: { presenter.shows?.acting() }, looking: { presenter.shows?.window.line }, choose: ShowDirector.choose),
         taskUsage: taskUsage, hookOffers: hookOffers, researcher: researcher,
         messageSent: { text, to, app in Task { @MainActor in messages?.sent(text, to: to, in: app) } }))
     researcher.attach(runner)

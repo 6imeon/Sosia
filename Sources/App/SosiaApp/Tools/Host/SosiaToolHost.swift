@@ -25,6 +25,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     /// A box around a Quartz rect; `sticky` keeps it past the usual fade.
     var highlight: @MainActor @Sendable (CGRect, String?, Bool, MarkTag) -> Void
     var clearMarks: @MainActor @Sendable () -> Void
+    /// Takes a finished review's list off the screen, as Sosia is about to do something there (plan 110). False when there was none.
+    var makeRoom: @MainActor @Sendable () async -> Bool = { false }
     /// A permission the tools need and don't have: say why, and ask.
     var needs: @MainActor @Sendable (Need) -> Void
     /// The ghost pointer: travels to a Quartz point, returning when it is nearly there (edge-look.md §6.2).
@@ -643,6 +645,8 @@ nonisolated final class SosiaToolHost: ToolHost {
       if Self.marks.contains(call.name), call.name != "clear_marks", let halt = parts.stop.halted {
         return .notDone(halt.words)
       }
+      // A task's step may be done behind: the gate makes room for one that isn't.
+      if task == nil, Self.needsRoom.contains(call.name), parts.stop.halted == nil { _ = await parts.screen.makeRoom() }
       if TurnTiming.isSeen(call.name) { parts.turnSeen() }
       // A step may change the screen, so the map made before it no longer holds.
       // So may the owner's, when it is their turn.
@@ -688,10 +692,7 @@ nonisolated final class SosiaToolHost: ToolHost {
       case "help": return try await help(args)
       case "review": return try await review(args)
       case "present":
-        // What sets something going waits for the turn, as a step does.
-        if ["run", "rehearse", "check", "read", "go_on"].contains(try args.string("action")),
-          !(await parts.turnConfirmed())
-        {
+        if Self.setsGoing(try args.required("action", of: PresentAction.self)), !(await parts.turnConfirmed()) {
           return .notDone(parts.stop.halted?.words ?? Self.superseded)
         }
         return try await present(args)

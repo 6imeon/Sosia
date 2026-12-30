@@ -49,6 +49,14 @@ nonisolated extension SosiaToolHost {
     var isForLooking = false
     var run: @Sendable () async throws(HandsError) -> StepResult
 
+    /// It goes to whatever has the keyboard.
+    var writes: Bool {
+      switch kind {
+      case .type, .key, .keys: true
+      default: false
+      }
+    }
+
     /// The step as the rules judge it.
     var proposed: ProposedAction { ProposedAction(kind, target: facts, because: because) }
   }

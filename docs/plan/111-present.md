@@ -4,7 +4,7 @@
 **Goal:** "Here are the documents. Make a demo of our product for the board." Sosia writes it, you go through it and approve it, and Sosia presents it aloud: slides
 or the live product, and nothing else can be shown or clicked.
 **Based on:** `docs/research/presenting.md`. **Needs:** plans 28, 35, 67, 99, 101, 106.
-**State:** A prototype, for the owner to try. Nothing committed.
+**State:** Built, and committed on 30 December 2026 for 0.1.6. Parts are still to be tried by the owner.
 
 ## What it does
 
@@ -236,7 +236,55 @@ plain dark grey as in VS Code (`#181818`) in place of the bluish one of Sosia's 
 - [x] 7, 10, 11: five minutes, a page that fails, the script looked over
 - [x] Live or Recording
 - [x] Tests, the handbook, SPEC
+- [x] `sosia-code-review`, with plans 112 and 113 (see below)
+- [x] A change asked for aloud is about the presentation, scene and line that are open in the window. Before, without its name, it was the newest one
+- [x] Tried by the owner, 30 December: the opening changed by voice, one line kept and one undone, a scene made key by voice
 - [ ] Seen in a real run: the pictures a check takes, a page that fails, a question to the room, a recording
 - [ ] Tried by the owner
 
 **Since then:** plan 112 changed the end. A rehearsal and a recording no longer close by themselves, and **End** no longer says the closing words first.
+
+## Code review — 30 December 2026, against 98f49a7
+
+Plans 111, 112 and 113 together, by three readers.
+
+### Fixes
+
+- [x] [Correctness] Stop while a slide was read or a picture drawn could leave it on the screen for good. What comes after the end is dropped
+- [x] [Correctness] A script Sosia put right was checked again by itself even with a page in it the owner hadn't seen. Now it says so, and waits for the press
+- [x] [Correctness] Stop while it was being put right still started the check
+- [x] [Correctness] A click by the owner while it was about to go on by itself didn't hold it
+- [x] [Correctness] A step that was done just as somebody cut in was done again
+- [x] [Correctness] Documents read for one presentation could end up in another's answers. `read` names the one it is for
+- [x] [Correctness] After Stop, or after its name alone, the next words in the room still went to Sosia. The floor closes, after 8 seconds or at once
+- [x] [Correctness] Skip past the last scene didn't begin the questions
+- [x] [Correctness] Keys could go to the browser's address bar. With the focus outside the page, typing is refused
+- [x] [Correctness] A later line without a picture stopped a scene that was shown as pictures
+- [x] [Correctness] What the owner had in front of them could be told to the model with a question from the room
+- [x] [Correctness] A deck was read from the disk whole at each opening, on the main thread
+- [x] [Spec] A sign-in is noticed at each product and page, and named, never put right
+- [x] [Spec] The short version of a Normal scene could be said and was nowhere to read. The window shows it
+- [x] [Spec] Changes besides the words are named: steps, light, slide, places, notes, questions, last words
+- [x] [Spec] The page is compared also when a drawing or a slide was up
+- [x] [Spec] After the last scene, "go on" and the closing words bring back what was on
+- [x] [Spec] Decks inside a folder are named, to be read one by one
+- [x] [Spec] Choosing a folder says that what is in it goes to the model and answers questions in front of everybody
+- [x] [Spec] In a recording a question is left out, and its steps aren't
+- [x] [Spec] A product whose page was loaded again twice isn't tried a third time
+- [x] [Spec] Pages opened by address leave no tab behind either
+- [x] [Standards] One place each for: the words of a trouble, a scene's lines, where in a window the room may look, the silence that is waited for, and which actions wait for the turn
+
+A second reader went over these fixes:
+
+- [x] [Correctness] A click by the owner while Go on was on its way back to another product was passed over
+- [x] [Correctness] After its name alone, with the script paused by hand or at a failed step, the floor stayed open; after the closing words too
+- [x] [Correctness] Its name said over the last question cut the time for questions to 8 seconds
+- [x] [Correctness] What was cancelled could still open the floor, or begin the questions twice
+- [x] [Correctness] "Back" during the questions was answered as if it had worked; past the last scene of a recording it asked something
+- [x] [Spec] After the last scene, "go on" and the closing words also go back to the product that was on
+
+### Not fixing
+
+- The bar's **Go on** doesn't compare the page: the owner is looking at it when they press. By voice it is compared, and the scene begins again when it is another page.
+- Anybody in the room can end it by voice. They can say "stop" to a presenter too, and nothing is lost: it is there to be started again.
+- `ShowDesk` holds the words for the model as well. Splitting them would spread one thing over two files.

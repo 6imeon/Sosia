@@ -63,6 +63,9 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
   starts, or carries on, only on Return or a click that shows the whole job, then runs in that agent's own auto mode,
   so its commands and installs don't each ask.
   What the agent itself leaves to the owner still waits for a click. Sosia's own steps get nothing from this.
+  A presentation (plan 111) is an exception for opening pages only: those written in its script open without asking, once
+  the owner has approved it with a click, or for a check or rehearsal they pressed themselves. What
+  sends, pays, deletes or installs still asks.
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
 - The user's real mouse or keyboard input pauses the assistant. While Sosia waits for the owner to do a step it
   showed (plan 26), their input is expected; that lasts until Sosia next acts, and a step that is acting still

@@ -279,6 +279,13 @@ nonisolated extension SosiaToolHost {
     case .confirm, .allow:
       break
     }
+    // A finished review's list would be on top of the page, with the keyboard (plan 110). What only plays or stops music needs no
+    // room.
+    if !step.isBehind, step.tool != "media", await parts.screen.makeRoom(),
+      let halt = await halted(since: mark, step, verdict, confirm: nil)
+    {
+      return halt
+    }
     // The ghost pointer goes first, so the user sees where the step will land, and before any question about it.
     // Behind the owner's app there is nothing to point at.
     if let aim = step.aim, !step.isBehind {

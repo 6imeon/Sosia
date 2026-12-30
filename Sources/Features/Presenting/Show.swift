@@ -57,6 +57,8 @@ nonisolated struct Show: Codable, Sendable, Equatable {
     var extra: [Beat]?
 
     var counts: Weight { weight ?? .normal }
+    /// All its own beats, the extra ones last. `Line.at` counts in these.
+    var own: [Beat] { beats + (extra ?? []) }
   }
 
   /// One or two sentences, and what happens as they begin.
@@ -79,7 +81,10 @@ nonisolated struct Show: Codable, Sendable, Equatable {
     var near: String?
     var area: [Double]?
 
-    var isArea: Bool { area != nil }
+    /// The way it is found on a page: as a step that waits for it.
+    var found: ShowStep? {
+      on.map { ShowStep(fields: ["do": "wait", "on": $0, "role": role, "near": near].compactMapValues { $0 }) }
+    }
   }
 
   /// A part of it from the model's own words. What is wrong is said by where it is.
@@ -131,7 +136,7 @@ nonisolated struct Show: Codable, Sendable, Equatable {
   /// which lines are theirs. `lost`: one of those that is gone or reads otherwise.
   func over(_ old: Show) -> (show: Show, lost: String?) {
     var new = self
-    let all = old.scenes.flatMap { (scene: Scene) -> [Beat] in scene.beats + (scene.extra ?? []) }
+    let all = old.scenes.flatMap(\.own)
     let fixed = Set(all.filter { $0.fixed == true }.map(\.say))
     var there: Set<String> = []
     func mark(_ beats: [Beat]) -> [Beat] {
@@ -173,14 +178,23 @@ nonisolated struct Show: Codable, Sendable, Equatable {
     }
     guard isRecorded else { return lines }
     let whole = lines
-    lines.removeAll { $0.beat.asks == true }
+    // Its question goes, and what is done with it stays: what comes after leans on it.
+    var left: [ShowStep] = []
+    lines = lines.reduce(into: []) { lines, line in
+      var line = line
+      guard line.beat.asks != true else { return left += line.beat.steps ?? [] }
+      if !left.isEmpty { line.beat.steps = left + (line.beat.steps ?? []) }
+      left = []
+      lines.append(line)
+    }
+    if !left.isEmpty, let last = lines.indices.last { lines[last].beat.steps = (lines[last].beat.steps ?? []) + left }
     if index == scenes.count - 1, let last = lines.last, let words = Self.withoutQuestion(last.beat.say) {
       lines[lines.count - 1].beat.say = words
     }
     return lines.isEmpty ? whole : lines
   }
 
-  private static func brief(_ words: String, _ scene: Scene) -> Line {
+  static func brief(_ words: String, _ scene: Scene) -> Line {
     let steps = scene.beats.flatMap { $0.steps ?? [] }
     let slide = scene.beats.lazy.compactMap(\.slide).first
     let last = scene.beats.lastIndex { $0.light != nil && $0.slide == slide } ?? scene.beats.count - 1
@@ -214,6 +228,13 @@ nonisolated struct Show: Codable, Sendable, Equatable {
   var gone: [Int] {
     var seen: Set<Int> = []
     return scenes.indices.flatMap(goes).filter { seen.insert($0).inserted }
+  }
+
+  /// Every place and page it could open by itself, as the owner reads them: more of them is something they haven't seen.
+  var pages: Set<String> {
+    let steps = scenes.flatMap { ($0.start ?? []) + $0.own.flatMap { $0.steps ?? [] } }
+    return Set(stage.places.flatMap { [$0.app, $0.home].compactMap { $0 } + ($0.sites ?? []) })
+      .union(steps.compactMap { $0.fields["url"] })
   }
 
   /// Live, its last sentence may leave out that questions are welcome.

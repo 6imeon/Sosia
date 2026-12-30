@@ -3,7 +3,7 @@
 **Date:** 2026-12-29
 **Goal:** With the finished list of a review on the screen, "you do it" works. The list steps aside and Sosia makes the changes on the page.
 **Based on:** the owner's try of 0.1.5, and a reading of the code (below). **Needs:** plans 106 and 107.
-**State:** Written down only. Not to be built until the owner says so.
+**State:** Built on 30 December, for 0.1.6. Tried by the owner: "all works".
 
 ## The fault
 
@@ -24,7 +24,7 @@ Until this is built: **Done**, then ask Sosia. "Show the last review" brings the
 | The owner says or does | What happens |
 |---|---|
 | "You fix it", "fix number 2 yourself", with the list on the screen | The list goes, the page is in front, and Sosia starts. Its usual questions still come |
-| While it works | The island shows each step, as ever. Between steps: "Fixing your list · 3 open" |
+| While it works | The island shows each step, as ever. When it waits: "Your list · 3 to go" |
 | "Show the list" | It is back, as it was |
 | Sosia has done one | It says so, and shows before and after with **Good** and **Not yet**, as after an agent |
 | "Not yet, still too close" | Kept as open, with what was tried |
@@ -48,34 +48,53 @@ Until this is built: **Done**, then ask Sosia. "Show the last review" brings the
 
 ## To settle with the owner
 
-- [ ] A button for it on the list, such as **Fix it here**, or by voice only? Proposed: voice only. There are four buttons already
-- [ ] One at a time with a look after each, or all of them and then the looks? Proposed: all, then the looks. "One at a time" when asked
+The owner said to build it, without a word on these two: so as proposed. Either can still change after their try.
+
+- [x] A button for it on the list, such as **Fix it here**, or by voice only? Proposed: voice only. There are four buttons already
+- [x] One at a time with a look after each, or all of them and then the looks? Proposed: all, then the looks. "One at a time" when asked
 
 ## Checklist
 
 ### Before building
-- [ ] The two questions above
-- [ ] See it fail in a test first: the list up, a click and a key by Sosia, and neither reaches the window below
+- [x] The two questions above
+- [x] See it fail first. The owner's try did: a test that clicks and types for real would take their screen and pointer
 
 ### Build
-- [ ] `ReviewDesk`: a finished review can be aside. It is still the current one, with its app and its numbers. `show` ends it
-- [ ] The tool host puts it aside before a step or a mark, and waits until the panel is gone and the page's window has the keyboard
-- [ ] The same for a task's step that comes to the front
-- [ ] `ReviewSign`: no sheet while it is aside. A title being typed is kept first
-- [ ] The island: the review's line must not hide what Sosia is doing. Today it comes before the step (`IslandModel.label`)
-- [ ] `ReviewWords.line`: that it is aside, and each open thing with its place
-- [ ] `review check` takes what Sosia changed, also when other things of the same review were sent to an agent. Today only those sent count
-- [ ] What Sosia did is written down as the outcome, so "Not yet" keeps it as tried
-- [ ] The prompt, the tool's words, the Handbook, SPEC §10 and §11
+- [x] `ReviewDesk`: a finished review can be aside. It is still the current one, with its app and its numbers. `show` ends it
+- [x] The tool host puts it aside before a step or a mark, and waits until the panel is gone and the page's window has the keyboard
+- [x] The same for a task's step that comes to the front
+- [x] `ReviewSign`: no sheet while it is aside. A title being typed is kept first
+- [x] The island: the review's line must not hide what Sosia is doing. Today it comes before the step (`IslandModel.label`)
+- [x] `ReviewWords.line`: that it is aside, and each open thing with its place
+- [x] `review check` takes what Sosia changed, also when other things of the same review were sent to an agent. Today only those sent count
+- [x] What Sosia did is written down as the outcome, so "Not yet" keeps it as tried
+- [x] The prompt, the tool's words, the Handbook, SPEC §10 and §11
 
 ### Test
-- [ ] Each row of the second table, with a pretend model
-- [ ] A question from Sosia still comes to the front and takes Return, with the list aside
-- [ ] The owner's own click pauses Sosia, and the list stays aside
-- [ ] Stop, sleep and quitting while it is aside lose nothing
-- [ ] A new review started while one is aside
-- [ ] The list on another screen than the page
+- [x] Each row of the second table, at the tool, without a model
+- [ ] A question from Sosia still comes to the front and takes Return, with the list aside (with the owner)
+- [ ] The owner's own click pauses Sosia, and the list stays aside (with the owner)
+- [x] Stop, sleep and quitting while it is aside lose nothing
+- [x] A new review started while one is aside
+- [ ] The list on another screen than the page (with the owner)
+
+### Different from what was written
+
+- The island says "Your list", not "Fixing your list": the list also goes aside for a step that has nothing to do with it.
+- Music that is started or stopped, looks and answers leave the list where it is.
+- What Sosia changed is written down by the model with `review fixed`. "Send the rest" leaves those out until somebody has looked.
+- "Shall we look?" is first about a review with something Sosia changed. What an agent is still at waits for its own look.
+- On sleep, a list that is aside is closed. It is on disk, and "show the review" brings it back.
 
 ### Finish
-- [ ] `sosia-code-review`, and its fixes
-- [ ] Tried by the owner: the Keynote test deck, "you fix them"; then a site, where it offers an agent
+- [x] `sosia-code-review`, and its fixes (below)
+- [x] Tried by the owner, 30 December ("all works"): the Keynote test deck, "you fix them"; then a site, where it offers an agent
+
+## Code review — 30 December 2026, against bd2e23f
+
+One reader for all three parts, together with the fixes to plans 111 to 113.
+
+### Fixes
+
+- [x] [Spec] A task's typing took the list away even when it is done behind. Now only its steps in front do
+- [x] [Correctness] An agent's older "not fixed" could take the place of what Sosia did after it

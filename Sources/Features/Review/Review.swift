@@ -29,7 +29,7 @@ nonisolated struct ReviewItem: Codable, Sendable, Equatable, Identifiable {
   /// The strip, once it is known to be what they meant.
   var movement: String? { moves == true ? film : nil }
   var at: Date
-  /// What the agent wrote of it: its own words, so data (plan 107).
+  /// What the agent wrote of it: its own words, so data (plan 107). Or what Sosia changed itself (plan 110).
   var outcome: Outcome?
   /// What was done for it before, when it still wasn't right.
   var tried: [String]?
@@ -44,11 +44,15 @@ nonisolated struct ReviewItem: Codable, Sendable, Equatable, Identifiable {
     /// "fixed", "not fixed" or "question".
     var state: String
     var words: String
+    /// When Sosia did it itself; nil for an agent's.
+    var own: Date?
     var line: String { "\(state): \(DataWords.plain(words, 200))" }
   }
 
   /// Still to be put right.
   var isOpen: Bool { isDropped != true && isGood != true }
+  /// Sosia changed it, and nobody has looked at it since.
+  var isChanged: Bool { isOpen && outcome?.own != nil }
   /// The model has had it.
   var isNoted: Bool { title != nil }
   var name: String { title ?? DataWords.plain(said.first ?? "", Self.titleLimit) }
@@ -102,6 +106,9 @@ nonisolated struct Review: Codable, Sendable, Equatable {
   var waiting: [ReviewItem] { items.filter { !$0.isNoted } }
   /// Without the dropped ones.
   var kept: [ReviewItem] { items.filter { $0.isDropped != true } }
+
+  /// Still to be done by somebody: open, and not changed by Sosia already.
+  var undone: [ReviewItem] { items.filter { $0.isOpen && !$0.isChanged } }
 
   /// Kept before anybody has understood it.
   mutating func add(
@@ -173,7 +180,8 @@ nonisolated struct Review: Codable, Sendable, Equatable {
       for said in item.said { lines.append("- Said: “\(DataWords.plain(said, 1_000))”") }
       let more: [(String, String?)] = [
         ("It’s called", item.called), ("It could be", item.couldBe.map { "\($0) (a guess)" }), ("Seen", item.seen),
-        ("Priority", item.priority?.rawValue), ("The agent says", item.outcome?.line),
+        ("Priority", item.priority?.rawValue),
+        (item.outcome?.own == nil ? "The agent says" : "Sosia says", item.outcome?.line),
         ("Looked at again", item.isGood.map { $0 ? "right" : "not yet" }),
       ]
       for (label, text) in more { if let text { lines.append("- \(label): \(DataWords.plain(text, 400))") } }

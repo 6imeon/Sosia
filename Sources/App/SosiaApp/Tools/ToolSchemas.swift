@@ -823,7 +823,7 @@ nonisolated enum ToolSchemas {
     ToolSpec(
       name: "review",
       description:
-        "Going through something together: the user uses their site, slides, app or game and says what they notice, and you keep the list. For \"review this with me\" or \"let's go through my site\". start watches the window in front (name only when they gave one). Each thing they say is on the list at once with a picture; then, for each remark in the turn: note (id, title and what you see), split (id, title) for a second thing in one remark, join (id, with) when it only adds to another or answers your question, drop (id) when it was no remark. note again changes one. A game or anything that moves: start with moves true, and each remark also has a strip of the moments round it; note with moves true keeps the strip, and moment (id, from, to, and x, y to go closer) picks others. go_on with moves true turns that on later. pause, go_on and finish as they ask; finish puts the list on their screen. show brings the last one back. To send it to a coding agent, use hand_over carry_on (or task tell, when a job is at work there) with review. When the agent is done and they want to look: check, then look and settle for each.",
+        "Going through something together: the user uses their site, slides, app or game and says what they notice, and you keep the list. For \"review this with me\" or \"let's go through my site\". start watches the window in front (name only when they gave one). Each thing they say is on the list at once with a picture; then, for each remark in the turn: note (id, title and what you see), split (id, title) for a second thing in one remark, join (id, with) when it only adds to another or answers your question, drop (id) when it was no remark. note again changes one. A game or anything that moves: start with moves true, and each remark also has a strip of the moments round it; note with moves true keeps the strip, and moment (id, from, to, and x, y to go closer) picks others. go_on with moves true turns that on later. pause, go_on and finish as they ask; finish puts the list on their screen. show brings the last one back. To send it to a coding agent, use hand_over carry_on (or task tell, when a job is at work there) with review. When they ask you to put it right yourself, just do it with your other tools: the list makes room by itself; after each one, fixed (id, did). When the agent is done, or you are, and they want to look: check, then look and settle for each.",
       inputSchema: object(
         [
           "action": oneOf(ReviewAction.self),
@@ -854,6 +854,7 @@ nonisolated enum ToolSchemas {
           "to": ["type": "number", "description": "moment: such as -1.5"],
           "x": ["type": "number", "description": "moment: 0 to 1 across the window"],
           "y": ["type": "number", "description": "moment: 0 to 1 down the window"],
+          "did": ["type": "string", "maxLength": 200, "description": "fixed: what you changed, in a few words"],
           "good": ["type": "boolean", "description": "settle: what the user said of it"],
           "anyway": [
             "type": "boolean", "description": "look: the page is another length now, and the right part shows",
@@ -878,7 +879,11 @@ nonisolated enum ToolSchemas {
           ],
           "as_slides": ["type": "boolean", "description": "read: this PDF is a deck of slides"],
           "deck": ["type": "string", "description": "draft: the path of the deck it goes through, read before"],
-          "name": ["type": "string", "description": "Which presentation, by its title; without it, the newest"],
+          "name": [
+            "type": "string",
+            "description":
+              "Which presentation, by its title; without it, the newest. read: only when it is for one there is already",
+          ],
           "title": ["type": "string", "maxLength": 80],
           "audience": ["type": "string", "maxLength": 80, "description": "Who it is for, such as the board"],
           "places": [

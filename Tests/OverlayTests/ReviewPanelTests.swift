@@ -128,6 +128,20 @@ struct ReviewPanelTests {
     #expect(island.label == IslandModel.mutedLabel)
   }
 
+  /// While Sosia puts it right, its steps are said; the list only when it waits (plan 110).
+  @MainActor @Test func theIslandSaysTheListIsAside() {
+    let island = IslandModel()
+    island.asideLine = "Your list · 2 to go"
+    (island.phase, island.step) = (.working, "Click “Bold”")
+    #expect(island.label == "Click “Bold”")
+    island.phase = .listening
+    #expect(island.label == "Your list · 2 to go")
+    island.phase = .hearing
+    #expect(island.label == OverlayPhase.hearing.word)
+    (island.phase, island.muted) = (.listening, true)
+    #expect(island.label == IslandModel.mutedLabel)
+  }
+
   /// Before and after are the same size, beside each other, with room for the buttons.
   @MainActor @Test func beforeAndAfterFitBesideEachOther() {
     for screen in Self.screens {

@@ -273,6 +273,28 @@ import Testing
     #expect(Show.withoutQuestion("What is it? It is Tide.") == nil && Show.withoutQuestion("Any questions?") == nil)
   }
 
+  /// Its question is left out, and what is pressed with it isn't: the next line leans on it.
+  @Test func aRecordingStillDoesWhatWentWithAQuestion() {
+    var show = Self.show
+    show.recorded = true
+    show.scenes[1].beats[0].asks = true
+    let lines = show.lines(ofScene: 1)
+    #expect(lines.first?.beat.steps?.first == Self.press("New"), "\(lines)")
+    #expect(!lines.contains { $0.beat.asks == true })
+  }
+
+  @Test func aLineWithNoPictureIsSaidOverTheOneBefore() async {
+    var show = Self.show
+    show.scenes[0].beats.removeLast()
+    let lab = ShowRunTests.Lab()
+    lab.troubles["Press “New”"] = "nothing here is called “New”"
+    var hooks = lab.hooks
+    hooks.picture = { _, at in at == 0 }
+    let run = ShowRun(show, hooks: hooks)
+    await run.run()
+    #expect(run.state == .over && lab.did.contains("say c"))
+  }
+
   @Test func itWaitsForAnAnswerToWhatItAsked() async {
     let lab = ShowRunTests.Lab()
     let run = ShowRun(Self.show, hooks: lab.hooks)
@@ -552,6 +574,18 @@ import Testing
     try "x".write(to: theirs, atomically: true, encoding: .utf8)
     try FileManager.default.createSymbolicLink(at: root.appending(path: "a.md"), withDestinationURL: theirs)
     #expect(ShowPapers(root).files.isEmpty)
+  }
+
+  /// Slides in a folder are named, each to be read by itself; a PDF is a document until somebody says otherwise.
+  @Test func decksInAFolderAreNamed() throws {
+    let root = ShowBookTests.home()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for name in ["Board.pptx", "~$Board.pptx", "Talk.key"] {
+      try Data("x".utf8).write(to: root.appending(path: name))
+    }
+    let papers = ShowPapers(root)
+    #expect(papers.decks.map(\.lastPathComponent).sorted() == ["Board.pptx", "Talk.key"] && papers.files.isEmpty)
   }
 }
 

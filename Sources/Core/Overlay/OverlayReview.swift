@@ -22,6 +22,13 @@ extension Overlay {
     sign.show(round: place, on: screen)
   }
 
+  /// The finished list is aside while Sosia works on it (plan 110): said when nothing else is.
+  public func setReviewAside(_ line: String?) {
+    guard model.asideLine != line else { return }
+    model.asideLine = line
+    layoutIsland()
+  }
+
   private static func shared(_ one: CGRect, _ other: CGRect) -> CGFloat {
     let both = one.intersection(other)
     return both.isNull ? 0 : both.width * both.height
@@ -36,6 +43,8 @@ extension Overlay {
   /// The finished list, or what changed on it; nil takes it away.
   public func showReviewSheet(_ sheet: ReviewSheet?, act: @escaping (ReviewDeed) -> Void = { _ in }) {
     guard let sheet, !sheet.items.isEmpty else {
+      // A title being typed is kept.
+      reviewPanel?.model.keepTitle()
       reviewPanel?.orderOut(nil)
       reviewPanel = nil
       return

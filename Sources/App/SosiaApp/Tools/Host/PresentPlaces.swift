@@ -96,15 +96,16 @@ nonisolated extension SosiaToolHost {
   /// Waits for its words. A page that hasn't got them is loaded again, twice at most.
   private func settles(on at: Int, _ then: String?, _ place: ShowStage.Place, isNew: Bool) async -> ShowRun.Went {
     let isPage = place.sites != nil
-    guard then != nil || isNew && isPage else { return .done }
+    // Opened behind the title, what it showed wasn't said: a sign-in is found when somebody goes there.
+    guard then != nil || isPage && (isNew || parts.present?.isSignedIn(at) == false) else { return .done }
     var (loads, next) = (2, ContinuousClock.now + tabWays.stale)
     while !Task.isCancelled {
       if let halt = parts.stop.halted { return halt == .userTookOver ? .cut : .trouble(halt.words) }
       if let app = parts.frontWindow(), let seen = await seen(app) {
         if let then {
-          if !ControlFinder(seen).saying(then).isEmpty { return .done }
+          if !ControlFinder(seen).saying(then).isEmpty { return done(at) }
         } else if !seen.nodes.contains(where: \.isSecure) {
-          return .done
+          return done(at)
         }
         if seen.nodes.contains(where: \.isSecure) { return .trouble("\(place.label) \(ShowRun.signIn)") }
       }
@@ -118,6 +119,11 @@ nonisolated extension SosiaToolHost {
       try? await Task.sleep(for: Self.step)
     }
     return .cut
+  }
+
+  private func done(_ at: Int) -> ShowRun.Went {
+    parts.present?.signedIn(at)
+    return .done
   }
 
   /// What the page in front has, by role and words as a step names them. Only of what is on its stage.
@@ -161,20 +167,36 @@ nonisolated extension SosiaToolHost {
     // It is there once its address is the right one of the places, and there is something on it. The page that was there before
     // may be of the same place, so a new tab is waited for too.
     let start = ContinuousClock.now
-    var why = "the page didn't open"
+    var why = ShowRun.unopened
     while ContinuousClock.now - start < Self.pageWait, !Task.isCancelled, parts.stop.halted == nil {
       if let app = parts.frontWindow() {
         if let refusal = await stageRefusal(in: app) {
           why = Self.plainTrouble(refusal)
         } else if await isNewTab(app, since: before, start), await placeNow() == wanted,
-          (try? await look(app))?.nodes.contains(where: { $0.axRole == "AXWebArea" || $0.label != nil }) == true
+          let nodes = (try? await look(app))?.nodes,
+          nodes.contains(where: { $0.axRole == "AXWebArea" || $0.label != nil })
         {
+          // With words to look for, it is the page that was meant, whatever it asks for.
+          if step.fields["then"] == nil, let wanted, nodes.contains(where: \.isSecure) {
+            return .trouble("\(stage?.places[wanted].label ?? "it") \(ShowRun.signIn)")
+          }
           return .done
         }
       }
       try? await Task.sleep(for: Self.step)
     }
     return parts.stop.halted == nil ? .trouble(why) : .cut
+  }
+
+  /// A page the script opens by its address takes the place of the one before: that tab is closed, as Sosia opened it.
+  func startsOver(_ step: ShowStep) async {
+    guard let desk = parts.present, let at = step.url.flatMap({ desk.stage.current?.index(of: $0, in: nil) }) else {
+      return
+    }
+    desk.forget(at)
+    desk.opened(at)
+    _ = await keepTab()
+    await closeOldTabs()
   }
 
   private func isNewTab(_ app: AppInfo, since before: Int?, _ start: ContinuousClock.Instant) async -> Bool {

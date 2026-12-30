@@ -16,6 +16,20 @@ A version may open with its story: a ### title of its own, then a few short para
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
+## 0.1.6-beta
+Sosia presents.
+
+### New
+- **“Make a demo of our product for the board.”** Give Sosia your documents, a project or a deck. It writes the script, you change what you like and approve it, and Sosia presents it aloud.
+- **Slides, then the real thing.** It can go from your deck to the live product, and on to a second one that works with the first. Only the apps and pages you approved can be shown or clicked.
+- **Questions.** Say Sosia’s name at any time and ask. After the last scene you don’t need the name for a while. Answers come from your documents, and for “how does that work together?” it draws while it explains.
+- **Every step tried first.** Press Check steps and Sosia goes through all of it silently. What doesn’t work it puts right, and shows you what it changed.
+- **Live or Recording.** For people in the room, or for a video that asks nobody anything.
+- **“You fix it.”** After a review, Sosia can make the changes in your slides, document or site builder itself. The list steps aside, and comes back when you ask.
+
+### Better
+- Sosia finds buttons further down on long pages.
+
 ## 0.1.5-beta, 29 December 2026
 We built a game to find out what was missing.
 

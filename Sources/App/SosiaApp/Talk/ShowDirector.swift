@@ -26,6 +26,12 @@ final class ShowDirector {
   private var going: Task<Void, Never>?
   private var following: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
+  /// After its name alone: the floor isn't left open for whatever is said next.
+  private var closing: Task<Void, Never>?
+  /// Anybody may ask without its name just now.
+  private var isFloorOpen = false
+  /// The owner took the mouse or a key: it goes on only when they say so.
+  private var isTheirs = false
   /// The window's place is followed, rather than a slide or a title.
   private var showsWindow = false
   /// The slide on show, to come back to when a question took the room into the product.
@@ -98,7 +104,7 @@ final class ShowDirector {
     isOnStage(true)
     // In a recording only the owner is there.
     hearsRoom(!entry.show.isRecorded)
-    (isClosing, isAway, placed) = (false, false, nil)
+    (isClosing, isAway, placed, isTheirs, isFloorOpen) = (false, false, nil, false, false)
     desk.startAfresh()
     awakeScreen = ProcessInfo.processInfo.beginActivity(
       options: [.idleDisplaySleepDisabled, .userInitiated], reason: "Sosia is presenting")
@@ -118,31 +124,45 @@ final class ShowDirector {
   }
 
   private func go(atOnce: Bool) {
+    (isTheirs, isFloorOpen) = (false, false)
+    closing?.cancel()
     going?.cancel()
     going = Task { [weak self] in
       guard let self, let run else { return }
       if run.state == .ready, run.mode == .show, run.show.isRecorded { try? await Task.sleep(for: Self.recordingLead) }
       if atOnce { await awake() } else if run.state != .ready { try? await Task.sleep(for: Self.breath) }
+      // Stopped meanwhile: that stands.
+      guard self.run === run, !Task.isCancelled else { return }
       host.parts.stop.resume()
       if run.state == .ready { await getReady(run) }
       guard self.run === run, !Task.isCancelled else { return }
       guard await conversation.beginShow(atOnce: atOnce), !Task.isCancelled, self.run === run else {
-        if self.run === run, !Task.isCancelled { showBar(note: "Sosia couldn't begin. Press Go on.") }
+        if self.run === run, !Task.isCancelled { showBar(note: "\(name()) couldn't begin. Press Go on.") }
         return
       }
       desk.change { ($0.isRunning, $0.trouble, $0.spot, $0.spotPlace, $0.asked) = (true, nil, nil, nil, nil) }
-      if let slideShown, showsWindow || isAway {
-        showsWindow = false
-        overlay.light(nil)
-        overlay.present(.slide(slideShown.picture))
-      } else if isAway, placed != nil {
-        showWindow()
-      }
-      isAway = false
+      comeBack()
       await run.run()
       guard self.run === run else { return }
+      // The owner held it, or it goes on already: nothing more comes of this one.
+      guard !Task.isCancelled else {
+        if isTheirs { await noteSpot() }
+        return
+      }
       await stood(run)
     }
+  }
+
+  /// What was on before a question took the room elsewhere.
+  private func comeBack() {
+    if let slideShown, showsWindow || isAway {
+      showsWindow = false
+      overlay.light(nil)
+      overlay.present(.slide(slideShown.picture))
+    } else if isAway, placed != nil {
+      showWindow()
+    }
+    isAway = false
   }
 
   /// Every product the script goes to is opened behind the title, each in its own tab, so that nobody watches one load. What
@@ -165,7 +185,7 @@ final class ShowDirector {
   }
 
   /// It paused, or every scene has been shown.
-  private func stood(_ run: ShowRun) async {
+  private func stood(_ run: ShowRun, isInvited: Bool = false) async {
     switch run.state {
     case .paused(.room):
       let asked = run.show.lines(ofScene: run.place.scene).prefix(run.place.beat).last?.beat.say
@@ -173,7 +193,10 @@ final class ShowDirector {
       desk.change { $0.asked = asked ?? before }
       await noteSpot()
       showBar(note: "Your turn. No name needed.", isFree: true)
-      if await conversation.giveFloor(), self.run === run { goOnUnlessAsked(after: Self.roomWait) }
+      guard !Task.isCancelled, await conversation.giveFloor() else { return }
+      // They stepped in as it was given.
+      guard self.run === run, !Task.isCancelled else { return await conversation.takeFloor() }
+      goOnUnlessAsked(after: Self.roomWait)
     case .paused(let why):
       if why != .cut { await conversation.hushShow() }
       await noteSpot()
@@ -181,11 +204,11 @@ final class ShowDirector {
       // The last thing stays up until the owner ends it: there may be questions, and a recorder to stop.
       guard run.mode != .check else { return end() }
       let isLive = !run.show.isRecorded
-      if isLive, !run.show.invites, await conversation.sayOfShow(ShowRun.questions) {
+      if isLive, !isInvited, !run.show.invites, await conversation.sayOfShow(ShowRun.questions) {
         _ = await conversation.toldIsHeard()
       }
       await conversation.endShow()
-      guard self.run === run else { return }
+      guard self.run === run, !Task.isCancelled, !isClosing else { return }
       desk.change { ($0.isRunning, $0.isOver) = (false, true) }
       await noteSpot()
       showBar()
@@ -205,18 +228,13 @@ final class ShowDirector {
         while await !conversation.isAnswered, !Task.isCancelled { try? await Task.sleep(for: Self.step) }
         guard let self, !Task.isCancelled, self.run === run, run.state == .over else { return }
         if await conversation.giveFloor() {
+          closing?.cancel()
           showBar(note: "Ask away. No name needed.", isFree: true)
-          var quiet = Duration.zero
-          listening: while quiet < wait {
-            try? await Task.sleep(for: Self.step)
-            guard !Task.isCancelled else { return }
-            switch await conversation.asking() {
-            case .asked: break listening
-            case .speaking: quiet = .zero
-            case .waiting: quiet += Self.step
-            }
-          }
-          if quiet >= wait { await conversation.takeFloor() }
+          isFloorOpen = true
+          let isQuiet = await isQuiet(for: wait)
+          guard !Task.isCancelled else { return }
+          isFloorOpen = false
+          if isQuiet { await conversation.takeFloor() }
           showBar()
         }
         wait = Self.nextQuestion
@@ -226,15 +244,33 @@ final class ShowDirector {
     }
   }
 
+  /// Nobody said a thing for so long. False: something was asked, or it was cancelled.
+  private func isQuiet(for wait: Duration) async -> Bool {
+    var quiet = Duration.zero
+    while quiet < wait {
+      try? await Task.sleep(for: Self.step)
+      guard !Task.isCancelled else { return false }
+      switch await conversation.asking() {
+      case .asked: return false
+      case .speaking: quiet = .zero
+      case .waiting: quiet += Self.step
+      }
+    }
+    return true
+  }
+
   /// The closing words, once there are no more questions. What was shown last stays. False: there are none, or they were said.
   @discardableResult func wrapUp(isClick: Bool = false) -> Bool {
     guard let run, run.state == .over, !run.show.isRecorded, !isClosing, desk.now?.isClosed == false,
       let close = run.show.close, !close.isEmpty
     else { return false }
-    isClosing = true
+    (isClosing, isFloorOpen) = (true, false)
+    comeBack()
     waiting?.cancel()
     going?.cancel()
+    if isClick { host.parts.stop.resume() }
     going = Task { [weak self, conversation] in
+      _ = await self?.returnToSpot(run)
       var isSaid = false
       if await conversation.beginShow(atOnce: isClick), !Task.isCancelled, await conversation.sayOfShow(close) {
         isSaid = await conversation.toldIsHeard()
@@ -313,7 +349,10 @@ final class ShowDirector {
     going?.cancel()
     following?.cancel()
     waiting?.cancel()
-    (going, following, waiting, area, slideShown, lit) = (nil, nil, nil, nil, nil, nil)
+    closing?.cancel()
+    (going, following, waiting, closing, area, slideShown, lit) = (nil, nil, nil, nil, nil, nil, nil)
+    // What is still being read or drawn must not come up after it.
+    (showsWindow, isAway) = (false, false)
     let id = desk.now?.id
     desk.set(nil)
     if let awakeScreen { ProcessInfo.processInfo.endActivity(awakeScreen) }
@@ -326,6 +365,7 @@ final class ShowDirector {
     // Hushed before the window comes back: it may ask Sosia at once to put right what the check found, and that isn't to be cut.
     Task { [conversation] in
       await conversation.hushShow()
+      await conversation.showEnded()
       back(from: run, id, isFinished: isFinished)
     }
   }
@@ -351,8 +391,20 @@ final class ShowDirector {
 
   /// The owner used the mouse or a key in an app: it is theirs until they press Go on.
   func touched() {
-    guard let run, run.state == .running, run.mode != .check else { return }
-    pause(.cut)
+    guard let run, run.mode != .check else { return }
+    switch run.state {
+    case .running:
+      isTheirs = true
+      pause(.cut)
+    case .paused:
+      // It was about to go on by itself.
+      isTheirs = true
+      going?.cancel()
+      waiting?.cancel()
+      showBar()
+      closeFloor()
+    case .ready, .over: break
+    }
   }
 
   func pause(_ why: ShowRun.Pause = .asked) {
@@ -367,27 +419,34 @@ final class ShowDirector {
 
   /// Somebody said its name and nothing more: it listens, and goes on by itself when no question comes.
   func called(isSaying: Bool) {
-    guard let run, run.state != .over else { return }
-    run.pause(.cut)
+    guard let run else { return }
+    if run.state != .over { run.pause(.cut) }
+    // After the last scene it listens anyway for a while.
+    guard !isFloorOpen else { return }
     showBar(note: "Listening. Ask away.")
-    if isSaying { goOnUnlessAsked(after: Self.askWait) }
+    // Paused by hand, or at a step that wouldn't go, it doesn't go on by itself.
+    if isSaying, !isTheirs, run.state == .paused(.cut) || run.state == .paused(.room) {
+      return goOnUnlessAsked(after: Self.askWait)
+    }
+    closeFloor()
+  }
+
+  /// In a while its name is needed again, when nobody asks.
+  private func closeFloor() {
+    closing?.cancel()
+    closing = Task { [weak self, conversation] in
+      guard await self?.isQuiet(for: Self.askWait) == true else { return }
+      await conversation.takeFloor()
+      self?.showBar()
+    }
   }
 
   /// The floor is theirs; when nobody takes it, on with the script.
   private func goOnUnlessAsked(after wait: Duration) {
     waiting?.cancel()
-    waiting = Task { [weak self, conversation] in
-      var quiet = Duration.zero
-      while quiet < wait {
-        try? await Task.sleep(for: Self.step)
-        guard !Task.isCancelled else { return }
-        switch await conversation.asking() {
-        case .asked: return
-        case .speaking: quiet = .zero
-        case .waiting: quiet += Self.step
-        }
-      }
-      guard let self, let run, run.state == .paused(.cut) || run.state == .paused(.room) else { return }
+    waiting = Task { [weak self] in
+      guard await self?.isQuiet(for: wait) == true else { return }
+      guard let self, let run, !isTheirs, run.state == .paused(.cut) || run.state == .paused(.room) else { return }
       go(atOnce: true)
     }
   }
@@ -397,31 +456,56 @@ final class ShowDirector {
   func goOn(from scene: Int? = nil, isShort: Bool = false, isClick: Bool = false) async -> String? {
     guard let run else { return "not_found: no presentation is on" }
     if isShort { run.shorten() }
+    isTheirs = false
+    if isClick { host.parts.stop.resume() }
     if let scene {
       guard run.show.scenes.indices.contains(scene) else { return "bad_args: there is no such scene" }
       if run.state == .over { return "it is over: end it, then run it from that scene" }
       run.go(to: scene)
+    } else if let trouble = await returnToSpot(run) {
+      return trouble
     } else if run.state == .over {
-      return "it is over: every scene has been shown. end it when there are no more questions"
-    } else if slideShown == nil, let at = desk.now?.spotPlace, await host.placeNow() != at,
-      run.show.stage.places.indices.contains(at),
-      case .trouble(let words) = await host.showStep(
-        ShowStep(fields: ["do": ShowStep.go, "to": run.show.stage.places[at].label]), mayOpen: mayOpen)
-    {
-      // A question took the room into another of the products.
-      return "not_there: \(words)"
-    } else if !isClick, slideShown == nil, let was = desk.now?.spot, let now = await spot(), now != was {
+      comeBack()
+      return
+        "it is over: every scene has been shown, and what was on before is back. end it only when they ask for that"
+    } else if !isClick, slideShown == nil, let was = desk.now?.spot, let now = await address(), now != was {
       // It would do its next step on another page.
       return
         "not_there: the window is at \(now), and it stopped at \(was). Go back there first, then go_on; or go_on with from: "
         + "\(run.place.scene + 1) begins this scene again"
     }
+    // A click of theirs while it was on its way back: that holds.
+    guard self.run === run, !isTheirs else { return "cancelled_by_user: they took over" }
     if run.state != .running { go(atOnce: isClick) }
     return nil
   }
 
+  /// A question took the room into another of the products: back to where the script stopped. Nil: it is there.
+  private func returnToSpot(_ run: ShowRun) async -> String? {
+    guard slideShown == nil, let at = desk.now?.spotPlace, await host.placeNow() != at,
+      run.show.stage.places.indices.contains(at)
+    else { return nil }
+    let went = await host.showStep(
+      ShowStep(fields: ["do": ShowStep.go, "to": run.show.stage.places[at].label]), mayOpen: mayOpen)
+    guard self.run === run else { return "not_found: it is over" }
+    if case .trouble(let words) = went { return "not_there: \(words)" }
+    guard went == .done else { return "cancelled_by_user: they took over" }
+    arrived()
+    return nil
+  }
+
   func back() { move { $0.back() } }
-  func skip() { move { $0.skip() } }
+  /// Past the last scene the questions begin. `isInvited`: the reply it is part of asks for them.
+  func skip(isInvited: Bool = false) {
+    guard let run, run.state != .over else { return }
+    let wasRunning = run.state == .running
+    move { $0.skip() }
+    // What was running comes to its end by itself.
+    guard run.state == .over, !wasRunning else { return }
+    desk.change { ($0.isRunning, $0.isOver) = (false, true) }
+    going?.cancel()
+    Task { await stood(run, isInvited: isInvited) }
+  }
 
   private func move(_ change: (ShowRun) -> Void) {
     guard let run else { return }
@@ -431,8 +515,11 @@ final class ShowDirector {
   }
 
   /// Where the window is, to come back to.
-  private func spot() async -> String? {
-    guard showsWindow, let app = host.parts.frontWindow() else { return nil }
+  private func spot() async -> String? { showsWindow ? await address() : nil }
+
+  /// The page or window in front, also while a slide or a drawing covers it.
+  private func address() async -> String? {
+    guard let app = host.parts.frontWindow(), desk.stage.current?.allows(app) == true else { return nil }
     let window = await desk.window(app)
     // A part of a page that is only scrolled to is the same page.
     return window.address.map { String($0.prefix { $0 != "#" }) } ?? window.title
@@ -454,7 +541,7 @@ final class ShowDirector {
     case .skip:
       // A step that wouldn't go is only left out; else the scene is.
       if case .paused(.trouble) = run?.state { run?.leaveStep() } else { skip() }
-      if run?.state != .over { resume() } else if let run { Task { await stood(run) } }
+      if run?.state != .over { resume() }
     case .close: wrapUp(isClick: true)
     case .end: end()
     }
@@ -540,15 +627,13 @@ final class ShowDirector {
     guard showsWindow, let show = run?.show, let id = desk.now?.id, let stage = desk.stage.current,
       let app = host.parts.frontWindow(), let frame = WindowCamera.window(of: app.pid)?.frame
     else { return }
-    let own = show.scenes[scene].beats + (show.scenes[scene].extra ?? [])
+    let own = show.scenes[scene].own
     let on = own.indices.contains(at) ? own[at].light?.on : nil
     let sight = show.sight(scene, at)
     guard taken.insert("\(sight) \(on ?? "")").inserted else { return }
-    let window = await desk.window(app)
-    let isBrowser = Browsers.isOne(app.bundleID ?? "")
-    guard stage.refusal(in: app, isBrowser: isBrowser, address: window.address) == nil,
-      let area = window.area ?? (isBrowser ? nil : frame)
-    else { return }
+    guard let area = await desk.seen(app, frame, stage, isBrowser: Browsers.isOne(app.bundleID ?? ""))?.area else {
+      return
+    }
     try? await Task.sleep(for: Self.settle)
     let part = area.intersection(frame).offsetBy(dx: -frame.minX, dy: -frame.minY)
     guard !part.isEmpty, let shot = await camera.shoot(app.pid, named: nil, part: part) else { return }
@@ -559,16 +644,18 @@ final class ShowDirector {
   }
 
   private func picture(_ scene: Int, _ at: Int) async -> Bool {
-    guard let show = run?.show, let id = desk.now?.id, show.scenes.indices.contains(scene) else { return false }
+    guard let run, let id = desk.now?.id, run.show.scenes.indices.contains(scene) else { return false }
+    let show = run.show
     let (pictures, sight) = (desk.book.pictures(id), show.sight(scene, at))
     guard let picture = await Task.detached(operation: { pictures.picture(sight) }).value else { return false }
+    guard self.run === run else { return false }
     // Tried again, it is opened anew.
     if let placed { desk.forget(placed) }
     showsWindow = false
     slideShown = (0, picture)
     overlay.light(nil)
     overlay.present(.slide(picture))
-    let own = show.scenes[scene].beats + (show.scenes[scene].extra ?? [])
+    let own = show.scenes[scene].own
     if own.indices.contains(at), let on = own[at].light?.on, let area = pictures.light(on, in: sight) {
       overlay.light(CGRect(x: area[0], y: area[1], width: area[2], height: area[3]), isShare: true)
     }
@@ -599,6 +686,7 @@ final class ShowDirector {
   }
 
   private func slide(_ number: Int, of file: URL?) async -> ShowRun.Went {
+    guard let run else { return .cut }
     guard let file else { return .trouble("there is no deck") }
     // It is there already, with its light.
     if slideShown?.number == number, !showsWindow { return .done }
@@ -606,6 +694,7 @@ final class ShowDirector {
     guard let picture = await Task.detached(operation: { Slides.picture(number, of: file, fitting: size) }).value else {
       return .trouble("there is no slide \(number)")
     }
+    guard self.run === run else { return .cut }
     showsWindow = false
     slideShown = (number, picture)
     overlay.light(nil)
@@ -645,7 +734,7 @@ final class ShowDirector {
   }
 
   private func place() async {
-    guard showsWindow, let stage = desk.stage.current else { return }
+    guard showsWindow, let run, let stage = desk.stage.current else { return }
     guard let app = host.parts.frontWindow(), stage.allows(app), let frame = WindowCamera.window(of: app.pid)?.frame
     else {
       // Something else came in front: the room doesn't see it.
@@ -653,12 +742,11 @@ final class ShowDirector {
       return
     }
     if area?.window != frame || (area.map { ContinuousClock.now - $0.read > Self.areaLife } ?? true) {
-      let window = await desk.window(app)
-      let isBrowser = Browsers.isOne(app.bundleID ?? "")
       // A page that isn't in it, such as after a wrong link, isn't shown either.
-      let isShown = stage.refusal(in: app, isBrowser: isBrowser, address: window.address) == nil
-      area = (frame, isShown ? window.area ?? (isBrowser ? nil : frame) : nil, .now)
-      if isShown { placed = stage.index(of: app, isBrowser: isBrowser, address: window.address) }
+      let seen = await desk.seen(app, frame, stage, isBrowser: Browsers.isOne(app.bundleID ?? ""))
+      guard self.run === run else { return }
+      area = (frame, seen?.area, .now)
+      if let seen { placed = seen.place }
     }
     guard showsWindow else { return }
     // With more than one product, the room is told which it sees.
@@ -670,7 +758,8 @@ final class ShowDirector {
   static func choose() -> URL? {
     let panel = NSOpenPanel()
     (panel.canChooseDirectories, panel.canChooseFiles) = (true, true)
-    panel.message = "What is the presentation about? Choose a folder of documents, a project, or a deck."
+    panel.message =
+      "What is the presentation about? Choose a folder of documents, a project, or a deck. What is in it goes to your model, and answers questions while presenting, for everybody there to hear."
     panel.prompt = "Read"
     NSApp.activate()
     return panel.runModal() == .OK ? panel.url : nil

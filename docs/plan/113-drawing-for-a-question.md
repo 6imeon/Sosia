@@ -41,4 +41,4 @@ and hidden from those who watch a shared screen.
 - [x] What the model is told; the handbook; SPEC
 - [x] Tests, and pictures looked at
 - [x] Tried by the owner, with a real model, at the end of Rowan and Tally: "sounds and looks good"
-- [ ] `sosia-code-review`, with plans 111 and 112
+- [x] `sosia-code-review`, with plans 111 and 112: the fixes are listed in plan 111

@@ -36,6 +36,10 @@ nonisolated final class ReviewDesk: Sendable {
     var round: [Int] = []
     /// The one shown before and after.
     var compared: Compared?
+    /// Off the screen while Sosia puts things right itself (plan 110). It is still the one going on.
+    var isAside = false
+    /// The list, or a place before and after, is on the screen.
+    var isShown: Bool { isFinished && (isChecking ? compared != nil : !isAside) }
   }
 
   struct Compared: Sendable, Equatable {
@@ -230,7 +234,7 @@ nonisolated final class ReviewDesk: Sendable {
     }
     try change { running throws(Failure) in
       guard running.isFinished else { throw .already }
-      (running.isChecking, running.round, running.compared) = (true, round, nil)
+      (running.isChecking, running.round, running.compared, running.isAside) = (true, round, nil, false)
       for id in round { try? running.review.change(id) { $0.isGood = nil } }
     }
   }
@@ -239,8 +243,20 @@ nonisolated final class ReviewDesk: Sendable {
   func showList() throws(Failure) {
     try change { running throws(Failure) in
       guard running.isFinished else { throw .none }
-      (running.isChecking, running.compared) = (false, nil)
+      (running.isChecking, running.compared, running.isAside) = (false, nil, false)
     }
+  }
+
+  /// Sosia is about to do something in an app: what covers the screen makes room. False when nothing did.
+  @discardableResult
+  func stepAside() -> Bool {
+    do throws(Failure) {
+      try change { running throws(Failure) in
+        guard running.isShown else { throw .none }
+        if running.isChecking { running.compared = nil } else { running.isAside = true }
+      }
+      return true
+    } catch { return false }
   }
 
   /// The place as it is now, kept beside the picture from before.

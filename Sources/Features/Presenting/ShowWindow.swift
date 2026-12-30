@@ -17,6 +17,9 @@ final class ShowWindow {
     window.comeForward()
   }
 
+  /// For the turn's note: said aloud, "this one" and "here" are what is open.
+  var line: String? { window?.isVisible == true ? model.looked : nil }
+
   /// Out of the way of what is presented.
   func hide() { window?.orderOut(nil) }
 

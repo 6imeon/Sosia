@@ -17,12 +17,11 @@ import Testing
 @MainActor
 struct ShowTalkTests {
   final class Room: Sendable {
-    let isOn = Mutex(true)
     let cuts = Mutex(0)
     let calls = Mutex<[Bool]>([])
     var ear: ShowEar {
       ShowEar(
-        isOn: { self.isOn.withLock { $0 } }, cut: { self.cuts.withLock { $0 += 1 } },
+        isOn: { true }, cut: { self.cuts.withLock { $0 += 1 } },
         called: { isSaying in self.calls.withLock { $0.append(isSaying) } })
     }
   }
@@ -157,6 +156,22 @@ struct ShowTalkTests {
     rig.say("shall we order lunch now")
     try? await Task.sleep(for: .milliseconds(100))
     #expect(rig.brain.inputs.count == 1)
+    await rig.close()
+  }
+
+  /// It is over, or the owner stopped it: the next words in the room aren't for Sosia.
+  @Test func theFloorClosesWithIt() async {
+    let room = Room()
+    let rig = await Self.rig(room)
+    #expect(await rig.conversation.beginShow())
+    #expect(await rig.conversation.sayOfShow("How do you do that today?"))
+    #expect(await rig.conversation.toldIsHeard())
+    #expect(await rig.conversation.giveFloor())
+    await rig.conversation.showEnded()
+    #expect(await rig.conversation.beginShow())
+    rig.say("shall we order lunch now")
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(rig.brain.inputs.isEmpty)
     await rig.close()
   }
 
@@ -354,6 +369,17 @@ struct PresentToolTests {
     // The next one was made from nothing.
     _ = await rig.call("present", ["action": "draft", "title": "Reef", "places": [["app": "Tide"]], "scenes": scenes])
     #expect(desk.book.sources("reef").isEmpty)
+    // Read for one there is: it goes with that one's change, and not to a new one.
+    let more = ShowBookTests.home()
+    defer { try? FileManager.default.removeItem(at: more) }
+    try FileManager.default.createDirectory(at: more, withIntermediateDirectories: true)
+    try "Prices.".write(to: more.appending(path: "prices.md"), atomically: true, encoding: .utf8)
+    _ = await rig.call("present", ["action": "read", "file": .string(more.path), "name": "Tide"])
+    _ = await rig.call(
+      "present", ["action": "draft", "title": "Pebble", "places": [["app": "Tide"]], "scenes": scenes])
+    #expect(desk.book.sources("pebble").isEmpty)
+    _ = await rig.call("present", ["action": "change", "name": "Tide", "scenes": scenes])
+    #expect(desk.book.sources("tide") == [root.path, more.path])
     for (id, isThere) in [("tide", true), ("reef", false)] {
       let show = try #require(desk.book.read(id)).show
       desk.set(ShowDesk.Now(id: id, show: show, mode: .show, isRunning: false))
@@ -415,6 +441,20 @@ struct PresentToolTests {
       _ = await rig.call("present", ["action": "go_on"])
       #expect(went.withLock { $0 } == (isHeld ? 1 : 2))
     }
+  }
+
+  /// During the questions "back" has nowhere to go, and past the last scene of a recording nobody is asked anything.
+  @Test func afterTheLastSceneItSaysSo() async {
+    let desk = PresentToolTests.desk()
+    let rig = HostRig(
+      answer: .confirmed, present: desk,
+      showWays: ShowWays(goOn: { _, _ in nil }, skip: { desk.change { $0.isOver = true } }))
+    PresentToolTests.on(desk)
+    #expect(await rig.call("present", ["action": "skip"]).firstText?.contains("they would like to know") == true)
+    let back = await rig.call("present", ["action": "back"])
+    #expect(back.firstText?.contains("it is over") == true)
+    desk.change { ($0.isOver, $0.show.recorded) = (false, true) }
+    #expect(await rig.call("present", ["action": "skip"]).firstText?.hasSuffix("Say nothing") == true)
   }
 
   @Test func aQuestionInOtherWordsFindsItsPassages() throws {
@@ -514,7 +554,7 @@ struct PresentToolTests {
         model.book.setBefore(id, show)
         model.open(id)
       }
-      return true
+      return .done
     }
     let found = [
       ShowRun.Trouble(scene: 0, beat: 0, step: "Press “New”", words: "“Secret” didn't appear", page: ["text “x”"])
@@ -553,6 +593,54 @@ struct PresentToolTests {
     #expect(model.message?.hasPrefix("Echo couldn't put it right") == true)
   }
 
+  /// The press for a check was for the pages that were in it, and Stop is for all that would have followed.
+  @MainActor @Test(arguments: [true, false])
+  func itIsNotCheckedAgainByItself(_ isStopped: Bool) async throws {
+    let show = Self.show([["One.", "Two."]])
+    let (model, id, home) = try Self.model(show, before: show)
+    defer { try? FileManager.default.removeItem(at: home) }
+    var begun = 0
+    model.begin = { _, _, _ in begun += 1 }
+    model.ask = { _ in
+      var new = show
+      if isStopped {
+        new.scenes[0].beats[0].steps = [ShowStep(fields: ["do": "press", "on": "New"])]
+      } else {
+        new.stage.places.append(.init(app: "Safari", sites: ["elsewhere.example.com"]))
+      }
+      _ = try? model.book.keep(new, as: id)
+      model.open(id)
+      return isStopped ? .stopped : .done
+    }
+    model.start(.check)
+    model.checked(
+      [ShowRun.Trouble(scene: 0, beat: 0, step: "Press “New”", words: "“Secret” didn't appear", page: ["x"])],
+      isWhole: true)
+    for _ in 0..<100 where model.isWriting { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(begun == 1 && model.mending == nil)
+    #expect((model.message?.contains("a page that wasn't there before") == true) == !isStopped)
+  }
+
+  /// Said aloud, "this one" is the one that is open (the owner's question: why type it?).
+  @MainActor @Test func whatIsOpenGoesWithTheOwnersWords() async throws {
+    let (model, _, home) = try Self.model(Self.show([["One."], ["Two.", "Three."]]))
+    defer { try? FileManager.default.removeItem(at: home) }
+    model.choose(1, 1)
+    #expect(model.looked?.contains("“Tide”, at scene 2, “Scene 1”, line “Three.”") == true, "\(model.looked ?? "")")
+    let open = HostRig(answer: .confirmed, showWays: ShowWays(looking: { model.looked }))
+    #expect(await open.host.newTurn("make this shorter")?.contains("at scene 2") == true)
+    let closed = HostRig(answer: .confirmed)
+    #expect(await closed.host.newTurn("make this shorter")?.contains("Presentations window") != true)
+  }
+
+  @MainActor @Test func whatElseChangedIsNamed() throws {
+    var new = Self.show([["One."]])
+    new.notes = "Prices aren't decided."
+    let (model, _, home) = try Self.model(new, before: Self.show([["One."]]))
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(model.changes?.contains("changed: its notes") == true, "\(model.changes ?? "")")
+  }
+
   @MainActor @Test func eachChangeIsKeptOrUndoneByItself() throws {
     let (model, id, home) = try Self.model(
       Self.show([["One.", "Two, shorter.", "New."], ["Four."]]),
@@ -586,7 +674,7 @@ struct PresentToolTests {
     var asked: [String] = []
     model.ask = {
       asked.append($0)
-      return true
+      return .done
     }
     model.setWeight(.key, 1)
     #expect(model.isWriting && model.show?.scenes[1].weight == .key)

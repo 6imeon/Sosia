@@ -5,7 +5,7 @@ import Foundation
 
 /// The `review` tool (plan 106): going through something together. It changes the list and nothing else.
 nonisolated enum ReviewAction: String, CaseIterable, Sendable {
-  case start, note, moment, split, join, drop, pause, goOn = "go_on", finish, show, check, look, settle
+  case start, note, moment, split, join, drop, pause, goOn = "go_on", finish, show, fixed, check, look, settle
 }
 
 nonisolated extension SosiaToolHost {
@@ -36,6 +36,7 @@ nonisolated extension SosiaToolHost {
     let action = try args.required("action", of: ReviewAction.self)
     switch action {
     case .start: return try await startReview(args, review)
+    case .fixed: return try changedMyself(args, review.desk)
     case .check: return try checkReview(review.desk)
     case .look: return try await lookAgain(args, review)
     case .settle: return try settle(args, review.desk)
@@ -198,7 +199,7 @@ nonisolated extension SosiaToolHost {
   {
     let desk = review.desk
     switch action {
-    case .start, .check, .look, .settle, .moment: throw .already
+    case .start, .fixed, .check, .look, .settle, .moment: throw .already
     case .note:
       let id = try wish.number()
       guard wish.title?.isEmpty == false || desk.current?.review[id]?.isNoted == true else {
@@ -228,9 +229,9 @@ nonisolated extension SosiaToolHost {
       try desk.pause(false)
       return .text("ok: the review goes on")
     case .finish:
-      if desk.current?.isChecking == true {
+      if desk.current?.isChecking == true || desk.current?.isAside == true {
         desk.close()
-        return .text("ok: that is over. What isn't settled is still open")
+        return .text("ok: that is over. What isn't settled is still open, and review show brings the list back")
       }
       guard desk.current?.isFinished != true else { return .text("ok: it is finished already, and on the screen") }
       guard desk.current != nil else { throw .none }
@@ -238,11 +239,12 @@ nonisolated extension SosiaToolHost {
       let unnamed = done.review.waiting.map { String($0.id) }
       return .text(
         "ok: finished. The list is on the screen: \(ReviewWords.line(done)) Say how many things there are in one short "
-          + "sentence, and don't read them out. They can send it to a coding agent from there, or by asking you."
+          + "sentence, and don't read them out. They can send it to a coding agent from there, or by asking you, or have you "
+          + "put it right yourself."
           + Self.placeOffer(done, desk)
           + (unnamed.isEmpty ? "" : " Not named yet: \(unnamed.joined(separator: ", ")). Name them with note first."))
     case .show:
-      if desk.current?.isChecking == true {
+      if desk.current?.isChecking == true || desk.current?.isAside == true {
         try desk.showList()
         return .text("ok: the list is on the screen")
       }

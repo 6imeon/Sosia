@@ -309,6 +309,12 @@ nonisolated struct StepRunner {
   static let longPatience: Duration = .seconds(10)
   static let pause: Duration = .milliseconds(150)
 
+  // Why a control wasn't found. A presentation tells by these what another step could put right.
+  static let notCalled = "nothing here is called"
+  static let several = "things here are called"
+  static let notNear = "here is in the same row or group as"
+  static let greyedOut = "is greyed out"
+
   let hooks: Hooks
 
   func run(_ steps: [ListedStep], because: String) async -> End {
@@ -375,12 +381,12 @@ nonisolated struct StepRunner {
           switch ControlFinder(snapshot).find(step) {
           case .one(let node): return .success((node, snapshot))
           case .none:
-            why = "nothing here is called “\(step.on ?? "")”" + (step.role.map { " with the role \($0)" } ?? "")
+            why = "\(Self.notCalled) “\(step.on ?? "")”" + (step.role.map { " with the role \($0)" } ?? "")
             if snapshot.cut || snapshot.partial { why += " in the part of the window that could be read" }
           case .many(let count):
-            why = "\(count) things here are called “\(step.on ?? "")”; say which with role or near"
-          case .notNear: why = "no “\(step.on ?? "")” here is in the same row or group as “\(step.near ?? "")”"
-          case .disabled: why = "“\(step.on ?? "")” is greyed out"
+            why = "\(count) \(Self.several) “\(step.on ?? "")”; say which with role or near"
+          case .notNear: why = "no “\(step.on ?? "")” \(Self.notNear) “\(step.near ?? "")”"
+          case .disabled: why = "“\(step.on ?? "")” \(Self.greyedOut)"
           case .behindDialog: why = "a dialog is in front of “\(step.on ?? "")”"
           }
         }

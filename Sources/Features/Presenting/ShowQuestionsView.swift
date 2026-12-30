@@ -117,7 +117,7 @@ struct ShowQuestionsView: View {
     let panel = NSOpenPanel()
     (panel.canChooseDirectories, panel.canChooseFiles) = (true, true)
     panel.message =
-      "Choose documents, or a project with its code. When somebody asks something, Sosia looks in it. What fits goes to your model, and everybody there hears the answer."
+      "Choose documents, or a project with its code. When somebody asks something, \(model.name()) looks in it. What fits goes to your model, and everybody there hears the answer."
     panel.prompt = "Add"
     if panel.runModal() == .OK, let file = panel.url { model.addSource(file.standardizedFileURL) }
   }

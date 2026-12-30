@@ -156,6 +156,15 @@ extension Hands {
     }
   }
 
+  /// Where that is (Quartz). Nil when nothing has the keyboard, or it has no place.
+  public func focusedFrame(in app: AppInfo) async -> CGRect? {
+    await ax.run { _ in
+      AXRead.element(AXRead.app(app.pid), kAXFocusedUIElementAttribute).flatMap(AXRead.frame).flatMap {
+        $0.isEmpty ? nil : $0
+      }
+    }
+  }
+
   /// The control under `point` (Quartz) and its app: what a click there would hit. When accessibility can't say
   /// (canvas apps, or the hit lands on Sosia's own overlay), the app is the owner of the window there, so the
   /// excluded-app rule still holds; only the model's own confirm and the provenance rule then protect (research

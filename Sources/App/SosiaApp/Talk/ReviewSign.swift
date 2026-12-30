@@ -46,6 +46,7 @@ final class ReviewSign {
       following?.cancel()
       following = nil
       overlay.setReview(line: nil, frame: nil)
+      overlay.setReviewAside(now.flatMap(Self.asideLine))
       if now == nil { review.ended() } else { review.paused() }
       let shown = now?.folder
       overlay.showReviewSheet(now.flatMap { Self.sheet($0, agent: $0.isChecking ? nil : agent($0.review)) }) {
@@ -55,6 +56,7 @@ final class ReviewSign {
       }
       return
     }
+    overlay.setReviewAside(nil)
     show()
     if now.isPaused {
       review.paused()
@@ -88,6 +90,24 @@ final class ReviewSign {
     return isSpared ? line + " · fewer frames" : line
   }
 
+  /// What the island says between two steps while the list is aside.
+  static func asideLine(_ now: ReviewDesk.Running) -> String? {
+    guard now.isAside else { return nil }
+    let left = now.review.undone.count
+    return left == 0 ? "Your list · all changed" : "Your list · \(left) to go"
+  }
+
+  /// How long the window below takes to have the keyboard again.
+  private static let settles: Duration = .milliseconds(120)
+
+  /// Sosia is about to do something on the screen: the list is gone when this returns (plan 110). False when none was there.
+  func makeRoom() async -> Bool {
+    guard review.desk.stepAside() else { return false }
+    changed()
+    try? await Task.sleep(for: Self.settles)
+    return true
+  }
+
   private func pin(_ item: ReviewItem) {
     guard let box = item.target?.box, let corner = item.place.corner, let size = item.place.size else { return }
     overlay.reviewPin(
@@ -103,8 +123,8 @@ final class ReviewSign {
           isResized: one.isResized)
       }
     }
-    guard !now.isChecking || compared != nil else { return nil }
-    let open = now.review.items.count(where: \.isOpen)
+    guard now.isShown, !now.isChecking || compared != nil else { return nil }
+    let open = now.review.undone.count
     return ReviewSheet(
       subject: now.review.subject,
       items: now.review.items.map { item in
