@@ -36,6 +36,7 @@ public struct OpenAIConnection: Connection {
     configuration.webSearch = request.purpose.webTools != .none
     if request.purpose == .research { configuration.rounds = BrainPurpose.researchTurns }
     if request.purpose == .fares { configuration.rounds = BrainPurpose.fareTurns }
+    if request.purpose == .watching { configuration.rounds = BrainPurpose.watchTurns }
     return configuration
   }
 }

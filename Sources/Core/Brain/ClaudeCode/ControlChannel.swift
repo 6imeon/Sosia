@@ -24,6 +24,8 @@ enum ControlChannel {
     case usage(PlanUsage)
     /// A `system/api_retry`: the API failed for a moment and the CLI is trying again.
     case retrying(attempt: Int)
+    /// A `system/compact_boundary`: the CLI has made the conversation shorter, so the model no longer has all of it.
+    case madeShorter
     /// The error code on an `assistant` message, such as `authentication_failed` or `rate_limit`.
     case assistantError(code: String)
     /// The end of a turn.
@@ -105,8 +107,11 @@ enum ControlChannel {
       else { return .other }
       return .words(text)
     case "system":
-      guard json["subtype"]?.string == "api_retry" else { return .other }
-      return .retrying(attempt: json["attempt"]?.number.map { Int($0) } ?? 1)
+      switch json["subtype"]?.string {
+      case "api_retry": return .retrying(attempt: json["attempt"]?.number.map { Int($0) } ?? 1)
+      case "compact_boundary", "microcompact_boundary": return .madeShorter
+      default: return .other
+      }
     case "rate_limit_event":
       return PlanUsage(event: json).map(Incoming.usage) ?? .other
     case "assistant":

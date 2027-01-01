@@ -91,13 +91,19 @@ nonisolated struct HelpFacts {
   /// Nil: there is nothing about it that can be one way or another. No default: a new topic must say which it is.
   private func state(_ topic: HelpTopic) -> String? {
     let doors = settings.doors
+    if topic == .news {
+      let names = settings.news.inUse.map(\.told)
+      return names.isEmpty ? "off: no paper is turned on" : "on: " + names.joined(separator: ", ")
+    }
     if let kind = topic.widget { return onOff(settings.widgets.isOn(kind)) }
     switch topic {
-    case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: return nil
+    case .weather, .news, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day:
+      return nil
     case .stop, .explain, .operate, .point, .teach, .diagrams, .pictures, .undo, .tabs, .music, .backgroundTasks,
       .agentSessions, .inOtherWords, .review, .presenting, .privacy, .codingAgents:
       return nil
     case .version: return version
+    case .cardSize: return settings.cardSize.words
     case .setup: return setup ?? "all done"
     case .wake:
       return wake.map { "the shortcut is \($0.display)" } ?? "the shortcut is \(Self.wakeTaken)"
@@ -122,6 +128,7 @@ nonisolated struct HelpFacts {
     case .pace: return pace.name
     case .screens: return isOnOneScreen ? "one screen only" : "every screen"
     case .hiddenApps: return "\(settings.hiddenApps.count) added, besides password managers"
+    case .watching: return "at most \(settings.videoChecks) checks for each video"
     case .jobsAtOnce: return "at most \(settings.jobsAtOnce) at work at once"
     case .projectsFolder:
       return settings.projects == nil ? "the usual one, Developer in the home folder" : "one the user chose"

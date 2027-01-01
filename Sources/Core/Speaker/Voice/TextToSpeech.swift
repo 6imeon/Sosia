@@ -10,10 +10,14 @@ public protocol TextToSpeech: Sendable {
   /// One chunk of speakable text as PCM16, little-endian, mono, at `Playback.sampleRate` (24 kHz), piece by piece as
   /// it's made. Cancelling the task that reads it stops the voice.
   func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error>
+
+  /// Something may be said within a second or two: a voice whose model rests after some quiet wakes it, silently. Optional.
+  func warm() async
 }
 
 extension TextToSpeech {
   public func prepare() async throws {}
+  public func warm() async {}
 }
 
 /// PCM16 little-endian bytes to and from Float samples in [-1, 1].

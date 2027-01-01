@@ -30,7 +30,7 @@ import Testing
     #expect(text == "£361 | A | b | C")
     #expect(brain.inputs.count == 1 && brain.inputs.first?.note == nil && brain.inputs.first?.images.isEmpty == true)
     #expect(brain.inputs.first?.text.contains("Flights from London to New York") == true)
-    #expect(FareSearch.NoTools().tools.isEmpty)
+    #expect(NoTools().tools.isEmpty)
     // Shut down.
     try await until { brain.interrupts == 1 }
   }

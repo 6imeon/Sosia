@@ -100,17 +100,17 @@ struct ScreenTiles: Sendable, Equatable {
 }
 
 /// A window as the window server lists it: where it is and whose. Never its title.
-struct ListedWindow: Sendable, Equatable {
+public struct ListedWindow: Sendable, Equatable {
   var id: CGWindowID
-  var pid: pid_t
+  public var pid: pid_t
   /// Quartz points.
-  var frame: CGRect
+  public var frame: CGRect
   /// 0 for an app's ordinary windows; menus, the menu bar and the Dock are higher.
-  var layer = 0
+  public var layer = 0
 
   /// The windows on screen now, front to back, without the pointer and any that can't be seen, and
   /// without Sosia's own unless asked for.
-  static func onScreen(withOwn: Bool = false) -> [ListedWindow] {
+  public static func onScreen(withOwn: Bool = false) -> [ListedWindow] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
     return read(list as? [[String: Any]] ?? [], own: withOwn ? nil : ProcessInfo.processInfo.processIdentifier)
   }

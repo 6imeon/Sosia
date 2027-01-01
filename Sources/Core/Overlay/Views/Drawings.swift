@@ -100,6 +100,12 @@ nonisolated struct Note: Equatable {
   var style = MarkTextStyle()
   /// The size it is drawn at when the owner's would not fit on its screen (plan 27).
   var shrunk: CGFloat? = nil
+  /// Its lines are set in the middle, not from the left (plan 122).
+  var isCentred = false
+  /// Where its lines wrap, when not at the usual width.
+  var wrap: CGFloat? = nil
+  /// The shape its words stay inside.
+  var inside: WordShape? = nil
 
   /// The size asked for: the owner's points, or the size word's.
   var asked: CGFloat { style.points ?? size.points }
@@ -114,12 +120,31 @@ enum MarkGeometry {
     ScreenSpace.appKit(fromAX: quartz, primaryHeight: primaryHeight)
   }
 
-  /// The marks that touch `screen`, in that screen's own coordinates.
-  static func local(_ marks: [Mark], on screen: CGRect) -> [Mark] {
-    marks.compactMap { mark in
-      guard mark.rect.insetBy(dx: -1, dy: -1).intersects(screen) else { return nil }
-      return mark.offsetBy(dx: -screen.minX, dy: -screen.minY)
+  /// The marks that touch `screen`, in that screen's own coordinates. One across two screens has its tag on the one with
+  /// most of it, as each keeps a tag inside itself (plan 122).
+  static func local(_ marks: [Mark], on screen: CGRect, of screens: [CGRect] = []) -> [Mark] {
+    func share(_ mark: Mark, _ screen: CGRect) -> CGFloat {
+      let shared = mark.rect.intersection(screen)
+      return shared.isNull ? 0 : shared.width * shared.height
     }
+    return marks.compactMap { mark in
+      guard mark.rect.insetBy(dx: -1, dy: -1).intersects(screen) else { return nil }
+      var here = mark.offsetBy(dx: -screen.minX, dy: -screen.minY)
+      if mark.label != nil, screens.contains(where: { share(mark, $0) > share(mark, screen) }) { here.label = nil }
+      return here
+    }
+  }
+
+  /// A tag's frame: under what it names, over it when there is no room below, at its foot when there is none above
+  /// either, and always inside `screen` (plan 122).
+  static func tag(_ size: CGSize, for rect: CGRect, on screen: CGRect) -> CGRect {
+    let room = screen.insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap)
+    var frame = CGRect(
+      x: (rect.midX - size.width / 2).rounded(), y: (rect.minY - NoteLayout.gap - size.height).rounded(),
+      width: size.width, height: size.height)
+    if frame.minY < room.minY { frame.origin.y = (rect.maxY + NoteLayout.gap).rounded() }
+    if frame.maxY > room.maxY { frame.origin.y = (rect.minY + NoteLayout.gap).rounded() }
+    return NoteLayout.keep(frame, on: screen)
   }
 
   /// A point marker's square around the point.
@@ -165,6 +190,8 @@ final class MarksView: NSView {
   private var lines: [Int: CalloutLine.Drawn] = [:]
   private var frameLayers: [Int: CALayer] = [:]
   private var frames: [Int: CGRect] = [:]
+  /// When each drawing now drawing itself on is all there, by mark serial.
+  private var drawnBy: [Int: CFTimeInterval] = [:]
   /// With Reduce Motion, drawings fade in instead of drawing themselves on, and nothing slides.
   var reduceMotion = false
 
@@ -205,6 +232,7 @@ final class MarksView: NSView {
     for (serial, old) in layers where !keep.contains(serial) {
       old.removeFromSuperlayer()
       layers[serial] = nil
+      drawnBy[serial] = nil
     }
     let before = Dictionary(shown.map { ($0.serial, $0) }, uniquingKeysWith: { first, _ in first })
     var changed: Set<Int> = []
@@ -231,12 +259,25 @@ final class MarksView: NSView {
       }
       guard animated, before[mark.serial].map({ $0.shift(to: mark) == nil }) ?? true else { continue }
       if mark.drawsItselfOn, !reduceMotion, !changed.contains(mark.serial) {
-        drawOn(drawn)
+        drawnBy[mark.serial] = drawOn(drawn)
         continue
       }
-      fadeIn(drawn)
+      fadeIn(drawn, at: shapeEnds(for: mark, in: marks))
     }
     shown = marks
+  }
+
+  /// When words begin to show: as the drawing just before them of the same name is finished, so none waits alone for its
+  /// shape, and they are there no later than all of it is (plan 122). Nil for at once.
+  private func shapeEnds(for mark: Mark, in marks: [Mark]) -> CFTimeInterval? {
+    guard case .note = mark.kind, let tag = mark.tag else { return nil }
+    let shape = marks.prefix { $0.serial != mark.serial }.last { earlier in
+      earlier.drawsItselfOn
+        && (earlier.tag?.id == tag.id || tag.name != nil && earlier.tag?.name == tag.name)
+    }
+    guard let end = shape.flatMap({ drawnBy[$0.serial] }) else { return nil }
+    let start = end - Tokens.Time.markFade
+    return start > CACurrentMediaTime() ? start : nil
   }
 
   /// Slides a layer drawn at its new place in from `shift` back, over 250 ms.
@@ -357,8 +398,13 @@ final class MarksView: NSView {
     return group
   }
 
-  private func fadeIn(_ drawn: CALayer) {
+  private func fadeIn(_ drawn: CALayer, at start: CFTimeInterval? = nil) {
     let fadeIn = CABasicAnimation(keyPath: "opacity")
+    if let start {
+      fadeIn.beginTime = start
+      // Hidden until then.
+      fadeIn.fillMode = .backwards
+    }
     fadeIn.fromValue = 0
     fadeIn.toValue = 1
     fadeIn.duration = Tokens.Time.markFade
@@ -506,8 +552,8 @@ final class MarksView: NSView {
   }
 
   /// Draws a sketch's strokes on in turn, each at its own pace, with the ease-out curve. Core Animation runs it in
-  /// the render server: nothing here ticks per frame.
-  private func drawOn(_ group: CALayer) {
+  /// the render server: nothing here ticks per frame. Returns when all of it is there.
+  private func drawOn(_ group: CALayer) -> CFTimeInterval {
     var start = CACurrentMediaTime()
     for pair in group.sublayers ?? [] where pair.name != Self.haloName {
       let duration = pair.value(forKey: Self.durationKey) as? Double ?? 0.3
@@ -543,7 +589,9 @@ final class MarksView: NSView {
       appear.duration = Tokens.Time.markFade
       appear.fillMode = .backwards
       halo.add(appear, forKey: "draw")
+      return start + Tokens.Time.markFade
     }
+    return start
   }
 
   /// Written text: SF Pro Rounded semibold in its ink, wrapped, with a soft halo round each letter.
@@ -554,7 +602,7 @@ final class MarksView: NSView {
       string: note.text,
       attributes: [.font: NoteLayout.font(of: note), .foregroundColor: theme.color(of: note.ink).nsColor])
     layer.isWrapped = true
-    layer.alignmentMode = .left
+    layer.alignmentMode = note.isCentred ? .center : .left
     layer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     layer.shadowColor = theme.halo(for: note.ink).opacity(1).cgColor
     layer.shadowOpacity = 1
@@ -563,15 +611,14 @@ final class MarksView: NSView {
     return layer
   }
 
-  /// A small glass tag under the mark: padding 7 × 11, radius 13, 12.5 pt semibold.
+  /// A small glass tag by the mark: padding 7 × 11, radius 13, 12.5 pt semibold.
   private func tag(_ text: String, under rect: CGRect) -> CALayer {
     let font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
     let words = String(text.prefix(60))
     let size = (words as NSString).size(withAttributes: [.font: font])
     let tag = CALayer()
-    tag.frame = CGRect(
-      x: (rect.midX - size.width / 2 - 11).rounded(), y: (rect.minY - 8 - size.height - 14).rounded(),
-      width: (size.width + 22).rounded(.up), height: (size.height + 14).rounded(.up))
+    tag.frame = MarkGeometry.tag(
+      CGSize(width: (size.width + 22).rounded(.up), height: (size.height + 14).rounded(.up)), for: rect, on: bounds)
     tag.cornerRadius = 13
     tag.backgroundColor = theme.window.opacity(0.92).cgColor
     tag.borderColor = theme.glassLine.cgColor

@@ -12,7 +12,8 @@ nonisolated extension SosiaToolHost {
   /// What may be used while a review is on: the list, and what is about Sosia itself. No looks: the review's own pictures are
   /// the only ones taken (SPEC §11).
   static let whileReviewing: Set = [
-    "review", "help", "replies", "voice", "call", "pace", "history", "agents", "transcript", "clear_marks", "remember",
+    "review", "help", "replies", "voice", "call", "pace", "history", "agents", "transcript", "clear_marks", "card_size",
+    "remember",
   ]
 
   /// The owner has the mouse, so nothing else is done until they pause or finish. A way on, never just a no.

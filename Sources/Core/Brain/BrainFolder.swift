@@ -42,11 +42,22 @@ public final class BrainFolder: Sendable {
   }
 
   /// A prompt bundled with the brain: `system` for the conductor, `task` for a background task (plan 30),
-  /// `research` for a research session (plan 32), `fares` for flight prices (plan 60).
-  public static func bundledPrompt(named name: String) throws -> String {
-    guard let url = Bundle.module.url(forResource: name, withExtension: "md") else {
+  /// `research` for a research session (plan 32), `fares` for flight prices (plan 60),
+  /// `watching` for what a video says (plan 119).
+  public static func bundledPrompt(named name: String, size: PromptSize = .current) throws -> String {
+    let file = name == "system" && size == .long ? "system-long" : name
+    guard let url = Bundle.module.url(forResource: file, withExtension: "md") else {
       throw BrainFailure("The brain's system prompt is missing from the app.")
     }
     return try String(contentsOf: url, encoding: .utf8)
   }
+}
+
+/// Which standing prompt the conversation has (plan 123). This is the one place that says. The short one was scored against
+/// the long one and did no worse. Until it has been in use for a while, `--long-prompt` (or `.long` here) brings back the long
+/// one, with the tools' long descriptions and no how-tos sent later. It can't change while Sosia runs, as that would lose the model's cache of the conversation.
+public enum PromptSize: Sendable {
+  case short, long
+
+  public static let current: PromptSize = CommandLine.arguments.contains("--long-prompt") ? .long : .short
 }

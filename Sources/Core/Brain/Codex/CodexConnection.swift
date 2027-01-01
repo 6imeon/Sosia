@@ -89,6 +89,7 @@ public struct CodexConnection: Connection {
     if request.purpose.webTools != .none { configuration.fence = .webSearch }
     if request.purpose == .research { configuration.maxReplies = BrainPurpose.researchTurns }
     if request.purpose == .fares { configuration.maxReplies = BrainPurpose.fareTurns }
+    if request.purpose == .watching { configuration.maxReplies = BrainPurpose.watchTurns }
     return configuration
   }
 }

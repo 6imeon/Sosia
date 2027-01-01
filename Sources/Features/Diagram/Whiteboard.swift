@@ -26,8 +26,12 @@ nonisolated protocol WhiteboardDriver: Sendable {
   func opening(at spot: CGPoint) -> [Gesture]
   /// Draws `boxes` (already laid out) and `links`, which join only boxes among them.
   func add(_ boxes: [DiagramBox], links: [DiagramLink]) -> [Gesture]
-  /// Joins two boxes already drawn.
-  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox) -> [Gesture]
+  /// Joins two boxes already drawn. `spot` is a place on the arrow with nothing else there, for its words to be typed.
+  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox, spot: CGPoint) -> [Gesture]
+  /// One edit's gestures, made quicker where the app allows it. `isFirst`: nothing was pressed on the canvas before it.
+  func paced(_ gestures: [Gesture], isFirst: Bool) -> [Gesture]
+  /// The size of the words on an arrow, in points on screen.
+  var arrowWords: CGFloat { get }
   func recolour(_ box: DiagramBox, to color: BoxColor) -> [Gesture]
   func relabel(_ box: DiagramBox, to label: String) -> [Gesture]
   /// Takes a box away; its links are taken away first, each by `removeLink`.
@@ -41,15 +45,18 @@ nonisolated extension WhiteboardDriver {
 
   func opening(at spot: CGPoint) -> [Gesture] { [] }
 
-  /// One edit as this app's gestures.
-  func gestures(for edit: DiagramEdit) -> [Gesture] {
+  func paced(_ gestures: [Gesture], isFirst: Bool) -> [Gesture] { gestures }
+
+  /// One edit as this app's gestures. `board` is the drawing once it is done.
+  func gestures(for edit: DiagramEdit, on board: DiagramBoard) -> [Gesture] {
     switch edit {
     case .removeLink(let middle): removeLink(at: middle)
     case .remove(let box): remove(box)
     case .recolour(let box, let color): recolour(box, to: color)
     case .relabel(let box, let label): relabel(box, to: label)
     case .add(let boxes, let links): add(boxes, links: links)
-    case .link(let link, let from, let to): self.link(link, from: from, to: to)
+    case .link(let link, let from, let to):
+      self.link(link, from: from, to: to, spot: board.middle(of: link) ?? from.halfway(to: to))
     }
   }
 }

@@ -9,6 +9,7 @@ extension SosiaToolHost {
   /// The `help` tool: what Sosia can do and where it is, from its handbook, and the way there (plan 95).
   func help(_ args: ToolArgs) async throws -> ToolResult {
     guard task == nil else { throw Failure("unavailable: a task can't ask about Sosia") }
+    if let name = try args.string("how") { return try howTo(name) }
     if try args.bool("card") == true { return try await helpCard() }
     guard let name = try args.string("show") else {
       let now = await parts.screen.helpNow()

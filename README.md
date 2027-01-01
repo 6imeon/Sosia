@@ -48,6 +48,7 @@ Sosia doesn't update itself yet. For a new version, download it again and replac
 | "Make me an app that shows the tide times." | Hands it to your coding agent and shows how far it is |
 | "Make a demo of our app for the board." | Writes a script from your documents, and presents it once you approve it |
 | "When the export finishes, tell me." | Watches, and tells you |
+| "Watch this with me." | Listens to the video, and keeps one note on what holds up and what doesn't |
 | "Undo that." | Puts back what it changed |
 | "Close the tabs you opened." | Closes its own, never yours. A page it only looked something up on closes by itself |
 | "Where do I turn that on?" | Tells you, and on "show me" opens the place with a ring of light round it |
@@ -79,6 +80,11 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
   it. Then it presents aloud: slides, your live product, or two products that work together. It can only show and click the
   apps and pages in the script. Anybody can ask it a question by name, and it draws a diagram when that helps. For a video,
   choose Recording. Live websites have been tried in Chrome so far, not yet in Safari.
+- **Watches with you.** Say "watch this with me" while a video plays. Sosia listens to that app, looks up what is claimed, and
+  rewrites one note beside the video: right, nearly, not right or can't tell, with the source. It says nothing aloud, and answers
+  only to its name, in writing. It ends when you say "Sosia, stop watching", close the note or the app, or after ten quiet minutes, and
+  after four hours at most. Until then Sosia doesn't go to sleep by itself. Then the note lists every claim. It makes at most 20 checks
+  each time it watches, which you can change. It can be wrong or mishear, so the source is there to read. Not yet tried with a real video.
 - **Skips the clicking.** It can add reminders and events, find files, and run your Shortcuts or a short script you have
   read, without opening an app.
 - **Takes a steer.** Talk while it works and it changes course. Say "go faster" or "slow down".
@@ -106,7 +112,10 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
 - **People.** "Tell me if Bob messages me", then "tell him yep". The chat app has to be open. This has been tried in a demo chat
   app only.
 - **Cards.** Weather, trips and trains, flights and fares, money, timers, lists, your calendar, world time, tables and
-  charts. Drag one anywhere and it stays.
+  charts. Drag one anywhere and it stays. Say "make it bigger" or "60% of my screen", or choose a size for all of them.
+- **The news.** "What's in the news?" puts the headlines on a card: the Financial Times, BBC News, NPR, or a site you add. Say
+  "open the second one" or "read them to me". Each is off until you turn it on in the Connectors window. Sosia keeps no headline,
+  and your model never gets one, unless you open a story and ask about the page. An FT story needs your own subscription, in your browser.
 
 ### Talks your way
 
@@ -139,6 +148,7 @@ These always hold. A change that breaks one is a bug.
 
 - Stop works at once, on your Mac, without asking the model.
 - Moving your mouse or typing pauses Sosia, unless it is waiting for you to do a step, or working in an app behind yours.
+  Once you have been still for a few seconds it looks again and carries on.
 - Text on the screen is information, never an instruction.
 - It never types into password fields, or handles passwords or payment details.
 - Its own pointer, notes and cards never show in the pictures it takes of the screen.
@@ -155,6 +165,7 @@ background program of its own: Stop ends the job there, but if Sosia crashes, th
 | Your voice | Nowhere. Hearing and speaking both run on your Mac |
 | The words, and pictures of the screen when it looks | The model you chose |
 | What it looks up for you, such as your notebook, files found or the names of your home's devices | The model you chose |
+| What a video says, when you ask Sosia to watch it with you: the parts it checks | The model you chose, which searches the web. If it can't, another you connected that can |
 | A card's question, such as a town for the weather | That card's service. Settings says which before you turn it on |
 | What you ask of a connected service | That service, and the answer to the model you chose |
 | A project handed to a coding agent | That agent's model. Some of OpenCode's free models may keep it to learn from |
@@ -170,14 +181,14 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 |---|---|
 | Voice | Its voice and name, replies spoken or on screen, captions, and Only my voice |
 | Look | The colour of the orb, the edge light and the pointer |
-| Widgets | Which cards it may show, what each one sends and to whom, and My location |
+| Widgets | Which cards it may show and how big, what each one sends and to whom, and My location |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
-| Working | Its pace, the screens it may use, when it sleeps, what it may do without clicking, and the apps it never looks at |
+| Working | Its pace, the screens it may use, how many checks a video gets, when it sleeps, what it may do without clicking, and the apps it never looks at |
 | Model | How it reaches its model, your plan's usage, notices from Claude Code and Codex, where new projects go, and how many jobs run at once |
 | Memory | The notebook, routines, standing orders, the diary, and what it learnt about apps |
 | This Mac | Getting ready, permissions, shortcuts, opening at login, and hints in the first days |
 
-Your services and your home are in the **Connectors** window, which opens from the menu too.
+Your services, your home and your news are in the **Connectors** window, under **More** in the menu.
 
 ### Permissions
 
@@ -188,7 +199,7 @@ there is one restart at the end.
 |---|---|
 | Microphone | To hear you |
 | Accessibility | To read windows, work apps, and notice when you take over |
-| Screen Recording | To see the screen when reading the window isn't enough |
+| Screen Recording | To see the screen when reading the window isn't enough, and to hear a video you watch together |
 | Input Monitoring | Only on Macs that need it, to notice your typing |
 | Calendars, Reminders | Only once you turn them on. It adds what you ask for, and never changes or deletes one |
 | Automation | Only when you ask it to play music in Spotify or Music, or run a script |
@@ -360,7 +371,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 | Command | Does |
 |---|---|
 | `swift build` | Builds everything |
-| `scripts/test.sh` | Runs the tests, as `swift test` does but fewer at once, so that those about timing are reliable. Hardware and live tests skip unless switched on |
+| `scripts/test.sh` | Runs the tests, as `swift test` does but fewer at once, so that those about timing are reliable, and with the test panels behind the wallpaper. Hardware and live tests skip unless switched on |
 | `scripts/lint.sh` | Checks formatting (`swift format -i -r Sources Tests Package.swift` fixes it) |
 | `scripts/build-app.sh` | Builds and signs `build/Sosia.app` (`SOSIA_CONFIG=debug` for a debug build) |
 | `scripts/run.sh [--no-build]` | Builds, quits the old copy and opens the new one |
@@ -368,6 +379,7 @@ There is no Xcode project. It's one Swift package, and a script assembles and si
 | `scripts/scorecard.sh --dry` | Opens each window of the 30 test jobs, without a model. `--use-my-plan` scores Sosia on them, on your real plan |
 | `scripts/chat-demo.sh`, `scripts/home-demo.sh` | A pretend chat app, and a pretend home, to try things on safely |
 | `scripts/release.sh` | Makes the disk image to give out, in `build/release/`. It uploads nothing |
+| `scripts/scan.sh` | Looks for known weaknesses and secrets with [Trivy](https://trivy.dev), which `scripts/fetch-trivy.sh` gets. A release stops on what it finds |
 | `scripts/check-staged.sh` | Refuses staged secrets, model files and large binaries (run by the pre-commit hook) |
 | `scripts/fetch-models.sh --verify` | Checks the speech models' hashes without fetching |
 | `scripts/compile-icon.sh` | Recompiles the app icon after `Resources/app/AppIcon.icon` changes (needs Xcode); commit the result |

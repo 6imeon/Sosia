@@ -29,6 +29,7 @@ final class SettingsModel {
   private let showInRecordings: (Bool) -> Void
   /// Shows the orb in its new colour at once.
   private let showColour: (OrbColour) -> Void
+  private let showCardSize: (CardSize) -> Void
   /// Hands the new approval choices to the tools at once.
   private let useApprovals: (Approvals) -> Void
   private let useHidden: ([HiddenApp]) -> Void
@@ -189,6 +190,11 @@ final class SettingsModel {
     didSet { if pace != oldValue { store.settings.pace = pace } }
   }
 
+  /// How many checks a video may have (plan 119). One that is followed now hears of it at once.
+  var videoChecks: Int {
+    didSet { if videoChecks != oldValue { store.settings.videoChecks = videoChecks } }
+  }
+
   /// How long the conversation lasts after Sosia sleeps (plan 36): saved now. Asleep, a shorter time or Off applies
   /// at once.
   var remember: RememberAfterSleep {
@@ -261,10 +267,21 @@ final class SettingsModel {
     }
   }
 
+  /// How big the cards are (plan 115). Those on screen change at once.
+  var cardSize: CardSize {
+    didSet {
+      guard cardSize != oldValue else { return }
+      store.settings.cardSize = cardSize
+      showCardSize(cardSize)
+    }
+  }
+
   /// Which kinds of widget are on (plan 57). A change is used from the next one asked for.
   private(set) var widgets: WidgetChoices {
     didSet { if widgets != oldValue { store.settings.widgets = widgets } }
   }
+  /// Whose headlines may be asked for (plan 114): chosen in the Connectors window.
+  private(set) var news: NewsSetting
   /// The kind the preview shows: the one last changed or clicked.
   var shownWidget = WidgetKind.weather
   /// The kind whose warning is open.
@@ -352,7 +369,7 @@ final class SettingsModel {
   }
 
   /// Opens the window with the connectors (plan 85).
-  let showConnectors: () -> Void
+  let showConnectors: (String?) -> Void
 
   /// The owner's Shortcuts that Sosia may not run yet.
   private(set) var otherShortcuts: [Shortcuts.Item] = []
@@ -510,6 +527,7 @@ final class SettingsModel {
     changed: @escaping () -> Void = {}, transcript showTranscript: @escaping (Bool) -> Void = { _ in },
     recordings showInRecordings: @escaping (Bool) -> Void = { _ in },
     colour showColour: @escaping (OrbColour) -> Void = { _ in },
+    cardSize showCardSize: @escaping (CardSize) -> Void = { _ in },
     voice useVoice: @escaping (VoiceChoice) -> Void = { _ in },
     approvals useApprovals: @escaping (Approvals) -> Void = { _ in },
     hidden useHidden: @escaping ([HiddenApp]) -> Void = { _ in },
@@ -520,7 +538,7 @@ final class SettingsModel {
     hookOffers: @escaping () -> [HookOffer] = { [] }, guides: AppGuides? = nil,
     notebook: @escaping () -> NotebookSetting? = { nil }, diary: @escaping () -> JobDiary? = { nil },
     routines: @escaping () -> RoutineBook? = { nil }, orders: @escaping () -> OrderBook? = { nil },
-    showConnectors: @escaping () -> Void = {}, ownVoice: OwnVoice? = nil,
+    showConnectors: @escaping (String?) -> Void = { _ in }, ownVoice: OwnVoice? = nil,
     catalog: ModelCatalog = ModelCatalog(defaults: nil),
     loadList: @escaping (ConnectionID, Bool) -> Void = { _, _ in }, checkPlans: @escaping () -> Void = {},
     checkModel: @escaping AddModelForm.Check = ModelCheck.run,
@@ -560,6 +578,7 @@ final class SettingsModel {
     self.showTranscript = showTranscript
     self.showInRecordings = showInRecordings
     self.showColour = showColour
+    self.showCardSize = showCardSize
     self.useVoice = useVoice
     self.useApprovals = useApprovals
     self.useHidden = useHidden
@@ -577,9 +596,12 @@ final class SettingsModel {
     remember = settings.remember
     quietSleep = settings.quietSleep
     replies = settings.replies
+    videoChecks = settings.videoChecks
     orbColour = settings.orbColour
     approvals = settings.approvals
     widgets = settings.widgets
+    cardSize = settings.cardSize
+    news = settings.news
     screenFence = settings.screenFence
     hiddenApps = settings.hiddenApps
     doors = settings.doors
@@ -698,6 +720,9 @@ final class SettingsModel {
     voice = store.settings.voiceChoice
     // The card that offers a widget saves the owner's choice too.
     widgets = store.settings.widgets
+    // And so does “make the cards bigger from now on”.
+    cardSize = store.settings.cardSize
+    news = store.settings.news
     // A name half typed stays as it is; a saved one changed by voice shows.
     if nameProblem == nil { nameField = store.settings.name }
     byName = store.settings.byName

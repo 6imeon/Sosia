@@ -141,7 +141,7 @@ final class Rig {
     onLong: @escaping @Sendable () async -> FreshStart? = { nil },
     onNote: @escaping @Sendable (TagPiece) async -> Bool = { _ in false },
     onCard: @escaping @Sendable (TagPiece) async -> WidgetAnswer = { _ in WidgetAnswer() },
-    review: ReviewEar = ReviewEar(), show: ShowEar = ShowEar(),
+    review: ReviewEar = ReviewEar(), show: ShowEar = ShowEar(), watch: WatchEar = WatchEar(),
     speakerPause: Duration = .milliseconds(1), script: @escaping FakeBrain.Script
   ) {
     brain = FakeBrain(takesSteers: takesSteers, script: script)
@@ -151,8 +151,8 @@ final class Rig {
       brain: brain, speaker: speaker, playback: playback, heard: heard, timing: timing, gate: gate,
       timingLog: timingLog, pace: pace, replies: replies, calling: calling, onCalled: onCalled,
       onTurn: { _ in await onTurn() },
-      onUserSpoke: onUserSpoke, review: review, show: show, isPaused: isPaused, onFinish: onFinish, onLong: onLong,
-      onNote: onNote,
+      onUserSpoke: onUserSpoke, review: review, show: show, watch: watch, isPaused: isPaused, onFinish: onFinish,
+      onLong: onLong, onNote: onNote,
       onCard: onCard)
     let (events, listen) = AsyncStream.makeStream(of: ListenEvent.self)
     self.listen = listen
@@ -172,7 +172,7 @@ final class Rig {
   }
 
   var phases: [OverlayPhase] {
-    updates.compactMap { if case .phase(let phase, _) = $0 { phase } else { nil } }
+    updates.compactMap { if case .phase(let phase, _, _) = $0 { phase } else { nil } }
   }
 
   /// Every transcript line sent, in order, each update separately.
@@ -559,12 +559,14 @@ struct ConversationTests {
     }
     await rig.conversation.wake()
     rig.say("Show me how to record")
-    await rig.until("the owner's turn") { rig.updates.contains(.phase(.waiting, step: "Your turn")) }
+    await rig.until("the owner's turn") { rig.updates.contains(.phase(.waiting, step: "Your turn", isOwners: true)) }
     // Many times as long as it is quiet for otherwise. The wait ends only after the look, however busy the Mac is.
     try? await Task.sleep(for: .milliseconds(300))
     #expect(rig.voice.all.isEmpty)
     waiting.finish()
     await rig.until("the wait over") { rig.phases.last == .working }
+    // Nor does the island go on saying it is their turn (plan 118).
+    #expect(rig.updates.last { if case .phase = $0 { true } else { false } } == .phase(.working, step: nil))
     await rig.close()
   }
 

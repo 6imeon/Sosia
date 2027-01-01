@@ -42,7 +42,8 @@ actor Conversation {
   }
 
   enum Update: Sendable, Equatable {
-    case phase(OverlayPhase, step: String?)
+    /// `isOwners`: the step is one for the owner to do (plan 26).
+    case phase(OverlayPhase, step: String?, isOwners: Bool = false)
     /// A transcript line, new or updated by its id: the user's words as they are heard, or Sosia's as they are
     /// said (docs/research/draw-write-transcript.md §6). Holds what was said: never log it.
     case line(TranscriptLine)
@@ -122,6 +123,8 @@ actor Conversation {
   private var confirmWords = TalkWords.confirmByKey
   /// The listener's last "speech stopped", in its audio milliseconds, to date the end of the user's words.
   private var speechStoppedMs: Int64?
+  /// When the turn being heard began, for telling its words from a video's (plan 119).
+  private var turnBegan: ContinuousClock.Instant?
   /// What the listener's last words and decision took, for the turn's timing (plan 100).
   private var hearing = TurnTiming.Hearing()
   /// Talk over the voice that would cut it, waiting for the name to be heard first (plan 35).
@@ -162,6 +165,7 @@ actor Conversation {
   private var isNaming = false
   private let review: ReviewEar
   private let show: ShowEar
+  private let watch: WatchEar
   /// The reply under way says a presentation's script: no brain is behind it (plan 111).
   private var isShow = false
   /// What the reply would have said while it's held: the user spoke again before hearing any of it. A turn with
@@ -214,6 +218,7 @@ actor Conversation {
 
   private enum Voiced {
     case text(String)
+    case aloud([String])
     case sentence(String, id: Int)
     case cue(Cue)
     case endOfMessage
@@ -326,7 +331,7 @@ actor Conversation {
     onSteer: @escaping @Sendable (_ words: String) async -> String? = { _ in nil },
     onHearing: @escaping @Sendable (String) -> Void = { _ in },
     onUserSpoke: @escaping @Sendable () -> Void = {}, onUserBegan: @escaping @Sendable () -> Void = {},
-    review: ReviewEar = ReviewEar(), show: ShowEar = ShowEar(),
+    review: ReviewEar = ReviewEar(), show: ShowEar = ShowEar(), watch: WatchEar = WatchEar(),
     isPaused: @escaping @Sendable () -> Bool = { false },
     onCut: @escaping @Sendable () -> Void = {}, onFinish: @escaping @Sendable () async -> Void = {},
     onOver: @escaping @Sendable () -> Void = {},
@@ -339,6 +344,7 @@ actor Conversation {
     self.onUserBegan = onUserBegan
     self.review = review
     self.show = show
+    self.watch = watch
     self.isPaused = isPaused
     self.onCut = onCut
     self.onFinish = onFinish
@@ -551,7 +557,7 @@ actor Conversation {
   /// Whether news can be said now: nothing else going on, no reply under way or on its way, the owner not
   /// speaking, no step waiting for Return, and no news line still playing.
   private var newsCanStart: Bool {
-    awake && !unsaid.isEmpty && !review.isOn() && !replyActive && startingTurns == 0 && !userSpeaking
+    awake && !unsaid.isEmpty && !review.isOn() && !watch.isOn() && !replyActive && startingTurns == 0 && !userSpeaking
       && confirming == nil
       && newsReply == nil
   }
@@ -613,6 +619,13 @@ actor Conversation {
     showNotice(text)
   }
 
+  /// The owner's input paused the job, and this becomes of it (plan 118). "Paused" no longer stands once it is over.
+  func paused(_ news: SosiaToolHost.PauseNews) {
+    guard awake else { return }
+    if news == .carryingOn { standingNotice = nil }
+    showNotice(TalkWords.paused(news), goesOnceRead: news == .carryingOn)
+  }
+
   /// How long background tasks can go on using the pointer before it is said again.
   private static let pointerNoticeGap: Duration = .seconds(60)
 
@@ -633,7 +646,7 @@ actor Conversation {
   @discardableResult
   func chose(_ text: String) async -> Bool {
     guard awake, confirming == nil else { return false }
-    if steerable, await steer(text, said: false) { return true }
+    if steerable, !isPaused(), await steer(text, said: false) { return true }
     await startTurn(text, timing: TurnTiming(speechEnd: .now), said: false)
     return true
   }
@@ -673,6 +686,8 @@ actor Conversation {
     // "Go faster" or "slow down" said alone changes the pace now, and nothing is cut: the model hears of it
     // with its next step (plan 18).
     if let change = SteerWords.pace(words) {
+      // Said while Sosia waits for them, it ends the wait as any words do.
+      onUserSpoke()
       await changePace(change)
       return
     }
@@ -791,6 +806,7 @@ actor Conversation {
     if show.isOn() { noteHeard(event) }
     switch event {
     case .speechStarted:
+      if turnBegan == nil { turnBegan = .now }
       // With the option on, speech is the owner's only once the name is heard (plan 35): until then it doesn't
       // show as hearing or keep Sosia awake, as someone else in the room may be talking. It still holds an early
       // turn's acting steps, as it may yet be the owner's.
@@ -820,9 +836,12 @@ actor Conversation {
         forgetMessage()
       }
       onHearing(userWords)
-      putUserLine(userWords, provisionalWords: 2)
+      // Over a video its words can be among them, so nothing shows until it is known whose they are (plan 119).
+      if !watch.isOn() { putUserLine(userWords, provisionalWords: 2) }
     case .turnEnded(let atMs, let text, _):
       let arrived = ContinuousClock.now
+      let began = turnBegan ?? arrived
+      turnBegan = nil
       let speechEnd = TurnTiming.speechEnd(
         turnEndedArrived: arrived, turnEndedMs: atMs, speechStoppedMs: speechStoppedMs)
       speechStoppedMs = nil
@@ -832,10 +851,11 @@ actor Conversation {
       let seen = review.claim()
       defer { if let seen { Task { await seen.drop() } } }
       let owned = turnAddressed || holding || seen != nil
+      let isHeld = holding
       // Only this turn was held for: the room's next words aren't the owner's for it.
       if holding { (holding, nextTurnFree) = (false, false) }
       forgetWaits()
-      let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      var said = text.trimmingCharacters(in: .whitespacesAndNewlines)
       if !said.isEmpty, !owned, !addressed(said) {
         // Not for Sosia (plan 35): let go, unseen. It never kept Sosia awake, so the idle wait just goes on.
         finishUserLine("")
@@ -843,6 +863,21 @@ actor Conversation {
         publish()
         await release()
         return
+      }
+      // The video itself said it, name and all, out of the loudspeakers: nobody's wish (plan 119). Said by both, only the
+      // owner's part counts. In doubt nothing is done, and they are asked. A stop stands, whoever says it.
+      if watch.isOn(), !isHeld, !said.isEmpty, !isStop(said) {
+        let whose = await watch.whose(said, began)
+        if case .owners(let theirs) = whose {
+          said = theirs
+        } else {
+          finishUserLine("")
+          gate.speechCameToNothing()
+          publish()
+          if whose == .unsure { showNotice(TalkWords.sayAgain, goesOnceRead: true) }
+          await release()
+          return
+        }
       }
       if isBackchannel(said) {
         // A word said while a reply is on screen ("ok", "uh-huh") is let go, as the listener lets it go over the
@@ -998,15 +1033,18 @@ actor Conversation {
       await cutReply(.cutIn)
     }
     userSpeaking = true
-    if !userWords.isEmpty { putUserLine(userWords, provisionalWords: 2) }
+    if !userWords.isEmpty, !watch.isOn() { putUserLine(userWords, provisionalWords: 2) }
     publish()
   }
 
   /// Speech needs the name before it is the owner's (plan 35): call by name is on, and nothing frees this turn.
   /// Nor in the window of a review, where all they say is about what they see.
   private var needsName: Bool {
-    (calling.current.byName || show.isOn()) && !nextTurnFree && !holding && !review.hears()
+    (calling.current.byName || show.isOn() || watch.isOn()) && !isFree && !holding && !review.hears()
   }
+
+  /// What comes next needs no name. While a video is followed that is never so, as the video would answer (plan 119).
+  private var isFree: Bool { nextTurnFree && !watch.isOn() }
 
   /// A stop phrase and nothing more, by the name it is called now.
   private func isStop(_ said: String) -> Bool { SteerWords.isStop(said, name: calling.current.matcher) }
@@ -1015,10 +1053,11 @@ actor Conversation {
   /// stop phrase, or a turn the name isn't needed for (plan 35).
   private func addressed(_ said: String) -> Bool {
     let calling = calling.current
-    guard calling.byName || show.isOn(), !review.hears() else { return true }
+    guard calling.byName || show.isOn() || watch.isOn(), !review.hears() else { return true }
     // In a presentation its own name works beside the one the owner gave it: the room only knows Sosia.
-    return nextTurnFree || holding || isStop(said) || calling.matcher.contains(said)
-      || show.isOn() && CallName.sosia.contains(said)
+    // A video that says "stop" stops only a reply.
+    return isFree || holding || isStop(said) && (!watch.isOn() || replyActive) || calling.matcher.contains(said)
+      || (show.isOn() || watch.isOn()) && CallName.sosia.contains(said)
   }
 
   /// A turn ended or came to nothing: nothing waits for the name any more.
@@ -1150,8 +1189,12 @@ actor Conversation {
       unsaid = []
     }
     let news = newsNotes.isEmpty ? nil : newsNotes.joined(separator: "\n")
-    let note = [restarted, wakeNote, news, replies.current.note, calling.current.note, cutOffNote, left]
-      .compactMap { $0 }.joined(separator: "\n")
+    // Only the turn note may bring a how-to: the rest can hold an agent's words, or a page's.
+    let note = [
+      [restarted, wakeNote, news, replies.current.note, calling.current.note, cutOffNote].compactMap { $0 }.map(
+        HowTo.disarmed),
+      [left].compactMap { $0 },
+    ].flatMap { $0 }.joined(separator: "\n")
     cutOffNote = nil
     if wakeNote != nil || restarted != nil { afterWakeTurn = mine }
     if !newsNotes.isEmpty { newsTurn = (mine, newsNotes.count) }
@@ -1172,8 +1215,12 @@ actor Conversation {
     mark(.sent)
     interval = signposter.beginInterval("turn", id: signposter.makeSignpostID())
     let pictures = naming?.pictures.map { ImageAttachment(data: $0, mimeType: "image/jpeg") } ?? []
-    let events = brain.send(TurnInput(text: text, note: note, images: pictures, recap: recap))
-    if naming == nil { onTurnSent() }
+    let events = brain.send(
+      TurnInput(text: HowTo.disarmed(text), note: note, images: pictures, recap: recap.map(HowTo.disarmed)))
+    if naming == nil {
+      onTurnSent()
+      Task { [speaker] in await speaker.warm() }
+    }
     // After the send, so the old turn is already cut when its wait ends: it can't ask the model once more.
     onUserSpoke()
     turnTask = Task { for await event in events { await self.brainSaid(event, turn: mine) } }
@@ -1329,6 +1376,14 @@ actor Conversation {
     publish()
   }
 
+  /// The video is over (plan 119): the owner's own rules hold again, the quiet counts, and news that waited is told.
+  func watchEnded() {
+    nextTurnFree = false
+    guard awake, !replyActive, startingTurns == 0, !userSpeaking else { return }
+    publish()
+    startIdle()
+  }
+
   /// Nobody took it: from here on its name is needed again.
   func takeFloor() {
     guard awake, nextTurnFree, !replyActive, startingTurns == 0, !userSpeaking else { return }
@@ -1403,7 +1458,9 @@ actor Conversation {
       separator: "\n")
     // A takeover's pause isn't lifted here: a step on its way stays checked against it (SPEC §11). The user's next
     // turn lifts it, as before.
-    guard await brain.steer(TurnInput(text: text, note: note)), mine == turns, awake, replyActive else { return false }
+    guard await brain.steer(TurnInput(text: HowTo.disarmed(text), note: HowTo.disarmed(note))), mine == turns, awake,
+      replyActive
+    else { return false }
     Self.log.info("steered")
     steers += 1
     onUserSpoke()
@@ -1446,7 +1503,7 @@ actor Conversation {
   /// words, and what Sosia says next is a new reply for the speaker (plan 17).
   private func cutSpeech() async {
     let (heardWords, unheard) = heardSoFar()
-    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
+    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard, wasReading: chunks.hasPrivate) ?? cutOffNote
     record(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
     endMessage()
@@ -1556,6 +1613,8 @@ actor Conversation {
       turnTiming?.toolFinished(id)
       if ownersTurn.remove(id) != nil {
         turnTiming?.ownerFinished()
+        // Their turn is over: Sosia is at work again, and says so (plan 118).
+        if ownersTurn.isEmpty { step = nil }
         publish()
         // The words that went with the wait have been acted on: from now they have their reading time.
         holdMessage()
@@ -1610,7 +1669,8 @@ actor Conversation {
         guard reply == self.reply, replyActive else { return }
       }
       // Something was done and there is nothing to say: a soft knock says it is done (quiet-replies.md §1).
-      if !isNaming, Self.knocks(end, brainSpoke: brainSpoke, lastStepDone: lastStepDone) {
+      // Not over a video: its note has said so.
+      if !isNaming, !watch.isOn(), Self.knocks(end, brainSpoke: brainSpoke, lastStepDone: lastStepDone) {
         knocked = true
         await voice(.cue(.done), reply: reply)
         guard reply == self.reply, replyActive else { return }
@@ -1751,6 +1811,18 @@ actor Conversation {
     quietSince = .now
     if held == nil { showWords() }
     await voice(.text(text), reply: reply)
+  }
+
+  /// Has Sosia's own voice say something the model isn't told (plan 114): it isn't in the transcript, nor in what the model
+  /// hears of a reply that was cut off. False when replies are shown, not spoken, or the turn is over.
+  func readAloud(_ sentences: [String]) async -> Bool {
+    guard replyActive, replies.current == .spoken else { return false }
+    endMessage()
+    (saidAnything, brainSpoke, messageIsOwnLine) = (true, true, true)
+    quietSince = .now
+    chunks.hasPrivate = true
+    await voice(.aloud(sentences), reply: reply)
+    return true
   }
 
   /// Says a sentence that goes with a piece of a drawing, after what is being said, and returns as it begins to be heard,
@@ -1969,6 +2041,9 @@ actor Conversation {
     case .text(let text):
       await matchVoice()
       await speaker.text(text, reply: reply)
+    case .aloud(let sentences):
+      await matchVoice()
+      await speaker.aloud(sentences, reply: reply)
     case .sentence(let words, let id):
       await matchVoice()
       await speaker.sentence(words, id: id, reply: reply)
@@ -2012,8 +2087,10 @@ actor Conversation {
     markFirstSeen()
     gate.end()
     let (heardWords, unheard) = heardSoFar()
-    // A note from talking over the speech earlier in this turn stands if nothing more was cut.
-    cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard) ?? cutOffNote
+    // A note from talking over the speech earlier in this turn stands if nothing more was cut, or nothing more was said.
+    if cutOffNote == nil || !chunks.isEmpty {
+      cutOffNote = TalkWords.cutOff(heard: heardWords, unheard: unheard, wasReading: chunks.hasPrivate) ?? cutOffNote
+    }
     record(heardWords)
     keepHeardLine(heardWords, unheard: unheard)
     let brainWasDone = brainDone || isShow
@@ -2153,7 +2230,9 @@ actor Conversation {
     guard reply == self.reply, replyActive, !brainDone, progressSaid < timing.progressLimit else { return nil }
     let now = ContinuousClock.now
     let toolShowing = runningTools.values.contains { now - $0 < timing.toolQuiet } || !ownersTurn.isEmpty
-    if replies.current != .spoken || playback.isPlaying || userSpeaking || confirming != nil || toolShowing {
+    if replies.current != .spoken || playback.isPlaying || userSpeaking || confirming != nil || toolShowing
+      || isPaused()
+    {
       quietSince = now
       return .milliseconds(500)
     }
@@ -2178,8 +2257,9 @@ actor Conversation {
     if isReviewing { Task { await nameRemarks() } } else if !unsaid.isEmpty { Task { await tellNews() } }
     freshenWhenQuiet()
     idleTask?.cancel()
-    // A presentation stays until its owner ends it, however long the room is quiet.
-    guard let wait = isReviewing ? review.quiet : show.isOn() ? nil : idleAfter, !typing, !isReading else {
+    // A presentation stays until its owner ends it, however long the room is quiet. So does a video.
+    guard let wait = isReviewing ? review.quiet : show.isOn() || watch.isOn() ? nil : idleAfter, !typing, !isReading
+    else {
       return
     }
     idleTask = Task {
@@ -2190,7 +2270,7 @@ actor Conversation {
   }
 
   private func idleDue() {
-    guard awake, !replyActive, !userSpeaking, !typing, !isReading, confirming == nil else { return }
+    guard awake, !replyActive, !userSpeaking, !typing, !isReading, confirming == nil, !watch.isOn() else { return }
     // Looking takes time, so a review pauses first, and only then may Sosia go to sleep (plan 106).
     if review.isOn() {
       review.pause()
@@ -2213,7 +2293,7 @@ actor Conversation {
     } else if userSpeaking {
       update = .phase(.hearing, step: nil)
     } else if replyActive && !ownersTurn.isEmpty {
-      update = .phase(.waiting, step: step)
+      update = .phase(.waiting, step: step, isOwners: true)
     } else if replyActive {
       update = .phase(.working, step: step)
     } else {

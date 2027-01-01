@@ -5,7 +5,8 @@ import Synchronization
 /// character), so nothing more is posted after `stop()` returns. No actor hop and no model round trip.
 ///
 /// A halt is latched: no new step starts until `resume()`, which comes with the user's next turn or the next wake.
-/// So the model can't carry on with the next step of a task the user has just taken over.
+/// So the model can't carry on with the next step of a task the user has just taken over. A takeover, never Stop, is also
+/// lifted once they have been still a while (`liftTakeover`).
 public final class StopController: Sendable {
   public enum Halt: Error, Sendable, Equatable {
     case stopped
@@ -26,6 +27,17 @@ public final class StopController: Sendable {
     let resumes: Int
   }
 
+  /// A pause the owner's input made: which one it is, and what they have done since it began (plan 118).
+  public struct Takeover: Sendable, Equatable {
+    let resumes: Int
+    let inputs: Int
+    /// They typed in an app since it began.
+    public let typed: Bool
+
+    /// The same pause, whatever they did in it.
+    public func isSame(as other: Takeover) -> Bool { resumes == other.resumes }
+  }
+
   private struct State {
     var generation = 0
     /// Bumped by `resume()`: a step from before the user's new turn or a new wake must not carry on.
@@ -34,6 +46,10 @@ public final class StopController: Sendable {
     var acting = 0
     /// Set by a halt; cleared by `resume()`.
     var latched: Halt?
+    /// Counts the user's input, so a pause is lifted only if nothing came since it was judged (plan 118).
+    var inputs = 0
+    /// The user typed in an app during the latched takeover.
+    var typed = false
     /// Sosia has acted since the user's last turn, so their input between steps is a takeover too.
     var actedThisTurn = false
     /// The step acts in an app behind the owner's (plan 76): what they do in their own is no takeover.
@@ -87,10 +103,12 @@ public final class StopController: Sendable {
   }
 
   /// Real input from the user. It halts a run that is acting, and latches once Sosia has acted this turn. Returns
-  /// true when it newly latched a takeover, so the overlay can say so once.
+  /// true when it newly latched a takeover, so the overlay can say so once. `isTyping`: a key typed in an app.
   @discardableResult
-  public func userInput() -> Bool {
+  public func userInput(isTyping: Bool = false) -> Bool {
     state.withLock { state in
+      state.inputs += 1
+      if isTyping, state.latched != nil { state.typed = true }
       if state.isBehind { return false }
       if state.acting > 0 {
         state.generation += 1
@@ -100,6 +118,7 @@ public final class StopController: Sendable {
       }
       guard state.latched == nil else { return false }
       state.latched = .userTookOver
+      state.typed = isTyping
       return true
     }
   }
@@ -126,6 +145,28 @@ public final class StopController: Sendable {
       guard state.latched == .userTookOver else { return }
       state.latched = nil
       state.resumes += 1
+    }
+  }
+
+  /// The pause the user's input made, while it lasts. Nil after Stop.
+  public var takeover: Takeover? {
+    state.withLock { state in
+      guard state.latched == .userTookOver else { return nil }
+      return Takeover(resumes: state.resumes, inputs: state.inputs, typed: state.typed)
+    }
+  }
+
+  /// Lifts that pause once the user has been still a while (plan 118). False, with nothing lifted, if Stop, a new turn or
+  /// any input of theirs came since `takeover` was read. Steps from before stay halted, and their next input pauses again.
+  public func liftTakeover(_ takeover: Takeover) -> Bool {
+    state.withLock { state in
+      guard state.latched == .userTookOver, state.resumes == takeover.resumes, state.inputs == takeover.inputs else {
+        return false
+      }
+      state.latched = nil
+      state.actedThisTurn = true
+      state.resumes += 1
+      return true
     }
   }
 

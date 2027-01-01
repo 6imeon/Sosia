@@ -67,7 +67,8 @@ nonisolated extension SosiaToolHost {
   /// Shows the question and waits. Nil: the owner said yes, and nothing has stopped Sosia since. These always ask, whatever
   /// Settings → Approvals says: what is inside can't be seen.
   func refused(
-    _ tool: String, _ summary: String, facts: [AskedFact] = [], button: String, reason: String, hash: [String]
+    _ tool: String, _ summary: String, facts: [AskedFact] = [], button: String, reason: String, hash: [String],
+    inputStops: Bool = true
   ) async -> ToolResult? {
     // In halves of a line: there is half a one between two facts, and a long text goes under its label.
     let halves = facts.reduce(2 * Self.linesShown(summary)) { halves, fact in
@@ -87,7 +88,9 @@ nonisolated extension SosiaToolHost {
         kind: answer == .confirmed ? "act" : "cancelled", tool: tool, risk: "confirm", confirm: answer.rawValue,
         result: answer.rawValue))
     guard answer == .confirmed else { return .notDone(Self.declined(answer)) }
-    do { try parts.stop.check(mark) } catch { return .notDone(error.words) }
+    do { try parts.stop.check(mark) } catch {
+      if inputStops || error == .stopped { return .notDone(error.words) }
+    }
     return nil
   }
 

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sosia: the news card</title>
+<style>
+*{box-sizing:border-box;margin:0}ol,ul{padding:0;list-style:none}
+body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#1c1c1c;background:#e9e9e7;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid #2f62b5;outline-offset:2px;border-radius:6px}
+.top{position:sticky;top:0;z-index:9;background:#f7f7f5;border-bottom:1px solid #d6d6d2;padding:12px 28px;display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center}
+h1{font-size:17px;font-weight:650;margin-right:auto}
+.pick{display:flex;align-items:center;gap:9px;color:#5b5b57;font-size:13px}
+.seg{display:flex;background:#e3e3df;border-radius:9px;padding:2px}
+.seg button{padding:5px 12px;border-radius:7px;font-size:13px;font-weight:550;color:#4b4b47}.seg [aria-pressed=true]{background:#fff;color:#1c1c1c;box-shadow:0 1px 3px rgba(0,0,0,.16)}
+main{padding:30px 28px 70px;max-width:1560px;margin:auto}
+.row{display:flex;flex-wrap:wrap;gap:44px 40px;align-items:flex-start}
+.cell>header{padding:0 2px 16px;max-width:430px}.cell h2{font-size:20px;font-weight:650;letter-spacing:-.01em}.cell header p{color:#5b5b57;margin-top:2px}
+.card{position:relative;border-radius:18px;overflow:hidden;box-shadow:0 14px 34px rgba(20,20,20,.26);zoom:var(--z,1)}
+.x{position:absolute;top:12px;right:12px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;line-height:1;font-weight:700}
+.src{font-size:11.5px}.n{font-variant-numeric:tabular-nums}
+/* A */
+.a{width:420px;background:#fff;color:#16181d}
+.a .lead{display:block;width:100%;position:relative;color:#fff}.a .lead svg{display:block;width:100%;height:232px}
+.a .lead:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,10,20,.32),rgba(6,10,20,0) 34%,rgba(6,10,20,.1) 48%,rgba(6,10,20,.86))}
+.a .name{position:absolute;z-index:2;top:14px;left:18px;font-weight:650;font-size:14px;color:#fff}
+.a .lead div{position:absolute;z-index:1;left:18px;right:18px;bottom:14px}.a .lead b{display:block;font-size:22px;line-height:1.18;letter-spacing:-.015em;font-weight:680;text-wrap:balance}.a .lead span{font-size:12.5px;opacity:.86;display:block;margin-top:5px}
+.a ol{padding:6px 0 2px}.a li button{display:grid;grid-template-columns:22px 1fr 62px;gap:10px;width:100%;padding:9px 18px;align-items:center}
+.a li button:hover{background:#f1f3f6}.a li i{font-style:normal;font-size:17px;font-weight:650;color:#9aa1ad}
+.a li b{font-weight:560;line-height:1.3;display:block}.a li span{font-size:12px;color:#6b7280}.a li svg{width:62px;height:44px;border-radius:7px;display:block}
+.a .src{padding:6px 18px 14px;color:#6b7280}.a .x{background:rgba(0,0,0,.42);color:#fff;z-index:3}
+.night .a{background:#1b1c1f;color:#f2f2f2}.night .a li button:hover{background:#292a2e}.night .a :is(li span,.src){color:#a3a6ad}
+/* B */
+.b{width:460px;background:#f4efe4;color:#211d17;padding:20px 24px 16px;font-family:"New York",ui-serif,Georgia,serif}
+.b .mast{display:flex;align-items:baseline;justify-content:space-between;border-bottom:3px double #211d17;padding:0 26px 9px 0}.b .mast b{font-size:22px;font-weight:700;letter-spacing:-.02em}.b .mast span{font-size:12px}
+.b .lead{display:block;padding:15px 0 14px;width:100%}.b .lead b{font-size:30px;line-height:1.07;letter-spacing:-.022em;font-weight:700;display:block;text-wrap:balance}.b .lead p{font-size:14.5px;line-height:1.4;margin-top:8px;color:#4a4337}
+.b ol{columns:2;column-gap:26px;column-rule:1px solid #c9bfaa;border-top:1px solid #211d17;padding-top:13px}
+.b li{break-inside:avoid;padding-bottom:13px}.b li b{font-size:15.5px;line-height:1.22;font-weight:650;display:block;letter-spacing:-.008em}.b li span{font-size:12px;color:#6c614f}
+.b button:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.b .src{font-family:-apple-system,system-ui,sans-serif;color:#6c614f;border-top:1px solid #c9bfaa;padding-top:10px}.b .x{background:#e2d9c6;color:#3a3327}
+.night .b{background:#26231e;color:#efe7d8}.night .b .mast{border-color:#efe7d8}.night .b ol{border-color:#efe7d8;column-rule-color:#4f483c}.night .b :is(.lead p,li span,.src,.mast span){color:#b9ae9a}.night .b .src{border-color:#4f483c}.night .b .x{background:#3b362d;color:#efe7d8}
+/* C */
+.c{width:390px;background:#0f3d3a;color:#eef8f3;padding:18px 20px 16px}
+.c .h{font-weight:650;font-size:15px;padding-right:30px}.c ol{position:relative;margin-top:14px}
+.c ol:before{content:"";position:absolute;left:62px;top:9px;bottom:22px;width:2px;background:#2f6a63}
+.c li button{display:grid;grid-template-columns:46px 1fr;gap:34px;width:100%;padding:0 0 15px;position:relative}
+.c li button:before{content:"";position:absolute;left:57px;top:6px;width:12px;height:12px;border-radius:50%;background:#0f3d3a;border:2px solid #6fb3a6}
+.c li:first-child button:before{background:#ffd166;border-color:#ffd166}
+.c li span{font-size:13px;color:#a9d1c7;text-align:right}.c li b{font-weight:600;line-height:1.28}.c li:first-child b{font-size:21px;line-height:1.16;letter-spacing:-.015em}
+.c li button:hover b{color:#ffd166}.c .src{color:#a9d1c7}.c .x{background:#1d5550;color:#eef8f3}
+/* the window */
+h2.sec{font-size:20px;font-weight:650;margin:64px 0 4px}.sec+p{color:#5b5b57;margin-bottom:18px;max-width:70ch}
+.win{width:min(900px,100%);background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(20,20,20,.22);overflow:hidden;padding:30px 36px 34px}
+.night .win{background:#1e1e1e;color:#ececec}.win h3{font-size:24px;font-weight:680;letter-spacing:-.015em}.win>p{color:#5f5f5b;margin:4px 0 20px}.night .win>p,.night .s small{color:#a8a8a4}
+.s{display:grid;grid-template-columns:1fr auto;gap:4px 20px;align-items:center;padding:15px 0;border-top:1px solid #e4e4e0}.night .s{border-color:#363636}
+.s b{font-weight:600;font-size:15px}.s small{font-size:13px;color:#5f5f5b;display:block;max-width:62ch}
+.sw{width:40px;height:24px;border-radius:99px;background:#c9c9c4;position:relative}.sw:after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}.sw[aria-checked=true]{background:#d8604a}.sw[aria-checked=true]:after{left:18px}
+.f{grid-column:1/-1;display:flex;gap:8px;margin-top:8px}.f span{flex:1;border:1px solid #cfcfca;border-radius:8px;padding:7px 11px;color:#74746f;font-size:13px}.night .f span{border-color:#4a4a4a;color:#a8a8a4}.f button{background:#ececE8;border-radius:8px;padding:7px 14px;font-weight:600;font-size:13px}.night .f button{background:#383838}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="top"><h1>The news card</h1>
+<div class="pick">Size <div class="seg" id="size"><button aria-pressed="true" data-z="1">Usual</button><button aria-pressed="false" data-z="1.35">Large</button><button aria-pressed="false" data-z="1.75">Larger</button></div></div>
+<div class="pick">Mac <div class="seg" id="mode"><button aria-pressed="true" data-m="">Light</button><button aria-pressed="false" data-m="night">Dark</button></div></div></div>
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#27406b"/><stop offset=".55" stop-color="#d9775a"/><stop offset="1" stop-color="#f3b36b"/></linearGradient>
+<symbol id="port" viewBox="0 0 420 232" preserveAspectRatio="xMidYMid slice"><rect width="420" height="232" fill="url(#dusk)"/><circle cx="292" cy="112" r="25" fill="#ffe2a6"/>
+<g fill="#1c2a47"><path d="M54 150V54l8-6 4 6v96zM40 66h120v7H40zM66 48l92 20-1 3-93-14zM98 150V70h6v80zM140 73h2v28h-2zM134 101h14v9h-14z"/><path d="M206 150V78l6-5 4 5v72zM196 88h92v6h-92zM216 73l70 16-1 3-70-11zM240 150V92h5v58zM270 94h2v20h-2z"/></g>
+<g><path fill="#142038" d="M150 150h240l-18 34H168z"/><path fill="#c2513f" d="M196 128h34v22h-34zM270 128h34v22h-34z"/><path fill="#e8b04c" d="M233 128h34v22h-34zM233 104h34v22h-34z"/><path fill="#3f7f86" d="M196 104h34v22h-34zM307 128h34v22h-34z"/><path fill="#dfe5ea" d="M350 112h22v38h-22z"/></g>
+<path fill="#22365c" d="M0 184h420v48H0z"/><path stroke="#f0a869" stroke-width="2" opacity=".6" d="M262 196h62M274 206h40M250 216h84M40 200h50M70 214h66"/></symbol>
+<symbol id="wind" viewBox="0 0 62 44" preserveAspectRatio="xMidYMid slice"><rect width="62" height="44" fill="#a7cfe3"/><path fill="#5f9b67" d="M0 34q16-9 34-3t28-3v16H0z"/><g stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M20 36V16M20 16l-8-6M20 16l9-4M20 16l0 10M45 34V20M45 20l-6-4M45 20l7-3M45 20v7"/></g></symbol>
+<symbol id="chip" viewBox="0 0 62 44" preserveAspectRatio="xMidYMid slice"><rect width="62" height="44" fill="#1e3b34"/><path stroke="#5fc29c" stroke-width="1.3" fill="none" d="M0 12h20M0 22h20M0 32h20M42 12h20M42 22h20M42 32h20M26 0v8M36 0v8M26 36v8M36 36v8"/><rect x="19" y="8" width="24" height="28" rx="3" fill="#d9e4df"/><rect x="25" y="15" width="12" height="14" rx="1.5" fill="#1e3b34"/></symbol>
+<symbol id="house" viewBox="0 0 62 44" preserveAspectRatio="xMidYMid slice"><rect width="62" height="44" fill="#f0c9a0"/><path fill="#a4493d" d="M4 44V24l12-9 12 9v20zM34 44V20l12-9 12 9v24z"/><path fill="#fff2d8" d="M12 28h8v7h-8zM42 24h8v7h-8zM42 35h8v9h-8z"/></symbol>
+<symbol id="rail" viewBox="0 0 62 44" preserveAspectRatio="xMidYMid slice"><rect width="62" height="44" fill="#cfd8e6"/><path fill="#7a8798" d="M0 34h62v10H0z"/><path fill="#fff" d="M0 14h40q14 0 20 18H0z"/><path fill="#c7352f" d="M0 25h57l3 7H0z"/><path fill="#26323f" d="M4 17h8v6H4zM16 17h8v6h-8zM28 17h8v6h-8zM42 17q7 1 11 6H42z"/></symbol>
+</defs></svg>
+<main>
+<div class="row">
+<section class="cell"><header><h2>A. Front page</h2><p>The top story with its picture, then four more. Say “open number three”.</p></header>
+<div class="card a"><span class="name">Financial Times</span><button class="x" aria-label="Close">✕</button>
+<button class="lead"><svg><use href="#port"/></svg><div><b>Shipping rates fall as the new northern port opens</b><span>12 minutes ago</span></div></button>
+<ol>
+<li><button><i class="n">2</i><div><b>Wind farms sell power a year ahead for the first time</b><span>40 minutes ago</span></div><svg><use href="#wind"/></svg></button></li>
+<li><button><i class="n">3</i><div><b>Chipmaker to build its third plant in Wales</b><span>1 hour ago</span></div><svg><use href="#chip"/></svg></button></li>
+<li><button><i class="n">4</i><div><b>First-time buyers return as lenders cut rates</b><span>2 hours ago</span></div><svg><use href="#house"/></svg></button></li>
+<li><button><i class="n">5</i><div><b>Night trains to Vienna are back, and nearly full</b><span>3 hours ago</span></div><svg><use href="#rail"/></svg></button></li>
+</ol><div class="src">Headlines from FT.com. Stories open in your browser</div></div></section>
+
+<section class="cell"><header><h2>B. Paper</h2><p>Like the front of a newspaper. No pictures, so it opens a little sooner.</p></header>
+<div class="card b"><button class="x" aria-label="Close">✕</button><div class="mast"><b>Financial Times</b><span>Thursday 31 December</span></div>
+<button class="lead"><b>Shipping rates fall as the new northern port opens</b><p>Carriers cut prices within hours of the first arrival, and rivals are expected to follow.</p></button>
+<ol>
+<li><button><b>Wind farms sell power a year ahead for the first time</b><span>40 minutes ago</span></button></li>
+<li><button><b>Chipmaker to build its third plant in Wales</b><span>1 hour ago</span></button></li>
+<li><button><b>First-time buyers return as lenders cut rates</b><span>2 hours ago</span></button></li>
+<li><button><b>Night trains to Vienna are back, and nearly full</b><span>3 hours ago</span></button></li>
+</ol><div class="src">Headlines from FT.com. Stories open in your browser</div></div></section>
+
+<section class="cell"><header><h2>C. The wire</h2><p>Newest first, by the clock. Best for following one thing, such as markets.</p></header>
+<div class="card c"><button class="x" aria-label="Close">✕</button><div class="h">Financial Times: Markets</div>
+<ol>
+<li><button><span class="n">14:02</span><b>Shipping rates fall as the new northern port opens</b></button></li>
+<li><button><span class="n">13:34</span><b>Wind farms sell power a year ahead for the first time</b></button></li>
+<li><button><span class="n">13:10</span><b>Copper steadies after its best month in a decade</b></button></li>
+<li><button><span class="n">12:15</span><b>First-time buyers return as lenders cut rates</b></button></li>
+<li><button><span class="n">11:20</span><b>Pension funds buy into toll roads again</b></button></li>
+</ol><div class="src">Headlines from FT.com. Stories open in your browser</div></div></section>
+</div>
+
+<h2 class="sec">News, in the Connectors window</h2><p>Off until you turn one on. Each has its own switch.</p>
+<div class="win"><h3>News</h3><p>Ask “what’s in the news?” and the headlines show on a card. Sosia keeps none of them, and your model never gets them.</p>
+<div class="s"><div><b>Financial Times</b><small>The front page. Add your myFT link to get the topics you follow. Reading a story needs your FT subscription, in your browser.</small></div><button class="sw" role="switch" aria-checked="true" aria-label="Financial Times"></button>
+<div class="f"><span>Your myFT link, from Contact preferences on FT.com</span><button>Add</button></div></div>
+<div class="s"><div><b>BBC News</b><small>Free, no account.</small></div><button class="sw" role="switch" aria-checked="true" aria-label="BBC News"></button></div>
+<div class="s"><div><b>NPR</b><small>Free, no account. News from the United States.</small></div><button class="sw" role="switch" aria-checked="false" aria-label="NPR"></button></div>
+<div class="s"><div><b>Another site</b><small>Any site with a news feed (RSS).</small></div><span></span><div class="f"><span>The feed’s address</span><button>Add</button></div></div></div>
+</main>
+<script>
+const pick=(id,f)=>document.getElementById(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;for(const o of b.parentNode.children)o.setAttribute('aria-pressed',o===b);f(b.dataset)})
+pick('size',d=>document.body.style.setProperty('--z',d.z));pick('mode',d=>document.body.className=d.m)
+document.querySelectorAll('.sw').forEach(s=>s.onclick=()=>s.setAttribute('aria-checked',s.getAttribute('aria-checked')!=='true'))
+</script>
+</body></html>

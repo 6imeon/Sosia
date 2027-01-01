@@ -14,6 +14,34 @@ struct OverlayPanelTests {
     #expect(panel.styleMask.contains(.nonactivatingPanel))
   }
 
+  /// However the tests are started, no panel of theirs shows over the owner's work.
+  @Test func inTestsEveryPanelStaysBehind() {
+    #expect(StagePanel.isBehind || ProcessInfo.processInfo.environment["SOSIA_OVERLAY_BEHIND"] == "0")
+    let bundle = "/b/OverlayTests.xctest/Contents/MacOS/OverlayTests"
+    let runners = [
+      ["/x/swiftpm-testing-helper", "--test-bundle-path", bundle], ["/x/xctest", "/b/OverlayTests.xctest"],
+    ]
+    for arguments in runners {
+      #expect(StagePanel.isBehind(environment: [:], arguments: arguments))
+      #expect(!StagePanel.isBehind(environment: ["SOSIA_OVERLAY_BEHIND": "0"], arguments: arguments))
+    }
+    #expect(StagePanel.isBehind(environment: ["XCTestConfigurationFilePath": "/c"], arguments: ["/x/Sosia"]))
+    #expect(!StagePanel.isBehind(environment: [:], arguments: ["/Applications/Sosia.app/Contents/MacOS/Sosia"]))
+    #expect(StagePanel.isBehind(environment: ["SOSIA_OVERLAY_BEHIND": "1"], arguments: ["/x/Sosia"]))
+  }
+
+  /// Nor does one take the keyboard, which a panel can without its app coming forward.
+  @Test(.enabled(if: StagePanel.isBehind)) func inTestsNoPanelTakesTheKeyboard() {
+    let panel = StagePanel(
+      contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    defer { panel.orderOut(nil) }
+    #expect(panel.canBecomeKey)
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeKey()
+    #expect(!panel.isKeyWindow)
+  }
+
   @Test func islandTakesClicksButNotFocus() {
     let panel = OverlayPanel(frame: NSRect(x: 0, y: 0, width: 280, height: 40), interactive: true)
     #expect(!panel.ignoresMouseEvents)

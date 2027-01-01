@@ -26,6 +26,8 @@ final class WidgetModel {
   var orb: NSImage?
   /// The orb's colours, for the card of things to say (plan 96).
   var theme = Theme.day
+  /// The older claim of a video the owner clicked (plan 119).
+  var opened: Int?
   /// The agent, or the thing to say, the pointer is on.
   var pointed: String?
 
@@ -45,7 +47,7 @@ public struct WidgetPicture: View {
     SizedWidget(model: model, content: WidgetView(model: model)).allowsHitTesting(false)
   }
 
-  public static var width: CGFloat { Tokens.Widget.width }
+  public static func width(of widget: WidgetCard) -> CGFloat { Tokens.Widget.width(of: widget) }
 }
 
 /// Draws a widget (plan 57, docs/design/widgets-all.html).
@@ -60,7 +62,7 @@ struct WidgetView: View {
 
   private typealias Look = Tokens.Widget
 
-  private var scene: WidgetScene { WidgetScene(model.widget) }
+  private var scene: WidgetScene { WidgetScene(model.widget, isNight: model.isNight) }
   private var inks: WidgetInks { scene.inks }
 
   var body: some View {
@@ -110,7 +112,9 @@ struct WidgetView: View {
   /// The title, on whatever the scene has at its top.
   @ViewBuilder private var top: some View {
     let title = model.widget.title
-    if let way = mapped {
+    if model.widget.paper != nil || model.widget.watch != nil {
+      EmptyView()
+    } else if let way = mapped {
       TripMap(way: way, reduceMotion: model.reduceMotion)
         .overlay(alignment: .topLeading) {
           if !title.isEmpty {
@@ -286,6 +290,8 @@ private struct BlockView: View {
     case .agents(let agents): AgentsView(agents: agents, model: model, act: act)
     case .asks(let ask): asks(ask)
     case .ideas(let ideas): IdeasView(ideas: ideas, model: model, act: act)
+    case .paper(let paper): PaperView(paper: paper, act: act)
+    case .watch(let watch): WatchView(watch: watch, model: model, act: act, refit: refit)
     case .words(let words): Text(words).foregroundStyle(inks.soft.color)
     }
   }

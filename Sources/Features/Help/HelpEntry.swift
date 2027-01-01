@@ -10,10 +10,10 @@ nonisolated enum HelpTopic: String, CaseIterable, Sendable {
     hiddenApps =
     "hidden_apps"
   // Quick answers: a topic for each kind of widget
-  case weather, money, trip, flight, fares, location, written, timer, list, time, mac, day
+  case weather, news, money, trip, flight, fares, location, written, timer, list, time, mac, day, cardSize = "card_size"
   // While you work
   case backgroundTasks = "background_tasks", codingAgents = "coding_agents", agentSessions = "agent_sessions",
-    inOtherWords = "in_other_words", review, presenting,
+    inOtherWords = "in_other_words", review, presenting, watching,
     projectsFolder = "projects_folder", jobsAtOnce = "jobs_at_once", codingNotices = "coding_notices", standingOrders =
     "standing_orders", messages
   // Your things
@@ -36,9 +36,11 @@ nonisolated extension HelpTopic {
     case .explain, .operate, .point, .teach, .appGuides, .diagrams, .pictures, .undo, .tabs, .music, .pace, .screens,
       .hiddenApps:
       .screen
-    case .weather, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day: .answers
-    case .backgroundTasks, .codingAgents, .agentSessions, .inOtherWords, .review, .presenting, .projectsFolder,
-      .jobsAtOnce,
+    case .weather, .news, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day,
+      .cardSize:
+      .answers
+    case .backgroundTasks, .codingAgents, .agentSessions, .inOtherWords, .review, .presenting, .watching,
+      .projectsFolder, .jobsAtOnce,
       .codingNotices,
       .standingOrders,
       .messages:

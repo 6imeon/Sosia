@@ -31,7 +31,9 @@ nonisolated enum LabelSpotter {
           let distance = hypot(frame.midX - expected.x, frame.midY - expected.y)
           let better = best.map { (misread, distance) < ($0.misread, $0.distance) } ?? true
           if distance <= reach, better { best = (frame, misread, distance) }
-          break
+          // Close enough may still lack its last line, and then its middle is too high: only an exact match ends the
+          // search (plan 122).
+          if misread == 0 { break }
         }
         // Only a line that is still part of the label is worth joining to.
         guard joined.count < wanted.count, let last = group.last,

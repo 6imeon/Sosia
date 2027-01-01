@@ -16,7 +16,7 @@ nonisolated extension SosiaToolHost {
   static let whilePresenting: Set = marks.union([
     "present", "do", "ui_snapshot", "ui_act", "click", "type", "key", "scroll", "open", "finish", "plan", "pace",
     waitTool,
-    "ask_confirm", "diagram",
+    "ask_confirm", "diagram", "card_size",
   ])
 
   /// What sets something going waits until the turn is confirmed, as a step does.

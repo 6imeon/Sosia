@@ -84,16 +84,33 @@ nonisolated public struct Drawing: Sendable, Equatable {
 
   public var shape: Shape
   public var ink: Ink
-  /// Written at an arrow's tail, or under other shapes.
+  /// Written at an arrow's tail, by a line's middle, or under other shapes.
   public var label: String?
+  /// Its label goes by an arrow's middle instead, clear of these: an arrow between a diagram's boxes (plan 122).
+  public var labelClears: Clear?
   public var sticky: Bool
   /// Its id and name, so it can be changed later (plan 14).
   public var tag: MarkTag?
 
-  public init(_ shape: Shape, ink: Ink = .blue, label: String? = nil, sticky: Bool = false, tag: MarkTag? = nil) {
+  /// What a label keeps off: a diagram's boxes and its other arrows.
+  public struct Clear: Sendable, Equatable {
+    public var boxes: [CGRect]
+    public var lines: [[CGPoint]]
+
+    public init(boxes: [CGRect], lines: [[CGPoint]]) {
+      self.boxes = boxes
+      self.lines = lines
+    }
+  }
+
+  public init(
+    _ shape: Shape, ink: Ink = .blue, label: String? = nil, labelClears: Clear? = nil, sticky: Bool = false,
+    tag: MarkTag? = nil
+  ) {
     self.shape = shape
     self.ink = ink
     self.label = label
+    self.labelClears = labelClears
     self.sticky = sticky
     self.tag = tag
   }
@@ -192,8 +209,15 @@ nonisolated public struct Writing: Sendable, Equatable {
     case at(CGPoint)
     /// Under the rect, left-aligned, or over it when there is no room below.
     case beside(CGRect)
-    /// In the middle of the rect: a diagram box's label (plan 20).
+    /// In the middle of the rect, on one line: a word of a picture.
     case centred(in: CGRect)
+    /// In the middle of a shape and inside it, on as many lines as it takes, smaller if need be: a diagram box's label
+    /// (plans 20 and 122).
+    case inside(CGRect, Outline)
+  }
+
+  public enum Outline: Sendable, Equatable {
+    case box, ellipse, diamond
   }
 
   public enum Size: String, Sendable, CaseIterable {
@@ -453,21 +477,28 @@ nonisolated enum NoteLayout {
     self.size(of: Note(text: text, size: size, ink: .blue))
   }
 
-  /// The text's size, wrapped at `maxWidth`, and never wider than `room`. A size in points grows the wrap with it
-  /// (plan 27); the size words wrap as they always have.
+  /// The text's size, wrapped at its own `wrap` or `maxWidth`, and never wider than `room`. A size in points grows the
+  /// wrap with it (plan 27); the size words wrap as they always have.
   static func size(of note: Note, within room: CGFloat = .infinity) -> CGSize {
     let attributed = NSAttributedString(string: note.text, attributes: [.font: font(of: note)])
-    let grow = note.style.points == nil ? 1 : max(1, note.points / Writing.Size.medium.points)
-    let wrap = min(maxWidth * grow, max(room - 2, note.points))
+    let wrap = min(note.wrap ?? usualWrap(note), max(room - 2, note.points), widest)
     let bounds = attributed.boundingRect(
       with: CGSize(width: wrap, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
     return CGSize(width: ceil(bounds.width) + 2, height: ceil(bounds.height) + 2)
   }
 
+  static func usualWrap(_ note: Note) -> CGFloat {
+    maxWidth * (note.style.points == nil ? 1 : max(1, note.points / Writing.Size.medium.points))
+  }
+
+  /// Wider than any line: the text system is not asked to measure within infinity.
+  private static let widest: CGFloat = 1_000_000
+
   /// The writing at the largest size up to its own whose text fits `room` (AppKit, the screen less a margin),
   /// stepping down by a tenth, to 6 pt at least (plan 27). Fitting starts again from the owner's size each time,
-  /// so shorter words grow back.
+  /// so shorter words grow back. Words inside a shape fit that instead.
   static func fitted(_ note: Note, in room: CGSize) -> Note {
+    if let shape = note.inside { return fitted(note, inside: shape) }
     var note = note
     note.shrunk = nil
     guard room.width > 0, room.height > 0 else { return note }

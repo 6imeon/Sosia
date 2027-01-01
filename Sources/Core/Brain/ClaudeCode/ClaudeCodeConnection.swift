@@ -39,6 +39,7 @@ public struct ClaudeCodeConnection: Connection {
     case .research:
       configuration.maxTurns = BrainPurpose.researchTurns
     case .fares: configuration.maxTurns = BrainPurpose.fareTurns
+    case .watching: configuration.maxTurns = BrainPurpose.watchTurns
     }
     return configuration
   }

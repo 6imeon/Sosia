@@ -61,6 +61,7 @@ import WidgetFacts
     ("what is Claude Code doing", .agentSessions),
     ("how do I say what is wrong if I do not know the word", .inOtherWords),
     ("where do my projects get saved", .projectsFolder), ("can two agents work at once", .jobsAtOnce),
+    ("watch a video with me and check the facts", .watching),
     ("notify me when Claude Code is waiting", .codingNotices),
     ("tell me when a download finishes", .standingOrders),
     ("tell me when Bob texts me on WhatsApp", .messages),
@@ -143,7 +144,7 @@ import WidgetFacts
       "The microphone isn't allowed", "The file", "The files", "Remove", "None yet", "Another app", "None added",
       "Another Shortcut",
       // A way to the Connectors window, which has entries of its own.
-      "Connectors",
+      "Connectors", "News",
     ]
     var known = leftOut
     var ringed: Set<String> = []
@@ -158,7 +159,7 @@ import WidgetFacts
       .deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources/App/SosiaApp/Settings")
     var code = ""
-    for name in ["SettingsPanes", "OwnVoiceGroup", "SetupGroup"] {
+    for name in ["SettingsPanes", "OwnVoiceGroup", "SetupGroup", "WidgetsPane"] {
       code += try String(contentsOf: folder.appending(path: name + ".swift"), encoding: .utf8)
     }
     let rows = Set(code.matches(of: /Settings(?:Row|Switch)\(\s*"([^"\\]+)"/).map { String($0.1) })
@@ -180,7 +181,7 @@ import WidgetFacts
       "type": .operate, "key": .operate, "scroll": .operate, "point": .point, "highlight": .point, "draw": .point,
       "write": .point,
       "note": .point, "change_marks": .point, "clear_marks": .point, "screens": .screens, "media": .music,
-      "transcript": .captions,
+      "transcript": .captions, "card_size": .cardSize, "news": .news, "watch": .watching,
       "task": .backgroundTasks, "research": .appGuides, "pace": .pace, "wait_for_user": .teach, "replies": .replies,
       "call": .name,
       "voice": .voice, "remember": .notebook, "routine": .routines, "undo": .undo, "tabs": .tabs,

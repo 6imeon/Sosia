@@ -4,7 +4,7 @@ import Safety
 /// The field under the island for typing to Sosia (plan 69). It takes the keyboard without making Sosia the active app,
 /// so the app in front keeps its focus and gets the keyboard back as soon as the words are sent. Its words are the
 /// owner's: never log them.
-final class TypePanel: NSPanel, NSTextViewDelegate {
+final class TypePanel: StagePanel, NSTextViewDelegate {
   /// Return: the words, and the parts of them that were pasted or dropped in.
   var onSend: ((_ text: String, _ pasted: [String]) -> Void)?
   /// Esc, or the keyboard went elsewhere. The words so far, to be there next time.

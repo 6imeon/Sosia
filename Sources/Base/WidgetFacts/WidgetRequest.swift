@@ -16,9 +16,10 @@ public enum WidgetRequest: Sendable, Equatable {
   /// `BA117`, and the date it leaves as 2027-02-10.
   case flight(String, day: String?)
   case fares(FareAsk)
+  case news(NewsAsk)
 
   private static let names = [
-    "weather", "rain", "money", "time", "to", "departures", "timer", "mac", "calendar", "flight", "fares",
+    "weather", "rain", "money", "time", "to", "departures", "timer", "mac", "calendar", "flight", "fares", "news",
   ]
 
   /// Whether a tag with these attributes is live, so has no words of its own.
@@ -26,7 +27,9 @@ public enum WidgetRequest: Sendable, Equatable {
 
   public init(_ attributes: [String: String]) throws(WidgetTrouble) {
     let day = attributes["day"].map { plain($0) }
-    if let place = attributes["weather"] {
+    if let source = attributes["news"] {
+      self = .news(NewsAsk(source: source, about: attributes["about"]))
+    } else if let place = attributes["weather"] {
       self = .weather(place: try Self.place(place), day: day)
     } else if let place = attributes["rain"] {
       self = .rain(place: try Self.place(place), day: day)
@@ -69,6 +72,7 @@ public enum WidgetRequest: Sendable, Equatable {
   public var kind: WidgetKind {
     switch self {
     case .weather, .rain: .weather
+    case .news: .news
     case .money: .money
     case .time: .time
     case .trip, .departures: .trip
@@ -86,7 +90,7 @@ public enum WidgetRequest: Sendable, Equatable {
       switch self {
       case .weather(let place, _), .rain(let place, _), .departures(let place, _): [place]
       case .trip(let from, let to, _, _): [from, to]
-      case .money, .time, .timer, .mac, .calendar, .flight, .fares: []
+      case .money, .time, .timer, .mac, .calendar, .flight, .fares, .news: []
       }
     return [kind] + (places.contains(where: Place.isHere) ? [.location] : [])
   }
@@ -95,6 +99,7 @@ public enum WidgetRequest: Sendable, Equatable {
   public var doing: String {
     switch self {
     case .weather, .rain: "Getting the weather"
+    case .news: "Getting the headlines"
     case .money: "Getting the rate"
     case .time: "Checking the time"
     case .trip: "Finding the way"

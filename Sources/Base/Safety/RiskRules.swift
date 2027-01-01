@@ -303,17 +303,20 @@ public enum RiskRules {
 
   private static func secrets(_ action: ProposedAction, _ context: SafetyContext) -> String? {
     let handOver = "Hand this step to the user."
+    // It may be another app's, so there may be no step here to hand over (plan 118).
+    let keyboardHeld =
+      "A password field, in this app or another, has the keyboard, so nothing can be typed. Tell the user that, and what you were about to type."
     switch action.kind {
     case .type(let text), .setValue(let text), .diagram(let text):
       if action.target.isSecure { return "That is a password field. \(handOver)" }
-      if context.secureInputOn { return "A password field has the keyboard. \(handOver)" }
+      if context.secureInputOn { return keyboardHeld }
       if looksLikeCard(text) { return "That looks like a card number. \(handOver)" }
       if isCodeField(action.target), looksLikeCode(text) { return "That looks like a security code. \(handOver)" }
     case .key(let chord):
       // In a password field, only moving out of it.
       if action.target.isSecure, !isNavigation(chord) { return "That is a password field. \(handOver)" }
       // Some password field has the keyboard: no key that types or pastes into it.
-      if context.secureInputOn, entersText(chord) { return "A password field has the keyboard. \(handOver)" }
+      if context.secureInputOn, entersText(chord) { return keyboardHeld }
     default:
       break
     }

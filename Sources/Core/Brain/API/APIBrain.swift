@@ -257,6 +257,8 @@ actor APIBrain<Format: APIFormat>: Brain {
     format.forget()
     owed = []
     lostConversation = true
+    // Now, not at the next send: that turn's note is made before it.
+    host.conversationLost()
   }
 
   private enum Outcome {

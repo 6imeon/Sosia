@@ -15,6 +15,7 @@ final class SettingsWindow {
   private let transcript: (Bool) -> Void
   private let recordings: (Bool) -> Void
   private let colour: (OrbColour) -> Void
+  private let cardSize: (CardSize) -> Void
   private let voice: (VoiceChoice) -> Void
   private let approvals: (Approvals) -> Void
   private let hookOffers: () -> [HookOffer]
@@ -26,7 +27,7 @@ final class SettingsWindow {
   private let diary: () -> JobDiary?
   private let routines: () -> RoutineBook?
   private let orders: () -> OrderBook?
-  private let showConnectors: () -> Void
+  private let showConnectors: (String?) -> Void
   private let ownVoice: OwnVoice?
   private let catalog: ModelCatalog
   private let art: OrbArt
@@ -47,6 +48,7 @@ final class SettingsWindow {
     quietFailed: @escaping () -> Set<UInt32> = { [] },
     changed: @escaping () -> Void, transcript: @escaping (Bool) -> Void,
     recordings: @escaping (Bool) -> Void, colour: @escaping (OrbColour) -> Void,
+    cardSize: @escaping (CardSize) -> Void,
     voice: @escaping (VoiceChoice) -> Void, approvals: @escaping (Approvals) -> Void,
     hidden: @escaping ([HiddenApp]) -> Void, doors: @escaping (Doors) -> Void = { _ in },
     calling: @escaping (Calling) -> Void = { _ in },
@@ -54,7 +56,7 @@ final class SettingsWindow {
     hookOffers: @escaping () -> [HookOffer] = { [] },
     guides: AppGuides? = nil, notebook: @escaping () -> NotebookSetting? = { nil },
     diary: @escaping () -> JobDiary? = { nil }, routines: @escaping () -> RoutineBook? = { nil },
-    orders: @escaping () -> OrderBook? = { nil }, showConnectors: @escaping () -> Void = {},
+    orders: @escaping () -> OrderBook? = { nil }, showConnectors: @escaping (String?) -> Void = { _ in },
     ownVoice: OwnVoice? = nil,
     catalog: ModelCatalog, art: OrbArt,
     hush: @escaping (Bool) -> Void,
@@ -86,6 +88,7 @@ final class SettingsWindow {
     self.transcript = transcript
     self.recordings = recordings
     self.colour = colour
+    self.cardSize = cardSize
     self.voice = voice
     self.approvals = approvals
     self.hidden = hidden
@@ -134,7 +137,8 @@ final class SettingsWindow {
     let model = SettingsModel(
       store: store, shortcut: shortcut, muteFailed: muteFailed, quietFailed: quietFailed, changed: changed,
       transcript: transcript, recordings: recordings,
-      colour: colour, voice: voice, approvals: approvals, hidden: hidden, doors: doors, calling: calling,
+      colour: colour, cardSize: cardSize, voice: voice, approvals: approvals, hidden: hidden, doors: doors,
+      calling: calling,
       conversationChanged: conversationChanged, codingChanged: codingChanged,
       hookOffers: hookOffers,
       guides: guides, notebook: notebook, diary: diary, routines: routines, orders: orders,

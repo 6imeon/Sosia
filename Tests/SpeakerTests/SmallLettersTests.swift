@@ -8,6 +8,8 @@ import Testing
     ("“Paused” is on.", ", “paused” is on."),
     ("Click Restart to go on.", "Click restart to go on."), ("Click Disable.", "Click disable."),
     ("Done. Paused now.", "Done. paused now."),
+    ("Alive and well.", ", alive and well."), ("Taller buildings cost more.", ", taller buildings cost more."),
+    ("Smaller?", ", smaller?"),
   ])
   func aWordBetterInSmallLettersLosesItsCapital(text: String, said: String) {
     #expect(SmallLetters.respell(text) == said)

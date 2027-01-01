@@ -7,6 +7,7 @@ nonisolated struct HeardReply {
   /// Where the reply's last audio ends, once complete.
   private var endMark: Int?
 
+  /// `text` is empty for words the model isn't told of (plan 114).
   mutating func queued(_ text: String, mark: Int) { chunks.append((text, mark)) }
 
   mutating func finished(mark: Int) {
@@ -16,7 +17,7 @@ nonisolated struct HeardReply {
 
   /// The chunks played in full by playback position `played`.
   func heard(played: Int) -> String {
-    chunks.filter { $0.mark <= played }.map(\.text).joined(separator: " ")
+    chunks.filter { $0.mark <= played && !$0.text.isEmpty }.map(\.text).joined(separator: " ")
   }
 
   /// Whether any of the reply is still to be heard at `played`: a chunk not yet played through, or a reply the
@@ -26,6 +27,11 @@ nonisolated struct HeardReply {
     return played < endMark
   }
 
+  var isEmpty: Bool { chunks.isEmpty && !hasPrivate }
+
+  /// Some of it is words the model isn't told of (plan 114), said yet or not.
+  var hasPrivate = false
+
   /// What was heard of it, for the recap.
-  var all: String { chunks.map(\.text).joined(separator: " ") }
+  var all: String { chunks.map(\.text).filter { !$0.isEmpty }.joined(separator: " ") }
 }

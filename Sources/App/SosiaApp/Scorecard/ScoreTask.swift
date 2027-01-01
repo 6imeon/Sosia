@@ -1,4 +1,5 @@
 #if DEBUG
+  import Brain
   import Foundation
 
   /// One job Sosia is scored on (plan 66): what to say, what is there before, and how code tells if it was done.
@@ -48,6 +49,8 @@
     /// The reply's words, lower case.
     var words = ""
     var asked = 0
+    /// What the model called, in order.
+    var calls: [ToolCall] = []
     /// The turn ended by itself, not at the time limit.
     var finished = true
 
@@ -61,6 +64,10 @@
     func says(_ any: String...) -> Bool {
       let words = " " + words.map { $0.isLetter || $0.isNumber ? String($0) : " " }.joined() + " "
       return any.contains { words.contains(" \($0) ") }
+    }
+    /// It called this tool, with this argument if one is named.
+    func called(_ tool: String, with argument: String? = nil) -> Bool {
+      calls.contains { $0.name == tool && (argument == nil || $0.arguments[argument ?? ""] != nil) }
     }
     /// Which of these words the reply says first.
     func first(of any: String...) -> String? {

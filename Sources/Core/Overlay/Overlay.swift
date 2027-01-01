@@ -98,6 +98,8 @@ public final class Overlay {
   var replyRoomLooks = 0
   /// The widgets on screen or on their way, oldest first (plan 57; `WidgetPanel.swift`).
   var widgets: [WidgetPanel] = []
+  /// How big the cards are (plan 115).
+  var cardSize = CardSize.usual
   var widgetSerial = 0
   /// The last pointer move was Sosia's own, so a note stays closed to the click that may follow it.
   private var pointerIsOurs = false
@@ -143,7 +145,7 @@ public final class Overlay {
   /// Written text needs reading time (draw-write-transcript.md §4).
   static let noteLife: Duration = .seconds(15)
   /// The most notes on screen at once: a new one replaces the oldest (plan 24).
-  static let noteCap = 4
+  static let noteCap = 20
 
   public init() {
     model.onStop = { [weak self] in self?.onStop?() }
@@ -307,12 +309,14 @@ public final class Overlay {
 
   // MARK: - State and words
 
-  /// Sets the state, and optionally the current step's label (shown instead of the state's word).
-  public func setPhase(_ phase: OverlayPhase, step: String? = nil) {
+  /// Sets the state, and optionally the current step's label (shown instead of the state's word). `isOwners`: the step is one
+  /// for the owner to do.
+  public func setPhase(_ phase: OverlayPhase, step: String? = nil, isOwners: Bool = false) {
     let changed = phase != model.phase || step != model.step
     let starting = phase == .working && model.phase != .working && step == nil
     model.phase = phase
     model.step = step
+    model.isOwnersStep = isOwners
     // While anyone talks, Sosia works or a question waits, the captions stay up.
     transcriptModel.busy = phase != .listening && phase != .idle
     lightPill()

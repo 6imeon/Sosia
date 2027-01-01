@@ -8,6 +8,7 @@ import Overlay
 import Safety
 import Synchronization
 import Testing
+import WidgetFacts
 
 @testable import SosiaApp
 
@@ -19,7 +20,7 @@ import Testing
         "ui_snapshot", "ui_act", "do", "finish", "open", "tabs", "screens", "point", "highlight", "draw", "write",
         "note",
         "change_marks",
-        "clear_marks",
+        "clear_marks", "card_size", "news", "watch",
         "media", "transcript", "plan", "task", "research", "pace", "wait_for_user", "replies", "call", "voice",
         "remember", "routine", "undo", "when", "reply", "shortcut", "planner", "find_files", "script", "connector",
         "home",
@@ -202,7 +203,8 @@ final class HostRig {
     showConnectors: @escaping @MainActor @Sendable (String?) -> Void = { _ in },
     setUp: @escaping @MainActor @Sendable (CodeAgent, JobTrouble.Need, String) -> Bool = { _, _, _ in false },
     helpNow: HelpNow = HelpNow(), showHelp: @escaping @MainActor @Sendable (HelpPlace) -> Void = { _ in },
-    helpCard: @escaping @MainActor @Sendable () -> Bool = { false },
+    helpCard: @escaping @MainActor @Sendable () -> Bool = { false }, paper: WidgetCard.Paper? = nil,
+    watch: WatchWays = WatchWays(),
     picture: @escaping @MainActor @Sendable (ProjectPicture, String) -> Bool = { _, _ in false },
     tell: @escaping @Sendable (String) async -> Told = { _ in .begun }
   ) {
@@ -267,7 +269,12 @@ final class HostRig {
             return !words.isEmpty
           },
           cutNote: { id in shown.written.withLock { $0.append(.cut(id)) } }, readyReply: { seen.add("ready") },
-          camera: camera, hideCameras: hideCameras, setUp: setUp, connect: connect,
+          paper: { _ in paper }, openStory: { seen.add("story \($0.lastPathComponent)") },
+          readAloud: { sentences in
+            seen.add("read \(sentences.count)")
+            return true
+          },
+          watch: watch, camera: camera, hideCameras: hideCameras, setUp: setUp, connect: connect,
           showConnectors: showConnectors, helpNow: { helpNow }, showHelp: showHelp, helpCard: helpCard,
           picture: picture),
         turnConfirmed: {

@@ -2,7 +2,7 @@ import Foundation
 
 /// The kinds of widget the owner can turn on and off (plan 57), in the order Settings lists them.
 public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
-  case weather, money, trip, flight, fares, location
+  case weather, news, money, trip, flight, fares, location
   case written, timer, list, time, mac, day
 
   public var id: Self { self }
@@ -10,6 +10,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
   public var title: String {
     switch self {
     case .weather: "Weather"
+    case .news: "News"
     case .money: "Currency"
     case .trip: "Directions and departures"
     case .location: "My location"
@@ -28,6 +29,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
   public var detail: String {
     switch self {
     case .weather: "The forecast, and whether it will rain"
+    case .news: "The headlines, from the papers you choose"
     case .money: "Between two currencies, at the day’s rate"
     case .trip: "How to get somewhere, and what leaves next"
     case .location: "For questions about here"
@@ -49,6 +51,12 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
       Disclosure(
         brief: "the place to Open-Meteo", sent: "The place you ask about, such as London",
         to: "Open-Meteo, a free weather service")
+    case .news:
+      Disclosure(
+        brief: "a request for the headlines to the publishers you turn on",
+        sent: "That you want the front page or a section, such as Markets. A word you ask about stays here",
+        to: "The Financial Times, the BBC, NPR or a site you add",
+        extra: "Your model never gets a headline, and none is kept. A myFT link tells the FT it is you")
     case .money:
       Disclosure(
         brief: "the two currencies to Frankfurter",
@@ -102,6 +110,7 @@ public enum WidgetKind: String, CaseIterable, Sendable, Identifiable {
   public var symbol: String {
     switch self {
     case .weather: "cloud"
+    case .news: "newspaper"
     case .money: "sterlingsign.circle"
     case .trip: "point.topleft.down.to.point.bottomright.curvepath"
     case .location: "location"

@@ -1,6 +1,7 @@
 // Ported from Spark: backend/src/Spark.Speech/Listening/Listener.cs, line by line. Same settings (SPEC §6.1).
 // Not from Spark, and marked where they are: hold-to-talk (plan 69), "Only my voice" (plan 83), a stop
-// phrase that cuts in however short it is (plan 100), and a name that does the same (plan 111).
+// phrase that cuts in however short it is (plan 100), a name that does the same (plan 111), and Silero left alone while it is
+// quiet (plan 123), which changes no decision.
 import AudioIO
 import Foundation
 import SpeechModels
@@ -99,7 +100,7 @@ public final class Listener {
   }
 
   private let models: any ListeningModels
-  private let detector: any VoiceDetector
+  private let detector: QuietWindows
   private let vocabulary: Vocabulary
   /// "Only my voice" (plan 83; not in Spark); nil hears everybody.
   private var filter: OwnerFilter?
@@ -144,7 +145,7 @@ public final class Listener {
 
   public init(models: any ListeningModels, vocabulary: Vocabulary, emit: @escaping (ListenEvent) -> Void) throws {
     self.models = models
-    detector = try models.newVoiceDetector()
+    detector = QuietWindows(try models.newVoiceDetector())
     self.vocabulary = vocabulary
     self.emit = emit
   }
@@ -285,17 +286,22 @@ public final class Listener {
       audio.forgetBefore(max(0, min(wordsFrom ?? now, now - Self.turnPreRoll)))
       return
     }
-    let confidence = try window.withUnsafeBufferPointer { try detector.confidence($0) }
+    // Spark asks Silero first and the loudness after. The other way round, a quiet window needs no answer of Silero's.
+    let block = Int64(Loudness.block)
+    let level = now - audio.start >= block ? audio.withRange(from: now - block, to: now) { Loudness.level($0) } : 0
+    volume += Self.volumeSmoothing * (level - volume)
+    let isLoud = volume >= Self.minVolume
+    let confidence = try window.withUnsafeBufferPointer { window -> Float in
+      if isLoud { return try detector.confidence(window) }
+      detector.passOver(window)
+      return 0
+    }
     if now - sileroSince >= Self.sileroResetEvery {
       detector.reset()
       sileroSince = now
     }
-    let block = Int64(Loudness.block)
-    let level = now - audio.start >= block ? audio.withRange(from: now - block, to: now) { Loudness.level($0) } : 0
-    volume += Self.volumeSmoothing * (level - volume)
     let anySpeech =
-      confidence >= (assistantSpeaking ? Self.confidenceWhileAssistantSpeaks : Self.confidence)
-      && volume >= Self.minVolume
+      isLoud && confidence >= (assistantSpeaking ? Self.confidenceWhileAssistantSpeaks : Self.confidence)
     let speech = try afterFilter(anySpeech, now)
 
     let was = vad

@@ -123,13 +123,13 @@ struct ClaudeMessages: APIFormat {
   /// Path A's prompt with Path B's addition. `prompt` is the bundled prompt's name: the conductor's `system`, a
   /// background task's `task` (plan 30), which has its own addition: its words aren't spoken, and it types with
   /// Sosia's `type`; or a research session's `research` (plan 32), whose addition names the server's web tools. A search
-  /// for prices needs none.
+  /// for prices or a check of a video needs none.
   static func bundledSystemPrompt(named prompt: String = "system") throws -> String {
     let addition: String? =
       switch prompt {
       case "task": "task-api"
       case "research": "research-api"
-      case BrainPurpose.fares.rawValue: nil
+      case BrainPurpose.fares.rawValue, BrainPurpose.watching.rawValue: nil
       default: "system-api"
       }
     guard let addition else { return try BrainFolder.bundledPrompt(named: prompt) }

@@ -162,6 +162,8 @@ nonisolated enum Tokens {
     static let fontSize: CGFloat = 13
     /// The most characters of status before "…".
     static let statusLimit = 24
+    /// The same while the owner has a step to do: what they are to do must be readable (plan 118).
+    static let ownersLimit = 40
   }
 
   /// The sound wave in the pill (plan 56).
@@ -250,7 +252,12 @@ nonisolated enum Tokens {
     static let agentsWidth: CGFloat = 294
     static func isAgents(_ card: WidgetCard) -> Bool { card.agents != nil || card.ask != nil }
     static func width(of card: WidgetCard) -> CGFloat {
-      card.camera != nil ? cameraWidth : isAgents(card) ? agentsWidth : card.ideas != nil ? Ideas.width : width
+      card.camera != nil
+        ? cameraWidth
+        : card.paper != nil
+          ? Paper.width
+          : card.watch != nil
+            ? Watch.width : isAgents(card) ? agentsWidth : card.ideas != nil ? Ideas.width : width
     }
     static let radius: CGFloat = 18
     static let padding = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
@@ -287,6 +294,37 @@ nonisolated enum Tokens {
     /// Sosia's own tasks.
     static let own = (day: RGBA(0xDFE8F8), night: RGBA(0x14264A))
     static let line = (day: RGBA(0x141822, alpha: 0.1), night: RGBA(0xFFFFFF, alpha: 0.1))
+  }
+
+  /// A newspaper's headlines (plan 114).
+  enum Paper {
+    static let width: CGFloat = 460
+    static let gutter: CGFloat = 26
+    /// New York, macOS's own newspaper letter.
+    static func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+      .system(size: size, weight: weight, design: .serif)
+    }
+  }
+
+  /// The note on a video (plan 119, docs/design/watching.html, A).
+  enum Watch {
+    static let width: CGFloat = 316
+    /// Older claims that show, a line or two each.
+    static let older = 4
+    static let mark: CGFloat = 18
+    /// The most the summary's list is high before it scrolls.
+    static let most: CGFloat = 440
+    /// From the note to the video's window.
+    static let gap: CGFloat = 14
+    static func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Paper.face(size, weight) }
+    static func colour(_ verdict: WidgetCard.Verdict?, _ isNight: Bool) -> RGBA {
+      switch verdict {
+      case .right: RGBA(isNight ? 0x6FDBA4 : 0x1D7F4E)
+      case .nearly: RGBA(isNight ? 0xF2C254 : 0x8A6008)
+      case .wrong: RGBA(isNight ? 0xFF8D79 : 0xBB3423)
+      case .open, nil: RGBA(isNight ? 0xB9B9C4 : 0x5C5C66)
+      }
+    }
   }
 
   /// Things to say, round the orb (plan 96, docs/design/help-card, 5).

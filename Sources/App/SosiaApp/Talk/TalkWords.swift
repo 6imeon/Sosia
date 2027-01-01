@@ -13,6 +13,8 @@ nonisolated enum TalkWords {
       + now.formatted(style.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) + "."
   }
 
+  /// Over a video, when the words could be the video's own (plan 119).
+  static let sayAgain = "Was that you? Say it again."
   static let reviewPaused = "The review is paused: nothing was said for ten minutes. Say “go on” to carry on."
   /// The list's own button, as words: the question that comes has everything on it (plan 107).
   static let sendReview = "Send this review to my coding agent."
@@ -82,20 +84,33 @@ nonisolated enum TalkWords {
 
   /// Shown when the user's own mouse or keyboard paused Sosia (SPEC §11).
   static let tookOver = "Paused — you took over."
+  /// What becomes of the job then (plan 118).
+  static func paused(_ news: SosiaToolHost.PauseNews) -> String {
+    switch news {
+    case .waiting: "Paused. I’ll carry on when you’re done."
+    case .carryingOn: "Carrying on."
+    case .left(isOften: false): "Paused. Say “carry on” when you’re ready."
+    case .left(isOften: true): "You’re busy here, so I’ll wait. Say “carry on” when you’re ready."
+    }
+  }
   static let usingPointer = "Using your pointer — move it to take over."
 
   /// How many of the last heard words the cut-off note quotes.
   static let quotedWords = 20
 
   /// Where the user cut in, for the next turn (SPEC §7.2 "Heard words"). `heard` is what was played in full;
-  /// `unheard` is whether any of the reply was left unsaid.
-  static func cutOff(heard: String, unheard: Bool) -> String? {
+  /// `unheard` is whether any of the reply was left unsaid. `wasReading`: Sosia read headlines out, which the model isn't told.
+  static func cutOff(heard: String, unheard: Bool, wasReading: Bool = false) -> String? {
     guard unheard else { return nil }
     let words = heard.split(whereSeparator: \.isWhitespace)
-    guard !words.isEmpty else { return "The user cut in before hearing any of your last reply." }
+    guard !words.isEmpty else {
+      return wasReading
+        ? "The user cut in while Sosia read headlines aloud." : "The user cut in before hearing any of your last reply."
+    }
     let tail = words.suffix(quotedWords).joined(separator: " ")
     let lead = words.count > quotedWords ? "…" : ""
     return "The user cut in. They heard your last reply up to: \"\(lead)\(tail)\". They didn't hear the rest."
+      + (wasReading ? " Sosia read headlines aloud in it too." : "")
   }
 
   /// The island's line on a wake when the sleep stopped something and the conversation was kept (plan 36).

@@ -56,15 +56,17 @@ public final class EventSynth {
     }
   }
 
+  public static let dragSteps = 15
+
   /// Down at `from`, about 15 drag steps over 200 ms, up at `to`. The up is sent whatever happens.
-  public func drag(from: CGPoint, to: CGPoint, check: HaltCheck) async throws {
+  public func drag(from: CGPoint, to: CGPoint, steps: Int = dragSteps, check: HaltCheck) async throws {
     try check()
     move(to: from)
     try await pause(.milliseconds(25))
     post(mouse(.leftMouseDown, at: from, button: .left, clickState: 1, flags: []))
     var last = from
     defer { post(mouse(.leftMouseUp, at: last, button: .left, clickState: 1, flags: [])) }
-    let steps = 15
+    let steps = max(1, steps)
     for step in 1...steps {
       try check()
       let t = Double(step) / Double(steps)

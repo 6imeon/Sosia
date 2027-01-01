@@ -55,6 +55,10 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var quietSleep: QuietSleep = .thirtySeconds
   /// Which kinds of widget Sosia may show (plan 57). Those that send anything are off until the owner turns them on.
   var widgets = WidgetChoices()
+  /// Whose headlines may be asked for (plan 114).
+  var news = NewsSetting()
+  /// How big the cards are (plan 115).
+  var cardSize = CardSize.usual
   /// The apps Sosia never looks at, besides password managers (plan 65).
   var hiddenApps: [HiddenApp] = []
   /// Ways to do things without clicking (plan 73): all off until the owner turns them on.
@@ -73,6 +77,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var projects: String?
   /// How many jobs handed over may be at work at once (plan 104).
   var jobsAtOnce = JobsAtOnce.standard
+  /// How many checks a video that is followed may have (plan 119).
+  var videoChecks = WatchLimit.standard
   /// The first wake's hello, and a few lines in the first days (plan 96).
   var firstDays = FirstDays()
   /// The first review has said what goes to the model (plan 106).
@@ -129,11 +135,12 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     case wakeShortcut, muteShortcut, voice, picks, added, welcomed, allowing, fetchingSpeech, transcript, pace, replies,
       orbColour,
       approvals
-    case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, hiddenApps,
+    case screenFence, claudeHook, codexHook, name, byName, onlyMyVoice, remember, quietSleep, widgets, news, cardSize,
+      hiddenApps,
       notebook, diary,
       routines,
       routineMarks, showMarks, showSources, orders, doors, agentWaits, projects, jobsAtOnce, firstDays, inRecordings,
-      reviewed
+      reviewed, videoChecks
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -199,6 +206,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     quietSleep = (try? container.decodeIfPresent(QuietSleep.self, forKey: .quietSleep)) ?? defaults.quietSleep
     // Choices that won't read are forgotten, so nothing is sent until the owner chooses again.
     widgets = (try? container.decodeIfPresent(WidgetChoices.self, forKey: .widgets)) ?? defaults.widgets
+    news = (try? container.decodeIfPresent(NewsSetting.self, forKey: .news)) ?? defaults.news
+    cardSize = (try? container.decodeIfPresent(CardSize.self, forKey: .cardSize)) ?? defaults.cardSize
     // One that won't read doesn't take the others with it: they must stay hidden.
     hiddenApps =
       (try? container.decodeIfPresent([Readable<HiddenApp>].self, forKey: .hiddenApps))?.compactMap(\.value)
@@ -214,6 +223,8 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     projects = try? container.decodeIfPresent(String.self, forKey: .projects)
     jobsAtOnce = JobsAtOnce.kept(
       (try? container.decodeIfPresent(Int.self, forKey: .jobsAtOnce)) ?? defaults.jobsAtOnce)
+    videoChecks = WatchLimit.kept(
+      (try? container.decodeIfPresent(Int.self, forKey: .videoChecks)) ?? defaults.videoChecks)
     routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
     showMarks = (try? container.decodeIfPresent([String: String].self, forKey: .showMarks)) ?? defaults.showMarks
     showSources =

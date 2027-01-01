@@ -19,7 +19,7 @@ struct WidgetBackdrop: View {
 
   @ViewBuilder private var art: some View {
     switch scene {
-    case .plain, .map, .notepad: EmptyView()
+    case .plain, .map, .notepad, .newsprint, .watching: EmptyView()
     case .leaf(let day):
       Text("\(day)").font(.system(size: 112, weight: .bold)).tracking(-5).monospacedDigit()
         .foregroundStyle(WidgetArt.leafNumber.color).fixedSize()
@@ -115,7 +115,7 @@ enum WidgetArt {
     case .metal:
       // Light along the top edge, as on a milled case.
       canvas.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: 1.5)), with: .color(.white))
-    case .plain, .map, .notepad, .leaf, .clock: break
+    case .plain, .map, .notepad, .leaf, .clock, .newsprint, .watching: break
     }
   }
 

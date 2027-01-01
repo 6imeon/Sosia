@@ -18,7 +18,7 @@ public actor SpeakQueue {
     /// All of the reply's audio is queued; it has finished once playback passes `mark`.
     case replyQueued(reply: Int, mark: Int)
     /// All of one chunk's audio is queued, and it has been heard once playback passes `mark`. `text` is the chunk
-    /// as the brain wrote it: it carries what the brain said, so it is never logged.
+    /// as the brain wrote it: it carries what the brain said, so it is never logged. Empty for words said with `aloud`.
     case chunkQueued(reply: Int, text: String, mark: Int)
     /// A `sentence` is heard from `mark` on: its first audio is queued there. One with nothing to hear, as with replies
     /// shown, begins where the audio before it ends (plan 99).
@@ -41,6 +41,8 @@ public actor SpeakQueue {
     var spoken = true
     /// The `sentence` that begins with it.
     var sentence: Int?
+    /// Said with `aloud`: nobody is told what it was.
+    var isPrivate = false
   }
 
   public nonisolated let events: AsyncStream<Event>
@@ -77,6 +79,13 @@ public actor SpeakQueue {
   /// Gets the voice ready, so the first reply doesn't wait for it.
   public func prepare() async throws {
     try await voice.prepare()
+  }
+
+  /// The owner has said something, so a reply is likely: the voice wakes meanwhile (plan 123). Not while it speaks, nor when
+  /// replies are only shown.
+  public func warm() async {
+    guard speaksWords, speaking == nil else { return }
+    await (nextVoice ?? voice).warm()
   }
 
   /// Speaks with `new` from the next reply after it is ready; the voice in use carries on until then. One that can't
@@ -139,6 +148,13 @@ public actor SpeakQueue {
     enqueue(Array(texts.dropFirst()))
   }
 
+  /// Words only the owner is to hear (plan 114): says what's held back, then each of these whole. What they were is in no event.
+  public func aloud(_ sentences: [String], reply: Int) {
+    guard reply == self.reply else { return }
+    enqueue(chunker.flush())
+    for sentence in sentences { send(Chunk(reply: reply, part: .words(sentence), isPrivate: true)) }
+  }
+
   /// Whether words are said from here on. Without the voice, each chunk still sends `chunkQueued`, marked where the
   /// audio queued so far ends, so a reply's words count as heard once any sound before them has played.
   public func speakWords(_ on: Bool) {
@@ -199,6 +215,7 @@ public actor SpeakQueue {
       let began: @Sendable () -> Void = { [eventSink] in
         if let id = chunk.sentence { eventSink.yield(.sentenceBegan(reply: chunk.reply, id: id, mark: start)) }
       }
+      let told = chunk.isPrivate ? "" : text
       let spoken = Speakable.from(text)
       if spoken.isBlank {
         began()
@@ -206,7 +223,7 @@ public actor SpeakQueue {
       }
       guard chunk.spoken else {
         began()
-        eventSink.yield(.chunkQueued(reply: chunk.reply, text: text, mark: playback.queued))
+        eventSink.yield(.chunkQueued(reply: chunk.reply, text: told, mark: playback.queued))
         continue
       }
       let first = spokenReply != chunk.reply
@@ -233,7 +250,7 @@ public actor SpeakQueue {
       if await task.value {
         announcedReply = chunk.reply
         // The worker is the only writer, so everything queued so far is this chunk's or earlier.
-        if chunk.reply == reply { eventSink.yield(.chunkQueued(reply: chunk.reply, text: text, mark: playback.queued)) }
+        if chunk.reply == reply { eventSink.yield(.chunkQueued(reply: chunk.reply, text: told, mark: playback.queued)) }
       } else {
         // The voice failed on it: what waits for it goes on.
         began()

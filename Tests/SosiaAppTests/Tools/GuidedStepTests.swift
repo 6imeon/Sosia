@@ -121,8 +121,28 @@ struct WaitForUserTests {
     #expect(result.firstText == "ok: the user spoke; their words follow")
   }
 
+  /// Plan 118: a wait nothing comes of isn't begun again and again, looking stuck.
+  @Test func aThirdWaitAfterTwoEmptyOnesIsRefused() async {
+    let rig = HostRig(answer: .confirmed)
+    let host = rig.host
+    let empty = { host.state.withLock { $0.emptyWaits } }
+    host.state.withLock { $0.emptyWaits = 1 }
+    _ = await wait(rig) { $0.spoke() }
+    #expect(empty() == 0)
+    host.state.withLock { $0.emptyWaits = SosiaToolHost.mostEmptyWaits }
+    let refused = await rig.call("wait_for_user", [:])
+    #expect(refused.firstText == SosiaToolHost.waitedEnough)
+    #expect(!rig.ownerTurn.isWaiting && rig.stop.halted == nil)
+    // The owner's next words begin afresh.
+    _ = await host.newTurn("Carry on")
+    #expect(empty() == 0)
+  }
+
   @Test func thePillSaysYourTurn() {
     let rig = HostRig(answer: .confirmed)
+    #expect(
+      rig.host.summary(for: ToolCall(id: "1", name: "wait_for_user", arguments: ["step": "click Record"]))
+        == "Your turn: click Record")
     #expect(rig.host.summary(for: ToolCall(id: "1", name: "wait_for_user", arguments: [:])) == "Your turn")
   }
 

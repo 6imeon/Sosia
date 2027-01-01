@@ -65,7 +65,7 @@ import Testing
     model.asking = true
     #expect(model.status == "Thinking")
     model.phase = .listening
-    #expect(model.status == "Your turn" && model.wave == .live)
+    #expect(model.status == "Waiting for your answer" && model.wave == .live)
     // The owner speaks while a reply is written: Sosia is hearing them.
     model.replying = true
     model.phase = .hearing
@@ -78,12 +78,43 @@ import Testing
     #expect(model.wave == .still)
     model.phase = .working
     #expect(!model.pillIsLit)
-    // A step the owner is to do, and a question for Return.
-    model.phase = .waiting
-    model.step = OverlayPhase.yourTurn
+  }
+
+  /// A step the owner is to do says what it is (plan 118). A question for Return doesn't, nor a step of Sosia's own that is
+  /// worded like one.
+  @Test func theOwnersTurnSaysWhatFor() {
+    let model = IslandModel()
+    (model.phase, model.isOwnersStep) = (.waiting, true)
+    model.step = OverlayPhase.yourTurn(for: "")
     #expect(model.status == "Your turn")
-    model.step = "Send the reply"
+    model.step = OverlayPhase.yourTurn(for: "click\n Allow access")
+    #expect(model.status == "Your turn: click Allow access")
+    let room = Tokens.Pill.ownersLimit
+    model.step = OverlayPhase.yourTurn(for: "click the record button at the top of the window")
+    #expect(model.status == "Your turn: click the record button at…" && model.status.count <= room)
+    #expect(OverlayPhase.yourTurn(for: String(repeating: "x", count: 80)).count == room)
+    // As wide as it gets, the screen it is limited to named before it: no wider than the island with a question.
+    model.fenceTag = "Screen 2 only"
+    #expect(model.status.hasPrefix("Screen 2 only · Your turn: click") && model.width <= Tokens.Island.askWidth)
+    model.fenceTag = nil
+
+    model.ask = ConfirmCard(summary: "Send it?", button: "Send", frame: nil)
+    #expect(model.label == "Waiting for you")
+    model.ask = nil
+    (model.step, model.isOwnersStep) = ("Your turn to shine", false)
     #expect(model.status == "Waiting for you")
+    // Its own steps keep their room.
+    model.phase = .working
+    model.step = "Your turn: reading every review on the page"
+    #expect(model.status.count == Tokens.Pill.statusLimit)
+  }
+
+  @Test func aCutKeepsWholeWords() {
+    #expect(IslandMetrics.cutAtWord("one two", to: 7) == "one two")
+    #expect(IslandMetrics.cutAtWord("one two three", to: 8) == "one two…")
+    #expect(IslandMetrics.cutAtWord("one, two three", to: 8) == "one…")
+    #expect(IslandMetrics.cutAtWord("one two", to: 4) == "one…")
+    #expect(IslandMetrics.cutAtWord("abcdefgh", to: 4) == "abc…")
   }
 
   @Test func noticesGoInACardUnderTheIsland() throws {

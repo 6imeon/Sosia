@@ -11,6 +11,14 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
   let name = "Excalidraw"
   let insets = CanvasInsets.standard
   var zoom: CGFloat?
+  /// Two ways its source says will work, but which have not been tried in the real app, so both are off (plan 122, "To
+  /// try by hand"). Growing: the pointer moves to the next box's place rather than clicking there and pressing Esc, and an
+  /// arrow is dragged in 6 moves rather than 15. Words: those of an arrow that runs under another box are dragged along
+  /// it to the clear.
+  static let growsQuicker = false
+  static let slidesWords = false
+  var growsQuicker = Self.growsQuicker
+  var slidesWords = Self.slidesWords
   /// A box at a time, so the diagram grows as the user watches (plan 39). Zoomed far in or out it is one paste: an arrow
   /// drawn by hand there would be a hair or a bar, and only a pasted one can be sized (plan 100).
   var drawsOneAtATime: Bool { (0.5...2).contains(zoom ?? 1) }
@@ -46,18 +54,43 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
     ]
   }
 
-  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox) -> [Gesture] {
+  /// Excalidraw's own size for them.
+  let arrowWords: CGFloat = 20
+
+  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox, spot: CGPoint) -> [Gesture] {
     // The arrow tool binds to both boxes. Dragged from just outside one to just outside the other it keeps to their edges;
     // from middle to middle it would stay there, over the words. Without the zoom only the middles are sure.
     let ends = zoom.map { (from.edge(towards: to.centre, zoom: $0), to.edge(towards: from.centre, zoom: $0)) }
     let (start, end) = ends ?? (from.centre, to.centre)
     var gestures: [Gesture] = [.keys([KeyChord("a")]), .drag(from: start, to: end)]
     if let label = link.label {
+      // Anywhere on the arrow will do: its words go on its middle. Over another box, that box might take them (plan 122).
+      gestures += [.click(spot, count: 2), .pause(Whiteboards.openDelay), .type(label), .keys([Whiteboards.escape])]
       let middle = from.halfway(to: to)
-      gestures += [.click(middle, count: 2), .pause(Whiteboards.openDelay), .type(label), .keys([Whiteboards.escape])]
+      if slidesWords, hypot(spot.x - middle.x, spot.y - middle.y) > 1 { gestures.append(.drag(from: middle, to: spot)) }
     }
     return gestures + [.keys([Whiteboards.escape])]
   }
+
+  func paced(_ gestures: [Gesture], isFirst: Bool) -> [Gesture] {
+    guard growsQuicker else { return gestures }
+    var quick = gestures.map { gesture -> Gesture in
+      if case .drag(let from, let to, _) = gesture {
+        .drag(from: from, to: to, steps: Self.quickSteps)
+      } else {
+        gesture
+      }
+    }
+    // The canvas has the focus from the press before, so only the pointer is needed there, as for a picture's parts.
+    if !isFirst, quick.count > 2, case .click(let place, 1) = quick[0], quick[1] == .keys([Whiteboards.escape]),
+      case .paste = quick[2]
+    {
+      quick.replaceSubrange(0..<2, with: [.move(place)])
+    }
+    return quick
+  }
+
+  private static let quickSteps = 6
 
   func recolour(_ box: DiagramBox, to color: BoxColor) -> [Gesture] {
     // G opens the background picker for the selection; the picker's key picks the colour in the light shade.
@@ -103,6 +136,9 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
       return element
     }
     let centres = Dictionary(uniqueKeysWithValues: boxes.map { ($0.name, $0.centre) })
+    var board = DiagramBoard()
+    boxes.forEach { board.add($0) }
+    links.forEach { board.add($0) }
     for link in links {
       guard let from = centres[link.from], let to = centres[link.to] else { continue }
       var arrow: [String: Any] = [
@@ -111,7 +147,14 @@ nonisolated struct ExcalidrawDriver: WhiteboardDriver {
         "start": ["id": Whiteboards.elementID(link.from)], "end": ["id": Whiteboards.elementID(link.to)],
       ]
       if zoom != 1 { arrow["strokeWidth"] = 2 / zoom }
-      if let label = link.label { arrow["label"] = words(label) }
+      if let label = link.label {
+        var label = words(label)
+        // Off any box the arrow runs under. An older Excalidraw keeps them in the middle.
+        if let share = board.clearShare(of: link), share != 0.5 {
+          label["labelPosition"] = (share * 100).rounded() / 100
+        }
+        arrow["label"] = label
+      }
       elements.append(arrow)
     }
     let scene: [String: Any] = ["type": "excalidraw-api/clipboard", "elements": elements]

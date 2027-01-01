@@ -2,7 +2,7 @@ import AppKit
 
 /// A borderless panel that never takes focus, floats above full-screen apps on every Space, and is kept out of
 /// screen capture unless the owner shows Sosia in recordings (plan 101). Settings from docs/research/app-shell.md §5.1.
-final class OverlayPanel: NSPanel {
+final class OverlayPanel: StagePanel {
   /// Debug builds only: `SOSIA_OVERLAY_CAPTURABLE=1` lets screen capture see the overlay, for visual checks.
   /// Release builds ignore it, so no launch environment can show what the owner hasn't.
   static var capturable: Bool {
@@ -28,6 +28,20 @@ final class OverlayPanel: NSPanel {
       window.sharingType = sharing
     }
   }
+
+  /// How much what it holds is enlarged (plan 115). It is drawn that much finer first: enlarged afterwards, words blur.
+  var zoom: CGFloat = 1 {
+    didSet {
+      guard zoom != oldValue else { return }
+      func tell(_ view: NSView) {
+        view.viewDidChangeBackingProperties()
+        view.subviews.forEach(tell)
+      }
+      contentView.map(tell)
+    }
+  }
+
+  override var backingScaleFactor: CGFloat { super.backingScaleFactor * zoom }
 
   init(frame: NSRect, interactive: Bool) {
     super.init(

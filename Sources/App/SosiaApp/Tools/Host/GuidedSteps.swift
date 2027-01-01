@@ -14,6 +14,16 @@ nonisolated extension SosiaToolHost {
   static let cantWatch =
     "not_available: Sosia can't see the user's clicks yet; ask them to say when they're done"
 
+  /// Two waits that nothing came of are enough: a third would only look stuck (plan 118).
+  static let mostEmptyWaits = 2
+  static let waitedEnough =
+    "not_done: nothing came of the last two waits. Don't wait again: say in a sentence what you need from the user, and end your reply"
+
+  /// The island's words for the owner's turn, with the step, or as much of it as there is room for.
+  static func yourTurn(_ args: JSONValue) -> String {
+    OverlayPhase.yourTurn(for: args["step"]?.string ?? "")
+  }
+
   static let busyWaiting = "busy: already waiting for the user"
   static let excludedClick = "clicked in an app Sosia doesn't look at"
 
@@ -24,8 +34,11 @@ nonisolated extension SosiaToolHost {
     guard parts.canWatch() else { return .notDone(Self.cantWatch) }
     // A refused wait hands nothing over.
     guard !parts.ownerTurn.isWaiting else { return .error(Self.busyWaiting) }
+    guard state.withLock({ $0.emptyWaits }) < Self.mostEmptyWaits else { return .notDone(Self.waitedEnough) }
     parts.stop.handOver()
-    switch await parts.ownerTurn.wait(for: .seconds(seconds)) {
+    let came = await parts.ownerTurn.wait(for: .seconds(seconds))
+    state.withLock { $0.emptyWaits = came == .timedOut ? $0.emptyWaits + 1 : 0 }
+    switch came {
     case .clicked(let point): return .text("ok: the user " + (await clicked(at: point)))
     case .pressedReturn: return .text("ok: the user pressed Return")
     case .typed: return .text("ok: the user typed")

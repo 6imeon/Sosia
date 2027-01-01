@@ -166,6 +166,10 @@ final class APITestHost: ToolHost {
 
   private let answer: Answer
   private let calls = Mutex<[ToolCall]>([])
+  private let losses = Mutex(0)
+  /// How often a brain said that the conversation was lost.
+  var lost: Int { losses.withLock { $0 } }
+  func conversationLost() { losses.withLock { $0 += 1 } }
 
   init(answer: @escaping Answer = { _ in .text("done") }) { self.answer = answer }
 

@@ -7,7 +7,8 @@ import Safety
 /// order as one step through the gate (plan 20).
 public enum Gesture: Sendable, Equatable {
   case click(CGPoint, count: Int = 1)
-  case drag(from: CGPoint, to: CGPoint)
+  /// `steps` is how many moves it takes, each 14 ms.
+  case drag(from: CGPoint, to: CGPoint, steps: Int = EventSynth.dragSteps)
   /// One pencil stroke through these places, in order (plan 97).
   case stroke([CGPoint])
   /// Moves the pointer without pressing: where the next paste goes.
@@ -24,7 +25,7 @@ extension Gesture {
   public var points: [CGPoint] {
     switch self {
     case .click(let point, _): [point]
-    case .drag(let from, let to): [from, to]
+    case .drag(let from, let to, _): [from, to]
     case .stroke(let places): places
     case .move(let point): [point]
     case .keys, .type, .paste, .pause: []
@@ -33,6 +34,10 @@ extension Gesture {
 }
 
 extension Gesture {
+  /// Whether the next gesture waits a gap after it. A paste returns only once the app has had time to act on it, which is
+  /// longer than any gap needed (`BorrowedClipboard.actTime`; plan 122).
+  var needsGap: Bool { if case .paste = self { false } else { true } }
+
   /// How many places of a stroke go by between two that are looked at before it starts.
   private static let stride = 6
 
@@ -49,7 +54,7 @@ extension Hands {
   public static let movedAway = HandsError.failed(
     "moved: a place Sosia was about to press is no longer on the whiteboard, so it stopped there")
 
-  /// Runs `gestures` in `app`, in order, `gap` apart. Stop or the user's input ends it between gestures. Before each
+  /// Runs `gestures` in `app`, in order, `gap` apart, but for a paste, which has waited already. Stop or the user's input ends it between gestures. Before each
   /// click or drag, `lands` must say yes to every point it touches, or the run ends with `movedAway`. `done` hears how
   /// many gestures have finished, after each one. The pointer goes back where it was at the end; after a halt or a
   /// failure it stays put, so it never pulls away from the user's own hand.
@@ -79,14 +84,14 @@ extension Hands {
   ) async throws {
     await launcher.bringToFront(app)
     for (index, gesture) in gestures.enumerated() {
-      if index > 0 { try await Task.sleep(for: gap) }
+      if index > 0, gestures[index - 1].needsGap { try await Task.sleep(for: gap) }
       try check()
       guard gesture.landings.allSatisfy(lands) else { throw Self.movedAway }
       switch gesture {
       case .click(let point, let count):
         try await synth.click(at: point, count: count, check: check)
-      case .drag(let from, let to):
-        try await synth.drag(from: from, to: to, check: check)
+      case .drag(let from, let to, let steps):
+        try await synth.drag(from: from, to: to, steps: steps, check: check)
       case .stroke(let places):
         try await synth.stroke(along: places, check: check)
       case .move(let point):

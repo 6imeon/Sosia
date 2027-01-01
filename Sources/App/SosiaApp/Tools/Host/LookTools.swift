@@ -89,12 +89,20 @@ nonisolated extension SosiaToolHost {
     try checkFence(snapshot)
     // Sosia slept, or the caller gave up, while the snapshot was taken: its ids and text belong to nothing now.
     guard wakes.withLock({ $0 }) == wake, keep() else { throw Failure("stopped: the look is no longer wanted") }
+    saw(snapshot)
+    return snapshot
+  }
+
+  /// Keeps a look as the latest.
+  func saw(_ snapshot: UISnapshot) {
+    let isPaused = parts.stop.halted != nil
     state.withLock { state in
       state.latest = snapshot
+      // What the owner brought up while they had taken over isn't where the job was (plan 118).
+      if !isPaused { state.workingIn = snapshot }
       state.lastDisplay = snapshot.display.id
       state.screenText = String((state.screenText + "\n" + snapshot.screenText).suffix(Self.screenTextLimit))
     }
-    return snapshot
   }
 
   /// What came after a step, for the look that follows it (plan 16).
@@ -173,6 +181,13 @@ nonisolated extension SosiaToolHost {
     }
     let hasFrame = result.content.contains { if case .image = $0 { true } else { false } }
     return (result, lookTime, hasFrame ? ContinuousClock.now - start : nil)
+  }
+
+  /// A look just taken, told with a picture from now, so that places can be used as well as ids (plan 118).
+  func told(_ line: String, _ snapshot: UISnapshot, withPicture: Bool) async -> ToolResult {
+    let content: [ToolContent] = [.text(line), .text(tellLook(snapshot, afterStep: true))]
+    guard withPicture else { return ToolResult(content: content) }
+    return await withFrame(snapshot, content, after: AfterStep(end: .now, events: true))
   }
 
   /// The tools that come back with a look at the window.

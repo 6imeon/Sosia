@@ -12,9 +12,10 @@ nonisolated enum PictureDrivers {
   /// The runs for a whiteboard, or nil if Sosia only knows how to draw boxes there. `opening` is where to press first,
   /// when the canvas has its own menu up. `things` are the items that go in one paste, as a group. `zoom` is the
   /// canvas's, nil when it couldn't be read: then all go in one paste, as parts pasted one by one would drift apart.
+  /// `whole` is the box of the whole picture when this is one piece of it.
   static func runs(
     _ items: [Item], things: [Range<Int>]? = nil, in driver: any WhiteboardDriver, opening: CGPoint?, zoom: CGFloat?,
-    together: Bool
+    together: Bool, whole: CGRect? = nil
   ) -> [[Gesture]]? {
     guard !items.isEmpty else { return [] }
     let frame = items.frame
@@ -33,10 +34,12 @@ nonisolated enum PictureDrivers {
         return (index == 0 ? start : []) + paste(part, at: CGPoint(x: frame.midX, y: frame.midY))
       }
     case is DrawioDriver:
-      // Its paste goes with its top left at the pointer.
+      // Its paste goes with its top left at the pointer, moved to the nearest line of its 10 point grid. So every piece of
+      // a picture is a group as big as the whole: they all move by the same, and stay together (plan 122).
+      let whole = whole ?? frame
       return [
         [
-          .click(frame.origin), .keys([Whiteboards.escape]), .paste(drawio(items, zoom: zoom ?? 1)),
+          .click(whole.origin), .keys([Whiteboards.escape]), .paste(drawio(items, in: whole, zoom: zoom ?? 1)),
           .pause(Whiteboards.openDelay), .keys([Whiteboards.escape]),
         ]
       ]
@@ -151,9 +154,8 @@ nonisolated enum PictureDrivers {
 
   // MARK: - draw.io
 
-  /// draw.io's paste: its "polygon" shape, whose points go from 0 to 1 across its box, all in one group.
-  static func drawio(_ items: [Item], zoom: CGFloat) -> String {
-    let frame = items.frame
+  /// draw.io's paste: its "polygon" shape, whose points go from 0 to 1 across its box, all in one group, which has `frame`.
+  static func drawio(_ items: [Item], in frame: CGRect, zoom: CGFloat) -> String {
     var cells = [#"<mxCell id="0"/>"#, #"<mxCell id="1" parent="0"/>"#]
     func geometry(_ rect: CGRect) -> String {
       let numbers = [rect.minX, rect.minY, max(1, rect.width), max(1, rect.height)].map { tenth($0 / zoom) }

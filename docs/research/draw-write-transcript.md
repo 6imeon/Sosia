@@ -101,7 +101,7 @@ want green and red, and the prompt says to pair colour with shape (a tick or a c
 
 | Tool | Arguments | Notes |
 |---|---|---|
-| `draw` | `shape`, `id`, `rect` or `x`,`y` (the target), `from` (arrow), `points` (line), `display`, `color`, `label`, `sticky` | `label` writes text at an arrow's tail, or under other shapes. |
+| `draw` | `shape`, `id`, `rect` or `x`,`y` (the target), `from` (arrow), `points` (line), `display`, `color`, `label`, `sticky` | `label` writes text at an arrow's tail, by a line (plan 122), or under other shapes. |
 | `write` | `text`, `x`,`y` or `id`, `display`, `color`, `size`, `sticky` | Up to 200 characters. |
 | `transcript` | `show` (true or false) | Opens or closes the transcript box and saves the choice. |
 

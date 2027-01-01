@@ -164,6 +164,51 @@ Left as they are:
 - "analyses" as a noun: the verb is spelt the same.
 - American sayings: schedule, leisure, zebra, missile, vitamin, tomato, lieutenant, advertisement, borough, thorough.
 
+### The first word of a sentence (plan 120)
+
+The owner heard "taller" go wrong. In the middle of a sentence it is right. As the first word it is "teller" in Deep calm
+man and "tuller" in Low calm woman.
+
+It was missed for two reasons. The wider sweep put each word inside a sentence, in one voice. The later pass for first words
+took only the commonest words, about 8,000, and "taller" is about the 10,800th.
+
+| Step | What |
+|---|---|
+| Spoken | 15,727 words as the first word of a sentence, in both voices: the 10,803 commonest, and 4,924 of their forms (-er, -est, -ing, -ed, -ly, -s) |
+| Heard | By the phonetic recogniser, and by Apple's British one for what looked wrong. No person has listened to the list |
+| Heard again | 709 suspects in four more sentences, first, middle and last; 2,219 weaker ones in two more, first and middle |
+| Tried | Respellings for about 540 words, each first, middle and last in both voices |
+| Kept | 195 entries |
+| Checked | 89 ordinary sentences in both voices: Apple's recogniser wrote 55 of the 178 wrongly before and 10 after. Nine of the ten sound the same as what was meant ("8" for "ate"); the other is "alive" |
+
+What it showed:
+
+- **Forms of a word go wrong when the word doesn't**: quieter ("quater"), timer ("temmer"), headers ("haters").
+- **A plural made from a respelling must be heard too.** "premmiss" made "premises" lose its end, and "mynders" fell
+  apart. Both plurals have their own entry.
+- **-ist is safer than -est at the end of a respelling**: "whytest" was "y test", "white-ist" is right.
+
+**What was left, with a comma and a small letter.** 102 words no respelling had put right, and their forms, were tried as the first
+word in five sentences, in both voices. 42 are now in `SmallLetters.swift`: each was heard better by both recognisers, and no
+worse in either voice. Many come fully right: alive, denies, denial, eggs, ninth, vacant, arrogant, envelope, divides, fatigue. "Taller"
+takes both the respelling and the comma, as on its own it was still "toller".
+
+| Checked, both voices | Written wrongly before the comma | After |
+|---|---|---|
+| The 89 sentences above (178 lines) | 10 | 9 |
+| 55 more, for these words (110 lines) | 41 | 15, five of them only "9" for "nine" and the like |
+
+The comma moves the start of the speech by about 1 ms. Other openings were tried and left out: dots are read out as "dot", a
+dash adds a sound, and a word said first and cut off ("So,") mended some words and spoiled others, for a longer wait.
+
+Still wrong as the first word:
+
+- **The last L is lost, or the vowel is off**: fall, wall, crawl, pull, pool, fool, wool. "Call" is better, not right.
+- column, war, warn, worn, boiler, width, cared, pint, squad, onion, ounce, gulf (as "golf").
+- Better, not right: opera, thrower, oily, uglier, sour, null.
+
+Only suspects were heard in the middle and at the end, so a word wrong only there, in Low calm woman, could still be missed.
+
 ## Sources
 
 - `xn-ptts` 0.8.4: `README.md`, `scripts/clone-voice.py`, `ptts/examples/create_voice.rs`, `ios/PhononTTS/README.md`

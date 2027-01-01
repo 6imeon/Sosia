@@ -404,8 +404,11 @@ struct ClaudeCodeBrainTests {
         fake.emit(FakeClaude.result())
       }
     }
-    let brain = launches.brain()
+    let host = TestHost()
+    let brain = launches.brain(host: host)
     _ = await collect(brain.send(TurnInput(text: "Go", recap: "nothing yet")))
+    // Before the next turn is sent, as its note is made first (plan 123).
+    #expect(host.lost == 1)
     _ = await collect(brain.send(TurnInput(text: "Again", note: "Voice.", recap: "You: Go")))
     _ = await collect(brain.send(TurnInput(text: "More", recap: "You: Go. You: Again")))
 
@@ -417,6 +420,23 @@ struct ClaudeCodeBrainTests {
       "[You were restarted, so you don't have the conversation so far. It went like this:\nYou: Go\nVoice.]\n\nAgain"
     #expect(later.first?["message"]?["content"]?.string == expected)
     #expect(later.last?["message"]?["content"]?.string == "More")
+    // Once, and not when it is shut down: there is no next turn.
+    await brain.shutdown()
+    #expect(host.lost == 1)
+  }
+
+  /// The program makes a long conversation shorter by itself. What was told once may be gone from it (plan 123).
+  @Test func aConversationMadeShorterIsToldToTheTools() async {
+    let launches = Launches { frame, fake in
+      if FakeClaude.answersInitialize(frame, fake) { return }
+      guard FakeClaude.isUserFrame(frame) else { return }
+      fake.emit(["type": "system", "subtype": "status", "status": "compacting"])
+      fake.emit(["type": "system", "subtype": "compact_boundary", "compact_metadata": ["trigger": "auto"]])
+      fake.emit(FakeClaude.result())
+    }
+    let host = TestHost()
+    #expect(await collect(launches.brain(host: host).send(TurnInput(text: "Go"))).last == .done(.completed))
+    #expect(host.lost == 1)
   }
 
   @Test func anApiRetryIsReported() async throws {

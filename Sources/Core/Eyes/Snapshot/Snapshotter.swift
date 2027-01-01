@@ -73,6 +73,17 @@ public struct Snapshotter: Sendable {
     }
   }
 
+  /// Whether the window `look` was taken in is still its app's window in use (plan 118). It is told by the window itself, as a
+  /// title changes with what is in it. False when that can't be said.
+  public func isInUse(windowOf look: UISnapshot) async -> Bool {
+    guard AXIsProcessTrusted(), let first = look.nodes.first?.id else { return false }
+    return await ax.run { service in
+      guard let element = try? service.entry(first).element, let now = AXRead.window(of: AXRead.app(look.app.pid))
+      else { return false }
+      return CFEqual(AXRead.element(element, kAXWindowAttribute) ?? element, now)
+    }
+  }
+
   /// The last words in `app`'s web page that `matches` takes, such as a label in its bottom bar. It starts from the page and
   /// from its end, so a browser full of tabs can't use up the time first, as it can for a look (plan 100). Keeps no ids.
   public func lastInPage(of app: AppInfo, where matches: @escaping @Sendable (String) -> Bool) async -> String? {

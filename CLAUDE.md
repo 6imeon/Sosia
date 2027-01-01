@@ -67,7 +67,9 @@ These must always hold. A change that breaks one is a bug, whatever else it fixe
   the owner has approved it with a click, or for a check or rehearsal they pressed themselves. What
   sends, pays, deletes or installs still asks.
 - Stop (Esc twice, or the Stop control) acts locally, at once, without asking the model.
-- The user's real mouse or keyboard input pauses the assistant. While Sosia waits for the owner to do a step it
+- The user's real mouse or keyboard input pauses the assistant at once. Once they have been still for a few seconds it
+  carries on by itself (plan 118), only in the same turn, from a fresh look, in the window it was working in, or in an app
+  the paused step was opening, if that app had no window in use just before; never after Stop, while they talk or type or a question is open, or after a third pause in a row. A pause approves nothing. While Sosia waits for the owner to do a step it
   showed (plan 26), their input is expected; that lasts until Sosia next acts, and a step that is acting still
   pauses on any input. A background task's step (plan 76), or a reply to a message (plan 81), in an app behind the
   owner's carries on, unless they go to that app. Stop still ends everything.

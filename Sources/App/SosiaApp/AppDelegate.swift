@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     transcript: { [weak self] shown in self?.setTranscript(shown) },
     recordings: { [weak self] shown in self?.overlay.setShownInRecordings(shown) },
     colour: { [weak self] colour in self?.setOrbColour(colour) },
+    cardSize: { [weak self] size in self?.overlay.setCardSize(size) },
     voice: { [weak self] voice in self?.talk.setVoice(voice) },
     approvals: { [weak self] approvals in self?.talk.setApprovals(approvals) },
     hidden: { [weak self] apps in self?.talk.setHiddenApps(apps) },
@@ -47,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hookOffers: { [weak self] in self?.talk.hookOffers ?? [] }, guides: .standard,
     notebook: { [weak self] in self?.talk.notebook }, diary: { [weak self] in self?.talk.diary },
     routines: { [weak self] in self?.talk.routines }, orders: { [weak self] in self?.talk.orders },
-    showConnectors: { [weak self] in self?.connectorsWindow.show() }, ownVoice: ownVoice,
+    showConnectors: { [weak self] in self?.connectorsWindow.show($0) }, ownVoice: ownVoice,
     catalog: modelCatalog,
     art: overlay.orbArt, hush: { [weak self] on in self?.talk.hush(on) },
     maySample: { [weak self] in self?.overlay.phase != .speaking },
@@ -59,7 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       use: { [weak self] doors in
         self?.talk.setDoors(doors)
         self?.settingsWindow.refresh()
-      }, home: HomeForm(link: { [weak self] in self?.talk.home })),
+      }, home: HomeForm(link: { [weak self] in self?.talk.home }),
+      newsSaved: { [weak self] in self?.settingsWindow.refresh() }),
     colour: { [settingsStore] in settingsStore.settings.orbColour })
   /// The owner's voice, for "Only my voice" (plan 83).
   private lazy var ownVoice: OwnVoice = OwnVoice(
@@ -94,11 +96,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     talk.endConnectors()
     talk.endHandovers()
     talk.endReview()
+    talk.endWatching()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // Before the menu bar orb is drawn, so it is drawn in the owner's colour.
     overlay.setOrbColour(settingsStore.settings.orbColour)
+    overlay.setCardSize(settingsStore.settings.cardSize)
     buildStatusItem()
     // A key's model list, so the first brain knows the chosen model's efforts (plan 42).
     let (catalog, id) = (modelCatalog, settingsStore.settings.connection)
@@ -229,28 +233,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = StatusIcon.image()
     let menu = NSMenu()
-    let wake = NSMenuItem(title: "Wake", action: #selector(toggleFromMenu), keyEquivalent: "")
-    wake.target = self
-    menu.addItem(wake)
-    let type = NSMenuItem(title: "Type to Sosia…", action: #selector(typeToSosia), keyEquivalent: "w")
+    func add(_ title: String, _ action: Selector, key: String = "", to menu: NSMenu) -> NSMenuItem {
+      let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+      item.target = self
+      menu.addItem(item)
+      return item
+    }
+    let wake = add("Wake", #selector(toggleFromMenu), to: menu)
+    _ = add("Settings…", #selector(openSettings), key: ",", to: menu)
+    // What can be asked for aloud, or has a shortcut or a switch of its own too (plan 117).
+    let more = NSMenu()
+    let type = add("Type to Sosia…", #selector(typeToSosia), key: "w", to: more)
     type.keyEquivalentModifierMask = [.control, .option]
-    type.target = self
-    menu.addItem(type)
-    let transcript = NSMenuItem(title: "Show Transcript", action: #selector(toggleTranscript), keyEquivalent: "")
-    transcript.target = self
-    menu.addItem(transcript)
-    let ideas = NSMenuItem(title: "What Can Sosia Do?", action: #selector(showIdeas), keyEquivalent: "")
-    ideas.target = self
-    menu.addItem(ideas)
-    let shows = NSMenuItem(title: "Presentations…", action: #selector(openPresentations), keyEquivalent: "")
-    shows.target = self
-    menu.addItem(shows)
-    let connectors = NSMenuItem(title: "Connectors…", action: #selector(openConnectors), keyEquivalent: "")
-    connectors.target = self
-    menu.addItem(connectors)
-    let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-    settings.target = self
-    menu.addItem(settings)
+    let transcript = add("Show Transcript", #selector(toggleTranscript), to: more)
+    _ = add("What Can Sosia Do?", #selector(showIdeas), to: more)
+    more.addItem(.separator())
+    _ = add("Presentations…", #selector(openPresentations), to: more)
+    _ = add("Connectors…", #selector(openConnectors), to: more)
+    menu.addItem(withTitle: "More", action: nil, keyEquivalent: "").submenu = more
     menu.addItem(.separator())
     menu.addItem(withTitle: "Quit Sosia", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     item.menu = menu
@@ -451,15 +451,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     guard session.state == .awake else { return }
     switch update {
-    case .notice(nil), .notice(Talk.gettingReady), .wasThatYou(nil), .phase(.listening, _), .phase(.idle, _): break
+    case .notice(nil), .notice(Talk.gettingReady), .wasThatYou(nil), .phase(.listening, _, _), .phase(.idle, _, _):
+      break
     default: hasActivity = true
     }
     switch update {
     case .line, .dropLine: break
-    case .phase(let phase, let step):
+    case .phase(let phase, let step, let isOwners):
       // Only one voice speaks (SPEC §6.4): Sosia's own comes first.
       if phase == .speaking { settingsWindow.stopSample() }
-      overlay.setPhase(phase, step: step)
+      overlay.setPhase(phase, step: step, isOwners: isOwners)
       talk.conductorPhase(phase)
     case .notice(let text):
       askedWords = nil

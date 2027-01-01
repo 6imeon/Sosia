@@ -3,6 +3,8 @@
 #   scripts/scorecard.sh --dry                              open and close each task's window: no model
 #   scripts/scorecard.sh --use-my-plan                      30 tasks, three times each
 #   scripts/scorecard.sh --use-my-plan --runs 1 --tasks rename,form
+#   scripts/scorecard.sh --use-my-plan --seldom             the requests of plan 123, for what the short prompt has a line on
+#   ... --long-prompt                                       either set with the long prompt, to compare
 # It uses the pointer and the screen: leave the Mac alone until it is done. Esc twice stops it.
 # It runs a debug build of its own, signed like Sosia, so it has Sosia's permissions. Quit Sosia first.
 set -euo pipefail

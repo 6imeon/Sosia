@@ -84,12 +84,18 @@ public enum BrainPurpose: String, Sendable {
   /// A search for prices is two searches and an answer.
   public static let fareTurns = 5
 
+  /// Checking what a video says: web search, and nothing else (plan 119).
+  case watching
+
+  /// Three searches at most, and the lines before and after them.
+  public static let watchTurns = 6
+
   /// The provider's web tools a session has.
   var webTools: WebTools {
     switch self {
     case .talk, .task: .none
     case .research: .searchAndFetch
-    case .fares: .search
+    case .fares, .watching: .search
     }
   }
 

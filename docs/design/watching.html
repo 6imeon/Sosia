@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sosia: watching with you</title>
+<style>
+*{box-sizing:border-box;margin:0}ol{padding:0;list-style:none}
+body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#eee;background:#1f1f1f;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}:focus-visible{outline:2px solid #ffb19b;outline-offset:2px;border-radius:6px}
+.top{position:sticky;top:0;z-index:9;background:#181818;border-bottom:1px solid #333;padding:12px 28px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+h1{font-size:17px;font-weight:650;margin-right:auto}.top button{padding:6px 14px;border-radius:8px;background:#333;font-weight:550}.top button[aria-pressed=true]{background:#ff7f63;color:#1f1f1f}
+main{padding:26px 28px 60px;max-width:1240px;margin:auto}.note{color:#a5a5a5;margin:0 0 22px;max-width:760px}
+.stage{position:relative;height:640px;border-radius:14px;background:#0f0f0f;overflow:hidden;border:1px solid #333}
+.video{position:absolute;left:26px;top:26px;width:800px;height:450px;border-radius:10px;overflow:hidden;background:#24303a}
+.video svg{width:100%;height:100%;display:block}.sub{position:absolute;left:26px;top:492px;width:800px;color:#8f8f8f;font-size:13px}.sub b{display:block;color:#f1f1f1;font-size:19px;font-weight:650;margin-bottom:3px}
+.bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:#ffffff40}.bar i{display:block;height:100%;background:#e33;width:0}
+.say{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:#000b;padding:5px 12px;border-radius:5px;font-size:17px;max-width:88%;text-align:center}
+.v-right{--v:#1d7f4e;--vd:#6fdba4}.v-mostly{--v:#96690a;--vd:#f2c254}.v-wrong{--v:#bb3423;--vd:#ff8d79}.v-open{--v:#5c5c66;--vd:#b9b9c4}
+/* A */
+.a{position:absolute;left:852px;top:26px;width:316px;background:#faf8f3;color:#1d1b18;border-radius:16px;padding:18px 20px 14px;box-shadow:0 18px 44px #0009;font-family:"New York",ui-serif,Georgia,serif}
+.a .topic{font:600 12px/1.3 -apple-system,system-ui,sans-serif;color:#77716a;padding-right:26px}.a q{display:block;quotes:"“" "”";margin:12px 0 10px;font-size:16px;line-height:1.35;color:#4b463f}
+.a h2{font-size:33px;line-height:1.02;letter-spacing:-.025em;font-weight:700;color:var(--v)}.a p{margin:9px 0 10px;font-size:16.5px;line-height:1.38}.a .src{font:12px -apple-system,system-ui,sans-serif;color:#77716a;text-decoration:underline;text-underline-offset:3px}
+.a ol{border-top:1px solid #dcd6ca;margin-top:14px;padding-top:10px;font:13px/1.35 -apple-system,system-ui,sans-serif}.a li{display:grid;grid-template-columns:18px 1fr;padding:3px 0;color:#4b463f}.a li i{font-style:normal;font-weight:750;color:var(--v)}
+.x{position:absolute;top:13px;right:13px;width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font:700 11px system-ui;background:#0000001a}
+/* B */
+.b{position:absolute;left:852px;top:26px;width:330px;max-height:588px;background:#2a2a2b;border-radius:16px;box-shadow:0 18px 44px #0009;padding:15px 0 8px;overflow:hidden}
+.b .topic{padding:0 46px 12px 18px;font-weight:650}.b .x{background:#ffffff1f}.b li{padding:12px 18px;border-top:1px solid #3d3d3f}.b li>b{display:block;font-weight:600;line-height:1.35}
+.b li div{margin-top:5px;color:#c9c9cb;line-height:1.4}.b li em{font-style:normal;font-weight:700;color:var(--vd)}.b li small{color:#98989c;font-size:12px}.b li.old div{display:none}.b li.old{padding:8px 18px}.b li.old>b{font-weight:450;color:#b7b7ba;display:grid;grid-template-columns:20px 1fr}.b li.old i{font-style:normal;font-weight:750;color:var(--vd)}.b li:not(.old) i{display:none}
+/* C */
+.c{position:absolute;left:26px;top:546px;width:800px;background:#fff;color:#171717;border-radius:14px;box-shadow:0 14px 34px #0009;padding:12px 44px 24px 16px;min-height:78px;display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center}
+.c em{font-style:normal;font-weight:750;font-size:19px;letter-spacing:-.01em;color:#fff;background:var(--v);border-radius:9px;padding:7px 13px;white-space:nowrap}.c p{font-size:16px;line-height:1.32}.c small{color:#6d6d6d;font-size:12px}
+.c .line{position:absolute;left:16px;right:16px;bottom:10px;height:4px;border-radius:2px;background:#e4e4e4}.c .line i{position:absolute;top:-3px;width:10px;height:10px;border-radius:50%;background:var(--v);box-shadow:0 0 0 2px #fff;transform:translateX(-50%)}
+.new{animation:n .5s cubic-bezier(.2,.8,.2,1)}@keyframes n{from{opacity:0;transform:translateY(5px)}}@media(prefers-reduced-motion:reduce){.new{animation:none}}
+.wait h2,.wait em{opacity:.85}
+</style>
+</head>
+<body>
+<div class="top"><h1>Watching with you</h1>
+<button data-d="a" aria-pressed="true">A. One note, rewritten</button><button data-d="b">B. A running list</button><button data-d="c">C. Under the video</button><button id="play">Pause</button></div>
+<main>
+<p class="note">The video and its talk are made up, to show how the note changes. The video never stops and Sosia says nothing. A claim shows as soon as it is made, then the answer takes its place once it has been looked up.</p>
+<div class="stage"><div class="video"><svg viewBox="0 0 800 450" aria-hidden="true"><rect width="800" height="450" fill="#2b3b45"/><rect y="318" width="800" height="132" fill="#1c272e"/><rect x="452" y="70" width="280" height="168" rx="8" fill="#dfe7e4"/><g id="chart"></g><path d="M112 450c0-104 52-152 128-152s128 48 128 152z" fill="#c8573f"/><rect x="216" y="252" width="48" height="62" rx="20" fill="#b98262"/><ellipse cx="240" cy="204" rx="56" ry="68" fill="#cf9674"/><path d="M182 200c-4-60 24-84 62-84 42 0 62 30 54 84-8-26-20-42-40-46-28 12-60 8-76 46z" fill="#2d211c"/><path id="mouth" d="M222 238q18 12 36 0" stroke="#6d3a2a" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="220" cy="204" r="5" fill="#2d211c"/><circle cx="260" cy="204" r="5" fill="#2d211c"/></svg><div class="say" id="say"></div><div class="bar"><i id="bar"></i></div></div>
+<div class="sub"><b>What everyone gets wrong about electric cars</b>A made-up channel</div><div id="card"></div></div>
+</main>
+<script>
+const W={right:["Right","✓"],mostly:["Nearly","≈"],wrong:["Not right","✕"],open:["Checking","…"],none:["Can’t tell","?"]};
+const claims=[
+{at:3,q:"The Leaf was the first modern electric car made in large numbers",ans:6.5,v:"mostly",why:"It was the first to sell worldwide in large numbers. Mitsubishi’s i-MiEV was on sale in Japan the year before.",src:"nissan-global.com",t:"Where electric cars came from"},
+{at:12,q:"A battery pack cost about $139 a kilowatt hour in 2023",ans:15,v:"right",why:"BloombergNEF’s survey gave $139 for 2023, down from over $1,000 in 2010.",src:"about.bnef.com",t:"What batteries cost"},
+{at:20,q:"Over its life an electric car is worse for the climate than a petrol one",ans:24.5,v:"wrong",why:"Making the battery costs more at the start. Over its whole life, one in Europe causes about two thirds less.",src:"theicct.org",t:"Are they better for the climate?"},
+{at:30,q:"Almost nine in ten new cars in Norway were electric in 2024",ans:33,v:"right",why:"It was 88.9 per cent, the highest share anywhere.",src:"ofv.no",t:"Who is buying them"}];
+const said=[[0,"Today: why people still get electric cars so wrong."],[3,"The Leaf was the first modern one they made in big numbers."],[8,"Before that, you had milk floats, really."],[12,"In 2023 a pack was down to 139 dollars a kilowatt hour."],[17,"And that changes everything."],[20,"But over its life, it’s worse for the climate than petrol."],[26,"That’s what nobody tells you."],[30,"Look at Norway. Nearly nine in ten new cars, in 2024."],[36,"So, should you buy one?"]];
+let d="a",t=0,on=true,last="";const $=q=>document.querySelector(q),END=42;
+const state=()=>claims.filter(c=>t>=c.at).map(c=>t>=c.ans?{...c,k:c.v}:{...c,k:"open",why:"Looking it up",src:""});
+const cls=k=>"v-"+(k=="none"?"open":k);
+function draw(){const s=state(),now=s.at(-1),old=s.slice(0,-1).reverse();const key=d+s.map(c=>c.k).join();
+ $("#say").textContent=said.filter(x=>x[0]<=t).at(-1)[1];$("#bar").style.width=t/END*100+"%";$("#mouth").setAttribute("d",on&&Math.floor(t*5)%2?"M222 236q18 22 36 0":"M222 238q18 10 36 0");
+ $("#chart").innerHTML=[0,1,2,3,4,5].map(i=>{const h=120-i*19+(t>20?i*30:0);return`<rect x="${478+i*40}" y="${222-Math.min(h,132)}" width="24" height="${Math.min(h,132)}" fill="#2f7d6d"/>`}).join("");
+ if(key==last)return;last=key;const x='<button class="x" aria-label="Stop watching">✕</button>';
+ if(!now){$("#card").innerHTML=d=="c"?`<div class="c v-open">${x}<em>Listening</em><p>I’ll check what they say as it goes.</p></div>`:`<div class="${d}">${x}<div class="topic">Watching with you</div>${d=="a"?"<p>I’ll check what they say as it goes.</p>":""}</div>`;return}
+ const w=W[now.k];
+ $("#card").innerHTML=d=="a"?`<div class="a ${cls(now.k)}">${x}<div class="topic">${now.t}</div><div class="new"><q>${now.q}</q><h2>${w[0]}</h2><p>${now.why}</p>${now.src?`<a class="src">${now.src}</a>`:""}</div>${old.length?`<ol>${old.slice(0,3).map(c=>`<li class="${cls(c.k)}"><i>${W[c.k][1]}</i>${c.q}</li>`).join("")}</ol>`:""}</div>`
+ :d=="b"?`<div class="b">${x}<div class="topic">${now.t}</div><ol>${[now,...old].map((c,i)=>`<li class="${i?"old":"new"} ${cls(c.k)}"><b><i>${W[c.k][1]}</i>${c.q}</b><div><em>${W[c.k][0]}.</em> ${c.why}${c.src?`<br><small>${c.src}</small>`:""}</div></li>`).join("")}</ol></div>`
+ :`<div class="c ${cls(now.k)}">${x}<em>${w[0]}</em><p class="new">${now.k=="open"?now.q:now.why} <small>${now.src}</small></p><div class="line">${s.map(c=>`<i class="${cls(c.k)}" style="left:${c.at/END*100}%" title="${c.q}"></i>`).join("")}</div></div>`}
+document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{d=b.dataset.d;document.querySelectorAll("[data-d]").forEach(o=>o.setAttribute("aria-pressed",o==b));draw()});
+$("#play").onclick=e=>{on=!on;e.target.textContent=on?"Pause":"Play"};
+const h=new URLSearchParams(location.hash.slice(1));if(h.has("t")){t=+h.get("t");on=false;$("#play").textContent="Play";document.querySelector(`[data-d=${h.get("d")||"a"}]`).click()}
+draw();setInterval(()=>{if(on){t=(t+.1)%END;draw()}},100);
+</script>
+</body>
+</html>

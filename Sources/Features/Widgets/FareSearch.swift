@@ -8,11 +8,6 @@ nonisolated struct FareSearch: Sendable {
   /// Searches took 9 to 17 seconds.
   var limit: Duration = .seconds(45)
 
-  struct NoTools: ToolHost {
-    let tools: [ToolSpec] = []
-    func call(_ call: ToolCall) async -> ToolResult { .error("Sosia has no tools here") }
-  }
-
   /// The lines it wrote. The session ends with the answer, the time limit or the caller's cancel. None of them waits for a
   /// brain that is slow to be made: that one is shut down when it comes.
   func find(_ ask: FareAsk) async throws -> String {

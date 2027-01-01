@@ -54,6 +54,16 @@ public struct WidgetCard: Sendable, Equatable {
     if case .ideas(let ideas)? = blocks.first { ideas } else { nil }
   }
 
+  /// A newspaper's headlines (plan 114). They never go to the model.
+  public var paper: Paper? {
+    if case .paper(let paper)? = blocks.first { paper } else { nil }
+  }
+
+  /// A video followed together (plan 119). What it says never goes to the model with a turn.
+  public var watch: Watch? {
+    if case .watch(let watch)? = blocks.first { watch } else { nil }
+  }
+
   /// Every button on it now, the ones of the way in view too.
   public var shownButtons: [Button] { buttons + (trip?.way?.buttons ?? []) }
 
@@ -131,7 +141,28 @@ public struct WidgetCard: Sendable, Equatable {
     case agents(Agents)
     case asks(AgentAsk)
     case ideas([Idea])
+    case paper(Paper)
+    case watch(Watch)
     case words(String)
+  }
+
+  /// The front of a newspaper (plan 114): the first story is the big one.
+  public struct Paper: Sendable, Equatable {
+    public var name: String
+    /// The part of it, or the word looked for.
+    public var part: String?
+    public var day: Date
+    public var stories: [Story]
+    /// Where its stories are.
+    public var sites: [String] = []
+  }
+
+  public struct Story: Sendable, Equatable {
+    public var title: String
+    public var line: String
+    public var at: Date?
+    /// On the publisher's own site.
+    public var page: URL
   }
 
   /// Something to say to Sosia (plan 96), and what has to be turned on first, if anything.
@@ -276,7 +307,7 @@ public struct WidgetCard: Sendable, Equatable {
 
   public struct Button: Sendable, Equatable, Identifiable {
     public enum Action: Sendable, Equatable {
-      /// Only ever an address Sosia made itself.
+      /// Only ever an address Sosia made itself, or a story's on its publisher's own site.
       case open(URL)
       case turnOn(WidgetKind)
       case notNow(WidgetKind)
@@ -289,6 +320,11 @@ public struct WidgetCard: Sendable, Equatable {
       case agent(String)
       /// Says this one of the things to say, or opens what it needs.
       case idea(String)
+      /// Turns on this source of news (plan 114), or none of them.
+      case news(String)
+      case noNews(String?)
+      /// Opens the page a claim's answer rests on (plan 119). The model gave the address: the note shows its site.
+      case source(URL)
     }
 
     public var title: String
@@ -324,6 +360,7 @@ public struct WidgetCard: Sendable, Equatable {
   /// The card that offers a kind the owner hasn't chosen yet: what would be sent, and two buttons.
   /// `hasKey`: the owner's key for it is saved, when it needs one.
   public static func offer(_ kind: WidgetKind, hasKey: Bool = true) -> WidgetCard? {
+    if kind == .news { return offer(news: nil) }
     if kind == .day {
       return WidgetCard(
         "Show your calendar here?",
@@ -357,6 +394,34 @@ public struct WidgetCard: Sendable, Equatable {
           ? "\(kind.title) needs a key of your own. You can add it in Settings."
           : "The \(kind.title.lowercased()) widget is off. You can turn it on here.",
       summary: "an offer to turn on the \(kind.title) widget, waiting for the user's click")
+  }
+
+  /// The card that offers a source of news (plan 114), or the choice of one: `choices` are those not refused.
+  public static func offer(news source: NewsSource?, choices: [NewsSource] = [.bbc, .ft]) -> WidgetCard {
+    let kept = "Nothing is kept, and your model never gets the headlines."
+    guard let source else {
+      return WidgetCard(
+        "Whose news would you like?",
+        blocks: [
+          .words(
+            "Sosia asks the one you choose for its headlines when you do. They see this Mac’s internet address, and that Sosia is asking. \(kept) There are more in Connectors, under News."
+          )
+        ],
+        buttons: choices.prefix(2).map { Button($0.name, .news($0.id), isMain: true) }
+          + [Button("Not now", .noNews(nil))],
+        spoken: "Whose news would you like? You can choose here.",
+        summary: "an offer to turn on news, waiting for the user's click")
+    }
+    return WidgetCard(
+      "Turn on \(source.name)?",
+      blocks: [
+        .words(
+          "Sosia asks \(source.name) for its headlines when you do. They see this Mac’s internet address, and that Sosia is asking. \(kept)"
+        )
+      ],
+      buttons: [Button("Turn on", .news(source.id), isMain: true), Button("Not now", .noNews(source.id))],
+      spoken: "\(source.name) is off. You can turn it on here.",
+      summary: "an offer to turn on news from \(source.name), waiting for the user's click")
   }
 }
 

@@ -9,6 +9,11 @@ final class WidgetPanel {
   let model = WidgetModel()
   let panel: OverlayPanel
   private let host: FirstMouseHostingView<AnyView>
+  /// Enlarges the card with everything in it, a slider and a camera's picture too (plan 115).
+  private let zoomer = NSView()
+  private(set) var zoom: CGFloat = 1
+  /// The owner asked for this one to be another size than the rest.
+  var ownSize: CardSize?
   /// The card's top-left corner, AppKit points; nil until it is on screen.
   private(set) var corner: CGPoint?
   private(set) var size = CGSize.zero
@@ -34,6 +39,8 @@ final class WidgetPanel {
   }
   private var press: Press?
   var isHeld: Bool { press?.hold != nil }
+  /// The video's window the card is beside, AppKit points (plan 119).
+  var beside: CGRect?
   /// The owner has put it somewhere: it stays there, and until it is closed.
   private(set) var isMoved = false
 
@@ -46,9 +53,10 @@ final class WidgetPanel {
     // The card says its size; the panel is given it here, so the view doesn't resize its window.
     host.sizingOptions = [.intrinsicContentSize]
     let frameView = NSView(frame: CGRect(origin: .zero, size: frame.size))
-    host.frame = frameView.bounds
-    host.autoresizingMask = [.width, .height]
-    frameView.addSubview(host)
+    zoomer.frame = frameView.bounds
+    host.frame = zoomer.bounds
+    zoomer.addSubview(host)
+    frameView.addSubview(zoomer)
     panel.contentView = frameView
   }
 
@@ -60,6 +68,7 @@ final class WidgetPanel {
     let margin = Tokens.Widget.margin
     host.rootView = AnyView(
       SizedWidget(model: model, content: WidgetView(model: model, act: act, close: close, refit: refit, drag: drag))
+        .compositingGroup()  // one shadow for the card, none for its close button
         .shadow(color: .black.opacity(0.28), radius: 17, y: 12)
         .padding(margin))
   }
@@ -69,7 +78,7 @@ final class WidgetPanel {
     corner.map { CGRect(x: $0.x, y: $0.y - size.height, width: size.width, height: size.height) }
   }
 
-  /// The card's size with what it holds now.
+  /// The card's usual size with what it holds now.
   func measured() -> CGSize {
     host.layoutSubtreeIfNeeded()
     let whole = host.fittingSize
@@ -77,16 +86,22 @@ final class WidgetPanel {
       width: whole.width - 2 * Tokens.Widget.margin, height: (whole.height - 2 * Tokens.Widget.margin).rounded(.up))
   }
 
-  /// Puts the card with its top-left at `corner`, on screen now.
-  func show(at corner: CGPoint, size: CGSize) {
+  private var margin: CGFloat { Tokens.Widget.margin * zoom }
+
+  /// Puts the card with its top-left at `corner`, on screen now. `size` is as it shows, `zoom` times the usual.
+  func show(at corner: CGPoint, size: CGSize, zoom: CGFloat = 1) {
     let isNew = self.corner == nil
-    let margin = Tokens.Widget.margin
+    self.zoom = zoom
+    panel.zoom = zoom
     self.corner = corner
     self.size = size
     panel.setFrame(
       CGRect(
         x: corner.x - margin, y: corner.y - size.height - margin, width: size.width + 2 * margin,
         height: size.height + 2 * margin), display: false)
+    zoomer.frame = CGRect(origin: .zero, size: panel.frame.size)
+    zoomer.setBoundsSize(CGSize(width: panel.frame.width / zoom, height: panel.frame.height / zoom))
+    host.frame = zoomer.bounds
     host.layoutSubtreeIfNeeded()
     panel.displayIfNeeded()
     guard isNew else { return }
@@ -111,7 +126,6 @@ final class WidgetPanel {
       }
     }
     guard let hold = press?.hold else { return }
-    let margin = Tokens.Widget.margin
     let new = CGPoint(x: mouse.x + hold.width, y: mouse.y + hold.height)
     self.corner = new
     panel.setFrameOrigin(CGPoint(x: new.x - margin, y: new.y - size.height - margin))
@@ -295,10 +309,10 @@ extension Overlay {
     widget.isWaiting = false
     if widget.isMoved, let corner = widget.corner {
       // Where the owner put it. It grows down from there, and moves up only for want of room.
-      let size = fitted(widget)
+      let (size, zoom) = fitted(widget)
       var box = CGRect(x: corner.x, y: corner.y - size.height, width: size.width, height: size.height)
       if !widget.isHeld, let screen = screen(of: box) { box = Self.inside(box, screen.visibleFrame) }
-      widget.show(at: CGPoint(x: box.minX, y: box.maxY), size: size)
+      widget.show(at: CGPoint(x: box.minX, y: box.maxY), size: size, zoom: zoom)
       CATransaction.flush()
       return pointerMoved()
     }
@@ -306,7 +320,7 @@ extension Overlay {
       let shown = widgets.filter { $0.corner != nil && $0.model.widget.stay == .glance && !$0.isMoved }
       for old in shown.prefix(max(0, shown.count - Tokens.Widget.cap + 1)) { closeWidget(old.id) }
     }
-    let size = fitted(widget)
+    let (size, zoom) = fitted(widget)
     // What to say comes from where Sosia is (plan 96).
     if widget.model.widget.ideas != nil, widget.corner == nil, let corner = cornerUnderIsland(for: widget, size) {
       widget.show(at: corner, size: size)
@@ -314,13 +328,20 @@ extension Overlay {
       pointerMoved()
       return startLife(of: widget)
     }
+    if let window = widget.beside {
+      let box = Self.spot(beside: window, size: size, now: widget.box, screens: NSScreen.screens.map(\.visibleFrame))
+      widget.show(at: CGPoint(x: box.minX, y: box.maxY), size: size, zoom: zoom)
+      CATransaction.flush()
+      return pointerMoved()
+    }
     // One still being written gets room for a likely one, so it seldom has to move.
-    let room = CGSize(width: size.width, height: widget.model.isOpen ? max(size.height, 300) : size.height)
+    let room = CGSize(width: size.width, height: widget.model.isOpen ? max(size.height, 300 * zoom) : size.height)
     let stay = widget.box.map { (serial: Int?.none, rect: $0) }
     let spot = placeNote(
       size: widget.corner == nil ? room : size, anchor: nil, display: widgetScreen, busy: widget.map, stay: stay,
       leavingWidget: widget.id)
-    widget.show(at: ScreenSpace.appKit(fromAX: spot.frame.origin, primaryHeight: primaryHeight), size: size)
+    widget.show(
+      at: ScreenSpace.appKit(fromAX: spot.frame.origin, primaryHeight: primaryHeight), size: size, zoom: zoom)
     CATransaction.flush()
     // A timer can ring while Sosia sleeps, with nobody watching the pointer.
     if !isAwake { watchPointer() }
@@ -339,8 +360,71 @@ extension Overlay {
     return CGPoint(x: box.minX, y: box.maxY)
   }
 
-  /// Its size, after leaving off the last parts of one taller than the screen.
-  private func fitted(_ widget: WidgetPanel) -> CGSize {
+  // MARK: - How big it is (plan 115)
+
+  /// The size every card has, unless the owner asked for one to be another. Those on screen change at once.
+  /// `everyCard`: those too. Returns how many times its usual size the biggest one is now, or nil with none on screen.
+  @discardableResult
+  public func setCardSize(_ size: CardSize, everyCard: Bool = false) -> Double? {
+    guard size != cardSize || everyCard else { return nil }
+    cardSize = size
+    let sized = widgets.filter { Self.isSized($0.whole) }
+    if everyCard { for widget in sized { widget.ownSize = nil } }
+    for widget in sized where widget.ownSize == nil { resize(widget) }
+    return sized.map { Double($0.zoom) }.max()
+  }
+
+  /// One card, as the owner asked. Returns how many times its usual size it is now, or nil when it has gone.
+  @discardableResult
+  public func resizeWidget(_ id: Int, _ change: CardResize) -> Double? {
+    guard let widget = widgets.first(where: { $0.id == id }), Self.isSized(widget.whole) else { return nil }
+    // From how it looks: the screen may have held it back.
+    let now = widget.corner == nil ? widget.ownSize ?? cardSize : .times(widget.zoom)
+    widget.ownSize = change.size(from: now)
+    resize(widget)
+    return widget.zoom
+  }
+
+  /// The agents' card and the things to say keep theirs: they belong to the island.
+  static func isSized(_ card: WidgetCard) -> Bool { !Tokens.Widget.isAgents(card) && card.ideas == nil }
+
+  /// Round the middle it has, unless something is there.
+  private func resize(_ widget: WidgetPanel) {
+    guard let old = widget.box else { return }
+    let (size, zoom) = fitted(widget)
+    var box = CGRect(
+      x: old.midX - size.width / 2, y: old.midY - size.height / 2, width: size.width, height: size.height)
+    if let screen = screen(of: old) { box = Self.inside(box, screen.visibleFrame) }
+    if !widget.isMoved, let window = widget.beside {
+      box = Self.spot(beside: window, size: size, now: box, screens: NSScreen.screens.map(\.visibleFrame))
+    } else if !widget.isMoved {
+      let spot = placeNote(
+        size: size, anchor: nil, display: widgetScreen, busy: widget.map, stay: (serial: nil, rect: box),
+        leavingWidget: widget.id)
+      box = ScreenSpace.appKit(fromAX: spot.frame, primaryHeight: primaryHeight)
+    }
+    widget.show(at: CGPoint(x: box.minX, y: box.maxY), size: size, zoom: zoom)
+    // Its buttons have moved: a click on its way was for something else.
+    widget.shownAt = .now
+    widget.panel.orderFrontRegardless()
+    CATransaction.flush()
+    pointerMoved()
+    if !widget.isMoved { startLife(of: widget) }
+  }
+
+  /// Drawn finer, its lines come out a point or two taller or shorter, once SwiftUI has heard of it.
+  private func settle(_ widget: WidgetPanel) {
+    Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(30))
+      guard let self, let corner = widget.corner, widgets.contains(where: { $0 === widget }) else { return }
+      let (size, zoom) = fitted(widget)
+      if size != widget.size { widget.show(at: corner, size: size, zoom: zoom) }
+    }
+  }
+
+  /// Its size as it shows and how much that is enlarged, after leaving off the last parts of one taller than the screen. When it
+  /// is to be drawn finer or coarser than before, it is from here on, and it is measured again a moment later.
+  private func fitted(_ widget: WidgetPanel) -> (size: CGSize, zoom: CGFloat) {
     let screen =
       widget.isMoved ? widget.box.flatMap(screen(of:)) : NSScreen.screens.first { $0.frame == activeScreenFrame }
     let most = (screen?.visibleFrame.height ?? 800) - 80
@@ -357,7 +441,13 @@ extension Overlay {
       widget.model.widget.blocks.removeLast()
       size = widget.measured()
     }
-    return size
+    guard Self.isSized(widget.whole), let room = screen?.visibleFrame.size else { return (size, 1) }
+    let zoom = (widget.ownSize ?? cardSize).zoom(of: size, on: room)
+    if widget.panel.zoom != zoom {
+      widget.panel.zoom = zoom
+      settle(widget)
+    }
+    return (CGSize(width: (size.width * zoom).rounded(), height: (size.height * zoom).rounded(.up)), zoom)
   }
 
   private func startLife(of widget: WidgetPanel) {

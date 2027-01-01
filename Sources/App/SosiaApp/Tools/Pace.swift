@@ -43,6 +43,10 @@ nonisolated enum Pace: String, CaseIterable, Codable, Sendable {
     }
   }
 
+  /// The gap between two gestures of a drawing. Its pastes, presses and drags have waits of their own, so a breath is
+  /// enough (plans 97 and 122).
+  var drawingGap: Duration { min(keyGap, .milliseconds(40)) }
+
   /// The longest Sosia waits for the screen to settle after a step. The minimum wait never changes.
   var settleCap: Duration {
     switch self {

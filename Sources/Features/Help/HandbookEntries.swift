@@ -4,7 +4,8 @@ import WidgetFacts
 /// Sosia's handbook (plan 95): what it can do, where that is and how to ask. How each thing stands now is never written
 /// here: `HelpNow` has it. `HandbookTests` fails when something new has no entry.
 nonisolated extension Handbook {
-  static let entries: [HelpEntry] = talking + screen + WidgetKind.allCases.map(entry) + work + things + memory + sosia
+  static let entries: [HelpEntry] =
+    talking + screen + WidgetKind.allCases.map(entry) + cards + work + things + memory + sosia
 
   private static let talking: [HelpEntry] = [
     HelpEntry(
@@ -16,7 +17,7 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .stop, title: "Stopping Sosia",
       what:
-        "Press Esc twice, or Stop on the island: everything stops at once, background tasks too, and Sosia goes to sleep. If a coding agent is at work on a job, a card asks whether to stop that too. Saying \"stop\", or talking over it, ends only what it is saying or doing itself. Moving the mouse or typing pauses it.",
+        "Press Esc twice, or Stop on the island: everything stops at once, background tasks too, and Sosia goes to sleep. If a coding agent is at work on a job, a card asks whether to stop that too. Saying \"stop\", or talking over it, ends only what it is saying or doing itself. Moving the mouse or typing pauses it; once you're still, it carries on.",
       say: ["Stop"], place: .settings(.mac, .row("Stop at once")),
       words: "cancel quit halt abort interrupt pause emergency escape shut up take over"),
     HelpEntry(
@@ -27,7 +28,7 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .typing, title: "Typing instead of talking",
       what:
-        "Where you can't talk, press the shortcut for \"Type to Sosia\" and write, or choose it in the menu. Or hold the talk key and speak softly.",
+        "Where you can't talk, press the shortcut for \"Type to Sosia\" and write, or choose it under More in the menu. Or hold the talk key and speak softly.",
       place: .settings(.mac, .row("Type to Sosia")), rows: ["Hold to talk"],
       words: "keyboard write text whisper quiet office without speaking push to talk"),
     HelpEntry(
@@ -57,7 +58,8 @@ nonisolated extension Handbook {
       words: "silent quiet mute speech aloud display write read text answers shut up loud meeting"),
     HelpEntry(
       topic: .captions, title: "Captions of what is said",
-      what: "A box under the island with the last lines said, yours and Sosia's. Also \"Show Transcript\" in the menu.",
+      what:
+        "A box under the island with the last lines said, yours and Sosia's. Also \"Show Transcript\", under More in the menu.",
       say: ["Show the transcription", "Hide the transcription"], place: .settings(.voice, .row("Show what is said")),
       words: "transcript subtitles text history conversation read what I said"),
     HelpEntry(
@@ -148,11 +150,26 @@ nonisolated extension Handbook {
       words: "hide private exclude block bank ignore secret not see stop looking"),
   ]
 
+  private static let cards = [
+    HelpEntry(
+      topic: .cardSize, title: "Size of cards",
+      what:
+        "Makes the cards bigger or smaller, a camera's picture too: the one on screen by asking, or every one in Settings.",
+      say: ["Make it bigger", "Make the camera 60% of my screen", "Always show cards larger"],
+      place: .settings(.widgets, .row("Size of cards")),
+      words: "widget resize zoom large small full screen enlarge shrink text readable")
+  ]
+
   /// An entry for each kind of widget, by the kind's own title.
   private static func entry(_ kind: WidgetKind) -> HelpEntry {
     let (topic, say, words): (HelpTopic, [String], String) =
       switch kind {
       case .weather: (.weather, ["Will it rain tomorrow?"], "forecast temperature sun brolly cold umbrella widget")
+      case .news:
+        (
+          .news, ["What's in the news?", "FT markets", "Open the second one", "Read them to me"],
+          "headlines financial times ft bbc npr paper rss feed stories subscription widget"
+        )
       case .money: (.money, ["What's 40 pounds in euros?"], "exchange rate convert dollars euros pounds money widget")
       case .trip:
         (
@@ -175,12 +192,14 @@ nonisolated extension Handbook {
       switch kind {
       case .location: "Lets the other widgets answer about \"here\"."
       case .day: "Your events for a day. macOS asks you once." + card
+      case .news:
+        "The headlines on a card, from the papers you turn on: the Financial Times, BBC News, NPR or a site you add. Click one, or say its number, to read it in your browser. Your model never gets them."
       default: kind.detail + "." + card
       }
     return HelpEntry(
       topic: topic, title: kind.title,
       what: what,
-      say: say, place: .settings(.widgets, .row(kind.title)), words: words,
+      say: say, place: kind == .news ? .connectors("News") : .settings(.widgets, .row(kind.title)), words: words,
       limits: kind.disclosure.map {
         "Turned on, it sends \($0.brief)." + (kind.needsKey ? " It needs your own free key." : "")
       })
@@ -227,7 +246,7 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .presenting, title: "Presenting a deck or a product",
       what:
-        "Give Sosia your documents and say \"make a demo of our app for the board\", or \"present this deck\". It writes a script: slides, a live product, or two that work together. Its window, under Presentations in the menu, shows what the room sees at each line, to change and approve. Anybody can ask it by name. After the last scene it stays for questions until you press End. For a video, choose Recording.",
+        "Give Sosia your documents and say \"make a demo of our app for the board\", or \"present this deck\". It writes a script: slides, a live product, or two that work together. Its window, under More, Presentations in the menu, shows what the room sees at each line, to change and approve. Anybody can ask it by name. After the last scene it stays for questions until you press End. For a video, choose Recording.",
       say: [
         "Make a demo of our app for the board", "Present this deck", "Make the second scene shorter",
         "Spend longer on the rota", "Present the deck, then show the app", "Show how the two apps work together",
@@ -237,6 +256,20 @@ nonisolated extension Handbook {
         "presentation demo diagram draw drawing technical slides keynote powerpoint pdf pitch walkthrough board meeting script rehearse talk show questions answers architecture code repo video record live audience tabs two products integration end closing key brief focus emphasis shorter longer change line lock picture closing",
       limits:
         "It shows and touches only the apps and sites in the script; the rest of that screen is dark. With several products each gets its own browser tab, opened before it begins; sign in to them first. What sends, pays or deletes still asks you. A click or a key pauses it. Slides are shown as pages, without their animations. What it reads in your documents and code goes to your model, and everybody there hears the answers; keys and hidden files are left out. Its views on what to do are suggestions. Asked how something works, it draws a diagram as it explains, then goes back. Checking the steps takes a picture at each line, kept beside the script on this Mac; a step that doesn't work it corrects itself, from what the page says, and checks again, for you to keep or undo. If a page doesn't come in front of people, it shows that picture and says so."
+    ),
+    HelpEntry(
+      topic: .watching, title: "Watching a video together",
+      what:
+        "With a video playing in front, say \"watch this with me\". Sosia listens to that app and looks up what is claimed, about once a minute. One note beside the video says right, nearly, not right or can't tell, with the source, and rewrites itself as it goes. At the end it lists every claim, until you close it.",
+      say: [
+        "Watch this with me", "Check what they say", "Sosia, what did they say about batteries?",
+        "Sosia, stop watching",
+      ],
+      place: .settings(.working, .row("Checks for each video")),
+      words:
+        "video youtube film fact facts checker true truth claims comment commentary talk lecture podcast stream documentary debate follow listen note summary limit",
+      limits:
+        "It ends when you say \"Sosia, stop watching\", close the note or the app, or after ten quiet minutes, and after four hours at most. It hears the whole app, so music in another tab is heard too. It says nothing aloud meanwhile and answers only to its name, in writing; if it can't tell you from the video it asks you to say it again. It doesn't go to sleep by itself meanwhile. The number of checks is for each time it watches. Not yet tried with a real video. The sound becomes words on this Mac; the parts it checks go to your model, which searches the web. Your model must be able to search, or another in Settings that can does it. It can mishear a number, and an answer can be wrong: the source is there to read. Nothing is saved, and the words go when the note does."
     ),
     HelpEntry(
       topic: .agentSessions, title: "What your coding agents are doing",
@@ -408,7 +441,7 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .hints, title: "Hints for somebody new",
       what:
-        "A hello at the first wake, then a line now and then for a week, each once. \"What Can Sosia Do?\" in the menu shows things to say at any time.",
+        "A hello at the first wake, then a line now and then for a week, each once. \"What Can Sosia Do?\", under More in the menu, shows things to say at any time.",
       say: ["What can you do?"], place: .settings(.mac, .row("Hints in the first days")),
       words: "tips suggestions examples ideas new beginner stop turn off annoying"),
     HelpEntry(

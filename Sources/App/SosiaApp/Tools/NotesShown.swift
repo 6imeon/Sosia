@@ -18,6 +18,8 @@ nonisolated final class NotesShown: Sendable {
 
   func set(_ notes: [ShownNote]) { state.withLock { $0.shown = notes } }
 
+  var isShowing: Bool { state.withLock { !$0.shown.isEmpty } }
+
   /// The owner closed this note.
   func closed(_ id: Int) { state.withLock { $0.closed.append(id) } }
 

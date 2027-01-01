@@ -147,7 +147,7 @@ import Testing
   }
 
   @Test func drawioGetsOnePasteOfPolygons() throws {
-    let xml = PictureDrivers.drawio(try Self.ear(), zoom: 1)
+    let xml = PictureDrivers.drawio(try Self.ear(), in: CGRect(x: 0, y: 0, width: 260, height: 325), zoom: 1)
     #expect(xml.components(separatedBy: "mxgraph.basic.polygon").count == 3)
     #expect(xml.components(separatedBy: "polyline=1").count == 2)
     #expect(try XMLDocument(xmlString: xml).rootElement()?.name == "mxGraphModel")
@@ -197,7 +197,9 @@ import Testing
 
   @Test func wordsTakeTheirRoom() throws {
     let picture = try Self.request(["parts": [["text": "Hop", "at": [200, 380], "size": 40]], "because": "user"])
-    #expect(picture.items[0].frame == CGRect(x: 170, y: 355, width: 60, height: 50))
+    // As wide as Excalidraw makes them (plan 122), about their middle.
+    let frame = picture.items[0].frame
+    #expect(abs(frame.width - 68.4) < 0.1 && frame.height == 50 && frame.midX == 200 && frame.midY == 380)
   }
 
   /// A drawn eye stays round, however small, and a huge straight line costs no time.

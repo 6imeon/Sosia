@@ -229,10 +229,12 @@ private final class FakePlayer: CameraPlaying {
     defer { window.close() }
     camera.loadHTMLString(Self.cameraPage, baseURL: nil)
     var isReady = false
-    for _ in 0..<200 where !isReady {
+    // On a busy Mac WebKit alone can take some seconds to start.
+    for _ in 0..<750 where !isReady {
       isReady = (try? await camera.evaluateJavaScript("typeof offered") as? String) == "function"
       try await Task.sleep(for: .milliseconds(20))
     }
+    try #require(isReady)
     var events: [CameraEvent] = []
     let player = CameraPlayer { events.append($0) }
     window.contentView?.addSubview(player.view)

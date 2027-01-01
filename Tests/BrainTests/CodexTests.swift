@@ -225,13 +225,33 @@ private func ends(_ events: [BrainEvent]) -> TurnEnd? {
       guard let turn = fake.begins(message) else { return }
       if message.line.contains("Break now") { fake.exit() } else { fake.ends(turn) }
     }
-    let brain = launches.brain()
+    let host = TestHost()
+    let brain = launches.brain(host: host)
     #expect(ends(await collect(brain.send(TurnInput(text: "Break now")))) == .failed(CodexWords.crashed))
+    // Before the next turn is sent, as its note is made first (plan 123).
+    #expect(host.lost == 1)
     let events = await collect(brain.send(TurnInput(text: "Again", recap: "You: Crash")))
     #expect(ends(events) == .completed)
     #expect(launches.fakes.count == 2)
     let text = launches.fakes.last?.sent("turn/start").first?["input"]?.array?.last?["text"]?.string
     #expect(text?.contains("You: Crash") == true)
+    // Once, and not when it is shut down: there is no next turn.
+    await brain.shutdown()
+    #expect(host.lost == 1)
+  }
+
+  /// What was told once may be gone from a conversation made shorter (plan 123).
+  @Test func aConversationMadeShorterIsToldToTheTools() async {
+    let launches = CodexLaunches { message, fake in
+      guard let turn = fake.begins(message) else { return }
+      for method in ["item/started", "item/completed"] {
+        fake.notice(method, ["turnId": .string(turn), "item": ["type": "contextCompaction", "id": "c"]])
+      }
+      fake.ends(turn)
+    }
+    let host = TestHost()
+    #expect(ends(await collect(launches.brain(host: host).send(TurnInput(text: "Go")))) == .completed)
+    #expect(host.lost == 1)
   }
 
   @Test func aFailureIsSaidInPlainWordsAndNeverQuoted() async {

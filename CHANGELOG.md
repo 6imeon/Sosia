@@ -16,6 +16,26 @@ A version may open with its story: a ### title of its own, then a few short para
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
+## 0.1.7-beta
+The news, cards at any size, and a video watched together.
+
+### New
+- **“What’s in the news?”** The headlines on a card that looks like a front page: the Financial Times, BBC News, NPR, or a site you add. Say “FT markets” or “anything about oil?”.
+- **“Open the second one.”** The story opens in your browser. An FT story needs your own subscription there. Or say “read them to me”.
+- **Yours alone.** Every paper is off until you turn it on. Sosia keeps no headlines, and your model never gets them, unless you ask about a story you opened.
+- **“Watch this with me.”** Sosia listens to the video you’re watching and checks what it says, as it goes. One note beside it rewrites itself: right, nearly, not right or can’t tell, with the source. Sosia stays silent and answers only to its name. It ends when you say “Sosia, stop watching”, close the note or the app, or after ten quiet minutes, and after four hours at most; until then Sosia doesn’t go to sleep by itself. Then the note lists every claim. It makes at most 20 checks each time, which you can change in Settings. Nothing is saved. Not yet tried with a real video.
+- **“Make it bigger.”** Any card, a camera’s picture too, at the size you say: “60% of my screen”. Or choose one size for all of them in Settings.
+
+### Better
+- **More notes.** Up to 20 on the screen at once.
+- **Carries on after you.** Move the mouse or type while Sosia works and it pauses, as before. Once you’ve been still for a few seconds, it looks again and carries on by itself. Interrupt three times in a row and it waits until you ask. Stop still ends everything.
+- **A shorter menu.** The orb in the menu bar shows four lines, not eight. The rest are under More.
+- **“Your turn” says for what.** “Your turn: click Allow access”. A long step is shortened to fit. It goes when your step is done. If nothing comes of two waits, Sosia tells you what it needs instead of waiting again.
+- **Diagrams grow quicker.** Still box by box, with shorter pauses between them.
+
+### Fixed
+- **Labels that line up.** The words in a box fit inside it. On your screen, an arrow’s or a line’s words sit beside it. In Excalidraw, an arrow that runs under another box can still have its words on that box.
+
 ## 0.1.6-beta, 30 December 2026
 Sosia presents, and you don’t have to.
 

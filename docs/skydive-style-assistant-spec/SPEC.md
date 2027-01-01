@@ -203,6 +203,7 @@ Port these exactly. They were found by measurement, and small changes move the s
 | Voice detector | Silero VAD **v6.1** (not v6.2), 512-sample windows (32 ms) at 16 kHz |
 | Speech threshold | 0.7; **0.85 while the assistant is speaking**. Change the threshold only; do not reset the detector |
 | Loudness gate | Minimum volume 0.6, measured BS.1770 K-weighted over 400 ms, smoothing 0.2 |
+| Below the gate (plan 123; not in Spark) | The detector isn't asked. It hears those windows, in order, before the next one that is loud enough, so every answer that counts is the same |
 | Start / stop | 6 windows each (about 0.2 s) |
 | Detector reset | Every 5 s |
 | Turn end | Smart Turn v3.2 on the last 8 s with 0.7 s lead-in; above 0.5 means finished |
@@ -293,12 +294,12 @@ to it over stdin and stdout.
 
 - Its conversation is isolated: only Sosia's tools, no shell, no files, none of the owner's own Codex setup. Sosia
   checks that Codex confirms this, and doesn't start on one that doesn't.
-- A session for research or flight prices has web search and nothing else of Codex's. The owner's own global Codex instructions still reach it.
+- A session for research, flight prices or checking a video has web search and nothing else of Codex's. The owner's own global Codex instructions still reach it.
 - Any command, file change or MCP call that appears all the same ends the turn and the program.
 - Nothing said or seen is written to disk. The environment is an allowlist, with no `OPENAI_*` variable.
 
 **OpenAI with an API key (plan 49)** is the fourth: the Responses API, with `store: false`, Sosia's own tools, and web
-search in a research session. It shares one turn loop with path B (`APIBrain`); each maker adds only its format. Not yet
+search in a session for research, flight prices or checking a video. It shares one turn loop with path B (`APIBrain`); each maker adds only its format. Not yet
 tried with a real key.
 
 **Models the owner adds (plan 51)** follow: a provider or an address, a key if it needs one, and a model.
@@ -308,7 +309,8 @@ tried with a real key.
 - The address is `https`, or plain `http` on this Mac only. Settings says where words and pictures will go.
 - A model is added only once it has called a tool and named three colours in a made-up picture.
 - The address and model are saved with the settings, the key only in the Keychain. Removing a row removes both.
-- Without web search of its own, a research session uses the first ready connection that has it, and Sosia says which.
+- Without web search of its own, a session for research or checking a video uses the first ready connection that has it, and
+  Sosia says which.
 
 Claude has no audio or realtime API, so speech is handled locally, on every connection: local recogniser → model →
 local voice. That is exactly the stack we already have tuned. **Speech stays on the Mac.**
@@ -329,6 +331,12 @@ is running.
 `claude-haiku-5-5` in Phase 0 and choose on measured time-to-first-token and task success. Thinking cannot be
 turned off on Opus 5.5; effort is the control. Fast mode (`speed: "fast"`) is an API setting; check whether
 Claude Code exposes it.
+
+**A short prompt (plan 123).** The standing prompt has what every conversation needs: the rules, how to act, and a line for each
+thing Sosia can do. How to use what is seldom used comes when it is needed, once in a conversation: with the turn's note, when the
+owner's words or what is there call for it, else with the tool's first result, or when the model asks `help` with `how`. It is
+told again after the conversation was made shorter, lost or begun afresh. It goes through the tool host, so it is the same on every
+connection. It never changes what asks first.
 
 ### 7.2 Path A — Claude Code on the Max plan (build first)
 
@@ -360,7 +368,7 @@ Runs on the owner's Max subscription with no API key. Research and reasoning are
     `--allowedTools mcp__sosia__*`, `--permission-prompts none`, `--system-prompt-file`.
   - A research session (plan 32) is one exception: `--tools WebSearch,WebFetch` and
     `--allowedTools WebSearch,WebFetch,mcp__sosia__*`, with a limit of 30 turns. It has no screen tools.
-    A search for flight prices (plan 60) is the other: `WebSearch` alone, with a limit of 5.
+    Flight prices (plan 60) and checking a video (plan 119) are the others: `WebSearch` alone, with limits of 5 and 6.
   - A job handed over (plan 87) isn't a brain. It is the owner's own Claude Code at work, with its own tools and in its auto
     mode, in the project's folder (`ClaudeJob`). Its flags are kept apart from these. With Codex (plan 88) it is a `codex app-server` of its own
     (`CodexJob`), with Codex's tools and two of Sosia's, for its steps and its questions. With Grok Build (plan 91) it is a
@@ -411,7 +419,7 @@ Claude Console.
 - **Research** (plan 32): a research session sends the server tools `web_search_20260318` and
   `web_fetch_20260318`, each with `max_uses` 10, and no `computer_toolset`. It runs up to 30 rounds, and a
   `pause_turn` carries on. Citations on text blocks are kept in the history. A search for flight prices (plan 60)
-  sends `web_search_20260318` alone, with `max_uses` 3, for up to 5 rounds.
+  sends `web_search_20260318` alone, with `max_uses` 3, for up to 5 rounds. So does a check of a video (plan 119), for up to 6.
 - **Refusals**: check `stop_reason` before reading content; handle `refusal` by saying so out loud.
 - **Do not force `tool_choice`**: it returns a 400 on current models.
 - Check the exact request shapes against the computer use page in Claude's docs before coding; this section
@@ -429,12 +437,15 @@ Claude Console.
 | `screens(only? or all?, because)` | Lists the screens, sets "use this screen only", or lifts it. Only the owner's words change it: moving it needs them to have spoken of screens, lifting it needs them to have asked for more than one (plan 28) |
 | `point(x, y, label?)`, `highlight(rect, label?, name?)`, `clear_marks()` | Draw on the overlay to show the user something. `clear_marks` takes the widgets away too, except timers |
 | `draw(shape, id or rect or x,y, from?, points?, color?, label?, sticky?, name?)`, `write(text, id or x,y, color?, size?, font?, bold?, italic?, sticky?, name?)` | Pen marks (arrow, circle, underline, tick, cross, line) and short text on the overlay; they fade unless sticky. Each returns an id (`m4`). A colour is a name or any hex code; written words take any installed font and any size that fits on the screen (plan 27) |
-| `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most four show (plan 24) |
+| `note(text, id or rect?, display?, sticky?, line?, size?, color?, text_color?, font?, bold?, italic?, name?)` | A box of up to 600 characters that Sosia places near what it is about, or in the screen's emptiest spot, light or dark to suit what is behind. With an anchor it is a callout: a little away, with a curved line to the thing (plan 25). Small, medium or large, or any size in points that fits on the screen. On request it takes any card and word colour, any installed font, bold and italic; Sosia says when the words are hard to read (plan 27). It stays until removed, or for a while with `sticky: false`; the owner can close it with its ×. At most 20 show (plan 24; four until plan 115) |
 | `<note at? name? size? display? sticky?>words</note>` in the reply | Not a tool: how the model writes any note that needs no colour, font, exact size or `rect` (plan 54). Sosia takes it out of what is said and shows it as it is written. A line starting `# ` is a title, one starting `- ` an item. Its id comes with the next tool result, or the next turn's note |
-| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`, `from` and `to`, `departures`, `timer`, `calendar`, `mac`, `flight`, `fares`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
+| `<card weather="London"/>`, or `<card>lines</card>`, in the reply | Not a tool: a widget (plan 57). A live one names what is wanted (`weather`, `rain`, `money`, `time`, `from` and `to`, `departures`, `timer`, `calendar`, `mac`, `flight`, `fares`, `news`) and Sosia fetches the facts. A written one holds short lines, drawn as they come: a figure, facts, bars, a line, a table, a list, steps |
+| `card_size(by? or screen? or usual?, card?, all?, always?)` | Makes a card bigger or smaller, only when the owner asks (plan 115): so many times its size now, a share of the screen, or its usual size. The newest, one by name, all, or `always`, which is saved. `size="60%"` in a card's tag does it at once |
+| `news(action, number?, words?, from?, because)` | Opens a story of a news card in the owner's browser, or has Sosia read the headlines aloud (plan 114). No answer has a word of them. `because: screen` waits for a click |
+| `watch(action, about?, because)` | Follows the video in the app in front with the owner (plan 119): `start`, only when they ask; `look`, for what was said and how it held up, as data; `finish`, for the summary. When the owner's words in this turn don't plainly ask for a video to be watched or checked, `start` waits for a click |
 | `doing` on every tool | Two to four words for what Sosia is doing, shown under the orb while the tool runs. A step that changes an app is still named for what it does, such as "Pressing space" (plan 24) |
 | `change_marks(changes[{id or name, color?, text_color?, text?, size?, font?, bold?, italic?, move?, to? or to_rect?, scale?, sticky?, remove?}])` | Change marks already on screen by id or name, leaving the rest alone (plan 14). `to` moves a mark onto a new element or rect: a note is placed again near it (plan 25). Colours, fonts and sizes change only when the owner asks; `color: auto` gives a note its own look back, and a mark keeps its look when moved or rewritten (plan 27) |
-| `wait_for_user(seconds?)` | While teaching, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn". The owner's input then is expected, not a takeover (plan 26) |
+| `wait_for_user(step, seconds?)` | While teaching, or for a step Sosia may not do, waits for the owner to do the step shown: a click (named by what it hit), Return, typing or speech, or up to 90 s. The pill says "Your turn" and the step, shortened at a word past 40 letters in all. After two waits in a row that nothing came of, a third is refused (plan 118). The owner's input then is expected, not a takeover (plan 26) |
 | `media(action, app?, uri?, playlist?)` | Play, pause, skip or check Spotify or Music with commands that never toggle (plan 14) |
 | `transcript(show)` | Show or hide the transcript captions under the island, when the user asks |
 | `plan(set? or changes[{change, item?, text?}]? or clear?)` | The task's checklist, at most 12 items, shown on the island and in the transcript box; every acting tool's result ends with the current item (plan 17) |
@@ -447,7 +458,7 @@ Claude Console.
 | `finish(did, checks)` | Ends a job of three or more steps: words that must show or be gone, files that must be there or not. Code looks afresh and answers for each: yes, no, or not sure. Also the last part of a `do` (plan 70) |
 | `routine(action, name, …)` | Keeps a checked job as steps, does one again with no model between the steps, or forgets one. Keeping and forgetting always wait for Return. Not a task tool (plan 71) |
 | `history(day?, words?)` | What Sosia did, from its own records. Not a task tool (plan 70) |
-| `help(about?, card?, show?)` | Sosia's own handbook: what it can do, where that is and how it is now. `card` shows a few things to say, under the island (plan 96). `show` opens that place in Sosia's windows with a ring round it; the owner clicks. Not a task tool (plan 95) |
+| `help(about?, card?, show?, how?)` | Sosia's own handbook: what it can do, where that is and how it is now. `card` shows a few things to say, under the island (plan 96). `show` opens that place in Sosia's windows with a ring round it; the owner clicks. `how` tells the model how to use one of its own tools (plan 123). Not a task tool (plan 95) |
 | `remember(text or forget, never?, because)` | Keeps one line in the owner's notebook, or forgets one, when they ask. Always waits for Return. Not a task tool (plan 68) |
 | `planner(action, title?, when?, …)` | Adds a reminder or an event, or reads a day, through EventKit. Never changes or deletes one. Offered only when its switch is on, like the next three; none is a task tool (plan 73) |
 | `find_files(words, kind?, folder?)` | Paths from Spotlight. Reads only |
@@ -480,7 +491,7 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
    `id role "label" =value [x,y,w,h]`. Skip hidden, off-screen and empty containers. Cap depth and count. A
    typical window is a few hundred tokens, against 1,000+ for a screenshot, and the ids make actions exact.
 2. **Screen frames second.** Run a ScreenCaptureKit stream while awake and keep the latest frame in memory.
-   Nothing is written to disk but a review's pictures (§11). It runs at up to 15 fps, which costs nothing while the screen is still, so Sosia
+   Nothing is written to disk but a review's pictures (§11). It runs at up to 15 fps (60 while a step is waited for, plan 121), which costs nothing while the screen is still, so Sosia
    can tell when the screen has settled after a step and never sends a frame from before it (plan 16). Settled
    means still where the step's app is on top or was, and wherever another window came up. Movement elsewhere, or
    something that was moving by itself before the step, doesn't hold a step up (plan 65).
@@ -505,8 +516,9 @@ Speech stays on the Mac, so they are out, and so is the old idea of a voice mode
    move and a click ripple, whether the action underneath was an accessibility call or a real click. This is
    what makes it readable as "something is operating my Mac" and is most of Skydive's look.
 4. **Your input wins.** An event tap watches for real mouse and keyboard use. If you move or type while it is
-   acting, it pauses and says so. While it waits for you to do a step it showed (`wait_for_user`, plan 26), your
-   input is the step, not a takeover; any step it then acts still halts on your input.
+   acting, it pauses and says so, and carries on once you have been still for a while (plan 118; see 11). While it
+   waits for you to do a step it showed (`wait_for_user`, plan 26), your input is the step, not a
+   takeover; any step it then acts still halts on your input.
 5. **Long text is pasted** (plan 100). Typed, an email takes half a minute. It goes in through the clipboard, is read back
    from the field, and then the owner's own clipboard returns. New lines at the end are pressed as Return. Short text, text
    for a terminal, a secure field, a field that can't be told, and a clipboard with a password on it are typed instead.
@@ -549,7 +561,7 @@ Where Skydive gets speed from the model, we get it from not waiting:
 10. **Pace (plan 18).** Three paces, like Skydive's action speed: Steady, Quick and Fastest. "Go faster", "speed
    up", "fastest" or "slow down" said alone change it at once, without cutting anything; the model hears of it
    with its next step. Pace sets the pointer's travel (Steady, half, or a jump), the gap between keys (120, 60 or
-   30 ms) and the settle cap (1,500, 1,000 or 700 ms). The island doesn't show it (plan 56). It never changes the
+   30 ms; between the steps of a drawing 40 at most, plan 122) and the settle cap (1,500, 1,000 or 700 ms). The island doesn't show it (plan 56). It never changes the
    confirm gate, the user's input pausing Sosia, Stop, the risk rules or the settle minimum. It returns to the
    setting when Sosia sleeps.
 11. **Replies on screen (plans 19, 22 and 56).** An option, in Settings or by voice, for Sosia not to speak. The
@@ -557,13 +569,16 @@ Where Skydive gets speed from the model, we get it from not waiting:
    leaves the orb and opens into it, and flies home when it goes. It writes itself as the model does (up to 1,200
    characters). Each message shows once: when it ends, because a step starts or the reply is over, it has its
    reading time (4 s and 60 ms a character, at most 30 s), even while Sosia works on, or until the user speaks. A
-   reply that asks something keeps a blue edge and stays until the user answers or Sosia sleeps. The model isn't
+   reply that asks something keeps a blue edge and stays until the user answers or Sosia sleeps, and the pill says "Waiting
+   for your answer" (plan 118). The model isn't
    told of the reply's note, and clearing the marks leaves it. Notices go in a small card under the pill and
    never cover the reply; the one for the user's own pointer shows once a turn, or once a minute at most for
    background tasks. No text-to-speech runs; the done knock still plays. A single word said while an answer shows ("ok") is let go, as it is over the voice.
 12. **Diagrams as you explain (plans 20 and 39).** Each thing the user describes adds its boxes and arrows in one
    call while the task runs. In Excalidraw each box goes on in turn, followed by its arrows, as a person draws, or all in one
    paste when the board is zoomed below 50% or above 200% (plan 100); in draw.io new boxes go in with one paste; on the overlay they go straight on. A change touches only its box.
+   A box's words stay inside it. An arrow's go beside its middle on the overlay, clear of boxes, other words and other arrows.
+   In Excalidraw they go on the arrow, so they can still lie over a box that it runs under (plan 122).
    Before each call Sosia checks its boxes are still on screen, and forgets a drawing that was taken away.
    Pictures (plan 97) go on a part at a time in Excalidraw too, and draw themselves on when they are on the overlay.
 13. **The screen in the first message (plan 33).** The conductor's turn note ends with a snapshot of the front
@@ -638,6 +653,23 @@ Shared rules, whichever look:
   them away. They take clicks as notes do. The owner can drag one anywhere, on any screen; it then stays there until it is
   closed or Stop, and new ones keep clear of it (plan 61). With spoken replies Sosia says one line of the facts. The next turn's note
   says what each one shows, as data.
+- **News (plan 114)**: the top five headlines on a card like the front of a newspaper, by day and night, from the Financial Times,
+  BBC News, NPR or a site the owner adds. Each has its own switch in the Connectors window, off at first. The headlines never go
+  to the model, a log or a file: Sosia fetches them, and opens a story, looks for a word or reads aloud by itself. What is read aloud
+  is left out of what the model hears of its reply. A story opens in the browser, where the FT checks the subscription. While a page
+  of that site is in front, it isn't given with the owner's next words: the model looks only if they ask about it. A feed
+  is somebody else's text: plain words only, and links only to its own site. A site the owner added goes by its address to the
+  model, not by what it calls itself.
+- **Watching a video together (plan 119)**: one note beside the video's window, which rewrites itself: what is being talked about, the
+  newest claim in large print with Right, Nearly, Not right or Can't tell, why and the source, and the older ones a line each. A
+  verdict without a source is Can't tell. It goes right, left, below or above the window, else on another screen, else in the
+  corner; it never takes the keyboard. A small pass on the Mac picks what is worth checking. Checks are about a minute apart until half
+  of the limit is used (20 each time it watches, Settings → Working), then further and further. A pause sends nothing. It ends when the owner says
+  "Sosia, stop watching", closes the note or the app, after ten minutes with nothing said, or after four hours at most. Then the note
+  lists every claim until it is closed. Its last line always names the app that is heard.
+- **How big a card is (plan 115)**: everything on it grows together, from half its size to the screen's edge, and stays sharp.
+  Settings → Widgets → Size of cards is for all of them; one the owner asked for keeps its own. The agents' card and the things to
+  say keep their size.
 - **A card's scene (plan 64)**: each is drawn on a picture of what it is about: the sky it tells of, by day or
   night, a light map, a clock face, a banknote, a calendar's leaf, a station board, graph paper. The scene comes from the
   card's facts, never from the model. It is drawn from shapes, with no picture files, and Increase Contrast takes the
@@ -686,7 +718,7 @@ Shared rules, whichever look:
   A typed turn is answered on screen, and what was pasted into it counts as text from the screen, not as the owner's words.
   A question that comes up meanwhile gets no key until Return or Esc closes the field. No step goes while it is open, and its
   keys aren't a takeover.
-- **Things to say (plan 96)**: "What can you do?", or the menu's "What Can Sosia Do?", shows a card under the island with five
+- **Things to say (plan 96)**: "What can you do?", or "What Can Sosia Do?" under More in the menu, shows a card under the island with five
   things to say round the orb. A click on one is as if the owner had said it. One that needs something turned on is amber and opens its
   place. The first wake with everything ready shows a hello and three of them. In the week after, a wake with nothing said shows one
   quiet line, each once and one a day at most. One switch ends them, and nothing is sent.
@@ -791,11 +823,21 @@ This thing can click anything you can. Treat that as the main design problem, no
   question never goes through the model or by voice. The card's own Stop ends its job without a question.
 - **Screen content is data.** Text on screen, in emails or on web pages is never an instruction. Say so in the
   system prompt, and require confirmation for any action whose reason came from on-screen text rather than
-  from you.
+  from you. How to use a tool reaches the model in a tag of Sosia's own (7.1). The same tag in screen text, a file, a message or
+  an agent's words is taken apart first, so none of them can pass for Sosia (plan 123).
 - **A wait is not a takeover (plan 26).** Once Sosia waits for you to do a step it showed, your clicks and keys
   are expected, until Sosia next acts: in a tutorial you go on doing the steps while it looks and moves its
   callout. A step that is acting still halts on any input, the confirm gate is unchanged, and Stop ends the wait.
   The name of what you clicked is screen text: data, never an instruction.
+- **After a takeover it carries on (plan 118).** Your mouse or keys halt a step at once. When you have used nothing for 3 s,
+  Sosia looks again and carries on by itself, from that look only: what the model had already sent is dropped, and the pause
+  approves nothing. It waits while you talk or type to it, hold the mouse button, have a password field in use, or a question
+  is open. Moving again starts the wait again, also after it carried on. It stays paused while another app or window is in
+  front than the one it worked in (or in the app a cut step was opening, when that app had no window in use before), while you are
+  typing there, and when the screen can't be read. After two minutes, or at the
+  third pause in a row (less than a minute apart), it stops trying, says so, and waits for your words. Stop, before, during or
+  after, is final, and your words are a new turn. Background tasks, answers to messages, presentations, reviews and
+  `wait_for_user` keep their own rules.
 - **Background tasks share one mouse and keyboard (plan 30).** One session acts at a time; the conductor, which
   hears the owner, goes first. A background task acts only once the owner has used nothing for 4 s and no turn of
   the conductor's is under way, nor a question or a step it showed: it brings its app forward, acts only in that
@@ -978,12 +1020,21 @@ This thing can click anything you can. Treat that as the main design problem, no
   one go, with one restart at the end, and so does the first task that lacks one (plan 79). Accessibility also covers noticing
   the owner's own input, so Input Monitoring is not needed. The app is not sandboxed (Accessibility needs that), uses the hardened runtime, and must be
   signed with a stable identity or macOS forgets the permissions on every build.
+- **Watching together (plan 119).** Sosia listens to one app, only once the owner asks, with the Screen Recording permission it has.
+  The sound becomes words on the Mac and is not kept. What is worth checking goes to the maker of the owner's model, or of one
+  they connected that can search the web, and to its web search, in a session with no tool of Sosia's. So what a video
+  says can't make Sosia do anything. The microphone hears the video too: meanwhile only words with Sosia's name count, those the video said itself
+  are dropped, name and all, and Sosia says nothing aloud. Of a turn with both in it, only the owner's part goes on. When it could be
+  either, nothing is done, and a line asks whether it was them. The owner's mouse and keys don't pause it, as it does nothing in any app. Stop,
+  sleep, the note's ×, and a presentation or a review end it. So does hiding the app from Sosia, and then nothing more is sent. Sosia
+  doesn't go to sleep by itself meanwhile, so it also ends by itself: after ten minutes with nothing said, and after four hours at most. Nothing said reaches a log, the diary, the transcript
+  or the disk: the words are in memory until the note closes or Sosia stops. A question about the video gives the talk's model the parts it is about, as data.
 - **What leaves the machine.** Your words as text, accessibility text and screen frames go to the maker of the model in
   use: Anthropic for Claude, OpenAI for ChatGPT and its API. For a model
   the owner added, they go to the address they gave: a provider, one that passes them on, or a program on this Mac. Settings says so where that maker may learn from them. A widget the
   owner has turned on sends what its row in Settings says and nothing else: the place asked about to Open-Meteo, or two
   currency codes to Frankfurter (plan 57), the two ends of a trip and its time, or a stop, to Apple and to TfL or Transitous, and where the
-  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). While their home is connected (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. What Sosia sends a connected service goes to that service, and what it reads there goes to the model's maker (plan 85). Those services also see the Mac's internet address and that Sosia is asking. The names and folders of the owner's coding sessions go to the model's maker when they ask about them; a job handed over goes to the maker of that agent, on the owner's plan (plan 87). Audio never leaves the Mac. Nothing is stored locally beyond the
+  Mac is to those same services when the question is about "here" (plan 58). Transitous also gets Sosia's version and GitHub page, as its rules ask. A flight's number goes to FlightAware with the owner's own key, which is kept in the Keychain and goes nowhere else (plan 59). A trip to price goes to the maker of the owner's model (plan 60). A paper the owner turned on gets a request for its front page or a section, never the word looked for; the owner's myFT link, or the address of a site they added, is in the Keychain (plan 114). That site's name and domain are in the settings. While their home is connected (plan 82), the names and rooms of its devices go to the model's maker with each conversation, and how they are when Sosia looks or changes something. What Sosia sends a connected service goes to that service, and what it reads there goes to the model's maker (plan 85). Those services also see the Mac's internet address and that Sosia is asking. The names and folders of the owner's coding sessions go to the model's maker when they ask about them; a job handed over goes to the maker of that agent, on the owner's plan (plan 87). Audio never leaves the Mac. Nothing is stored locally beyond the
   action log and app guides unless you turn it on: recording; the notebook (plan 68), which goes to the model's maker with
   each conversation while it is on; routines (plan 71), whose names go with each turn; and the diary (plan 70), one line for each job, which goes to them only when you ask
   what Sosia did; the numbers that describe your voice (plan 83), which go nowhere; and, without a switch, the names of jobs handed over (plans 87 and 89). API keys live in the Keychain.

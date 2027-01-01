@@ -16,6 +16,10 @@ import Testing
     ("A cheque for the chef.", "A check for the chef."),
     ("12 unread emails", "12 un-red emails"), ("Paste is Command V.", "Paist is Command V."), ("Pasted.", "Paisted."),
     ("Click Rename.", "Click Ree-naim."),
+    // Words that go wrong at the start of a sentence (plan 120), and their plurals.
+    ("Taller, or wider?", "Tawler, or wider?"), ("The tallest tower.", "The tawlist tower."),
+    ("Were you out?", "Wurr you out?"), ("Installing it now.", "In-stalling it now."),
+    ("Thoughts?", "Thorts?"), ("Tombs and a tomb.", "Tooms and a toom."), ("Tons of it.", "Tunns of it."),
   ])
   func aWordPhononSaysWronglyIsRespelt(text: String, said: String) {
     #expect(Pronunciations.respell(text) == said)
@@ -39,7 +43,9 @@ import Testing
     }
   }
 
-  @Test(arguments: ["Undeleted files.", "A democracy.", "The sauce is in the pan.", ""])
+  @Test(arguments: [
+    "Undeleted files.", "A democracy.", "The sauce is in the pan.", "We're here, and nowhere else.", "",
+  ])
   func otherWordsAreLeftAlone(text: String) {
     #expect(Pronunciations.respell(text) == text)
   }

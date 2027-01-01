@@ -25,8 +25,13 @@ import Testing
   @Test func itScalesFromItsMiddleWithItsWords() {
     let words = MarkEditorTests.writing(2, "Hop", id: 2, name: "rabbit")
     let outcome = MarkEditor.apply([MarkChange(.name("rabbit"), scale: 2)], to: [Self.mark(), words])
-    let (before, after) = (Self.mark().rect.union(words.rect), outcome.marks[0].rect.union(outcome.marks[1].rect))
-    #expect(abs(after.midX - before.midX) < 0.01 && abs(after.width - 2 * before.width) < 0.01)
+    // About the middle of the picture and its words; the words' frame is measured again at their new size (plan 122).
+    let whole = Self.mark().rect.union(words.rect)
+    func far(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX - whole.midX, y: rect.midY - whole.midY) }
+    for (was, now) in zip([Self.mark(), words], outcome.marks) {
+      let (from, to) = (far(was.rect), far(now.rect))
+      #expect(hypot(to.x - 2 * from.x, to.y - 2 * from.y) < 0.5)
+    }
     guard case .picture(let picture) = outcome.marks[0].kind, case .note(let note) = outcome.marks[1].kind else {
       Issue.record("changed kind")
       return

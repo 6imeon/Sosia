@@ -251,7 +251,8 @@ nonisolated extension SosiaToolHost {
     let zoom = await zoom(in: snapshot, spot.surface)
     guard let surface = spot.surface,
       let runs = PictureDrivers.runs(
-        items, things: request.things, in: surface, opening: opening, zoom: zoom, together: request.together)
+        items, things: request.things, in: surface, opening: opening, zoom: zoom, together: request.together,
+        whole: request.piece != nil && spot.reach.contains(spot.rect.origin) ? spot.rect : nil)
     else { throw Failure("not_found: Sosia can't draw pictures there; try how pencil") }
     let aim = CGPoint(x: items.frame.midX, y: items.frame.midY)
     let words = request.words
@@ -435,7 +436,7 @@ nonisolated extension SosiaToolHost {
     ) { () throws(HandsError) in
       // Strokes and pastes keep their own time, so only a breath between them.
       var result = try await hands.perform(
-        gestures, in: app, gap: min(self.parts.pace.current.keyGap, .milliseconds(40)), lands: spot.lands,
+        gestures, in: app, gap: self.parts.pace.current.drawingGap, lands: spot.lands,
         done: { drawn.finished($0) })
       result.said = said
       return result

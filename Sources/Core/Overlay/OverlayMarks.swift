@@ -58,13 +58,40 @@ extension Overlay {
       .sketch(sketch), sketch.bounds.insetBy(dx: -room, dy: -room), label: nil, sticky: drawing.sticky,
       tag: drawing.tag, made: drawing.made)
     guard let label = drawing.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return }
-    let size = NoteLayout.size(of: label, .small)
-    let frame =
-      labelAt.map { NoteLayout.frame(size: size, atTail: $0.tail, head: $0.head, screen: screen) }
-      ?? NoteLayout.frame(size: size, under: sketch.bounds, screen: screen)
-    add(
-      .note(Note(text: label, size: .small, ink: drawing.ink)), frame, label: nil, sticky: drawing.sticky,
-      tag: drawing.tag, life: Self.markLife)
+    let (note, frame) = place(
+      Note(text: label, size: .small, ink: drawing.ink), for: drawing, strokes, at: labelAt, screen: screen)
+    add(.note(note), frame, label: nil, sticky: drawing.sticky, tag: drawing.tag, life: Self.markLife)
+  }
+
+  /// Where a drawing's label goes, and its lines: by the middle of a line or of an arrow between boxes, at another arrow's
+  /// tail, under anything else (plan 122).
+  private func place(
+    _ note: Note, for drawing: Drawing, _ strokes: [[CGPoint]], at ends: (tail: CGPoint, head: CGPoint)?, screen: CGRect
+  ) -> (Note, CGRect) {
+    let h = primaryHeight
+    var around = NoteLayout.Surroundings()
+    // Off the words already there.
+    around.boxes = marks.compactMap { mark in
+      switch mark.kind {
+      case .note, .screenNote: mark.rect
+      case .pointer, .box, .sketch, .picture: nil
+      }
+    }
+    if case .arrow = drawing.shape, let clear = drawing.labelClears {
+      around.boxes += clear.boxes.map { MarkGeometry.cocoa($0, primaryHeight: h) }
+      around.lines = clear.lines.map { $0.map { ScreenSpace.appKit(fromAX: $0, primaryHeight: h) } }
+      return NoteLayout.beside(strokes, note, over: true, around: around, screen: screen)
+    }
+    // A line that ends where it began is an outline: its label goes under it.
+    if case .line = drawing.shape, let line = strokes.first, let first = line.first, let last = line.last,
+      hypot(first.x - last.x, first.y - last.y) > MarkGeometry.haloWidth
+    {
+      return NoteLayout.beside(strokes, note, over: false, around: around, screen: screen)
+    }
+    let size = NoteLayout.size(of: note)
+    if let ends { return (note, NoteLayout.frame(size: size, atTail: ends.tail, head: ends.head, screen: screen)) }
+    let bounds = Sketch(strokes: strokes, ink: note.ink).bounds
+    return (note, NoteLayout.frame(size: size, under: bounds, screen: screen))
   }
 
   /// Writes text on the screen. It fades after 15 s unless sticky. Returns the size its words were made when the
@@ -80,9 +107,15 @@ extension Overlay {
     let spot: CGPoint
     switch writing.place {
     case .at(let point): spot = ScreenSpace.appKit(fromAX: point, primaryHeight: h)
-    case .beside(let rect), .centred(let rect):
+    case .beside(let rect), .centred(let rect), .inside(let rect, _):
       let target = MarkGeometry.cocoa(rect, primaryHeight: h)
       spot = CGPoint(x: target.midX, y: target.midY)
+    }
+    switch writing.place {
+    case .at, .beside: break
+    case .centred: (written.isCentred, written.wrap) = (true, .infinity)
+    case .inside(let rect, let outline):
+      (written.isCentred, written.inside) = (true, WordShape(outline: outline, size: rect.size))
     }
     let screen = screenFrame(containing: spot)
     let room = screen.insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap).size
@@ -94,7 +127,7 @@ extension Overlay {
       frame = NoteLayout.frame(size: size, at: spot, screen: screen)
     case .beside(let rect):
       frame = NoteLayout.frame(size: size, beside: MarkGeometry.cocoa(rect, primaryHeight: h), screen: screen)
-    case .centred(let rect):
+    case .centred(let rect), .inside(let rect, _):
       frame = NoteLayout.frame(size: size, centredIn: MarkGeometry.cocoa(rect, primaryHeight: h), screen: screen)
     }
     add(
@@ -105,7 +138,7 @@ extension Overlay {
 
   /// Puts a note beside its anchor, or in the emptiest spot near the island (plan 24). It never covers the anchor,
   /// the island, the transcript box, the confirm row or another note. Returns where it went, or nil when asleep or
-  /// the text is empty. At most four notes show: a fifth replaces the oldest.
+  /// the text is empty. At most `noteCap` notes show: one more replaces the oldest.
   @discardableResult
   public func note(_ request: NoteRequest) -> NotePlaced? {
     let text = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -129,7 +162,7 @@ extension Overlay {
       contrast: note.look(auto: tone(of: note)).contrast)
   }
 
-  /// At most four notes show: the oldest goes for a new one.
+  /// At most `noteCap` notes show: the oldest goes for a new one.
   private func makeRoomForNote() {
     let notes = screenNotes.sorted { $0.serial < $1.serial }
     for old in notes.prefix(max(0, notes.count - Self.noteCap + 1)) { dropMark(old.serial) }
@@ -490,7 +523,7 @@ extension Overlay {
     for stage in stages {
       let view = stage.view.marks
       view.reduceMotion = model.display.reduceMotion
-      view.show(MarkGeometry.local(staged, on: stage.frame))
+      view.show(MarkGeometry.local(staged, on: stage.frame, of: stages.map(\.frame)))
       let (dx, dy) = (-stage.frame.minX, -stage.frame.minY)
       var lines: [Int: CalloutLine.Drawn] = [:]
       for callout in callouts where stage.frame.intersects(callout.note.union(callout.target)) {

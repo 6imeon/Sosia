@@ -1,5 +1,6 @@
 import Foundation
 import PhononTTS
+import Synchronization
 
 /// Gradium's Phonon 31m, run inside Sosia on the Neural Engine through Gradium's `ptts` Swift package
 /// (docs/research/speaking-and-audio.md §4). No server and no container: the Core ML model is fetched once, by Sosia
@@ -26,6 +27,8 @@ public final class PhononVoice: TextToSpeech {
   /// The name of a file in the model folder's `voices/`.
   public let voice: String
   private let loader: Loader
+  /// When it last finished making speech.
+  private let lastSpoke = Mutex<ContinuousClock.Instant?>(nil)
 
   public init(models: URL = defaultModels, voice: String) {
     self.models = models
@@ -39,6 +42,16 @@ public final class PhononVoice: TextToSpeech {
     _ = try await loader.phonon()
   }
 
+  /// After some seconds of quiet the first piece takes about 44 ms, not 14 (plan 123). One piece made, and thrown away, has it
+  /// quick again.
+  public func warm() async {
+    guard lastSpoke.withLock({ $0.map { .now - $0 > Self.staysWarm } ?? true }) else { return }
+    do { for try await _ in speak("Yes.") { break } } catch {}
+  }
+
+  /// Still quick after 2 s, and slow after 10.
+  private static let staysWarm: Duration = .seconds(3)
+
   public func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error> {
     let (stream, continuation) = AsyncThrowingStream.makeStream(of: [UInt8].self, throwing: (any Error).self)
     let task = Task { [loader] in
@@ -47,6 +60,7 @@ public final class PhononVoice: TextToSpeech {
         let small = SmallLetters.respell(FileNames.respell(Heteronyms.respell(text)))
         let said = LoneLetters.respell(Pronunciations.respell(OpeningName.respell(small)))
         // Cancelling this task stops generation at the next 80 ms chunk.
+        defer { lastSpoke.withLock { $0 = .now } }
         _ = try await phonon.speak(said) { samples in continuation.yield(PCM16.bytes(samples)) }
         try Task.checkCancellation()
         continuation.finish()

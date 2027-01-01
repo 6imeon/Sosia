@@ -8,6 +8,7 @@ import Overlay
 import Safety
 import Speaker
 import Synchronization
+import WidgetFacts
 import os
 
 /// Sosia's tools (SPEC §7.4, §8; docs/research/eyes-hands-safety.md §7.1, §12). Every acting tool goes through the
@@ -55,8 +56,21 @@ nonisolated final class SosiaToolHost: ToolHost {
     var cutNote: @MainActor @Sendable (Int) -> Void = { _ in }
     /// The screen has settled after a step: a good time to find room for a reply shown on it (plan 56).
     var readyReply: @MainActor @Sendable () -> Void = {}
+    /// The owner's input paused the job: whether Sosia waits, carries on, or leaves it to them (plan 118).
+    var paused: @MainActor @Sendable (PauseNews) -> Void = { _ in }
     /// Takes the widgets away, when the owner asks for a clear screen (plan 57).
     var clearWidgets: @MainActor @Sendable () -> Void = {}
+    /// Makes them another size (plan 115): what they are then, in words, or nil when there is no such card.
+    var resizeCards: @MainActor @Sendable (WidgetHost.Which, CardResize) -> String? = { _, _ in nil }
+    /// The headlines on the screen, a story opened, and words said by Sosia's own voice alone (plan 114). The last is false
+    /// when replies aren't spoken.
+    var paper: @MainActor @Sendable (String?) -> WidgetCard.Paper? = { _ in nil }
+    var openStory: @MainActor @Sendable (URL) -> Void = { _ in }
+    var readAloud: @MainActor @Sendable ([String]) async -> Bool = { _ in false }
+    /// The sites of the stories the owner has opened from a news card.
+    var storySites: @MainActor @Sendable () -> Set<String> = { [] }
+    /// Follows a video with the owner (plan 119).
+    var watch = WatchWays()
     /// Shows a camera of the owner's home on a card, and takes away those showing by name or room (plan 84).
     var camera: @MainActor @Sendable (HomeThing) async -> CameraEnd = { _ in .gone }
     var hideCameras: @MainActor @Sendable ([String], String?) -> Int = { _, _ in 0 }
@@ -168,6 +182,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var role = Role.conductor
     /// The hands shared with the other sessions (plan 30). Nil: no other session acts, so nothing is waited for.
     var sharing: HandsSharing? = nil
+    /// How it carries on after the owner's input paused it (plan 118).
+    var pause = PauseWays()
     /// The background tasks' sessions (plan 30), for the conductor's `task` tool. Nil: tasks are only tracked.
     var runner: JobRunner? = nil
     /// What the user said in this turn, for `task tell`: these go to a task as they are. Sosia's own go only after a click (plan 103).
@@ -265,7 +281,8 @@ nonisolated final class SosiaToolHost: ToolHost {
   ])
   /// Overlay tools the user doesn't see as a step of the task, for the turn's timing.
   static let unseen: Set<String> = [
-    "clear_marks", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task", "research", "finish",
+    "clear_marks", "card_size", "transcript", "plan", "pace", "replies", "call", "voice", "remember", "task",
+    "research", "finish",
     "history", "agents", "hand_over", "help", "review", "present", waitTool,
   ]
   /// The conductor's tools after which its turn may end without words (plan 33): every tool but the two looks,
@@ -305,6 +322,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     var selection: String?
     /// The tabs Sosia opened (plan 109).
     var tabs: String?
+    /// How to use what is seldom used (plan 123). Unlike the rest, it stays told over a sleep that keeps the conversation.
+    var howTos: Set<HowTo> = []
   }
 
   struct State {
@@ -316,6 +335,17 @@ nonisolated final class SosiaToolHost: ToolHost {
     var givenBefore: Given?
     /// Counts the notes: one still being made when a newer begins says nothing of what was given.
     var noteSerial = 0
+    /// Waits for the owner in a row that nothing came of (plan 118).
+    var emptyWaits = 0
+    /// The window the job was in when last looked at, before any pause of the owner's (plan 118).
+    var workingIn: UISnapshot?
+    /// The app a step was opening when the owner's input cut it, if it had no window in use before: that is where the job was
+    /// going.
+    var wasOpening: String?
+    /// How often the owner's input has paused this job, when Sosia last carried on by itself, and the pause it left to them.
+    var pauses = 0
+    var carriedOnAt: ContinuousClock.Instant?
+    var leftPaused: StopController.Takeover?
     /// The text of this session's snapshots, newest last, for the provenance rule: an address read three looks ago
     /// is still from the screen.
     var screenText = ""
@@ -490,6 +520,8 @@ nonisolated final class SosiaToolHost: ToolHost {
         fresh.whiteboard = state.whiteboard
         fresh.screenText = state.screenText
         fresh.routineText = state.routineText
+        // A note made for a turn that was never sent told nothing.
+        fresh.given.howTos = (state.givenBefore ?? state.given).howTos
       }
       state = fresh
     }
@@ -515,7 +547,15 @@ nonisolated final class SosiaToolHost: ToolHost {
 
   // MARK: - Calls
 
+  /// Every result goes through here, whatever its tool, so what a page or a file says can't pass for a how-to of Sosia's own.
+  /// The computer toolset's calls come through again as Sosia's own, and are done then.
   func call(_ call: ToolCall) async -> ToolResult {
+    let result = await answer(call)
+    guard call.toolset != ComputerToolset.name else { return result }
+    return withHowTo(HowTo.disarmed(result), of: call)
+  }
+
+  private func answer(_ call: ToolCall) async -> ToolResult {
     guard let task else {
       // Whatever else it does comes after the piece being drawn, and hears if that went wrong (plan 99).
       if call.name != "sketch", let drawn = await drawingEnds(), drawn.endsBatch {
@@ -524,7 +564,7 @@ nonisolated final class SosiaToolHost: ToolHost {
           content: [.text("not_done: the last piece of the picture wasn't drawn, so this wasn't done either.")]
             + drawn.content, isError: drawn.isError, endsBatch: true)
       }
-      return await conductorCall(call)
+      return await afterPause(await conductorCall(call), of: call)
     }
     return await taskCall(call, task)
   }
@@ -536,7 +576,8 @@ nonisolated final class SosiaToolHost: ToolHost {
     if ["ask_confirm", "remember", "undo", "when", "shortcut", "script", "planner", "connector", "hand_over"]
       .contains(call.name)
       || (call.name == "routine" && call.arguments["action"]?.string != "run") || Self.passesOn(call)
-      || Self.opensHelp(call) || (call.name == "present" && call.arguments["action"]?.string == "read")
+      || Self.opensHelp(call) || (call.name == "news" && call.arguments["action"]?.string == "open")
+      || (call.name == "present" && call.arguments["action"]?.string == "read")
       || (call.name == "home" && !["look", "show", "hide"].contains(call.arguments["action"]?.string))
     {
       return withReplyNotes(await withHands(bringing: nil) { await self.dispatch(call) })
@@ -629,8 +670,10 @@ nonisolated final class SosiaToolHost: ToolHost {
       case .refuse(let words): return .error(words)
       case .wait(let duration):
         try? await Task.sleep(for: duration)
-        if let halt = parts.stop.halted { return .notDone(halt.words) }
-        return .text("OK")
+        guard let halt = parts.stop.halted else { return .text("OK") }
+        // It never goes through `call` as Sosia's own, so the owner's pause and the words of a look are seen to here.
+        let own = ToolCall(id: call.id, name: "wait", arguments: call.arguments)
+        return HowTo.disarmed(await afterPause(.notDone(halt.words), of: own))
       }
     }
     guard let names = ToolSchemas.argumentNames[call.name] else { return .error("unknown_tool: \(call.name)") }
@@ -671,6 +714,9 @@ nonisolated final class SosiaToolHost: ToolHost {
         await parts.screen.clearMarks()
         await parts.screen.clearWidgets()
         return .text("ok")
+      case "card_size": return try await cardSize(args)
+      case "news": return try await news(args)
+      case "watch": return try await watch(args)
       case "plan": return try await plan(args)
       case "replies":
         let mode = try args.required("mode", of: ReplyMode.self)
@@ -755,7 +801,7 @@ nonisolated final class SosiaToolHost: ToolHost {
   func summary(for call: ToolCall) -> String {
     if call.toolset == ComputerToolset.name { return ComputerToolset.summary(call) { summary(for: $0) } }
     // The owner's turn, whatever the model calls it (plan 26).
-    if call.name == Self.waitTool { return Self.yourTurn }
+    if call.name == Self.waitTool { return Self.yourTurn(call.arguments) }
     let args = call.arguments
     // The model's own words for what it is doing come first (plan 24), but only for tools that change no app: a step
     // that clicks, types or opens is named for what it does, so the owner watches the real action.
@@ -786,6 +832,14 @@ nonisolated final class SosiaToolHost: ToolHost {
     case "diagram", "sketch": return "Drawing"
     case "change_marks": return "Changing it"
     case "clear_marks": return "Clearing"
+    case "card_size": return "Resizing"
+    case "news": return args["action"]?.string == "read" ? "Reading the headlines" : "Opening the story"
+    case "watch":
+      switch args["action"]?.string {
+      case "start": return "Watching with you"
+      case "finish": return "Ending the note"
+      default: return "Going back over it"
+      }
     case "media":
       switch args["action"]?.string {
       case "play": return "Playing"

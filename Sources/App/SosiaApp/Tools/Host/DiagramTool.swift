@@ -91,7 +91,15 @@ nonisolated extension SosiaToolHost {
     // Every box is looked for, so new ones go clear of where the others are now, and a drawing taken away is
     // forgotten (plan 39): otherwise Sosia would draw arrows to boxes that are gone. Without Screen Recording the
     // boxes are taken to be where they were drawn.
-    let seen = board.boxes.isEmpty ? nil : try? await parts.capture.readText(in: canvas, on: display)
+    let drawn = board
+    let seen =
+      board.boxes.isEmpty
+      ? nil
+      : try? await parts.capture.readText(in: canvas, on: display) { seen in
+        // A label not found is looked for more carefully before it is taken to be gone.
+        let names = Set(drawn.boxes.map(\.name))
+        return drawn.presence(in: seen, afterClearKeys: cleared, afterZoom: afterZoom) == .shown(names)
+      }
     let note: String
     switch board.presence(in: seen, afterClearKeys: cleared, afterZoom: afterZoom) {
     case .shown(let names):
@@ -148,7 +156,7 @@ nonisolated extension SosiaToolHost {
         var result: StepResult
         do throws(HandsError) {
           result = try await hands.perform(
-            plan.gestures, in: app, gap: self.parts.pace.current.keyGap, lands: lands,
+            plan.gestures, in: app, gap: self.parts.pace.current.drawingGap, lands: lands,
             done: { done in
               guard let board = plan.board(after: done) else { return }
               self.state.withLock { $0.whiteboard = board }
@@ -189,7 +197,7 @@ nonisolated extension SosiaToolHost {
       after =
         try DiagramPlanner.apply(
           request.onScreen(display), on: board, area: Whiteboards.drawable(display.frame),
-          in: DiagramSketch.whereDrawn
+          in: DiagramSketch.whereDrawn, words: DiagramSketch.arrowWords
         ).last?.board ?? board
     } catch {
       throw Failure(error.words)

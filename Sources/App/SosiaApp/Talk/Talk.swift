@@ -24,6 +24,7 @@ final class Talk {
   /// Makes the widgets in the model's reply (plan 57).
   private let widgets: WidgetHost
   private let cameras: CameraCards
+  private let watching: WatchDesk
   private let agents: AgentCards
   private let waits: AgentWaits
   private let reviewSign: ReviewSign
@@ -182,15 +183,33 @@ final class Talk {
       screen: WidgetHost.Screen(
         start: { overlay.startWidget() }, show: { id, card, isOpen in overlay.showWidget(id, card, isOpen: isOpen) },
         close: { overlay.closeWidget($0) }, open: { NSWorkspace.shared.open($0) },
-        settings: { kind in showSettings(kind) }),
+        settings: { kind in showSettings(kind) }, resize: { overlay.resizeWidget($0, $1) },
+        resizeAll: { change in
+          var size = change.size(from: store.settings.cardSize)
+          let biggest = overlay.setCardSize(size, everyCard: true)
+          // Held back by the screen's edge, it is as big as it shows: "smaller" goes on from there.
+          if case (.by, .times(let asked)) = (change, size), let biggest, biggest < asked {
+            size = .times(biggest)
+            overlay.setCardSize(size)
+          }
+          store.settings.cardSize = size
+          settingsSaved()
+          return size
+        }),
       maker: WidgetMaker(
         flights: WidgetMaker.flightAware { APIKeyStore.widget(.flight).read() },
-        fares: { ask in try await FareSearch { try await Self.makeFareBrain(store, catalog) }.find(ask) }),
+        fares: { ask in try await FareSearch { try await Self.makeFareBrain(store, catalog) }.find(ask) },
+        news: NewsReader(setting: { await store.settings.news }, address: { APIKeyStore.news($0).read() })),
       choices: { store.settings.widgets },
       save: { choices in
         store.settings.widgets = choices
         settingsSaved()
-      }, isStopped: { stop.halted == .stopped }, hasKey: { !$0.needsKey || APIKeyStore.widget($0).hasKey })
+      }, isStopped: { stop.halted == .stopped }, hasKey: { !$0.needsKey || APIKeyStore.widget($0).hasKey },
+      news: { store.settings.news },
+      saveNews: { news in
+        store.settings.news = news
+        settingsSaved()
+      })
     self.widgets = widgets
     tools.presenter.widgets = widgets
     let cameras = CameraCards(
@@ -205,6 +224,21 @@ final class Talk {
     cameras.endWhenAway()
     self.cameras = cameras
     tools.presenter.cameras = cameras
+    // The video the owner watches with Sosia (plan 119).
+    let watching = WatchDesk(
+      screen: WatchDesk.Screen(
+        start: { overlay.startWidget() }, show: { id, card in overlay.showWidget(id, card) },
+        close: { overlay.closeWidget($0) }, beside: { overlay.setWidgetBeside($0, $1) }),
+      ear: AppEar(),
+      checker: ClaimChecker(
+        isReady: { try await Self.searcher(store)?.name },
+        makeBrain: { try await Self.makeWatchBrain(store, catalog) }),
+      limit: { store.settings.videoChecks },
+      world: WatchDesk.World(
+        isHidden: { [host = tools.host] app in host.parts.excluded().contains(app.bundleID ?? "") },
+        isStopped: { stop.halted == .stopped }))
+    self.watching = watching
+    tools.presenter.watching = watching
     let agentScreen = CardScreen(on: overlay)
     let desks = tools.host.parts.agents
     let hidden: () -> Set<String> = { [host = tools.host] in host.parts.excluded() }
@@ -236,7 +270,8 @@ final class Talk {
       replies: replies, calling: calling, onCalled: { call in callSink.yield(call) },
       onTurn: { [host = tools.host] words in
         stop.resume()
-        return [TalkWords.today(.now), await host.newTurn(words), await widgets.turnLine()].compactMap { $0 }
+        return [TalkWords.today(.now), await host.newTurn(words), await widgets.turnLine().map(HowTo.disarmed)]
+          .compactMap { $0 }
           .joined(separator: "\n")
       },
       onTurnSent: { [host = tools.host] in host.turnSent() },
@@ -256,7 +291,7 @@ final class Talk {
         },
         called: { [presenter = tools.presenter] isSaying in
           Task { @MainActor in presenter.shows?.called(isSaying: isSaying) }
-        }),
+        }), watch: WatchEar(watching.words, calling: calling),
       isPaused: { stop.halted == .userTookOver },
       onCut: { [host = tools.host] in host.replyCut() },
       onFinish: { [host = tools.host] in await host.drawingFinishes() },
@@ -276,6 +311,7 @@ final class Talk {
       overlay: overlay, review: tools.review,
       isLooking: { [foreground = tools.foreground] in foreground.reviewing($0) },
       began: { [conversation] in
+        _ = watching.finish()
         guard !store.settings.reviewed else { return }
         store.settings.reviewed = true
         Task { await conversation.notice(TalkWords.reviewSends) }
@@ -292,6 +328,10 @@ final class Talk {
       window: ShowWindow(model: ShowModel(book: tools.shows.book), colour: { store.settings.orbColour }),
       isOnStage: { [foreground = tools.foreground] in foreground.reviewing($0) })
     tools.presenter.shows = shows
+    watching.changed = { [conversation] on in
+      replies.hush(on)
+      if !on { Task { await conversation.watchEnded() } }
+    }
     widgets.tell = { [conversation] words in await conversation.chose(words) }
     (inputStream, inputs) = AsyncStream.makeStream(of: ListenerInput.self)
     let microphone = Microphone(playback: playback, inputs: inputs)
@@ -301,6 +341,8 @@ final class Talk {
       switch action {
       case .idea(let row): self?.ideas?.clicked(id, row)
       case .camera: cameras.again(id)
+      // The owner's own click, on a line that shows the site it goes to.
+      case .source(let page): NSWorkspace.shared.open(page)
       case .agent(let row):
         agents.clicked(id, row)
         waits.clicked(id)
@@ -312,6 +354,7 @@ final class Talk {
       self?.ideas?.closed(id)
       widgets.closed(id)
       cameras.closed(id)
+      watching.closed(id)
       agents.closed(id)
       waits.closed(id)
       setup.closed(id)
@@ -326,6 +369,7 @@ final class Talk {
     // Anybody in the room may ask, by its name: "Only my voice" waits until the presentation is over (plan 111).
     shows.hearsRoom = { [weak self, calling] on in
       guard let self else { return }
+      if on { _ = watching.finish() }
       let isCalled: @Sendable (String) -> Bool = {
         calling.current.matcher.contains($0) || CallName.sosia.contains($0)
       }
@@ -389,6 +433,9 @@ final class Talk {
 
   /// Quitting: what was dropped from a finished list goes; the rest is on disk already.
   func endReview() { tools.review.desk.close() }
+
+  /// Sosia quits: nobody listens to the video any more.
+  func endWatching() { watching.end() }
 
   /// A task's own news (plan 38): awake, Sosia tells the owner at the next quiet moment, and the model in the next
   /// turn's note. Asleep, the card opens by itself and the wake note says where each task is (plan 37).
@@ -824,7 +871,10 @@ final class Talk {
     let (conversation, brain) = (conversation, brain)
     if keptSince != nil {
       if keptRemaining != nil {
-        run { await conversation.oweRecap() }
+        run { [host = tools.host] in
+          await conversation.oweRecap()
+          host.startedAfresh()
+        }
       } else {
         dropKept()
         run { await conversation.forget() }
@@ -1104,6 +1154,7 @@ final class Talk {
     // Hands halts and any confirm is cancelled first, at once and locally (SPEC §11). Unless they run on, the
     // tasks end with it, so none comes back stale on the next wake.
     tools.host.halt()
+    watching.end()
     shows.end()
     tools.foreground.conductor(busy: false)
     // Stop ends a review and takes its list away; any other sleep pauses it. What was noted is on disk (plan 106).
@@ -1169,6 +1220,7 @@ final class Talk {
           guard await conversation.isLong, await host.canStartAfresh() else { return }
         }
         await conversation.oweRecap()
+        host.startedAfresh()
         await brain.startOver()
       }
       keptSince = .now

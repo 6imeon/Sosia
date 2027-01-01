@@ -7,8 +7,17 @@ public enum OverlayPhase: String, Sendable, CaseIterable {
   case speaking
   case waiting
 
-  /// Sosia has asked something and waits for the owner's words, or for their step in a lesson.
+  /// Sosia waits for the owner's step in a lesson.
   public nonisolated static let yourTurn = "Your turn"
+  /// The same with the step, which loses its end at a word when the pill has no room for all of it (plan 118).
+  public nonisolated static func yourTurn(for step: String) -> String {
+    let step = step.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    guard !step.isEmpty else { return yourTurn }
+    let start = "\(yourTurn): "
+    return start + IslandMetrics.cutAtWord(step, to: Tokens.Pill.ownersLimit - start.count)
+  }
+  /// Sosia's reply asked something, and it waits for the owner's words (plan 118).
+  public nonisolated static let yourAnswer = "Waiting for your answer"
 
   /// The word shown on the island.
   public var word: String {

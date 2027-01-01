@@ -10,7 +10,11 @@ import Testing
     [WidgetSky($0, isDay: true), WidgetSky($0, isDay: false)]
   }
   nonisolated static let all: [WidgetScene] =
-    [.plain, .graph, .notepad, .map, .board, .clouds, .clock, .banknote, .globe, .metal, .leaf(24)]
+    [
+      .plain, .graph, .notepad, .map, .board, .clouds, .clock, .banknote, .globe, .metal, .leaf(24),
+      .newsprint(isNight: false),
+      .newsprint(isNight: true), .watching(isNight: false), .watching(isNight: true),
+    ]
     + skies.map { .sky($0) }
 
   @Test(arguments: [
@@ -18,6 +22,7 @@ import Testing
     (.location, .sky(.init(WidgetSky.Weather.rain, isDay: true))),
     (.money, .banknote), (.trip, .map), (.flight, .clouds), (.fares, .clouds), (.written, .graph), (.timer, .clock),
     (.list, .notepad), (.time, .globe), (.mac, .metal), (.day, .leaf(24)),
+    (.news, .newsprint(isNight: false)),
   ])
   func eachKindHasItsOwn(_ kind: WidgetKind, _ scene: WidgetScene) {
     #expect(WidgetScene(.example(kind)) == scene)

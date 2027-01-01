@@ -346,6 +346,9 @@ actor CodexBrain: Brain {
     if let id = params["turnId"]?.string, let current = turn?.id, id != current { return }
     note(round: method, params)
     switch method {
+    case "item/completed" where params["item"]?["type"]?.string == "contextCompaction":
+      Self.log.info("the conversation was made shorter")
+      host.conversationLost()
     case "turn/started":
       if let id = params["turn"]?["id"]?.string, let sequence = turn?.sequence { began(id, sequence: sequence) }
     case "item/agentMessage/delta":
@@ -545,7 +548,11 @@ actor CodexBrain: Brain {
     stopTools()
     generation += 1
     guard let old = session else { return }
-    if old.turns > 0 { lostConversation = true }
+    if old.turns > 0 {
+      lostConversation = true
+      // Now, not at the next send: that turn's note is made before it. A brain that is shut down has no next turn.
+      if !sends.isClosed { host.conversationLost() }
+    }
     session = nil
     old.server.kill()
     Self.log.info("codex dropped: \(reason, privacy: .public)")

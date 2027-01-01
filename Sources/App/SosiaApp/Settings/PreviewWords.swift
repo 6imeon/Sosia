@@ -16,7 +16,10 @@ struct PreviewWords: Equatable {
     case .voice: self = Self.voice(model)
     case .look:
       self.init("This is how Sosia looks on your screen.", "The light round the edge shows it is awake.")
-    case .widgets: self = Self.widget(model.shownWidget, isOn: model.widgets.isOn(model.shownWidget))
+    case .widgets:
+      self = Self.widget(
+        model.shownWidget,
+        isOn: model.shownWidget == .news ? !model.news.inUse.isEmpty : model.widgets.isOn(model.shownWidget))
     case .approvals: self = Self.approval(model.shownKind, model.approvals[model.shownKind])
     case .working: self = Self.working(model.pace, quiet: model.quietSleep, remember: model.remember)
     case .model: self = Self.brain(model)

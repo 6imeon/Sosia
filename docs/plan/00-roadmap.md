@@ -130,6 +130,16 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 111 | `111-present.md` | Sosia presents a deck or a live product aloud, from a script you approved, and can touch nothing else | 28, 35, 67, 99, 101, 106 | Built, partly tried by the owner, 30 December |
 | 112 | `112-several-products.md` | Slides and several products in one presentation, each in its own tab, and an ending that stays for questions | 109, 111 | Built, tried by the owner, 30 December |
 | 113 | `113-drawing-for-a-question.md` | A diagram drawn on the presentation's own board, for a question on how something works | 20, 111 | Built, tried by the owner, 30 December |
+| 114 | `114-news.md` | The top headlines on a card, from the Financial Times, the BBC and others; nothing stored, and nothing of them to the model | 57, 85, 115 | Built; owner checks pending |
+| 115 | `115-bigger-cards.md` | Cards at any size, by asking or in Settings, and up to 20 notes | 24, 57, 61, 84 | Built; owner checks pending |
+| 116 | `116-a-scan-before-release.md` | Known weaknesses and secrets looked for before each release, with Trivy | 78 | Built |
+| 117 | `117-a-shorter-menu.md` | The menu-bar menu cut from eight lines to four | 95, 96 | Done |
+| 118 | `118-why-it-stops-at-your-turn.md` | Sosia stops waiting when it needn't, and says what for when it must | 26, 56 | Part 1 and carrying on after a pause built; the last item waits for the owner |
+| 119 | `119-watching-together.md` | A note that checks a video as it plays, and rewrites itself | 32, 111 | Built and reviewed. To try with the owner |
+| 120 | `120-words-said-wrongly.md` | "Taller" and 194 other entries for words said wrongly, most as the first word of a sentence | 45, 53 | Built; to be heard by the owner |
+| 121 | `121-quicker-looks.md` | Less waiting after each step to see what it did, with pictures as good as before | 16, 20, 65, 100 | Built; to be tried by the owner |
+| 122 | `122-labels-that-line-up.md` | Labels that sit where they belong in every drawing, and diagrams that grow quicker | 20, 39, 97, 100 | Built; owner checks pending, two quicker ways off until tried |
+| 123 | `123-shorter-prompt.md` | A shorter standing prompt, with what is seldom used told when it is needed; replies a little sooner | 100, 119 | Step 1 built, and scored: no worse than the long one. To try in real use |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

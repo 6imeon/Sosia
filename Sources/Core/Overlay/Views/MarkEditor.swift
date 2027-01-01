@@ -258,7 +258,9 @@ nonisolated enum MarkEditor {
         }
         if resized, let shrunk = note.shrunk { notes.append("\(target): " + NotePlaced.shrunkWords(shrunk)) }
       case .note(let note):
-        if resized, let shrunk = note.shrunk { notes.append("\(target): " + NotePlaced.shrunkWords(shrunk)) }
+        if resized, note.inside == nil, let shrunk = note.shrunk {
+          notes.append("\(target): " + NotePlaced.shrunkWords(shrunk))
+        }
       case .box, .pointer, .sketch, .picture: break
       }
     }
@@ -386,10 +388,12 @@ nonisolated extension Mark {
       if let text { note.text = String(text.prefix(Writing.limit)) }
       if let size { note.size = size }
       note.style = restyled(note.style)
+      // A size the owner asks for is theirs, whether or not the box holds it.
+      if note.inside != nil, size != nil || style?.points != nil { (note.inside, note.wrap) = (nil, nil) }
       let centre = CGPoint(x: rect.midX, y: rect.midY)
       let screen = screens.first { $0.contains(centre) }
       let room = screen?.insetBy(dx: NoteLayout.gap, dy: NoteLayout.gap).size
-      if let room { note = NoteLayout.fitted(note, in: room) }
+      if room != nil || note.inside != nil { note = NoteLayout.fitted(note, in: room ?? .zero) }
       kind = .note(note)
       let fits = NoteLayout.size(of: note, within: room?.width ?? .infinity)
       let frame = CGRect(
@@ -449,9 +453,17 @@ nonisolated extension Mark {
       }
       mark.kind = .picture(picture)
     case .note(var note):
-      note.style.points = min(FontChoice.largest, max(FontChoice.smallest, note.points * scale))
-      note.shrunk = nil
+      let wrap = note.wrap ?? NoteLayout.usualWrap(note)
+      let points = (note.inside == nil ? note.points : note.asked) * scale
+      note.style.points = min(FontChoice.largest, max(FontChoice.smallest, points))
+      (note.shrunk, note.wrap, note.inside) = (nil, wrap * scale, note.inside?.scaled(by: scale))
+      if note.inside != nil { note = NoteLayout.fitted(note, in: .zero) }
       mark.kind = .note(note)
+      // Letters don't grow evenly with their size, so the words are measured again (plan 122).
+      let (size, middle) = (NoteLayout.size(of: note), put(CGPoint(x: rect.midX, y: rect.midY)))
+      mark.rect = CGRect(
+        x: middle.x - size.width / 2, y: middle.y - size.height / 2, width: size.width, height: size.height)
+      return mark
     case .box, .pointer, .screenNote: return self
     }
     let corner = put(rect.origin)

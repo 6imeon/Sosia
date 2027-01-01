@@ -49,7 +49,14 @@ nonisolated enum DiagramSketch {
     for box in newBoxes { redraw.draw += marks(of: box) }
     for link in newLinks {
       guard let from = new[link.from], let to = new[link.to] else { continue }
-      redraw.draw.append(.drawing(arrow(link, from: from, to: to)))
+      var drawing = arrow(link, from: from, to: to)
+      drawing.labelClears = Drawing.Clear(
+        boxes: new.boxes.map(\.frame),
+        lines: new.links.compactMap { other in
+          guard other != link, let a = new[other.from], let b = new[other.to] else { return nil }
+          return [edge(of: a.frame, towards: b.centre), edge(of: b.frame, towards: a.centre)]
+        })
+      redraw.draw.append(.drawing(drawing))
     }
     return redraw
   }
@@ -60,11 +67,21 @@ nonisolated enum DiagramSketch {
     let tag = MarkTag(id: 0, name: name(of: box.name))
     return [
       .drawing(Drawing(.line(outline(box.shape, box.frame)), ink: ink, sticky: true, tag: tag)),
-      .writing(Writing(box.label, place: .centred(in: box.frame), ink: ink, size: .small, sticky: true, tag: tag)),
+      .writing(
+        Writing(
+          box.label, place: .inside(box.frame, wordOutline(box.shape)), ink: ink, size: .small, sticky: true, tag: tag)),
     ]
   }
 
-  /// An arrow from the edge of one box to the edge of the other, with the link's label at its tail.
+  private static func wordOutline(_ shape: BoxShape) -> Writing.Outline {
+    switch shape {
+    case .box: .box
+    case .ellipse: .ellipse
+    case .diamond: .diamond
+    }
+  }
+
+  /// An arrow from the edge of one box to the edge of the other, with the link's label beside its middle.
   static func arrow(_ link: DiagramLink, from: DiagramBox, to: DiagramBox) -> Drawing {
     let tail = edge(of: from.frame, towards: to.centre)
     return Drawing(
@@ -72,21 +89,30 @@ nonisolated enum DiagramSketch {
       tag: MarkTag(id: 0, name: name(of: link)))
   }
 
-  /// The points round a shape, closed.
+  /// The points round a shape, closed. The overlay draws one smooth curve through them, so there are many along each side:
+  /// with only the corners, the sides bent out by as much as 10 points (plan 122).
   static func outline(_ shape: BoxShape, _ frame: CGRect) -> [CGPoint] {
     switch shape {
     case .box:
-      return [
-        CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
-        CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),
-        CGPoint(x: frame.minX, y: frame.minY),
+      let r = min(corner, frame.width / 2, frame.height / 2)
+      let inner = frame.insetBy(dx: r, dy: r)
+      let turns: [(CGPoint, from: CGFloat)] = [
+        (CGPoint(x: inner.maxX, y: inner.minY), -90), (CGPoint(x: inner.maxX, y: inner.maxY), 0),
+        (CGPoint(x: inner.minX, y: inner.maxY), 90), (CGPoint(x: inner.minX, y: inner.minY), 180),
       ]
+      let round = turns.flatMap { middle, from in
+        (0...4).map { step -> CGPoint in
+          let angle = (from + 22.5 * CGFloat(step)) * .pi / 180
+          return CGPoint(x: middle.x + r * cos(angle), y: middle.y + r * sin(angle))
+        }
+      }
+      return walked(round + round.prefix(1))
     case .diamond:
-      return [
+      return walked([
         CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.midY),
         CGPoint(x: frame.midX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.midY),
         CGPoint(x: frame.midX, y: frame.minY),
-      ]
+      ])
     case .ellipse:
       return (0...ellipseSteps).map { step in
         let angle = 2 * CGFloat.pi * CGFloat(step) / CGFloat(ellipseSteps)
@@ -95,7 +121,23 @@ nonisolated enum DiagramSketch {
     }
   }
 
+  /// The same line with a point every few along it.
+  private static func walked(_ points: [CGPoint]) -> [CGPoint] {
+    points.prefix(1)
+      + zip(points, points.dropFirst()).flatMap { from, to -> [CGPoint] in
+        let steps = max(1, Int(hypot(to.x - from.x, to.y - from.y) / sideStep))
+        return (1...steps).map { step in
+          let share = CGFloat(step) / CGFloat(steps)
+          return CGPoint(x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share)
+        }
+      }
+  }
+
+  private static let corner: CGFloat = 12
+  private static let sideStep: CGFloat = 9
   static let ellipseSteps = 36
+  /// The size of an arrow's words on the overlay (`Writing.Size.small`).
+  static let arrowWords: CGFloat = 15
   /// How far outside a box an arrow starts.
   static let arrowGap: CGFloat = 6
 

@@ -168,6 +168,22 @@ final class SwitchableVoice: TextToSpeech {
   }
 }
 
+/// Counts how often it is told to wake.
+final class WarmedVoice: TextToSpeech {
+  let name = "Warmed"
+  let warmed = Mutex(0)
+  let said = Mutex(0)
+  let fails = Mutex(false)
+
+  func warm() async { warmed.withLock { $0 += 1 } }
+
+  func speak(_ text: String) -> AsyncThrowingStream<[UInt8], any Error> {
+    said.withLock { $0 += 1 }
+    let failing = fails.withLock { $0 }
+    return AsyncThrowingStream { $0.finish(throwing: failing ? ScriptedVoice.Failed() : nil) }
+  }
+}
+
 @Suite struct FallbackVoiceTests {
   private func collect(_ voice: some TextToSpeech) async throws -> String {
     var bytes: [UInt8] = []
@@ -213,6 +229,18 @@ final class SwitchableVoice: TextToSpeech {
     let voice = FallbackVoice(primary: primary, fallback: fallback)
     await #expect(throws: ScriptedVoice.Failed.self) { _ = try await collect(voice) }
     #expect(fallback.requests.withLock { $0 } == 0)
+  }
+
+  @Test func onlyTheVoiceThatWouldSpeakIsWarmed() async throws {
+    let (primary, fallback) = (WarmedVoice(), WarmedVoice())
+    let voice = FallbackVoice(primary: primary, fallback: fallback)
+    await voice.warm()
+    #expect(primary.warmed.withLock { $0 } == 1)
+    primary.fails.withLock { $0 = true }
+    _ = try await collect(voice)
+    await voice.warm()
+    #expect(primary.warmed.withLock { $0 } == 1)
+    #expect(fallback.warmed.withLock { $0 } == 1)
   }
 
   @Test func theSettingPicksTheVoice() {
@@ -269,6 +297,18 @@ final class SwitchableVoice: TextToSpeech {
     }
     #expect(mark == playback.queued)
     #expect(mark > 0)
+  }
+
+  @Test func theVoiceWakesInSilenceAndNotForAShownReply() async {
+    let voice = WarmedVoice()
+    let playback = Playback()
+    let queue = SpeakQueue(voice: voice, playback: playback)
+    await queue.warm()
+    #expect(voice.warmed.withLock { $0 } == 1)
+    await queue.speakWords(false)
+    await queue.warm()
+    #expect(voice.warmed.withLock { $0 } == 1)
+    #expect(voice.said.withLock { $0 } == 0 && playback.queued == 0)
   }
 
   @Test func eachChunkReportsWhereItsAudioEnds() async {

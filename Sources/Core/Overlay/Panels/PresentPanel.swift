@@ -68,7 +68,7 @@ final class PresentModel {
 
 /// Covers one screen but for what is presented. Clicks go through it. Others see it when the screen is shared, whatever the
 /// owner chose for the rest of Sosia (plan 101): without it they would see what it hides.
-final class PresentPanel: NSPanel {
+final class PresentPanel: StagePanel {
   let model: PresentModel
 
   init(_ model: PresentModel, on screen: CGRect) {
@@ -95,7 +95,7 @@ final class PresentPanel: NSPanel {
 }
 
 /// Back, pause, on, end. The room never sees it.
-final class PresentBar: NSPanel {
+final class PresentBar: StagePanel {
   @Observable final class Model {
     var state: PresentState
     var act: (PresentDeed) -> Void

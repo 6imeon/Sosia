@@ -28,4 +28,12 @@ import Testing
     }
     #expect(said.withLock { $0 } == ["shut", "step", "over"])
   }
+
+  /// A paste has already waited for the app to act on it: a second gap after it made a diagram slower for nothing (plan 122).
+  @Test func onlyAPasteNeedsNoGapAfterIt() {
+    #expect(!Gesture.paste("a box").needsGap)
+    for other in [Gesture.click(.zero), .move(.zero), .keys([]), .type("a"), .drag(from: .zero, to: .zero)] {
+      #expect(other.needsGap)
+    }
+  }
 }

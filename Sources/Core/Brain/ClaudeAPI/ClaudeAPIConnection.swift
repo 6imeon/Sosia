@@ -41,6 +41,9 @@ public struct ClaudeAPIConnection: Connection {
     case .fares:
       configuration.computerUse = false
       configuration.maxRounds = BrainPurpose.fareTurns
+    case .watching:
+      configuration.computerUse = false
+      configuration.maxRounds = BrainPurpose.watchTurns
     }
     return configuration
   }

@@ -1,7 +1,10 @@
+import WidgetFacts
+
 extension ConnectorsModel {
   /// The window's choices, kept with the other doors in the settings.
   convenience init(
-    store: SettingsStore, use: @escaping (Doors) -> Void = { _ in }, home: HomeForm = HomeForm(), ways: Ways = Ways()
+    store: SettingsStore, use: @escaping (Doors) -> Void = { _ in }, home: HomeForm = HomeForm(),
+    newsSaved: @escaping () -> Void = {}, ways: Ways = Ways()
   ) {
     self.init(
       saved: { store.settings.doors.connectors },
@@ -11,6 +14,12 @@ extension ConnectorsModel {
         doors.connectors = choices
         store.settings.doors = doors
         use(doors)
-      }, home: home, ways: ways)
+      }, home: home,
+      news: NewsForm(
+        saved: { store.settings.news },
+        save: { news in
+          store.settings.news = news
+          newsSaved()
+        }), ways: ways)
   }
 }

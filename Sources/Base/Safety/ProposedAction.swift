@@ -89,7 +89,7 @@ public struct TargetFacts: Sendable, Equatable {
     self.onWhiteboardCanvas = onWhiteboardCanvas
   }
 
-  var isTextEntry: Bool {
+  public var isTextEntry: Bool {
     ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role ?? "") || subrole == "AXSearchField"
   }
 

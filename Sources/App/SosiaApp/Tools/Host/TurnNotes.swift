@@ -23,6 +23,8 @@ nonisolated extension SosiaToolHost {
       if let before = state.givenBefore { state.given = before }
       state.givenBefore = state.given
       state.noteSerial += 1
+      state.emptyWaits = 0
+      (state.pauses, state.carriedOnAt, state.wasOpening) = (0, nil, nil)
       state.declined = []
       return state.noteSerial
     }
@@ -32,11 +34,16 @@ nonisolated extension SosiaToolHost {
     let screen = await screenNote(of: front, serial)
     // Others are in the room: nothing of the owner's own goes with their words (plan 111).
     if task == nil, let line = parts.present?.line(words) {
-      return [line, screen].compactMap { $0 }.joined(separator: "\n")
+      return HowTo.disarmed([line, screen].compactMap { $0 }.joined(separator: "\n"))
     }
-    let pointing = await pointingNote(words, in: front, looked: screen != nil, serial)
+    // Of a news story, only what they point at goes, when their words say so.
+    let isStory = screen == Self.storyNote
+    let pointing =
+      isStory && !Pointing.isSaid(words)
+      ? nil : await pointingNote(words, in: front, looked: screen != nil && !isStory, serial)
     let tabsNow = task == nil ? await tabsNote() : nil
     let script = task == nil ? await parts.showWays.looking() : nil
+    let video = task == nil ? await parts.screen.watch.line() : nil
     // A newer turn has begun, and this one is dropped.
     guard state.withLock({ $0.noteSerial }) == serial else { return nil }
     // Once, and again when that changes.
@@ -63,10 +70,62 @@ nonisolated extension SosiaToolHost {
       doorsNote(),
       screenLine(),
       parts.notes.turnLine(displays: parts.displays()), parts.jobs.current.line, parts.taskUsage.line, guideNote(),
-      task == nil ? parts.review?.line : nil, script, tabs, screen, pointing, task == nil ? messagesNote() : nil,
+      task == nil ? parts.review?.line : nil, script, video, tabs, screen, pointing, task == nil ? messagesNote() : nil,
     ]
     .compactMap { $0 }
-    return notes.isEmpty ? nil : notes.joined(separator: "\n")
+    let all = [notes.isEmpty ? nil : HowTo.disarmed(notes.joined(separator: "\n")), howToNote(words)].compactMap { $0 }
+    return all.isEmpty ? nil : all.joined(separator: "\n")
+  }
+
+  // MARK: - How to use what is seldom used (plan 123)
+
+  /// What the turn needs to know before its first call: by what is there now, and by the user's words.
+  private func howToNote(_ words: String) -> String? {
+    guard task == nil else { return nil }
+    var wanted = Set(HowTo.allCases.filter { $0.isCued(by: words) })
+    if parts.jobs.current.line != nil { wanted.formUnion([.tasks, .inOtherWords]) }
+    if parts.notes.isShowing { wanted.insert(.notes) }
+    if screenLine() != nil { wanted.insert(.screens) }
+    if parts.review?.line != nil { wanted.insert(.review) }
+    return firstTime(wanted).map(HowTo.told)
+  }
+
+  /// Those of `wanted` the conversation hasn't had, which it has from now on. Nil when there are none.
+  private func firstTime(_ wanted: Set<HowTo>, size: PromptSize = .current) -> [HowTo]? {
+    // The long prompt has them all.
+    guard size == .short else { return nil }
+    let new = state.withLock { state in
+      defer { state.given.howTos.formUnion(wanted) }
+      return wanted.subtracting(state.given.howTos)
+    }
+    return new.isEmpty ? nil : HowTo.allCases.filter(new.contains)
+  }
+
+  /// A tool's first result brings how to use it. Not one the model may never read, as its turn was stopped.
+  func withHowTo(_ result: ToolResult, of call: ToolCall) -> ToolResult {
+    guard task == nil, !Task.isCancelled, parts.stop.halted != .stopped else { return result }
+    if call.name == "help", !result.isError, let name = call.arguments["how"]?.string {
+      // Asked for, so told again whatever was told before.
+      let found = HowTo.named(name)
+      state.withLock { $0.given.howTos.formUnion(found) }
+      return .text(HowTo.told(found))
+    }
+    guard let new = firstTime(Set(HowTo.allCases.filter { $0.isAbout(call) }))
+    else { return result }
+    var result = result
+    result.content.append(.text(HowTo.told(new)))
+    return result
+  }
+
+  /// `help` with how. The words themselves come as every how-to does, in `withHowTo`: a result can't bring its own.
+  func howTo(_ name: String) throws -> ToolResult {
+    let found = HowTo.named(name)
+    guard !found.isEmpty else {
+      throw Failure(
+        "not_found: there is no how-to for that; its description has it all. There is one for: "
+          + HowTo.allCases.map(\.rawValue).joined(separator: ", "))
+    }
+    return .text("ok")
   }
 
   /// The front window as the turn starts (plan 33), so the model can act in its first round instead of looking
@@ -84,6 +143,7 @@ nonisolated extension SosiaToolHost {
       late.withLock { $0 = true }
     }
     guard let snapshot else { return nil }
+    if Self.isStory(snapshot, on: await parts.screen.storySites()) { return Self.storyNote }
     await keepLookedAt(snapshot)
     let rendered = snapshot.render()
     let same = state.withLock { state in
@@ -96,6 +156,18 @@ nonisolated extension SosiaToolHost {
     }
     return same ? Self.sameScreenNote : Self.screenNoteText(rendered)
   }
+
+  /// A news story opened from a card is in front (plan 114): publishers ask that their words aren't given to AI, so it goes to
+  /// the model only when the owner asks about it. A browser whose address can't be read counts too.
+  static func isStory(_ snapshot: UISnapshot, on sites: Set<String>) -> Bool {
+    guard !sites.isEmpty, Browsers.isOne(snapshot.app.bundleID ?? "") else { return false }
+    let hosts = Whiteboards.addressHosts(in: snapshot)
+    return hosts.isEmpty || hosts.contains { host in sites.contains { host == $0 || host.hasSuffix("." + $0) } }
+  }
+
+  static let storyNote =
+    "The front window is a news site the user opened a story on, so what it says isn't given to you. Look with ui_snapshot "
+    + "only if they ask about the page or want something done there."
 
   /// What the owner points at and has selected (plan 72). The pointer, when they moved it lately or their words point; the
   /// selection, when it is new or their words point. `looked`: the front window was just read, so its ids can be used.
@@ -153,6 +225,8 @@ nonisolated extension SosiaToolHost {
     return await parts.screen.changeMarks([], []).marks.isEmpty
   }
 
+  func conversationLost() { startedAfresh() }
+
   /// The model has lost the conversation, so nothing counts as told.
   func startedAfresh() {
     state.withLock { ($0.given, $0.givenBefore) = (Given(), nil) }
@@ -179,7 +253,7 @@ nonisolated extension SosiaToolHost {
         fence.allows(rect: window, in: parts.displays())
       else { return nil }
     }
-    return await pointingNote(words, in: front, looked: true, nil)
+    return await pointingNote(words, in: front, looked: true, nil).map(HowTo.disarmed)
   }
 
   /// How long a turn waits for the selected text.

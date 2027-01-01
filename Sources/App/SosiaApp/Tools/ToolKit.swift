@@ -169,7 +169,8 @@ struct ToolKit {
       // Words typed to Sosia (plan 69) steer the turn, and aren't the step it showed. A step that is acting still
       // stops at any key.
       if input.isToSosia, !stop.isActing { return }
-      let tookOver = stop.userInput()
+      let tookOver = stop.userInput(
+        isTyping: input.kind == .key && !input.isToSosia && !input.isShortcut && !input.isSwitch)
       // A press on one of Sosia's own cards isn't the step it showed (plan 63).
       if input.kind != .click || !cardTouch.isOn { ownerTurn.input(input) }
       guard tookOver else { return }
@@ -196,8 +197,16 @@ struct ToolKit {
       writeNote: { [weak overlay] id, words in overlay?.writeNote(id, words) },
       endNote: { [weak overlay] id, words in overlay?.endNote(id, words) ?? false },
       cutNote: { [weak overlay] id in overlay?.cutNote(id) },
-      readyReply: { [weak overlay] in overlay?.readyReply() },
+      readyReply: { [weak overlay] in overlay?.readyReply() }, paused: { presenter.paused($0) },
       clearWidgets: { [weak overlay] in overlay?.clearWidgets() },
+      resizeCards: { which, change in presenter.widgets?.resize(which, change) },
+      paper: { presenter.widgets?.paper(from: $0) }, openStory: { presenter.widgets?.openStory($0) },
+      readAloud: { await presenter.conversation?.readAloud($0) ?? false },
+      storySites: { presenter.widgets?.storySites ?? [] },
+      watch: WatchWays(
+        start: { await presenter.watching?.start($0) ?? .gone }, look: { presenter.watching?.look(about: $0) },
+        line: { presenter.watching.flatMap(SosiaToolHost.watchLine) },
+        finish: { presenter.watching?.finish() ?? false }),
       camera: { camera in await presenter.cameras?.show(camera) ?? .gone },
       hideCameras: { names, room in presenter.cameras?.hide(names, room: room) ?? 0 },
       agents: { sessions in presenter.agents?.show(sessions) ?? false },
@@ -374,7 +383,8 @@ struct ToolKit {
         notes: notes,
         ownerTurn: ownerTurn,
         fence: fence,
-        screenDetails: screenDetails, jobs: jobs, sharing: sharing, runner: runner, latestWords: { heard.latest },
+        screenDetails: screenDetails, jobs: jobs, sharing: sharing,
+        pause: SosiaToolHost.PauseWays(isTalking: { gate.hearsOwner }), runner: runner, latestWords: { heard.latest },
         lastSaid: { heard.last($0) }, review: review, present: shows,
         showWays: ShowWays(
           open: { presenter.shows?.window.show($0) },
@@ -426,6 +436,8 @@ final class ToolPresenter {
   var conversation: Conversation?
   weak var widgets: WidgetHost?
   weak var cameras: CameraCards?
+  /// The video that is followed (plan 119).
+  weak var watching: WatchDesk?
   weak var agents: AgentCards?
   /// Gets a coding agent ready (plan 92).
   weak var setup: AgentSetup?
@@ -494,6 +506,12 @@ final class ToolPresenter {
   func tookOver() {
     let conversation = conversation
     Task { await conversation?.notice(TalkWords.tookOver) }
+  }
+
+  /// What becomes of the job their input paused (plan 118).
+  func paused(_ news: SosiaToolHost.PauseNews) {
+    let conversation = conversation
+    Task { await conversation?.paused(news) }
   }
 
   /// A click or scroll is about to move the user's own pointer, or has done. The overlay's cards are out of its way

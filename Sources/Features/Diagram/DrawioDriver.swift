@@ -27,7 +27,10 @@ nonisolated struct DrawioDriver: WhiteboardDriver {
     ]
   }
 
-  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox) -> [Gesture] {
+  /// draw.io's own size for them.
+  let arrowWords: CGFloat = 12
+
+  func link(_ link: DiagramLink, from: DiagramBox, to: DiagramBox, spot: CGPoint) -> [Gesture] {
     // Over a box, draw.io shows a blue arrow on each side after a moment; dragging one onto another box joins them.
     var gestures: [Gesture] = [
       .click(from.centre), .pause(Self.arrowsShow), .drag(from: Self.handle(of: from, towards: to), to: to.centre),

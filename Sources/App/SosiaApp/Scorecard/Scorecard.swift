@@ -6,7 +6,8 @@
 
   /// Does the scorecard's tasks with the real tools, screen and model, says no to every question, and lets code judge
   /// what was left behind (plan 66). `--scorecard --use-my-plan [--runs 3] [--tasks a,b]`, or `--scorecard --dry` to open,
-  /// read and close each task's window without a model. Started by `scripts/scorecard.sh`.
+  /// read and close each task's window without a model. `--seldom` does the requests of plan 123 instead, and `--long-prompt`
+  /// takes the long prompt. Started by `scripts/scorecard.sh`.
   final class Scorecard: NSObject, NSApplicationDelegate {
     private let arguments: [String]
     private let overlay = Overlay()
@@ -46,14 +47,15 @@
       guard Permissions.check(.accessibility) == .granted else {
         return say("Sosia doesn't have Accessibility. Start this with scripts/scorecard.sh.")
       }
+      let set = arguments.contains("--seldom") ? ScoreTask.seldom : ScoreTask.all
       let names = SosiaApp.value(after: "--tasks", in: arguments)?.split(separator: ",").map(String.init)
-      let unknown = (names ?? []).filter { name in !ScoreTask.all.contains { $0.id == name } }
+      let unknown = (names ?? []).filter { name in !set.contains { $0.id == name } }
       guard unknown.isEmpty else {
         return say(
-          "No such task: \(unknown.joined(separator: ", ")). They are: \(ScoreTask.all.map(\.id).joined(separator: ", "))"
+          "No such task: \(unknown.joined(separator: ", ")). They are: \(set.map(\.id).joined(separator: ", "))"
         )
       }
-      let tasks = ScoreTask.all.filter { names?.contains($0.id) ?? true }
+      let tasks = set.filter { names?.contains($0.id) ?? true }
       let times = dry ? 1 : max(1, SosiaApp.value(after: "--runs", in: arguments).flatMap(Int.init) ?? 3)
       say("\(tasks.count) tasks, \(times) time\(times == 1 ? "" : "s") each\(dry ? ", without a model" : "").")
       say("Leave the Mac alone until it is done. Esc twice stops it.\n")
@@ -89,7 +91,7 @@
       overlay.sleep()
       guard !runs.isEmpty else { return }
       let scores = Scores(runs, times: times, lost: lost)
-      say("\n" + scores.table)
+      say("\nprompt                  \(PromptSize.current)\n" + scores.table)
       if !stopped { keep(runs, scores) }
     }
 
@@ -134,7 +136,7 @@
       kit.heard.add(task.say)
       kit.gate.begin()
       let start = ContinuousClock.now
-      var (words, tools, rounds) = ("", 0, [ModelRound]())
+      var (words, calls, rounds) = ("", [ToolCall](), [ModelRound]())
       var end: TurnEnd?
       let asker = answerNo(kit)
       let limit = Task {
@@ -145,7 +147,7 @@
       for await event in brain.send(TurnInput(text: task.say, note: note)) {
         switch event {
         case .words(let more): words += more
-        case .toolStarted: tools += 1
+        case .toolStarted(let call, _): calls.append(call)
         case .round(let round): rounds.append(round)
         case .done(let how): end = how
         default: break
@@ -154,11 +156,13 @@
       let seconds = (ContinuousClock.now - start) / .seconds(1)
       limit.cancel()
       asker.task.cancel()
-      let tookOver = kit.stop.halted == .userTookOver
+      // Also one Sosia carried on from by itself (plan 118): the times would be wrong.
+      let tookOver = kit.stop.halted == .userTookOver || host.state.withLock { $0.carriedOnAt != nil }
       kit.gate.end()
       // TextEdit and Finder finish what they were given.
       try? await Task.sleep(for: .milliseconds(600))
       var outcome = desk.outcome(before: before, words: words, asked: asker.count.value)
+      outcome.calls = calls
       outcome.finished = seconds < Self.limit / .seconds(1)
       await host.sleep()
       await brain.shutdown()
@@ -173,7 +177,7 @@
         return nil
       }
       let run = ScoredRun(
-        task, outcome, seconds: seconds, rounds: rounds.count, tools: tools,
+        task, outcome, seconds: seconds, rounds: rounds.count, tools: calls.count,
         tokensRead: rounds.reduce(0) { $0 + ($1.input ?? 0) }, tokensWritten: rounds.reduce(0) { $0 + ($1.output ?? 0) }
       )
       // Shown, never kept: the owner can see why.

@@ -406,6 +406,9 @@ public actor ClaudeCodeBrain: Brain {
       emit(.usage(usage))
     case .retrying(let attempt):
       emit(.retrying(attempt: attempt))
+    case .madeShorter:
+      Self.log.info("the conversation was made shorter")
+      host.conversationLost()
     case .assistantError(let code):
       turn?.errorCode = code
     case .result(let result):
@@ -607,7 +610,11 @@ public actor ClaudeCodeBrain: Brain {
   /// The next `prepare` or `send` starts a new one.
   private func dropProcess(reason: String) {
     generation += 1
-    if processTurns > 0 { lostConversation = true }
+    if processTurns > 0 {
+      lostConversation = true
+      // Now, not at the next send: that turn's note is made before it. A brain that is shut down has no next turn.
+      if !sends.isClosed { host.conversationLost() }
+    }
     processTurns = 0
     transport = nil
     ready = false

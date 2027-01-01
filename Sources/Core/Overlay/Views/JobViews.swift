@@ -142,6 +142,8 @@ struct JobCardView: View {
   let job: JobCard
   let theme: Theme
   let glass: AnyView
+  /// The card's back is solid (Reduce transparency): its caret is too.
+  var isSolid = false
   /// The caret's middle, from the card's left edge: under the icon.
   let caretX: CGFloat
   let close: () -> Void
@@ -191,7 +193,7 @@ struct JobCardView: View {
         glass
         // The caret: a small square turned, under the icon, its lower half hidden by the card.
         Rectangle()
-          .fill(theme.glass.color)
+          .fill(isSolid ? theme.window.color : theme.glass.color)
           .frame(width: Tokens.Job.caret, height: Tokens.Job.caret)
           .rotationEffect(.degrees(45))
           .offset(x: caretX - Tokens.Job.caret / 2, y: -Tokens.Job.caret / 2)

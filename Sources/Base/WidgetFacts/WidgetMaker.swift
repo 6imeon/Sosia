@@ -10,6 +10,7 @@ public actor WidgetMaker {
   private let diary: Diary
   private let flights: Flights
   private let fares: FareFinder
+  private let news: NewsReader
   /// Has the owner's model search the web, and gives the lines it wrote.
   public typealias FareFinder = @Sendable (FareAsk) async throws -> String
   /// Asks FlightAware with the owner's key. Throws when none is saved.
@@ -25,10 +26,10 @@ public actor WidgetMaker {
   public init(
     fetch: @escaping Fetch = WebFetch.live, hour: HourWords = .mac, maps: Maps = .apple, diary: Diary = .apple,
     flights: @escaping Flights = { _ in throw URLError(.userAuthenticationRequired) },
-    fares: @escaping FareFinder = { _ in throw URLError(.unsupportedURL) }
+    fares: @escaping FareFinder = { _ in throw URLError(.unsupportedURL) }, news: NewsReader? = nil
   ) {
     (self.fetch, self.hour, self.maps, self.diary) = (fetch, hour, maps, diary)
-    (self.flights, self.fares) = (flights, fares)
+    (self.flights, self.fares, self.news) = (flights, fares, news ?? .none)
   }
 
   /// `key`: reads the owner's own, each time.
@@ -115,6 +116,7 @@ public actor WidgetMaker {
     case .calendar(let day): return try await calendar(day)
     case .flight(let code, let day): return try await flight(code, day)
     case .fares(let ask): return await priced(ask)
+    case .news(let ask): return try await news.card(ask)
     case .departures(let words, let kind):
       let planner = TripPlanner(fetch: fetch, maps: maps, clock: hour)
       do { return try await planner.departures(try await planner.place(words), by: kind) } catch let trouble

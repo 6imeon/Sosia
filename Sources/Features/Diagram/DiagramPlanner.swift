@@ -171,12 +171,13 @@ nonisolated enum DiagramPlanner {
     _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, driver: some WhiteboardDriver,
     opening: CGPoint? = nil
   ) throws(Refused) -> Plan {
-    let steps = try apply(request, on: board, area: area, in: driver.name, oneAtATime: driver.drawsOneAtATime)
+    let steps = try apply(
+      request, on: board, area: area, in: driver.name, oneAtATime: driver.drawsOneAtATime, words: driver.arrowWords)
     var gestures = steps.isEmpty ? [] : opening.map(driver.opening) ?? []
     let ready = gestures.count
     var checkpoints: [(done: Int, board: DiagramBoard)] = [(0, board)]
     for step in steps {
-      gestures += driver.gestures(for: step.edit)
+      gestures += driver.paced(driver.gestures(for: step.edit, on: step.board), isFirst: checkpoints.count == 1)
       checkpoints.append((gestures.count, step.board))
     }
     return Plan(
@@ -187,9 +188,11 @@ nonisolated enum DiagramPlanner {
 
   /// The request as edits, each with the board after it. `whereDrawn` names the app or the overlay, for the model's
   /// list. `oneAtATime` (plan 39): each new box is its own edit, and each arrow follows as soon as both its boxes
-  /// are there, so the diagram grows as a person would draw it.
+  /// are there, so the diagram grows as a person would draw it. `words` is the size of the words on an arrow, for boxes
+  /// joined sideways to go far enough apart for them; nil leaves the usual gap.
   static func apply(
-    _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, in whereDrawn: String, oneAtATime: Bool = false
+    _ request: DiagramRequest, on board: DiagramBoard, area: CGRect, in whereDrawn: String, oneAtATime: Bool = false,
+    words: CGFloat? = nil
   ) throws(Refused) -> [(edit: DiagramEdit, board: DiagramBoard)] {
     var board = board
     var steps: [(edit: DiagramEdit, board: DiagramBoard)] = []
@@ -247,9 +250,7 @@ nonisolated enum DiagramPlanner {
     if !adds.isEmpty {
       let frames: [String: CGRect]
       do {
-        frames = try DiagramLayout.place(
-          adds.map { DiagramLayout.Request(name: $0.name, place: $0.place) },
-          existing: board.boxes.map { ($0.name, $0.frame) }, area: area)
+        frames = try place(adds, links: request.links, on: board, area: area, words: words)
       } catch {
         throw Refused(
           words: "no_room: \(error.name) would go off the visible area, so nothing was done; "
@@ -275,6 +276,25 @@ nonisolated enum DiagramPlanner {
     }
     drawReadyLinks(request.links, on: &board, &steps)
     return steps
+  }
+
+  /// Lays the new boxes out with room for the words on their arrows, or with less of it when the canvas is too small.
+  private static func place(
+    _ adds: [DiagramRequest.Add], links: [DiagramLink], on board: DiagramBoard, area: CGRect, words: CGFloat?
+  ) throws(DiagramLayout.NoRoom) -> [String: CGRect] {
+    let requests = adds.map { DiagramLayout.Request(name: $0.name, place: $0.place) }
+    let existing = board.boxes.map { (name: $0.name, frame: $0.frame) }
+    let labelled = links.filter { $0.label != nil }
+    if let words, !labelled.isEmpty {
+      for share in [1, 0.5] as [CGFloat] {
+        let frames = try? DiagramLayout.place(requests, existing: existing, area: area) { a, b in
+          let label = labelled.first { $0.joins(a) && $0.joins(b) }?.label
+          return label.map { DiagramLayout.gap(for: $0, size: words) * share } ?? 0
+        }
+        if let frames { return frames }
+      }
+    }
+    return try DiagramLayout.place(requests, existing: existing, area: area)
   }
 
   /// Draws, in order, each of `links` whose two boxes are on the board and that isn't drawn yet.

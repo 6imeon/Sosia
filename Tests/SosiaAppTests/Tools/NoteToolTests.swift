@@ -10,8 +10,11 @@ import Testing
 @MainActor
 @Suite struct NoteToolTests {
   @Test func everyToolTakesDoing() {
-    for spec in ToolSchemas.all {
+    for spec in ToolSchemas.all(for: .long) {
       #expect(spec.inputSchema["properties"]?["doing"] == ToolSchemas.doing, "\(spec.name)")
+    }
+    for spec in ToolSchemas.all {
+      #expect(spec.inputSchema["properties"]?["doing"]?["type"] == "string", "\(spec.name)")
       #expect(ToolSchemas.argumentNames[spec.name]?.contains("doing") == true, "\(spec.name)")
     }
   }

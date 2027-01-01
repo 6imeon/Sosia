@@ -329,7 +329,9 @@ source.setLocalEventsFilterDuringSuppressionState(
 - Ignore pointer jitter under 3 points of total movement. Any key, click or scroll counts at once.
 - **While Hands is acting** (a step running or queued): stop before the next primitive step, finish only the
   "release" half of a press or drag already started, drop the queue, return `interrupted_by_user` to the
-  model, and show "Paused — you took over" in the overlay. Sosia does not resume on its own; the model may ask.
+  model, and show "Paused — you took over" in the overlay. **Since plan 118** Sosia carries on by itself once the owner has
+  been still for 3 s, from a fresh look, in the same window; else it stays paused, and the model may ask. Before that it
+  never resumed on its own.
 - **Esc-Esc** (two real Esc presses within 1 s) is detected here too and goes straight to the stop controller
   (§7.5). It is local and never waits for the model.
 - Secure Event Input hides keystrokes from the tap. Mouse events still arrive, so pausing still mostly works;

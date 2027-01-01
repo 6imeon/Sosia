@@ -7,7 +7,7 @@
 
     // MARK: Finder
 
-    private static let papers = [
+    static let papers = [
       "draft.txt": "First draft.", "plan.txt": "The plan.", "old.txt": "Nobody needs this.", "notes.txt": "Some notes.",
     ]
 
@@ -74,7 +74,7 @@
 
     // MARK: TextEdit
 
-    private static let letter = """
+    static let letter = """
       Dear Siobhan,
 
       Thank you for the quote. The deadline is 14 March, and the budget is £2,400.
@@ -254,6 +254,17 @@
         <h1>The gym</h1><button onclick="window.part='about'">About</button><button onclick="window.part='prices'">Prices</button>
         <button onclick="window.part='map'">Map</button>
         """, state: "`section=${window.part||'about'}`")
+      static let game = page(
+        """
+        <h1>2048</h1><p>Join the tiles with the arrow keys.</p>
+        <table id="board" style="font:32px monospace"><tr><td>2<td>.<td>.<td>4<tr><td>.<td>2<td>.<td>.<tr><td>.<td>.<td>4<td>.</table>
+        <script>addEventListener("keydown", e => {
+          if (!e.key.startsWith("Arrow")) return;
+          window.moves = (window.moves || 0) + 1; const cells = [...document.querySelectorAll("td")];
+          cells.unshift(cells.pop().textContent); const all = cells.map(c => c.textContent ?? c);
+          document.querySelectorAll("td").forEach((c, i) => c.textContent = all[i]); setTimeout(() => show());
+        })</script>
+        """, state: "(window.moves ? `moves=${window.moves}` : 'still')")
       static let contact = page("<h1>Pipes and Sons</h1><p>Plumbers in Leeds. Ring us on 0113 496 0123.</p>")
       static let hotels = page(
         """

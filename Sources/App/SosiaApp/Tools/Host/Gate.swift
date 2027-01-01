@@ -340,6 +340,7 @@ nonisolated extension SosiaToolHost {
     if RiskRules.writesMessage(action), !sends { await willWrite(step) }
     let held = await holdBefore(step)
     let tabs = await tabsBefore(step)
+    let opening = await opensFirstWindow(step)
     let before = await parts.capture.before()
     let start = ContinuousClock.now
     let result: StepResult
@@ -353,6 +354,7 @@ nonisolated extension SosiaToolHost {
       let ms = (ContinuousClock.now - start).wholeMilliseconds
       await cutShort(step, held, job: state.withLock { $0.job })
       if case .halted(let halt) = error {
+        state.withLock { $0.wasOpening = opening }
         await log(step, verdict, confirm: confirm, result: halt == .stopped ? "stopped" : "pause_by_user", ms: ms)
         return .notDone(halt.words)
       }

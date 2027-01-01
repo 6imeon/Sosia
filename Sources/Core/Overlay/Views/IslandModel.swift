@@ -40,6 +40,8 @@ nonisolated public struct Caption: Sendable, Equatable {
 final class IslandModel {
   var phase: OverlayPhase = .idle
   var step: String?
+  /// `step` is one for the owner to do (plan 26), and says so. Told, never read from its words: they may be the model's.
+  var isOwnersStep = false
   /// The task's checklist: while working, the state line names its current item instead of the step (plan 17).
   var plan: TaskList?
   /// "Screen 2 only" while the owner has limited Sosia to one screen (plan 28).
@@ -103,12 +105,15 @@ final class IslandModel {
     case .listening, .hearing:
       muted
         ? Self.mutedLabel
-        : asking && phase == .listening ? OverlayPhase.yourTurn : (phase == .listening ? asideLine : nil) ?? phase.word
-    // The owner's step in a lesson (plan 26), not a question for Return.
-    case .waiting: ask == nil && step == OverlayPhase.yourTurn ? OverlayPhase.yourTurn : phase.word
+        : asking && phase == .listening
+          ? OverlayPhase.yourAnswer : (phase == .listening ? asideLine : nil) ?? phase.word
+    case .waiting: saysOwnersStep ? step ?? phase.word : phase.word
     case .idle, .speaking: phase.word
     }
   }
+
+  /// The owner's step in a lesson (plan 26), not a question for Return: "Your turn", with what it is for (plan 118).
+  private var saysOwnersStep: Bool { phase == .waiting && isOwnersStep && ask == nil }
 
   /// There is something for Stop to stop, so its button stands out.
   var isBusy: Bool { dozing || phase == .working || phase == .speaking || phase == .waiting || replying }
@@ -133,8 +138,8 @@ final class IslandModel {
   /// While nothing waits for Return, the island is the orb alone, and under it a pill with the wave, the status, Mute
   /// and Stop (plans 24 and 56). Dozing, it has no wave and no Mute (plan 37).
   var showsPill: Bool { ask == nil }
-  /// The pill's words: the label, cut to 24 characters.
-  var status: String { IslandMetrics.cut(label, to: Tokens.Pill.statusLimit) }
+  /// The pill's words: the label, cut to 24 characters. The owner's own step is cut already, and has more room.
+  var status: String { saysOwnersStep ? label : IslandMetrics.cut(label, to: Tokens.Pill.statusLimit) }
 
   /// The island's own width and height, without the card.
   var width: CGFloat {
@@ -278,6 +283,17 @@ enum IslandMetrics {
   static func cut(_ text: String, to limit: Int) -> String {
     guard text.count > limit else { return text }
     return text.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
+  }
+
+  /// The same, but whole words are kept. One word that is longer than `limit` is cut.
+  nonisolated static func cutAtWord(_ text: String, to limit: Int) -> String {
+    guard text.count > limit else { return text }
+    let room = text.prefix(limit - 1)
+    // The letter after may begin a new word, and then the last one is whole.
+    let isWhole = text[room.endIndex].isWhitespace
+    var kept = isWhole ? room : room.lastIndex(where: \.isWhitespace).map { room[..<$0] } ?? room
+    while let last = kept.last, last.isWhitespace || ",;:.".contains(last) { kept.removeLast() }
+    return kept + "…"
   }
 
   static let cardFont = NSFont.systemFont(ofSize: Tokens.Card.fontSize, weight: .medium)

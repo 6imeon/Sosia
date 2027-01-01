@@ -37,12 +37,21 @@ public enum WebFetch {
 
   public static let live: Fetch = { try await get($0) }
 
-  /// `key`: the owner's own, for a service that asks for one.
-  static func get(_ url: URL, key: (header: String, value: String)? = nil) async throws -> Data {
+  /// A news feed (plan 114). Whose it is can say what the owner reads, so it isn't logged.
+  public static let feed: Fetch = {
+    try await get($0, accept: "application/rss+xml, application/xml, text/xml", isPrivate: true)
+  }
+
+  /// `key`: the owner's own, for a service that asks for one. `isPrivate`: a failure is logged without whose it was.
+  static func get(
+    _ url: URL, key: (header: String, value: String)? = nil, accept: String? = nil,
+    isPrivate: Bool = false
+  ) async throws -> Data {
     guard url.scheme == "https" else { throw URLError(.unsupportedURL) }
     var request = URLRequest(url: url)
     // Its rules ask each app to say how to reach its maker (plan 58). The owner is told so before turning it on.
     if url.host() == Transitous.host { request.setValue(Transitous.agent, forHTTPHeaderField: "User-Agent") }
+    if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
     if let key { request.setValue(key.value, forHTTPHeaderField: key.header) }
     let (data, response) = try await session.data(for: request)
     guard let response = response as? HTTPURLResponse, data.count < sizeLimit else {
@@ -50,7 +59,8 @@ public enum WebFetch {
     }
     guard response.statusCode == 200 else {
       // Only who and what: the address can hold a place.
-      log.error("\(url.host() ?? "", privacy: .public) answered \(response.statusCode, privacy: .public)")
+      let who = isPrivate ? "a private address" : url.host() ?? ""
+      log.error("\(who, privacy: .public) answered \(response.statusCode, privacy: .public)")
       switch response.statusCode {
       case 404: throw URLError(.resourceUnavailable)
       case 401, 403: throw URLError(.userAuthenticationRequired)

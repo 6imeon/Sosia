@@ -1,3 +1,4 @@
+import AXKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -160,5 +161,24 @@ struct ScreenTilesTests {
   @Test func anExcludedAppMissedByTheFilterIsNoticedOnceItShows() {
     #expect(!CaptureFilter.shows([7], in: [window(1, 5, 0, 0, 9, 9)]))
     #expect(CaptureFilter.shows([7], in: [window(1, 5, 0, 0, 9, 9), window(2, 7, 0, 0, 9, 9)]))
+  }
+
+  @Test func oneAppsPictureNeedsAWindowOnThatDisplay() {
+    let windows = [window(1, 5, 0, 0, 90, 90), window(2, 7, 200, 0, 90, 90)]
+    #expect(CaptureFilter.shows([7], in: windows, on: CGRect(x: 100, y: 0, width: 200, height: 100)))
+    #expect(!CaptureFilter.shows([7], in: windows, on: CGRect(x: 0, y: 0, width: 100, height: 100)))
+  }
+
+  @Test func anAppIsOnTheDisplayOfItsLargestWindow() {
+    let displays = [
+      DisplayInfo(number: 1, id: 11, frame: CGRect(x: 0, y: 0, width: 100, height: 100)),
+      DisplayInfo(number: 2, id: 12, frame: CGRect(x: 100, y: 0, width: 100, height: 100)),
+    ]
+    let small = window(1, 7, 0, 0, 20, 20)
+    let menu = ListedWindow(id: 2, pid: 7, frame: CGRect(x: 0, y: 0, width: 90, height: 90), layer: 101)
+    let windows = [menu, small, window(3, 7, 110, 0, 60, 60), window(4, 5, 0, 0, 99, 99)]
+    #expect(CaptureFilter.display(showing: 7, in: windows, of: displays) == 12)
+    #expect(CaptureFilter.display(showing: 7, in: [small], of: displays) == 11)
+    #expect(CaptureFilter.display(showing: 9, in: windows, of: displays) == nil)
   }
 }

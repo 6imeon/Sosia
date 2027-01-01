@@ -831,6 +831,8 @@ struct SettingsTests {
     #expect(configuration(.research).terminalTools.isEmpty)
     #expect(configuration(.research).webTools == .searchAndFetch)
     #expect(configuration(.fares).webTools == .search && configuration(.fares).maxTurns == BrainPurpose.fareTurns)
+    #expect(
+      configuration(.watching).webTools == .search && configuration(.watching).maxTurns == BrainPurpose.watchTurns)
   }
 
   @Test func badDataFallsBackToDefaults() {
@@ -909,12 +911,6 @@ struct PermissionsTests {
   #expect(decoded.bundleID == "app.sosia.Sosia")
   #expect(decoded.permissions == ["microphone": "granted"])
   #expect(decoded.screens.first?.scale == 2)
-}
-
-/// A host with no tools, for making a brain without running one.
-nonisolated final class NoTools: ToolHost {
-  var tools: [ToolSpec] { [] }
-  func call(_ call: ToolCall) async -> ToolResult { .error("none") }
 }
 
 /// Stands in for the system's login items.

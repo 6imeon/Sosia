@@ -201,8 +201,9 @@ nonisolated extension PictureRequest.Item {
       }
       return CGRect(x: low.x, y: low.y, width: high.x - low.x, height: high.y - low.y)
     case .words(let words):
-      // About as big as they come out: the app measures them itself.
-      let size = CGSize(width: words.size * CGFloat(words.text.count) * 0.5, height: words.size * 1.25)
+      // As big as they come out in Excalidraw, which measures them itself and centres the whole paste.
+      let size = CGSize(
+        width: ExcalidrawLetters.width(of: words.text, size: words.size), height: words.size * 1.25)
       return CGRect(
         x: words.at.x - size.width / 2, y: words.at.y - size.height / 2, width: size.width, height: size.height)
     }

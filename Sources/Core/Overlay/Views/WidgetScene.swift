@@ -60,6 +60,36 @@ nonisolated struct WidgetInks: Equatable, Sendable {
     return inks
   }()
 
+  /// Print on newspaper, by day and night (plan 114).
+  static let print: WidgetInks = {
+    var inks = light
+    (inks.ink, inks.soft, inks.faint) = (RGBA(0x211D17), RGBA(0x4A4337), RGBA(0x665B49))
+    (inks.hairline, inks.button) = (RGBA(0xC9BFAA), RGBA(0xE2D9C6))
+    return inks
+  }()
+
+  static let nightPrint: WidgetInks = {
+    var inks = dark
+    (inks.ink, inks.soft, inks.faint) = (RGBA(0xEFE7D8), RGBA(0xC4B9A5), RGBA(0xB9AE9A))
+    (inks.hairline, inks.button) = (RGBA(0x4F483C), RGBA(0x3B362D))
+    return inks
+  }()
+
+  /// The note on a video, by day and night (plan 119).
+  static let note: WidgetInks = {
+    var inks = light
+    (inks.ink, inks.soft, inks.faint) = (RGBA(0x1D1B18), RGBA(0x4B463F), RGBA(0x6B655E))
+    (inks.hairline, inks.button) = (RGBA(0xDCD6CA), RGBA(0x1D1B18, alpha: 0.09))
+    return inks
+  }()
+
+  static let nightNote: WidgetInks = {
+    var inks = dark
+    (inks.ink, inks.soft, inks.faint) = (RGBA(0xF3EFE8), RGBA(0xCBC5BB), RGBA(0xAFA89D))
+    (inks.hairline, inks.button) = (RGBA(0x47423C), RGBA(0xFFFFFF, alpha: 0.13))
+    return inks
+  }()
+
   static let board: WidgetInks = {
     var inks = dark
     (inks.ink, inks.soft, inks.faint) = (RGBA(0xFFD98C), RGBA(0xE3C27F), RGBA(0xBFA26A))
@@ -83,8 +113,20 @@ nonisolated enum WidgetScene: Equatable, Sendable {
   case sky(WidgetSky)
   /// A wall calendar's, with the day of the month.
   case leaf(Int)
+  case newsprint(isNight: Bool)
+  /// The note on a video (plan 119).
+  case watching(isNight: Bool)
 
-  init(_ card: WidgetCard) {
+  /// `isNight`: the Mac is in dark mode, which only a newspaper and the note on a video follow.
+  init(_ card: WidgetCard, isNight: Bool = false) {
+    if card.paper != nil {
+      self = .newsprint(isNight: isNight)
+      return
+    }
+    if card.watch != nil {
+      self = .watching(isNight: isNight)
+      return
+    }
     switch card.subject {
     case .sky(let symbol, let isDay): self = .sky(WidgetSky(symbol, isDay: isDay))
     case .day(let day): self = .leaf(day)
@@ -105,7 +147,7 @@ nonisolated enum WidgetScene: Equatable, Sendable {
     case .ticks: .notepad
     case .figure, .facts, .line, .bars, .chances, .days, .table, .items, .times: .graph
     // Its card says which day.
-    case .events, .words, .camera, .agents, .asks, .ideas: nil
+    case .events, .words, .camera, .agents, .asks, .ideas, .paper, .watch: nil
     }
   }
 
@@ -117,6 +159,8 @@ nonisolated enum WidgetScene: Equatable, Sendable {
     case .clouds: .sky
     case .clock: .clock
     case .banknote: .banknote
+    case .newsprint(let isNight): isNight ? .nightPrint : .print
+    case .watching(let isNight): isNight ? .nightNote : .note
     case .sky(let sky): sky.isDark ? .dark : .sky
     }
   }
@@ -126,6 +170,8 @@ nonisolated enum WidgetScene: Equatable, Sendable {
     switch self {
     case .plain, .map, .leaf: [RGBA(0xFFFFFF)]
     case .graph: [RGBA(0xFAFCFD)]
+    case .newsprint(let isNight): [RGBA(isNight ? 0x26231E : 0xF4EFE4)]
+    case .watching(let isNight): [RGBA(isNight ? 0x232120 : 0xFAF8F3)]
     case .notepad: [RGBA(0xFFF9DC)]
     case .board: [RGBA(0x1B1D22), RGBA(0x121317)]
     case .clouds: [RGBA(0x79B7EA), RGBA(0xB4D8F4), RGBA(0xE6F2FB), RGBA(0xFFFFFF)]

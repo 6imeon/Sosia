@@ -24,6 +24,17 @@ final class WidgetHost {
     var open: (URL) -> Void
     /// Opens Settings at a kind.
     var settings: (WidgetKind) -> Void = { _ in }
+    /// Makes a card another size (plan 115): how many times its usual size it is then, or nil when it has gone.
+    var resize: (Int, CardResize) -> Double? = { _, _ in nil }
+    /// Every card's size, now and from now on. Returns what it is then.
+    var resizeAll: (CardResize) -> CardSize = { $0.size(from: .usual) }
+  }
+
+  /// Which cards the owner wants another size (plan 115).
+  nonisolated enum Which: Equatable, Sendable {
+    case newest, all, titled(String)
+    /// All, and those to come: it is saved.
+    case always
   }
 
   /// The widget the reply is on.
@@ -56,6 +67,12 @@ final class WidgetHost {
   private var current: Current?
   /// What each offer on screen is for: more than one when the model asked for several at once.
   private var offers: [Int: (kind: WidgetKind, requests: [WidgetRequest])] = [:]
+  /// The offers of a source of news, or of a choice of one (plan 114).
+  private var newsOffers: [Int: (source: String?, asks: [NewsAsk])] = [:]
+  private let news: () -> NewsSetting
+  private let saveNews: (NewsSetting) -> Void
+  /// Where the stories are that the owner opened, until Sosia quits. No address and no headline.
+  private(set) var storySites: Set<String> = []
   /// The fetches the owner's click on an offer started.
   private var fills: [Int: Task<Void, Never>] = [:]
   /// What the model couldn't be told when the owner clicked, for the next turn.
@@ -70,9 +87,10 @@ final class WidgetHost {
   init(
     screen: Screen, maker: WidgetMaker = WidgetMaker(), choices: @escaping () -> WidgetChoices,
     save: @escaping (WidgetChoices) -> Void, isStopped: @escaping () -> Bool,
-    hasKey: @escaping (WidgetKind) -> Bool = { _ in true }, ring: @escaping () -> Void = { Timers.bell() }
+    hasKey: @escaping (WidgetKind) -> Bool = { _ in true }, news: @escaping () -> NewsSetting = { NewsSetting() },
+    saveNews: @escaping (NewsSetting) -> Void = { _ in }, ring: @escaping () -> Void = { Timers.bell() }
   ) {
-    (self.hasKey, self.ring) = (hasKey, ring)
+    (self.hasKey, self.ring, self.news, self.saveNews) = (hasKey, ring, news, saveNews)
     (self.screen, self.maker, self.choices, self.save, self.isStopped) = (screen, maker, choices, save, isStopped)
   }
 
@@ -83,10 +101,20 @@ final class WidgetHost {
     case .open(let attributes):
       cut()
       guard !isStopped() else { return WidgetAnswer() }
-      let kinds = WidgetRequest.isLive(attributes) ? (try? WidgetRequest(attributes))?.needs : [.written]
+      let request = try? WidgetRequest(attributes)
+      let kinds = WidgetRequest.isLive(attributes) ? request?.needs : [.written]
       let choices = choices()
-      let allowed = kinds?.allSatisfy { choices.isOn($0) || choices.isOpen($0) } ?? false
+      var allowed = kinds?.allSatisfy { choices.isOn($0) || choices.isOpen($0) } ?? false
+      if case .news(let ask)? = request {
+        switch news().pick(ask.source) {
+        case .ready, .offer: allowed = true
+        case .off, .unknown: allowed = false
+        }
+      }
       current = Current(attributes: attributes, id: allowed ? screen.start() : nil)
+      if let id = current?.id, let size = attributes["size"].flatMap(CardSize.init(words:)) {
+        _ = screen.resize(id, .to(size))
+      }
       return WidgetAnswer()
     case .words(let words):
       return write(words)
@@ -121,6 +149,10 @@ final class WidgetHost {
       current = nil
       return WidgetAnswer(trouble: error.words)
     }
+    if case .news(let ask) = request, let answer = withoutNews(ask, id: now.id) {
+      current = nil
+      return answer
+    }
     guard let id = now.id else {
       current = nil
       return WidgetAnswer(trouble: Self.off(missing(request) ?? request.kind))
@@ -151,6 +183,45 @@ final class WidgetHost {
     let answer = await fetch.value
     if current?.id == id { current = nil }
     return answer
+  }
+
+  /// What the owner gets when the news they asked for isn't on (plan 114): an offer, or why not. Nil when it is.
+  private func withoutNews(_ ask: NewsAsk, id: Int?) -> WidgetAnswer? {
+    switch news().pick(ask.source) {
+    case .ready: return nil
+    case .off(let source): return WidgetAnswer(trouble: NewsReader.off(source))
+    case .unknown(let name):
+      return WidgetAnswer(
+        trouble: "I don’t have news from “\(name)”. You can add a site’s news feed in Connectors, under News.")
+    case .offer(let source):
+      guard let id else { return WidgetAnswer() }
+      if let open = newsOffers.first(where: { $0.value.source == source?.id })?.key {
+        newsOffers[open]?.asks.append(ask)
+        screen.close(id)
+        return WidgetAnswer()
+      }
+      let offer = WidgetCard.offer(news: source, choices: news().open)
+      guard put(id, offer) else { return WidgetAnswer() }
+      newsOffers[id] = (source?.id, [ask])
+      return WidgetAnswer(isShown: true, spoken: offer.spoken)
+    }
+  }
+
+  /// The newest headlines on the screen, or those of the source named.
+  func paper(from name: String?) -> WidgetCard.Paper? {
+    let name = name.map { NewsAsk(source: $0).source ?? "" } ?? ""
+    let papers = shown.reversed().compactMap(\.card.paper)
+    guard !name.isEmpty else { return papers.first }
+    // On or not: it can have been turned off since.
+    let source = news().sources.first { $0.isCalled(name) }
+    return papers.first { $0.name == source?.name || NewsAsk.bare($0.name) == name }
+  }
+
+  func openStory(_ page: URL) {
+    for paper in shown.compactMap(\.card.paper) where paper.stories.contains(where: { $0.page == page }) {
+      storySites.formUnion(paper.sites)
+    }
+    screen.open(page)
   }
 
   /// With Lists off, things to tick are plain items.
@@ -191,7 +262,8 @@ final class WidgetHost {
   /// The first kind it needs that isn't on. A trip from here needs two.
   private func missing(_ request: WidgetRequest) -> WidgetKind? {
     let choices = choices()
-    return request.needs.first { !choices.isOn($0) }
+    // Each source of news has its own switch: see `withoutNews`.
+    return request.needs.first { $0 != .news && !choices.isOn($0) }
   }
 
   /// Fetches and shows a live one, and returns once its answer shows. More can come after. Its kinds are on.
@@ -286,6 +358,22 @@ final class WidgetHost {
     if rings { ring() }
   }
 
+  /// The owner wants cards bigger or smaller (plan 115). In words for the model; nil when there is none like that.
+  func resize(_ which: Which, _ change: CardResize) -> String? {
+    let ids: [Int]
+    switch which {
+    case .always: return "every card is \(screen.resizeAll(change).words) from now on"
+    case .newest: ids = shown.suffix(1).map(\.id)
+    case .all: ids = shown.map(\.id)
+    case .titled(let title):
+      ids = shown.filter { ($0.card.toldTitle ?? $0.card.title).localizedCaseInsensitiveContains(title) }.map(\.id)
+    }
+    let sizes = ids.compactMap { screen.resize($0, change) }
+    guard let least = sizes.min(), let most = sizes.max() else { return nil }
+    let (small, big) = (CardSize.times(least).words, CardSize.times(most).words)
+    return "now " + (small == big ? big : "from \(small) to \(big)") + (sizes.count > 1 ? ", \(sizes.count) cards" : "")
+  }
+
   /// Shows it, and tells the model of it in the next turn. False when it has gone.
   func put(_ id: Int, _ card: WidgetCard, isOpen: Bool = false) -> Bool {
     guard screen.show(id, card, isOpen) else { return false }
@@ -310,10 +398,31 @@ final class WidgetHost {
   /// The owner's own click on a widget's button.
   func clicked(_ id: Int, _ action: WidgetCard.Button.Action) {
     switch action {
-    case .open(let url): screen.open(url)
-    // `CameraCards`, `AgentCards` and `IdeaCards` have these.
-    case .camera, .agent, .idea: break
+    case .open(let url): openStory(url)
+    // `CameraCards`, `AgentCards` and `IdeaCards` have these, and `Talk` the last.
+    case .camera, .agent, .idea, .source: break
     case .timer(let ask): timers.clicked(ask, widget: id)
+    case .news(let source):
+      guard let offer = newsOffers.removeValue(forKey: id) else { return }
+      var setting = news()
+      setting.set(source, on: true)
+      saveNews(setting)
+      for (index, ask) in offer.asks.enumerated() {
+        turnedOn(index == 0 ? id : nil, .news(NewsAsk(source: ask.source ?? source, about: ask.about)))
+      }
+    case .noNews(let source):
+      guard newsOffers.removeValue(forKey: id) != nil else { return }
+      var setting = news()
+      if let source { setting.set(source, on: false) } else { setting.refuseAll() }
+      saveNews(setting)
+      screen.close(id)
+      let others = setting.inUse.map(\.told).formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+      let words =
+        "The user clicked Not now on the offer to turn on \(source.flatMap { id in setting.sources.first { $0.id == id }?.told } ?? "news"). "
+        + (others.isEmpty
+          ? "You have none to give them: say so in a few words."
+          : "News from \(others) is on: say you can show that instead, in a few words.")
+      Task { if await tell?(words) != true { untold = words } }
     case .settings(let kind):
       guard offers.removeValue(forKey: id) != nil else { return }
       screen.close(id)
@@ -374,6 +483,7 @@ final class WidgetHost {
   func closed(_ id: Int) {
     timers.lost(id)
     offers[id] = nil
+    newsOffers[id] = nil
     fills.removeValue(forKey: id)?.cancel()
     shown.removeAll { $0.id == id }
   }

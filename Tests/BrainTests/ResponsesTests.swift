@@ -221,12 +221,16 @@ private enum Events {
       let transport = FakeAPI([
         .ok(Events.call(0, "c1", "screenshot") + Events.completed()), reply, .ok(Events.reply("Noon.")),
       ])
-      let brain = brain(transport)
+      let host = APITestHost()
+      let brain = brain(transport, host: host)
       #expect(await collect(brain.send(TurnInput(text: "Look"))).last == .done(.refused))
+      // Before the next turn is sent, as its note is made first (plan 123).
+      #expect(host.lost == 1)
       let events = await collect(brain.send(TurnInput(text: "Time?", recap: "You: Look")))
       #expect(events.last == .done(.completed))
       #expect(input(transport, 2).count == 2)
       #expect(text(input(transport, 2).last)?.contains("You: Look") == true)
+      #expect(host.lost == 1)
     }
   }
 

@@ -203,7 +203,7 @@ final class ReviewModel {
 }
 
 /// Covers one screen. It takes the keyboard for the arrows and Esc without making Sosia the active app.
-final class ReviewPanel: NSPanel {
+final class ReviewPanel: StagePanel {
   let model: ReviewModel
   private var isOver = false
 

@@ -86,6 +86,9 @@ nonisolated final class TurnGate: Sendable {
     state.withLock { $0.open && ($0.confirmed || (!$0.speaking && .now >= $0.sentAt + timing.settle)) }
   }
 
+  /// The owner is talking or typing to Sosia now.
+  var hearsOwner: Bool { state.withLock { $0.speaking || $0.typing } }
+
   /// Waits until the current turn is confirmed (true), or superseded or cancelled (false). Returns at once if it
   /// already is either.
   func confirmed() async -> Bool {

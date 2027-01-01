@@ -35,6 +35,9 @@ public final class FallbackVoice: TextToSpeech {
     }
   }
 
+  /// Only the voice that would speak. One that can't isn't found out here, but when there is something to say.
+  public func warm() async { await (usingFallback ? fallback : primary).warm() }
+
   /// Logs the error's kind and number, never its text, which could hold what was being said.
   private func failed(_ error: any Error) {
     let kind = "\((error as NSError).domain) \((error as NSError).code)"

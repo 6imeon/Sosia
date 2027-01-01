@@ -79,10 +79,14 @@ public protocol ToolHost: Sendable {
   func call(_ call: ToolCall) async -> ToolResult
   /// A few words for the overlay's step label, such as "Opening Mail".
   func summary(for call: ToolCall) -> String
+  /// The model no longer has all of the conversation: its program made it shorter, or it began again from a recap. What it was
+  /// told once has to be told again (plan 123).
+  func conversationLost()
 }
 
 extension ToolHost {
   public func summary(for call: ToolCall) -> String { call.name }
+  public func conversationLost() {}
 }
 
 public struct ImageAttachment: Sendable, Equatable {

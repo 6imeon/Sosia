@@ -23,12 +23,14 @@ final class ConnectorsModel {
       switch self {
       case .service(let id): id
       case .home: "home"
-      case .own, .add: nil
+      case .own, .add, .news: nil
       }
     }
 
     case service(String)
     case home
+    /// Headlines, from the papers the owner turns on (plan 114).
+    case news
     /// One the owner added, by its id.
     case own(String)
     case add
@@ -95,6 +97,7 @@ final class ConnectorsModel {
   /// Those that no longer let Sosia in.
   private var lost: Set<String> = []
   let home: HomeForm
+  let news: NewsForm
 
   @ObservationIgnored private let saved: () -> ConnectorChoices
   @ObservationIgnored private let save: (ConnectorChoices) -> Void
@@ -106,9 +109,10 @@ final class ConnectorsModel {
   @ObservationIgnored private var sent: URL?
 
   init(
-    saved: @escaping () -> ConnectorChoices, save: @escaping (ConnectorChoices) -> Void, home: HomeForm, ways: Ways
+    saved: @escaping () -> ConnectorChoices, save: @escaping (ConnectorChoices) -> Void, home: HomeForm,
+    news: NewsForm = NewsForm(), ways: Ways
   ) {
-    (self.saved, self.save, self.home, self.ways) = (saved, save, home, ways)
+    (self.saved, self.save, self.home, self.news, self.ways) = (saved, save, home, news, ways)
     let choices = saved()
     self.choices = choices
     page = choices.servers.first?.page ?? .service(Service.all[0].id)
@@ -117,6 +121,7 @@ final class ConnectorsModel {
   /// The settings again, as something else may have changed them, and which services still let Sosia in.
   func refresh() {
     choices = saved()
+    news.refresh()
     lookHome()
     let keys = ways.keys
     for one in choices.servers where one.web != nil && one.isOn {
@@ -132,6 +137,7 @@ final class ConnectorsModel {
   /// The window has closed.
   func close() {
     home.rest()
+    news.rest()
     newSecret = ""
   }
 
@@ -154,7 +160,8 @@ final class ConnectorsModel {
 
   /// Along the bottom: the services, the home, then the owner's own.
   var pages: [Page] {
-    Service.all.map { .service($0.id) } + [.home] + choices.servers.filter { $0.service == nil }.map { .own($0.id) }
+    Service.all.map { .service($0.id) } + [.home, .news]
+      + choices.servers.filter { $0.service == nil }.map { .own($0.id) }
   }
 
   func show(named name: String?) {
@@ -165,6 +172,8 @@ final class ConnectorsModel {
       page = .service(service.id)
     } else if name.lowercased().contains("home") {
       page = .home
+    } else if name.lowercased().contains("news") {
+      page = .news
     }
   }
 
@@ -172,7 +181,7 @@ final class ConnectorsModel {
     switch page {
     case .service(let id): choices.servers.first { $0.service == id }
     case .own(let id): choices.servers.first { $0.id == id }
-    case .home, .add: nil
+    case .home, .news, .add: nil
     }
   }
 
@@ -181,6 +190,7 @@ final class ConnectorsModel {
     case .service(let id): Service.with(id)?.name ?? id
     case .own: connector(page)?.name ?? ""
     case .home: "Home Assistant"
+    case .news: "News"
     case .add: "Something else"
     }
   }
@@ -192,13 +202,16 @@ final class ConnectorsModel {
       if choices.home.account != nil { return home.status == .signedOut ? .signedOut : .connected }
       return choices.home.isOn ? .finding : .before
     }
+    // Nothing to connect to: its page is its switches.
+    if page == .news { return .connected }
     guard let one = connector(page) else { return .before }
     return lost.contains(one.id) ? .signedOut : .connected
   }
 
   /// It is connected and used: its mark on the logo.
   func isInUse(_ page: Page) -> Bool {
-    page == .home
+    if page == .news { return !news.setting.inUse.isEmpty }
+    return page == .home
       ? choices.home.inUse != nil && stage(page) == .connected && !home.words.isProblem
       : connector(page)?.isOn == true && stage(page) == .connected
   }
@@ -244,7 +257,7 @@ final class ConnectorsModel {
     case .own:
       guard let one = connector(page), let web = one.web else { return }
       begin(page) { [self] in try await keep(one, await ways.signIn(web, one.name, opener())) }
-    case .home, .add: break
+    case .home, .news, .add: break
     }
   }
 

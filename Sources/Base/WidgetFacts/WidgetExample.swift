@@ -27,6 +27,24 @@ extension WidgetCard {
             Day("Sat", .partly, high: 12, low: 6), Day("Sun", .sun, high: 8, low: 5),
           ]),
         ], source: "Weather by Open-Meteo")
+    case .news:
+      // Made up, so it is nobody's paper.
+      WidgetCard(
+        "Your morning paper",
+        blocks: [
+          .paper(
+            .init(
+              name: "Your morning paper", day: .now,
+              stories: [
+                ("Night trains are back, and nearly full", "Seats to Vienna sold out in a day.", 12),
+                ("Wind farms sell power a year ahead", "", 40), ("A third chip plant for Wales", "", 65),
+                ("First-time buyers return", "", 130), ("The otters have moved in upstream", "", 190),
+              ].compactMap { title, line, minutes in
+                URL(string: "https://example.com").map {
+                  Story(title: title, line: line, at: .now.addingTimeInterval(-60 * Double(minutes)), page: $0)
+                }
+              }))
+        ], source: "Stories open in your browser")
     case .money:
       WidgetCard(
         "Pounds to euros", blocks: [.exchange(Exchange(amount: 250, from: "GBP", to: "EUR", rate: 1.1952))],

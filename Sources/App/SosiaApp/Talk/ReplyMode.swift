@@ -51,6 +51,9 @@ nonisolated final class ReplyModeSetting: Sendable {
     var mode: ReplyMode
     /// The owner typed their last words (plan 69): the answer is shown, whatever the mode.
     var typed = false
+    /// A video is followed (plan 119): Sosia says nothing over it, whatever the mode.
+    var hushed = false
+    var now: ReplyMode { typed || hushed ? .onScreen : mode }
   }
   private let mode: Mutex<State>
   /// Saves the mode the user asked for (named like `PaceSetting.shown`: what is done with each change).
@@ -67,14 +70,24 @@ nonisolated final class ReplyModeSetting: Sendable {
     self.saved = saved
   }
 
-  var current: ReplyMode { mode.withLock { $0.typed ? .onScreen : $0.mode } }
+  var current: ReplyMode { mode.withLock(\.now) }
 
   /// The owner typed this turn, or spoke it: a typed question gets a written answer, and speech goes back to the mode.
   func answer(typed: Bool) {
     let now = mode.withLock { state -> ReplyMode? in
       guard state.typed != typed else { return nil }
       state.typed = typed
-      return typed ? .onScreen : state.mode
+      return state.now
+    }
+    if let now { shown(now) }
+  }
+
+  /// Nothing is said aloud until this is taken back.
+  func hush(_ on: Bool) {
+    let now = mode.withLock { state -> ReplyMode? in
+      guard state.hushed != on else { return nil }
+      state.hushed = on
+      return state.now
     }
     if let now { shown(now) }
   }
@@ -82,7 +95,7 @@ nonisolated final class ReplyModeSetting: Sendable {
   /// The user asked for a mode: it applies from the next words, and is saved even if this session already had it,
   /// since the settings window may have saved another meanwhile.
   func set(_ new: ReplyMode) {
-    mode.withLock { $0 = State(mode: new) }
+    mode.withLock { $0 = State(mode: new, hushed: $0.hushed) }
     saved(new)
   }
 

@@ -66,6 +66,22 @@ nonisolated struct CallName: Sendable, Equatable {
     return words.joined(separator: " ")
   }
 
+  /// Where any of `names` is in a text split at its spaces, each time it is said, in order.
+  static func places(of names: [CallName], in words: [String]) -> [Range<Int>] {
+    let sounds = words.map { Self.words($0).flatMap { $0 } }
+    var out: [Range<Int>] = []
+    var from = 0
+    while from < words.count {
+      let rest = Array(sounds[from...])
+      guard let next = names.compactMap({ $0.find(in: rest) }).min(by: { $0.lowerBound < $1.lowerBound }) else { break }
+      // A number before the name has no sounds, and is no part of it.
+      let start = next.first { !rest[$0].isEmpty } ?? next.lowerBound
+      out.append((from + start)..<(from + next.upperBound))
+      from += next.upperBound
+    }
+    return out
+  }
+
   /// The words of the first window that sounds like the name. Windows run from one word fewer than the name has to
   /// one more, as Parakeet may split it ("So see a") or join it to the next word; those are allowed half a step less.
   private func find(in words: [[Character]]) -> Range<Int>? {

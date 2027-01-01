@@ -37,6 +37,29 @@ import Testing
     #expect(host.tellLook(Self.look("Send"), afterStep: true) == SosiaToolHost.sameLook)
   }
 
+  /// A news story the owner opened (plan 114) isn't given with whatever they say next.
+  @Test func aStorysPageIsKnownByItsAddress() {
+    func page(_ address: String?, in app: String = "com.google.Chrome") -> UISnapshot {
+      let display = DisplayInfo(number: 1, id: 1, frame: CGRect(x: 0, y: 0, width: 1_000, height: 800))
+      let bar = UINode(
+        id: ElementID(1), axRole: "AXTextField", label: "Address", value: address,
+        frame: CGRect(x: 100, y: 10, width: 500, height: 30))
+      let web = UINode(
+        id: ElementID(2), axRole: "AXWebArea", label: "Otters are back",
+        frame: CGRect(x: 0, y: 100, width: 1_000, height: 700))
+      return UISnapshot(
+        app: AppInfo(pid: 1, bundleID: app, name: "App"), display: display, scope: .window, nodes: [bar, web], seen: 2,
+        elapsed: .zero)
+    }
+    let sites: Set = ["bbc.co.uk", "bbc.com"]
+    #expect(SosiaToolHost.isStory(page("bbc.com/news/articles/1"), on: sites))
+    #expect(SosiaToolHost.isStory(page("https://www.bbc.co.uk/news"), on: sites))
+    #expect(SosiaToolHost.isStory(page(nil), on: sites), "an address that can't be read may be one")
+    #expect(!SosiaToolHost.isStory(page("notbbc.com/a"), on: sites))
+    #expect(!SosiaToolHost.isStory(page("bbc.com"), on: []))
+    #expect(!SosiaToolHost.isStory(page(nil, in: "com.apple.Notes"), on: sites))
+  }
+
   @Test func onlyAStepWithALookAfterItIsFollowed() async {
     let host = HostRig(answer: .confirmed).host
     // A brain that doesn't say what comes keeps every look.

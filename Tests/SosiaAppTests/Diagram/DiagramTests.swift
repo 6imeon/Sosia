@@ -488,7 +488,9 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
     var driver = ExcalidrawDriver()
     let (left, right) = (box("a", at: CGPoint(x: 400, y: 300)), box("b", at: CGPoint(x: 800, y: 300)))
     let link = DiagramLink(from: "a", to: "b")
-    func drag() -> Gesture? { driver.link(link, from: left, to: right).first { !$0.points.isEmpty } }
+    func drag() -> Gesture? {
+      driver.link(link, from: left, to: right, spot: left.halfway(to: right)).first { !$0.points.isEmpty }
+    }
     // The boxes may be any size when the zoom isn't known, so only the middles are sure.
     #expect(drag() == .drag(from: left.centre, to: right.centre))
     driver.zoom = 1
@@ -702,7 +704,8 @@ private func request(_ arguments: JSONValue) throws -> DiagramRequest {
     let below = box("c", at: CGPoint(x: 320, y: 600))
     #expect(DrawioDriver.handle(of: from, towards: right) == CGPoint(x: 400 + DrawioDriver.arrowReach, y: 300))
     #expect(DrawioDriver.handle(of: from, towards: below) == CGPoint(x: 300, y: 335 + DrawioDriver.arrowReach))
-    let gestures = driver.link(DiagramLink(from: "a", to: "b", label: "uses"), from: from, to: right)
+    let gestures = driver.link(
+      DiagramLink(from: "a", to: "b", label: "uses"), from: from, to: right, spot: from.halfway(to: right))
     #expect(gestures.contains(.drag(from: DrawioDriver.handle(of: from, towards: right), to: right.centre)))
     #expect(gestures.contains(.type("uses")))
   }

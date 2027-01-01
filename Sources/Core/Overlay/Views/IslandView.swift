@@ -71,7 +71,7 @@ struct IslandView: View {
             ) { model.onJobAction(open, $0) }
           } else {
             JobCardView(
-              job: job, theme: theme, glass: AnyView(glass(radius: Tokens.Job.cardRadius)),
+              job: job, theme: theme, glass: AnyView(glass(radius: Tokens.Job.cardRadius)), isSolid: isSolid,
               caretX: spot.centre.x - card.minX, close: model.onJobClose
             ) { model.onJobAction(open, $0) }
           }
@@ -184,6 +184,7 @@ struct IslandView: View {
         shape.strokeBorder(
           contrast ? Tokens.Pill.ink.opacity(0.5).color : Tokens.Pill.line.color, lineWidth: contrast ? 1 : 0.5)
       }
+      .clipShape(shape)  // the thin rim drew a faint upright line past each end
       .shadow(color: RGBA(0x000000, alpha: 0.3).color, radius: 7, x: 0, y: 6)
   }
 
@@ -289,12 +290,13 @@ struct IslandView: View {
 
   private var glass: some View { glass(radius: Tokens.Island.askRadius) }
 
+  private var isSolid: Bool { model.display.reduceTransparency || model.display.increaseContrast }
+
   private func glass(radius: CGFloat) -> some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-    let solid = model.display.reduceTransparency || model.display.increaseContrast
     return ZStack {
-      if !solid { GlassEffect().clipShape(shape) }
-      shape.fill(solid ? theme.window.color : theme.glass.color)
+      if !isSolid { GlassEffect().clipShape(shape) }
+      shape.fill(isSolid ? theme.window.color : theme.glass.color)
       if model.display.increaseContrast {
         shape.strokeBorder(theme.ink.opacity(0.3).color, lineWidth: 1)
       } else {

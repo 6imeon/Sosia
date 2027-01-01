@@ -8,12 +8,30 @@ struct WidgetsPane: View {
   @Bindable var model: SettingsModel
   let look: WindowLook
 
+  /// What the owner asked for by voice can be any size, so it gets a place of its own.
+  private var sizes: [(value: CardSize, name: String)] {
+    let usual: [(value: CardSize, name: String)] = [
+      (.usual, "Usual"), (.times(1.35), "Large"), (.times(1.75), "Larger"), (.times(2.25), "Largest"),
+    ]
+    guard !usual.contains(where: { $0.value == model.cardSize }) else { return usual }
+    let words = model.cardSize.words
+    return usual + [(model.cardSize, words.prefix(1).uppercased() + words.dropFirst())]
+  }
+
   var body: some View {
+    SettingsGroup(look) {
+      SettingsRow(
+        "Size of cards", look,
+        detail: "For one card, say “make it bigger”, or “make it 60% of my screen”."
+      ) {
+        SettingsPicker("Size of cards", selection: $model.cardSize, choices: sizes)
+      }
+    }
     group(
       "Use the internet", WidgetKind.allCases.filter { $0.disclosure != nil },
       note:
-        "None of these gets your screen or your voice for a widget. Only the two for flights can tell it is you: FlightAware by "
-        + "your key, your model by your account.")
+        "None of these gets your screen or your voice for a widget. Only these can tell it is you: FlightAware by "
+        + "your key, your model by your account when it looks up fares, and the FT if you add your myFT link.")
     group(
       "Stay on this Mac", WidgetKind.allCases.filter { $0.disclosure == nil },
       note:
@@ -25,7 +43,11 @@ struct WidgetsPane: View {
     SettingsGroup(look, title: title, note: note) {
       ForEach(kinds) { kind in
         VStack(spacing: 0) {
-          WidgetKindRow(model: model, kind: kind, look: look)
+          if kind == .news {
+            NewsRow(model: model, look: look)
+          } else {
+            WidgetKindRow(model: model, kind: kind, look: look)
+          }
           if model.askingWidget == kind, let disclosure = kind.disclosure {
             WidgetWarning(model: model, kind: kind, disclosure: disclosure, look: look)
           } else if kind.needsKey, model.shownWidget == kind, model.widgets.isOn(kind) {
@@ -35,6 +57,28 @@ struct WidgetsPane: View {
         .background(model.shownWidget == kind ? look.hover : .clear)
         .contentShape(Rectangle())
         .onTapGesture { model.shownWidget = kind }
+      }
+    }
+  }
+}
+
+/// Each paper has a switch of its own, in the Connectors window (plan 114).
+private struct NewsRow: View {
+  let model: SettingsModel
+  let look: WindowLook
+
+  var body: some View {
+    let names = model.news.inUse.map(\.name)
+    HStack(spacing: 0) {
+      Image(systemName: WidgetKind.news.symbol).font(.system(size: 16)).foregroundStyle(look.ink2).frame(width: 22)
+        .padding(.leading, 15).accessibilityHidden(true)
+      SettingsRow(
+        "News", look,
+        detail: names.isEmpty
+          ? "Off. You choose the papers in Connectors"
+          : "From " + names.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+      ) {
+        Button("Choose…") { model.showConnectors("News") }
       }
     }
   }
@@ -151,7 +195,9 @@ struct WidgetPreview: View {
         .fixedSize()
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { _height.wrappedValue = $0 }
         .shadow(color: .black.opacity(0.25), radius: 16, y: 11)
-        .scaleEffect(min(1, room.width / WidgetPicture.width, max(0.1, room.height / _height.wrappedValue)))
+        .scaleEffect(
+          min(1, room.width / WidgetPicture.width(of: .example(kind)), max(0.1, room.height / _height.wrappedValue))
+        )
         .frame(width: space.size.width, height: space.size.height)
     }
     .id(kind)

@@ -34,8 +34,11 @@ nonisolated struct DiagramBox: Equatable, Sendable {
   var centre: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 
   /// Halfway between this box's centre and another's: the middle of a straight link.
-  func halfway(to other: DiagramBox) -> CGPoint {
-    CGPoint(x: (centre.x + other.centre.x) / 2, y: (centre.y + other.centre.y) / 2)
+  func halfway(to other: DiagramBox) -> CGPoint { along(other, 0.5) }
+
+  func along(_ other: DiagramBox, _ share: CGFloat) -> CGPoint {
+    CGPoint(
+      x: centre.x + (other.centre.x - centre.x) * share, y: centre.y + (other.centre.y - centre.y) * share)
   }
 }
 
@@ -137,11 +140,36 @@ nonisolated struct DiagramBoard: Equatable, Sendable {
     links.removeAll { $0.joins(name) }
   }
 
-  /// The middle of a link: where a click selects it.
+  /// Where a click selects a link: its middle, or the nearest place on it with no other box there, nor another link's words
+  /// (plan 122).
   func middle(of link: DiagramLink) -> CGPoint? {
-    guard let from = self[link.from], let to = self[link.to] else { return nil }
-    return from.halfway(to: to)
+    guard let from = self[link.from], let to = self[link.to], let share = clearShare(of: link) else { return nil }
+    return from.along(to, share)
   }
+
+  /// How far along a link that is, from 0 to 1.
+  func clearShare(of link: DiagramLink) -> CGFloat? {
+    guard let from = self[link.from], let to = self[link.to] else { return nil }
+    let boxes = boxes.filter { !link.joins($0.name) }.map { $0.frame.insetBy(dx: -Self.nearBox, dy: -Self.nearBox) }
+    let words = links.compactMap { other -> CGRect? in
+      guard other != link, other.label != nil, let a = self[other.from], let b = self[other.to] else { return nil }
+      return CGRect(origin: a.halfway(to: b), size: .zero).insetBy(
+        dx: -Self.nearWords.width, dy: -Self.nearWords.height)
+    }
+    let ends = [from, to].map { $0.frame.insetBy(dx: -Self.nearBox, dy: -Self.nearBox) }
+    for step in 1..<46 {
+      // 0.5, then a little further out each time, to one side and the other.
+      let share = 0.5 + CGFloat(step / 2) * 0.02 * (step.isMultiple(of: 2) ? -1 : 1)
+      let spot = from.along(to, share)
+      if share != 0.5, ends.contains(where: { $0.contains(spot) }) { continue }
+      if !boxes.contains(where: { $0.contains(spot) }), !words.contains(where: { $0.contains(spot) }) { return share }
+    }
+    return 0.5
+  }
+
+  /// An arrow begins and ends this far outside its boxes.
+  private static let nearBox: CGFloat = 8
+  private static let nearWords = CGSize(width: 50, height: 14)
 
   /// Every box moved by the same amount: the user panned the canvas.
   mutating func shift(by delta: CGVector) {

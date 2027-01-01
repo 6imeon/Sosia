@@ -71,6 +71,8 @@ struct ConnectorLogo: View {
         Group {
           if page == .add {
             Image(systemName: "plus").font(.system(size: size * 0.4, weight: .medium))
+          } else if page == .news {
+            Image(systemName: "newspaper").font(.system(size: size * 0.42))
           } else {
             Text(model.name(page).prefix(1).uppercased()).font(.system(size: size * 0.46, weight: .semibold))
           }
@@ -121,7 +123,7 @@ private struct Dock: View {
       if model.isInUse(model.page) {
         HStack(spacing: 7) {
           Circle().fill(look.done).frame(width: 7, height: 7)
-          Text("Connected").font(.system(size: 13)).foregroundStyle(look.ink2)
+          Text(model.page == .news ? "On" : "Connected").font(.system(size: 13)).foregroundStyle(look.ink2)
         }
       }
     }
@@ -193,6 +195,7 @@ private struct ConnectorPage: View {
     switch model.page {
     case .service: service?.line
     case .home: "Lights, speakers, heating and cameras"
+    case .news: "The headlines on a card, from the papers you choose"
     case .own: model.connector(model.page).map { $0.web?.host() ?? $0.command }
     case .add: "A service on the web, or a program on this Mac, that speaks the Model Context Protocol"
     }
@@ -213,6 +216,8 @@ private struct ConnectorPage: View {
       VStack(alignment: .leading, spacing: 22) {
         if model.page == .home {
           HomeRows(model: model, form: model.home, look: look)
+        } else if model.page == .news {
+          NewsRows(form: model.news, look: look)
         } else if let one = model.connector(model.page) {
           ConnectedRows(model: model, one: one, service: service, look: look)
         }

@@ -139,6 +139,10 @@ final class FakeClaude: LineTransport {
 final class TestHost: ToolHost {
   private let calls = Mutex<[String]>([])
   private let cancelled = Mutex(false)
+  private let losses = Mutex(0)
+  /// How often a brain said that the conversation was lost or made shorter.
+  var lost: Int { losses.withLock { $0 } }
+  func conversationLost() { losses.withLock { $0 += 1 } }
 
   var tools: [ToolSpec] {
     [

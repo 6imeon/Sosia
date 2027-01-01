@@ -12,7 +12,8 @@ nonisolated enum HelpPlace: Equatable, Sendable {
       (["Settings (from Sosia's menu-bar icon)", "\(tab.title) tab"] + [spot?.name].compactMap(\.self))
         .joined(separator: ", ")
     case .connectors(let name):
-      (["the Connectors window (from Sosia's menu-bar icon)"] + [name].compactMap(\.self)).joined(separator: ", ")
+      (["the Connectors window (from Sosia's menu-bar icon, under More)"] + [name].compactMap(\.self)).joined(
+        separator: ", ")
     }
   }
 }

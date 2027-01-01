@@ -22,6 +22,11 @@ nonisolated struct APIKeyStore: Sendable {
     APIKeyStore(service: "app.sosia.widget.\(kind.rawValue)", label: "Sosia: \(kind.title) key")
   }
 
+  /// An address of the owner's own for a source of news, by its id (plan 114): it can say what they read.
+  static func news(_ source: String) -> APIKeyStore {
+    APIKeyStore(service: "app.sosia.news.\(source)", label: "Sosia: news address")
+  }
+
   func labelled(_ name: String) -> APIKeyStore {
     APIKeyStore(service: service, account: account, label: "Sosia: \(name)")
   }

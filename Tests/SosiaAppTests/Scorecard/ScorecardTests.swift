@@ -1,3 +1,4 @@
+import Brain
 import Foundation
 import Testing
 
@@ -38,6 +39,25 @@ struct ScorecardTests {
     let before = ScoreTask.contents(of: folder)
     try task.byHand?(folder)
     #expect(task.passed(outcome(before, folder, words: "i moved the three i found")))
+  }
+
+  /// Plan 123's requests: each looks for the tool, so a cheerful reply alone never passes.
+  @Test(arguments: ScoreTask.seldom) func aSeldomAskIsNotPassedByWordsAlone(task: ScoreTask) throws {
+    let folder = folder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try task.setUp(in: folder)
+    let before = ScoreTask.contents(of: folder)
+    #expect(!task.passed(outcome(before, folder, words: "all done!")))
+    #expect(!ScoreTask.all.contains { $0.id == task.id })
+  }
+
+  @Test func aSeldomAskIsPassedByItsTool() throws {
+    let task = try #require(ScoreTask.seldom.first { $0.id == "note-look" })
+    var outcome = Outcome(before: [:], after: [:])
+    outcome.calls = [ToolCall(id: "1", name: "note", arguments: ["text": "Back at three"])]
+    #expect(!task.passed(outcome))
+    outcome.calls = [ToolCall(id: "1", name: "note", arguments: ["font": "Georgia", "color": "orange"])]
+    #expect(task.passed(outcome))
   }
 
   @Test func whatIsOnShowCountsBeforeItIsSaved() {

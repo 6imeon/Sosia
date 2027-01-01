@@ -47,7 +47,7 @@ public enum RealInput {
 /// The tag beside the target that waits for Return or Esc (docs/research/edge-look.md §6.5). It can take the
 /// keyboard without making Sosia the active app, so the target app keeps its focus and selection, and it gives the
 /// keyboard back when answered.
-final class ConfirmPanel: NSPanel {
+final class ConfirmPanel: StagePanel {
   /// Return (true) or Esc, another key, or a click elsewhere (false). Called once.
   var onAnswer: ((Bool) -> Void)?
   private var answered = false

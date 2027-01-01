@@ -13,6 +13,8 @@ trying=false
 stop() { echo "release: $1" >&2; exit 1; }
 
 if ! $trying && [ -n "$(git status --porcelain)" ]; then stop "there are changes that aren't committed"; fi
+# Known weaknesses and secrets first (plan 116): a copy to try is only for the owner, so it isn't held up.
+if ! $trying; then scripts/scan.sh || stop "the scan found something, or couldn't run"; fi
 
 SOSIA_CONFIG=release SOSIA_STRIP=1 SOSIA_APP_FOLDER=release scripts/build-app.sh
 out="$root/build/release"
