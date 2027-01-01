@@ -752,6 +752,34 @@ struct ChangeMarksToolTests {
 
 @Suite(.timeLimit(.minutes(1)))
 struct ConfirmConversationTests {
+  /// A job of many steps asks many times: how to answer is said with the first alone.
+  @Test func howToAnswerIsSaidOnce() async {
+    let rig = Rig(heard: SpokenWords()) { _, continuation in
+      continuation.yield(.toolStarted(ToolCall(id: "1", name: "ui_act", arguments: [:]), summary: "Pressing “Send”"))
+    }
+    await rig.conversation.wake()
+    rig.say("Reply to them all")
+    await rig.until("the step") { rig.updates.contains(.phase(.working, step: "Pressing “Send”")) }
+    func times() -> Int { rig.voice.text.components(separatedBy: "Press Return to confirm").count - 1 }
+    await rig.conversation.confirm(pending: "Send the first")
+    await rig.until("the first question") { times() == 1 }
+    for name in ["second", "third"] {
+      await rig.conversation.confirm(pending: nil)
+      await rig.conversation.confirm(pending: "Send the \(name)")
+      await rig.until("it waits") { rig.updates.contains(.phase(.waiting, step: "Send the \(name)")) }
+    }
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(times() == 1)
+    // One answered by a click says so, once.
+    await rig.conversation.confirm(pending: nil)
+    await rig.conversation.confirm(pending: "Start the job", isByClick: true)
+    await rig.until("the click") { rig.voice.text.contains(TalkWords.confirmByClick) }
+    // A spoken answer still gets told how.
+    rig.say("yes")
+    await rig.until("told again") { rig.voice.text.components(separatedBy: TalkWords.confirmByClick).count == 3 }
+    await rig.close()
+  }
+
   @Test func whileAStepWaitsForReturnSpeechNeitherApprovesNorStartsATurn() async {
     let heard = SpokenWords()
     let rig = Rig(heard: heard) { _, continuation in
@@ -764,7 +792,7 @@ struct ConfirmConversationTests {
 
     await rig.conversation.confirm(pending: "Press “Send” in Mail")
     await rig.until("waiting") { rig.updates.contains(.phase(.waiting, step: "Press “Send” in Mail")) }
-    // The question is said once as it appears.
+    // How to answer is said with the first question.
     let line = "Press Return to confirm"
     await rig.until("the question") { rig.voice.text.components(separatedBy: line).count == 2 }
     rig.listen.yield(.interrupted(atMs: 0))

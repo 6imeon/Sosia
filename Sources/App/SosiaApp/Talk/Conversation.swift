@@ -121,6 +121,8 @@ actor Conversation {
   private var confirming: String?
   /// How it is answered.
   private var confirmWords = TalkWords.confirmByKey
+  /// The ways to answer that have been said since Sosia opened. The card shows its keys, so once is enough.
+  private var toldHow: Set<String> = []
   /// The listener's last "speech stopped", in its audio milliseconds, to date the end of the user's words.
   private var speechStoppedMs: Int64?
   /// When the turn being heard began, for telling its words from a video's (plan 119).
@@ -773,8 +775,8 @@ actor Conversation {
     startIdle()
   }
 
-  /// A step is waiting for Return or Esc (`summary`), or no longer is (nil). A new question is said once: the
-  /// answer is a key, never a word. A quiet spell doesn't count while a question waits; once it is answered, the
+  /// A step is waiting for Return or Esc (`summary`), or no longer is (nil). How to answer is said with the first
+  /// question only, and again to somebody who answers by voice: the answer is a key, never a word. A quiet spell doesn't count while a question waits; once it is answered, the
   /// wait starts again (plan 37).
   func confirm(pending summary: String?, isByClick: Bool = false) async {
     let new = confirming == nil && summary != nil
@@ -783,7 +785,7 @@ actor Conversation {
     confirmWords = isByClick ? TalkWords.confirmByClick : TalkWords.confirmByKey
     publish()
     if answered, awake, !replyActive, !userSpeaking { startIdle() }
-    if new, awake, replyActive { await say(confirmWords, reply: reply) }
+    if new, awake, replyActive, toldHow.insert(confirmWords).inserted { await say(confirmWords, reply: reply) }
     if answered, let words = typedLater {
       typedLater = nil
       await typed(words)

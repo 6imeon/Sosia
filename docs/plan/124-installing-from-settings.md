@@ -42,7 +42,7 @@ Codex gets the same. Its sign-in was in the browser already.
 - [x] Full check
 - [x] Reviewed
 - [ ] Tried on a Mac or an account without Claude Code: install, sign in, talk
-- [ ] The set-up steps on the site
+- [x] The set-up steps on the site
 
 ## Code review — 1 January 2027, against 919acff
 

@@ -29,6 +29,7 @@ The news, cards at any size, and a video watched together.
 ### Better
 - **Claude Code at a click.** If your Mac doesn’t have it, press Install in Settings. Sosia runs Anthropic’s own installer, then the sign-in page opens in your browser. No Terminal. You need a paid Claude plan.
 - **Codex too.** The same button, for your ChatGPT plan, if you don’t have the ChatGPT app.
+- **Asks without repeating itself.** “Press Return to confirm, or Esc to cancel” is said the first time only. After that the card shows the keys and Sosia stays quiet.
 - **More notes.** Up to 20 on the screen at once.
 - **Carries on after you.** Move the mouse or type while Sosia works and it pauses, as before. Once you’ve been still for a few seconds, it looks again and carries on by itself. Interrupt three times in a row and it waits until you ask. Stop still ends everything.
 - **A shorter menu.** The orb in the menu bar shows four lines, not eight. The rest are under More.
