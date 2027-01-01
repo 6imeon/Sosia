@@ -376,6 +376,37 @@ private struct ModelPane: View {
   }
 }
 
+/// Installs a plan's program, or signs in to it, at a click (plan 124).
+struct PlanButtons: View {
+  let model: SettingsModel
+  let row: ConnectionRow
+  var isMain = false
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if model.installing == row.id || model.signingIn == row.id {
+        ProgressView().controlSize(.small).accessibilityHidden(true)
+        Button("Cancel") { model.cancelPlanWork() }
+      } else {
+        if model.hasFailed(row), let page = row.page { PageButton("Its page", page: page) }
+        switch row.need {
+        case .install(let isUpdate):
+          let title = isUpdate ? "Update" : "Install"
+          go(title) { model.install(row.id) }
+        case .signIn: go("Sign in") { model.signIn(to: row.id) }
+        case .key, nil: EmptyView()
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func go(_ title: String, _ act: @escaping () -> Void) -> some View {
+    let button = Button(title, action: act).disabled(model.isSeeingToAPlan)
+      .accessibilityLabel("\(title), \(row.name)")
+    if isMain { button.buttonStyle(.borderedProminent) } else { button }
+  }
+}
+
 private struct ConnectionCard: View {
   @Bindable var model: SettingsModel
   let row: ConnectionRow
@@ -418,10 +449,7 @@ private struct ConnectionCard: View {
       switch row.need {
       case .key where model.addingKey == row.id: Button("Cancel") { model.typeKey(for: nil) }
       case .key: Button("Add key") { model.typeKey(for: row.id) }.accessibilityLabel("Add key, \(row.name)")
-      case .signIn where model.signingIn == row.id: Button("Cancel") { model.cancelSignIn() }
-      case .signIn: Button("Sign in") { model.signIn(to: row.id) }.accessibilityLabel("Sign in, \(row.name)")
-      case .command(let command): Button("Copy command") { model.copy(command) }
-      case .program(let name, let page): PageButton("Get \(name)", page: page)
+      case .signIn, .install: PlanButtons(model: model, row: row)
       case nil: EmptyView()
       }
     }
@@ -435,7 +463,7 @@ private struct ConnectionCard: View {
       ChoiceMark(chosen: chosen, look: look).opacity(row.isReady || chosen ? 1 : 0).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(row.name).font(.system(size: 13.5, weight: .semibold))
-        Text(row.detail)
+        Text(model.detail(of: row))
           .font(.system(size: 12))
           .foregroundStyle(chosen && !row.isReady ? look.warning : look.ink2)
           .fixedSize(horizontal: false, vertical: true)

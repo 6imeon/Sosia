@@ -1,10 +1,10 @@
 /// What Sosia says when ChatGPT can't go on. Short, because it is spoken.
 enum CodexWords {
-  static let missing = "I can't reach ChatGPT. The ChatGPT app isn't installed on this Mac."
+  static let missing =
+    "I can't reach ChatGPT. Codex isn't installed on this Mac. Open Settings, choose Model, and press Install."
   static let signedOut = "Codex isn't signed in to ChatGPT. Open Settings, choose Model, and sign in there."
   static let tooOld =
-    "Codex needs an update before I can use it. Update the ChatGPT app, or Codex if you installed it yourself, then "
-    + "try again."
+    "Codex needs an update before I can use it. Open Settings, choose Model, and press Update."
   static let crashed = "ChatGPT stopped unexpectedly. Please say that again and I'll start it afresh."
   static let refusedToStart =
     "Codex wouldn't start a conversation. There may be a mistake in its own settings. Open Codex to check."

@@ -15,9 +15,16 @@ public struct ClaudeCodeConnection: Connection {
   public let hasWebSearch = true
   public var program: String? { "Claude Code" }
   public var programPage: URL? { URL(string: "https://claude.com/claude-code") }
-  public var signInWay: PlanSignInWay? { .command("claude auth login") }
-  public var update: PlanUpdate? { .command("claude update") }
+  /// As its documentation gave it on 1 January 2027.
+  public var installer: PlanInstall? {
+    URL(string: "https://claude.ai/install.sh").map {
+      PlanInstall(script: $0, shell: "/bin/bash", arrivesIn: ".claude/downloads", about: "340 MB from Anthropic")
+    }
+  }
+  public var plansNeeded: String? { "It works with any Claude plan but the free one." }
   public var standard: ModelPick { ModelPick(model: ClaudeCli.standardModel) }
+
+  public func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool { await ClaudeCli.logIn() }
 
   public func planState() async -> PlanState? { await ClaudeCli.state() }
 

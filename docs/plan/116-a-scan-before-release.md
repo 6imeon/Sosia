@@ -36,4 +36,4 @@ listed as a Python package brought up nothing either. Look at their release note
 - [x] A made-up key in a test and in two documents is found, and Sosia is still clean
 - [x] Part of a release
 - [x] Review, and its fixes: with plan 114, and listed there
-- [ ] Seen in a real release
+- [x] Seen in a real release: 0.1.7 beta, 1 January 2027. It ran first and found nothing serious

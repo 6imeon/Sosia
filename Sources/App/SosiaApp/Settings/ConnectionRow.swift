@@ -6,17 +6,17 @@ struct ConnectionRow: Identifiable, Equatable {
   enum Need: Equatable {
     /// An API key.
     case key
-    /// A sign-in or an update, typed in Terminal: the program does it, so Sosia never sees the login (SPEC §11).
-    case command(String)
     /// A sign-in that opens in the browser: the plan's program asks for it and keeps it (SPEC §11).
     case signIn
-    /// The plan's program.
-    case program(name: String, page: URL)
+    /// The plan's program, or a newer one: its maker's own installer, at a click (plan 124).
+    case install(isUpdate: Bool)
   }
 
   let id: ConnectionID
   let name: String
   let detail: String
+  /// The maker's page about the plan's program.
+  let page: URL?
   /// It can be chosen.
   let isReady: Bool
   let need: Need?
@@ -32,6 +32,7 @@ struct ConnectionRow: Identifiable, Equatable {
     name = connection.name
     note = connection.note
     isAdded = connection.added != nil
+    page = connection.programPage
     let program = connection.program ?? connection.name
     let place = connection.added?.place(model: model ?? connection.standard.model)
     switch connection.payment {
@@ -50,24 +51,19 @@ struct ConnectionRow: Identifiable, Equatable {
           plan.map { "\($0.capitalized) plan, through \(program)" } ?? "Through \(program)", true, nil
         )
       case .notInstalled:
-        (detail, isReady) = ("Needs \(program), which isn't on this Mac", false)
-        need = connection.programPage.map { .program(name: program, page: $0) }
+        let about = connection.installer.map { ": \($0.about)" } ?? ""
+        detail = ["Needs \(program), which isn't on this Mac\(about).", connection.plansNeeded].compactMap(\.self)
+          .joined(separator: " ")
+        (isReady, need) = (false, connection.installer.map { _ in .install(isUpdate: false) })
       case .tooOld(let version):
         // An old enough program can't say its version.
-        let old = version.isEmpty ? "\(program) is too old." : "\(program) \(version) is too old."
-        isReady = false
-        switch connection.update {
-        case .command(let command): (detail, need) = ("\(old) Type “\(command)” in Terminal", .command(command))
-        case .advice(let advice): (detail, need) = ("\(old) \(advice)", nil)
-        case nil: (detail, need) = (old, nil)
-        }
+        let about = connection.installer.map { ". The newest is \($0.about)." } ?? ""
+        detail = "\(version.isEmpty ? program : "\(program) \(version)") is too old\(about)"
+        (isReady, need) = (false, connection.installer.map { _ in .install(isUpdate: true) })
       case .signedOut:
-        isReady = false
-        switch connection.signInWay {
-        case .command(let command): (detail, need) = ("To sign in, type “\(command)” in Terminal", .command(command))
-        case .browser: (detail, need) = ("Sign in with your \(connection.maker) account", .signIn)
-        case nil: (detail, need) = ("\(program) isn't signed in", nil)
-        }
+        detail = ["Sign in with your \(connection.maker) account.", connection.plansNeeded].compactMap(\.self)
+          .joined(separator: " ")
+        (isReady, need) = (false, .signIn)
       }
     }
   }

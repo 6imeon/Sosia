@@ -343,6 +343,8 @@ connection. It never changes what asks first.
 Runs on the owner's Max subscription with no API key. Research and reasoning are in
 `docs/research/claude-subscription-connection.md`.
 
+- **Installed at a click (plan 124).** Without Claude Code, or with one too old, Settings runs its maker's own installer, then
+  `claude auth login --claudeai`, both out of sight. The sign-in page opens in the browser. Codex is installed the same way.
 - **One process per conversation.** At wake, start one unmodified `claude -p` with
   `--input-format stream-json --output-format stream-json --include-partial-messages`, and keep it running
   for the whole conversation.
@@ -973,6 +975,10 @@ This thing can click anything you can. Treat that as the main design problem, no
   its maker's own installer or sign-in, in a Terminal window the owner sees. Sosia never sees the sign-in: it only asks the
   program whether it is ready. The job then starts as any other does, with its own question. A job that came from the
   screen gets no card.
+- **Installing a plan's program (plan 124).** Only on a click in Sosia's own window, never by voice, and never from the screen. The
+  row says what comes, how big it is and from whom. It is the maker's own installer, given none of the owner's keys. The
+  sign-in is the program's own, in the browser: Sosia never reads, stores or forwards it. "Cancel", closing the window
+  or quitting Sosia stops either.
 - **The owner's own coding sessions (plan 87).** Sosia lists them only when asked, through `claude agents`, and never reads
   what is said in them. With "Tell me when Claude Code needs me" on (off at first), a card says that one has waited 20
   seconds and isn't in front. It offers "Open" and never answers for the owner. Codex's are the saved conversations of the

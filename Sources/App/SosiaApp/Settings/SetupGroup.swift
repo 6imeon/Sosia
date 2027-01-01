@@ -35,8 +35,18 @@ struct SetupGroup: View {
         }
       }
       if let row = model.chosenRow {
-        SettingsRow(row.isReady ? row.name : "A model to think with", look, detail: row.detail) {
-          if row.isReady { ReadyMark(look: look) } else { Button("Set up") { model.place = .model } }
+        SettingsRow(row.isReady ? row.name : "A model to think with", look, detail: model.detail(of: row)) {
+          switch row.need {
+          case nil where row.isReady: ReadyMark(look: look)
+          case .key, nil: Button("Set up") { model.place = .model }
+          case .install, .signIn: PlanButtons(model: model, row: row, isMain: true)
+          }
+        }
+        // For one that needs a key, "Set up" goes there already.
+        if !row.isReady, row.need != .key, !model.isSeeingToAPlan {
+          SettingsRow("Or use another", look, detail: "Another plan, an API key, or a model on this Mac.") {
+            Button("Choose") { model.place = .model }
+          }
         }
       }
     }

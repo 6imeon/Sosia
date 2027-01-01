@@ -25,14 +25,33 @@ private nonisolated struct PretendConnection: Connection {
   var hasWebSearch = false
   var program: String? { "Pretend Program" }
   var programPage: URL? { URL(string: "https://example.com") }
-  var signInWay: PlanSignInWay? = .command("pretend login")
-  var update: PlanUpdate? = .command("pretend update")
+  var installer: PlanInstall? {
+    URL(string: "https://example.com/install.sh").map {
+      PlanInstall(script: $0, shell: "/bin/sh", about: "5 MB from Pretend")
+    }
+  }
+  var plansNeeded: String? { "Any plan will do." }
   var note: ConnectionNote?
   /// What its browser sign-in ends with, once it has opened its page.
   var signsIn: @Sendable () async -> Bool = { true }
   let standard = ModelPick(model: "pretend-1", effort: "medium")
 
-  func planState() async -> PlanState? { state }
+  /// What its installer ends with, and how the plan stands from then on.
+  var installs: @Sendable () async -> PlanState? = { .signedOut }
+  let installed = Installed()
+
+  final class Installed: Sendable {
+    let state = Mutex<PlanState?>(nil)
+  }
+
+  func planState() async -> PlanState? { installed.state.withLock { $0 } ?? state }
+
+  func install(progress: @escaping @Sendable (Int64) -> Void) async -> Bool {
+    progress(3_000_000)
+    let state = await installs()
+    installed.state.withLock { $0 = state }
+    return state != nil
+  }
 
   func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool {
     if let page = programPage { open(page) }
@@ -81,28 +100,26 @@ struct ConnectionTests {
     #expect(row(.ready(plan: "go")).detail == "Go plan, through Pretend Program")
     // Not asked yet: it can be chosen.
     #expect(row(nil).isReady)
-    #expect(row(.signedOut).need == .command("pretend login"))
-    let page = try #require(plan.programPage)
-    #expect(row(.notInstalled).need == .program(name: "Pretend Program", page: page))
-    #expect(!row(.tooOld(version: "1.0")).isReady)
-    #expect(row(.tooOld(version: "1.0")).need == .command("pretend update"))
-    #expect(row(.tooOld(version: "")).detail == "Pretend Program is too old. Type “pretend update” in Terminal")
+    #expect(row(.signedOut).need == .signIn && !row(.signedOut).isReady)
+    #expect(row(.signedOut).detail == "Sign in with your Pretend account. Any plan will do.")
+    #expect(row(.notInstalled).need == .install(isUpdate: false) && !row(.notInstalled).isReady)
+    #expect(
+      row(.notInstalled).detail
+        == "Needs Pretend Program, which isn't on this Mac: 5 MB from Pretend. Any plan will do.")
+    #expect(row(.tooOld(version: "1.0")).need == .install(isUpdate: true) && !row(.tooOld(version: "1.0")).isReady)
+    #expect(row(.tooOld(version: "1.0")).detail == "Pretend Program 1.0 is too old. The newest is 5 MB from Pretend.")
+    #expect(row(.tooOld(version: "")).detail == "Pretend Program is too old. The newest is 5 MB from Pretend.")
     let key = ClaudeAPIConnection()
     #expect(ConnectionRow(key, hasKey: false, state: nil).need == .key)
     #expect(ConnectionRow(key, hasKey: true, state: nil).isReady)
   }
 
-  @Test func aRowThatSignsInInTheBrowserSaysSoAndShowsItsNoteFirst() throws {
+  @Test func aRowToSignInToShowsItsNoteFirst() throws {
     var plan = PretendConnection()
-    plan.signInWay = .browser
-    plan.update = .advice("Update the app.")
     plan.note = ConnectionNote(title: "Know this", text: "First.", button: "Open", page: try #require(plan.programPage))
     func row(_ state: PlanState?) -> ConnectionRow { ConnectionRow(plan, hasKey: false, state: state) }
-    #expect(row(.signedOut).need == .signIn)
     #expect(row(.signedOut).showsNote && row(.ready(plan: nil)).showsNote)
     #expect(!row(.notInstalled).showsNote)
-    #expect(row(.tooOld(version: "1.0")).detail == "Pretend Program 1.0 is too old. Update the app.")
-    #expect(row(.tooOld(version: "1.0")).need == nil)
   }
 
   /// Signing in takes the connection up, unless the owner chose another meanwhile or it failed.
@@ -110,7 +127,6 @@ struct ConnectionTests {
   func aSignInTakesTheConnectionUp(works: Bool, changesMind: Bool) async {
     let gate = AsyncStream<Void>.makeStream()
     var plan = PretendConnection(state: .signedOut)
-    plan.signInWay = .browser
     plan.signsIn = {
       for await _ in gate.stream { break }
       return works
@@ -144,9 +160,112 @@ struct ConnectionTests {
       connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
       catalog: ModelCatalog(defaults: nil, connections: connections), openPage: { _ in })
     model.signIn(to: .pretend)
-    model.cancelSignIn()
+    model.cancelPlanWork()
     #expect(model.signingIn == nil)
     #expect(model.connection != .pretend)
+  }
+
+  private func model(_ plan: PretendConnection, state: PlanState? = nil) -> SettingsModel {
+    let connections: [any Connection] = [ClaudeCodeConnection(), plan]
+    let catalog = ModelCatalog(defaults: nil, connections: connections)
+    if let state { catalog.set(state, on: .pretend) }
+    let model = SettingsModel(
+      store: store(), keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      catalog: catalog, openPage: { _ in })
+    model.connection = .claudeCode
+    return model
+  }
+
+  /// One click: installed, then signed in, then in use (plan 124).
+  @Test func installingGoesOnToSigningIn() async throws {
+    var plan = PretendConnection(state: .notInstalled)
+    let gate = AsyncStream<Void>.makeStream()
+    plan.installs = {
+      for await _ in gate.stream { break }
+      return .signedOut
+    }
+    let model = model(plan)
+    func row() throws -> ConnectionRow { try #require(model.rows.last) }
+    model.install(.pretend)
+    #expect(model.installing == .pretend)
+    while model.arrived == 0 { await Task.yield() }
+    #expect(model.detail(of: try row()) == "Installing. 3 MB is here. Keep this window open.")
+    gate.continuation.yield()
+    while model.connection != .pretend { await Task.yield() }
+    #expect(model.installing == nil && model.signingIn == nil && model.message == "You're signed in to Pretend.")
+  }
+
+  /// A newer one of a program that is signed in needs nothing more.
+  @Test func anUpdateOfOneThatIsSignedInIsReadyAtOnce() async {
+    var plan = PretendConnection(state: .tooOld(version: "1.0"))
+    plan.installs = { .ready(plan: nil) }
+    plan.signsIn = {
+      Issue.record("it was signed in")
+      return true
+    }
+    let model = model(plan)
+    model.install(.pretend)
+    while model.installing != nil { await Task.yield() }
+    #expect(model.connection == .pretend && model.message == "Pretend Program is ready.")
+  }
+
+  @Test(arguments: [nil, PlanState.notInstalled])
+  func oneThatFailsSaysSoAndCanBeTriedAgain(ends: PlanState?) async throws {
+    var plan = PretendConnection(state: .notInstalled)
+    plan.installs = { ends }
+    let model = model(plan, state: .notInstalled)
+    model.install(.pretend)
+    while model.installing != nil { await Task.yield() }
+    let row = try #require(model.rows.last)
+    #expect(model.hasFailed(row) && model.detail(of: row).hasPrefix("That didn't work") && row.page != nil)
+    #expect(model.connection == .claudeCode && model.signingIn == nil)
+    model.install(.pretend)
+    #expect(!model.hasFailed(row))
+  }
+
+  /// Another model chosen while it came stays in use, once this one is signed in too.
+  @Test func aChoiceMadeDuringAnInstallStands() async {
+    var plan = PretendConnection(state: .notInstalled)
+    let gate = AsyncStream<Void>.makeStream()
+    plan.installs = {
+      for await _ in gate.stream { break }
+      return .signedOut
+    }
+    let other = Connections.all[1]
+    let connections: [any Connection] = [ClaudeCodeConnection(), other, plan]
+    let model = SettingsModel(
+      store: store(), keys: { _ in APIKeyStore(service: "app.sosia.tests.\(UUID().uuidString)") },
+      connections: connections, loginItem: FakeLoginItem(), checkPermission: { _ in .granted },
+      catalog: ModelCatalog(defaults: nil, connections: connections), openPage: { _ in })
+    model.connection = .claudeCode
+    model.install(.pretend)
+    model.connection = other.id
+    gate.continuation.yield()
+    while model.isSeeingToAPlan { await Task.yield() }
+    #expect(model.message == "You're signed in to Pretend." && model.connection == other.id)
+  }
+
+  @Test func closingTheWindowGivesItUp() {
+    let model = model(PretendConnection(state: .notInstalled))
+    model.install(.pretend)
+    #expect(model.isSeeingToAPlan)
+    model.close()
+    #expect(!model.isSeeingToAPlan && model.message == nil)
+  }
+
+  @Test func anInstallCanBeGivenUp() async {
+    var plan = PretendConnection(state: .notInstalled)
+    plan.installs = {
+      try? await Task.sleep(for: .seconds(30))
+      return .signedOut
+    }
+    let model = model(plan)
+    model.install(.pretend)
+    await Task.yield()
+    model.cancelPlanWork()
+    for _ in 0..<50 { await Task.yield() }
+    #expect(model.installing == nil && model.signingIn == nil && model.connection == .claudeCode)
   }
 
   @Test func thePlansStateIsAskedForAndShows() async {

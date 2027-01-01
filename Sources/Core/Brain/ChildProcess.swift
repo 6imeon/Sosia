@@ -159,6 +159,22 @@ public final class ChildProcess: LineTransport {
     return (output.joined(separator: "\n"), await child.exitStatus())
   }
 
+  /// Waits for a program that needs no watching, and lets go of what it prints (plan 124). It is stopped, with all it
+  /// started, after `limit` or as soon as the caller is cancelled. How it ended.
+  func finish(within limit: Duration) async -> Int32 {
+    let timer = Task {
+      try await Task.sleep(for: limit)
+      kill()
+    }
+    defer { timer.cancel() }
+    return await withTaskCancellationHandler {
+      for await _ in lines {}
+      return await exitStatus()
+    } onCancel: {
+      kill()
+    }
+  }
+
   private func keepError(_ data: Data) {
     state.withLock { state in
       if state.errorText.utf8.count < 4096 { state.errorText += String(decoding: data, as: UTF8.self) }

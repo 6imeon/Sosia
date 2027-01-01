@@ -97,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     talk.endHandovers()
     talk.endReview()
     talk.endWatching()
+    settingsWindow.willQuit()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

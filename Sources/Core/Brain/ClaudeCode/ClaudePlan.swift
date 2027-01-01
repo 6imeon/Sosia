@@ -102,15 +102,16 @@ extension ModelInfo {
 
 /// What Sosia says when the brain can't go on. Short, because it is spoken (research §5.2).
 public enum PlanWords {
-  public static let missing = "I can't reach Claude. Claude Code isn't installed on this Mac."
+  public static let missing =
+    "I can't reach Claude. Claude Code isn't installed on this Mac. Open Settings, choose Model, and press Install."
   public static let signedOut =
-    "Claude Code isn't signed in. Open Terminal and run claude auth login, then try again."
+    "Claude Code isn't signed in. Open Settings, choose Model, and sign in there."
   public static let crashed = "Claude stopped unexpectedly. Please say that again and I'll start it afresh."
   public static let notStarting = "Claude didn't start in time. Please try again."
   public static let notAModelID = "The model setting must be a full model name, such as \(ClaudeCli.standardModel)."
 
   public static func tooOld(_ version: String) -> String {
-    "Claude Code \(version) needs an update before I can use it. Run claude update in Terminal."
+    "Claude Code \(version) needs an update before I can use it. Open Settings, choose Model, and press Update."
   }
 
   /// A used-up plan window.

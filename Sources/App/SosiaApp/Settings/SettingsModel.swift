@@ -1049,6 +1049,7 @@ final class SettingsModel {
     ownVoice?.cancel()
     closeAddForm()
     cancelRecheck()
+    cancelPlanWork()
     typeKey(for: nil)
   }
 
@@ -1085,22 +1086,75 @@ final class SettingsModel {
 
   /// The connection being signed in to in the browser.
   private(set) var signingIn: ConnectionID?
+  /// The plan whose program is being installed (plan 124), and how many bytes have come.
+  private(set) var installing: ConnectionID?
+  private(set) var arrived: Int64 = 0
+  private var failedInstalls: Set<ConnectionID> = []
   private let openPage: @MainActor @Sendable (URL) -> Void
-  private var signInTask: Task<Void, Never>?
+  private var planTask: Task<Void, Never>?
 
-  /// Has a plan's program sign in: it makes the web page's address, and this click opens it. Once it is signed in,
-  /// the connection is taken up, as a saved key's is.
-  func signIn(to id: ConnectionID) {
-    cancelSignIn()
+  /// How a plan stands, or what is being done about it.
+  func detail(of row: ConnectionRow) -> String {
+    if installing == row.id {
+      return arrived > 0
+        ? "Installing. \(arrived.formatted(.byteCount(style: .file))) is here. Keep this window open."
+        : "Installing. This can take a few minutes. Keep this window open."
+    }
+    if signingIn == row.id { return "Finish signing in on the page in your browser. Sosia never sees it." }
+    return hasFailed(row) ? "That didn't work. Try again, or get it from its maker's page." : row.detail
+  }
+
+  /// One plan is seen to at a time.
+  var isSeeingToAPlan: Bool { installing != nil || signingIn != nil }
+
+  /// Its program couldn't be installed, and still isn't there.
+  func hasFailed(_ row: ConnectionRow) -> Bool {
+    guard case .install = row.need else { return false }
+    return failedInstalls.contains(row.id)
+  }
+
+  /// Has a plan's maker put its program on this Mac, or bring the newest, and goes on to signing in.
+  func install(_ id: ConnectionID) {
+    cancelPlanWork()
     let plan = Connections.with(id, in: connections)
-    let (before, openPage) = (connection, openPage)
+    let before = connection
+    (installing, arrived, message) = (id, 0, nil)
+    failedInstalls.remove(id)
+    planTask = Task {
+      let isDone = await plan.install { bytes in
+        Task { @MainActor in if self.installing == id { self.arrived = bytes } }
+      }
+      var state: PlanState?
+      // Its first start can be slow: macOS looks the new program over.
+      for _ in 0..<3 where isDone && state == nil && !Task.isCancelled { state = await plan.planState() }
+      guard !Task.isCancelled else { return }
+      (installing, planTask) = (nil, nil)
+      // It is there, though it doesn't answer yet: signing in is next either way.
+      if isDone, state == nil { state = .signedOut }
+      if let state { catalog.set(state, on: id) }
+      switch state {
+      case .signedOut: signIn(to: id, insteadOf: before)
+      case .ready:
+        if connection == before { connection = id }
+        message = "\(plan.program ?? plan.name) is ready."
+      default: failedInstalls.insert(id)
+      }
+    }
+  }
+
+  /// Has a plan's program sign in, on a page in the browser. Once it is signed in, the connection is taken up, as a saved
+  /// key's is, unless the one in use when the owner clicked, `insteadOf`, has changed.
+  func signIn(to id: ConnectionID, insteadOf inUse: ConnectionID? = nil) {
+    cancelPlanWork()
+    let plan = Connections.with(id, in: connections)
+    let (before, openPage) = (inUse ?? connection, openPage)
     signingIn = id
     message = "Finish signing in to \(plan.maker) in your browser."
-    signInTask = Task {
+    planTask = Task {
       let signedIn = await plan.signIn { page in Task { @MainActor in openPage(page) } }
       guard !Task.isCancelled else { return }
       signingIn = nil
-      signInTask = nil
+      planTask = nil
       guard signedIn else {
         message = "\(plan.maker) didn't sign in. Try again."
         return
@@ -1113,17 +1167,14 @@ final class SettingsModel {
     }
   }
 
-  func cancelSignIn() {
-    signInTask?.cancel()
-    signInTask = nil
-    signingIn = nil
-  }
-
-  /// Puts a sign-in command on the clipboard, to paste in Terminal.
-  func copy(_ command: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(command, forType: .string)
-    message = "Copied. Paste it in Terminal and press Return."
+  /// Stops an install or a sign-in, with the program that was doing it.
+  func cancelPlanWork() {
+    guard let planTask else { return }
+    planTask.cancel()
+    message = nil
+    // It may have come just before.
+    checkPlans()
+    (self.planTask, signingIn, installing) = (nil, nil, nil)
   }
 
   private func saveBrain(_ change: (inout SosiaSettings) -> Void) {

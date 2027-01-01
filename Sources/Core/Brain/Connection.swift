@@ -145,22 +145,6 @@ public struct BrainRequest: Sendable {
   }
 }
 
-/// How the owner signs in to a plan's program. Sosia never sees the login (SPEC §11).
-public enum PlanSignInWay: Sendable, Equatable {
-  /// Typed in Terminal.
-  case command(String)
-  /// The program makes a web page's address, which `Connection.signIn` opens.
-  case browser
-}
-
-/// How a program that is too old is updated.
-public enum PlanUpdate: Sendable, Equatable {
-  /// Typed in Terminal.
-  case command(String)
-  /// In words, for a program with no command.
-  case advice(String)
-}
-
 public protocol Connection: Sendable {
   var id: ConnectionID { get }
   /// Its row in Settings: "Claude, on your plan".
@@ -170,10 +154,12 @@ public protocol Connection: Sendable {
   var payment: Payment { get }
   /// The program a plan is reached through: "Claude Code". Nil for a key.
   var program: String? { get }
-  /// Where the program comes from, for a Mac without it.
+  /// The maker's page about it, for when installing it here doesn't work.
   var programPage: URL? { get }
-  var signInWay: PlanSignInWay? { get }
-  var update: PlanUpdate? { get }
+  /// How Sosia puts it on this Mac, or brings the newest (plan 124).
+  var installer: PlanInstall? { get }
+  /// Which plans it works with, when some don't: a sentence.
+  var plansNeeded: String? { get }
   /// Something the owner should know before using it.
   var note: ConnectionNote? { get }
   /// What it starts with, before the owner chooses.
@@ -192,8 +178,10 @@ public protocol Connection: Sendable {
   /// Whether the plan's program is there, new enough and signed in. Asked only of a plan. Nil when it
   /// couldn't be found out this time.
   func planState() async -> PlanState?
-  /// Signs in, where `signInWay` is the browser: the program makes the web page's address, `open` opens it, and the program finishes by itself. True
-  /// once it is signed in; cancelling stops it.
+  /// Runs `installer`. True once it is done; cancelling stops it. `progress` is told how many bytes have come.
+  func install(progress: @escaping @Sendable (Int64) -> Void) async -> Bool
+  /// Has the plan's program sign in, on a page in the browser. The program opens the page, or gives its address to `open`, and finishes by
+  /// itself: Sosia never sees the login (SPEC §11). True once it is signed in; cancelling stops it.
   func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool
   /// The models the key offers. Nil when the list comes with the brain's start instead (`BrainRequest.onModels`).
   func models(key: String) async throws -> [ModelInfo]?
@@ -203,8 +191,8 @@ public protocol Connection: Sendable {
 extension Connection {
   public var program: String? { nil }
   public var programPage: URL? { nil }
-  public var signInWay: PlanSignInWay? { nil }
-  public var update: PlanUpdate? { nil }
+  public var installer: PlanInstall? { nil }
+  public var plansNeeded: String? { nil }
   public var note: ConnectionNote? { nil }
   public var hasFastMode: Bool { false }
   public func fastRefused(_ model: String) -> Bool { false }
@@ -212,6 +200,9 @@ extension Connection {
   public var added: AddedModel? { nil }
   public var startsOverAtSleep: Bool { false }
   public func planState() async -> PlanState? { .ready(plan: nil) }
+  public func install(progress: @escaping @Sendable (Int64) -> Void) async -> Bool {
+    await installer?.run(progress: progress) ?? false
+  }
   public func signIn(open: @escaping @Sendable (URL) -> Void) async -> Bool { false }
   public func models(key: String) async throws -> [ModelInfo]? { nil }
 }

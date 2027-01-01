@@ -27,6 +27,8 @@ The news, cards at any size, and a video watched together.
 - **“Make it bigger.”** Any card, a camera’s picture too, at the size you say: “60% of my screen”. Or choose one size for all of them in Settings.
 
 ### Better
+- **Claude Code at a click.** If your Mac doesn’t have it, press Install in Settings. Sosia runs Anthropic’s own installer, then the sign-in page opens in your browser. No Terminal. You need a paid Claude plan.
+- **Codex too.** The same button, for your ChatGPT plan, if you don’t have the ChatGPT app.
 - **More notes.** Up to 20 on the screen at once.
 - **Carries on after you.** Move the mouse or type while Sosia works and it pauses, as before. Once you’ve been still for a few seconds, it looks again and carries on by itself. Interrupt three times in a row and it waits until you ask. Stop still ends everything.
 - **A shorter menu.** The orb in the menu bar shows four lines, not eight. The rest are under More.

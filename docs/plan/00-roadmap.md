@@ -140,6 +140,7 @@ plan, sees the screen, points at things, and operates apps, stopping for Return 
 | 121 | `121-quicker-looks.md` | Less waiting after each step to see what it did, with pictures as good as before | 16, 20, 65, 100 | Built; to be tried by the owner |
 | 122 | `122-labels-that-line-up.md` | Labels that sit where they belong in every drawing, and diagrams that grow quicker | 20, 39, 97, 100 | Built; owner checks pending, two quicker ways off until tried |
 | 123 | `123-shorter-prompt.md` | A shorter standing prompt, with what is seldom used told when it is needed; replies a little sooner | 100, 119 | Step 1 built, and scored: no worse than the long one. To try in real use |
+| 124 | `124-installing-from-settings.md` | Claude Code and Codex installed and signed in to from Settings, at a click | 47, 78, 92 | Built and reviewed. To try without Claude Code |
 
 The prototype counts as working once plan 06 is done: talk, see, act and confirm. Plans 07 and 08 make it look
 and feel right.

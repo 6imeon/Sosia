@@ -211,8 +211,10 @@ the old entry with **–** and add it again.
 
 ### What the model and the agents need
 
-- **Claude on your plan:** the [Claude Code](https://code.claude.com) CLI, version 2.1.286 or later, signed in.
-- **ChatGPT on your plan:** the [ChatGPT app](https://chatgpt.com/download), signed in, or the `codex` CLI.
+- **Claude on your plan:** [Claude Code](https://code.claude.com), version 2.1.286 or later, signed in. Settings installs it
+  and opens the sign-in page at a click. The Claude desktop app alone isn't enough, nor is the free Claude plan.
+- **ChatGPT on your plan:** the [ChatGPT app](https://chatgpt.com/download), signed in, or Codex, which Settings
+  installs in the same way. Its installer adds one line to `~/.zprofile`, so that Terminal finds it.
 - **By key:** a Claude or OpenAI key, or another maker's through **Add another model**, which also takes a
   model on your own Mac. OpenAI's API and the other makers haven't been tried with a real key yet.
 - **To hand over projects:** Claude Code, Codex or Grok Build, signed in; Hermes, set up; or OpenCode 2, which has models that
@@ -331,7 +333,7 @@ Each way is one *connection*, listed in Settings → Model. Four are built in: C
 and Claude or OpenAI with an API key. Adding another means writing one type and adding it to `Connections.all` (see
 `Sources/Core/Brain/Connection.swift`).
 
-ChatGPT on your plan works as Path A below does, through the unmodified `codex` program that comes with the ChatGPT app: its
+ChatGPT on your plan works as Path A below does, through the unmodified `codex` program, from the ChatGPT app or installed by Settings: its
 conversation is isolated, so Sosia's tools are the only ones it has. Settings can sign in for you.
 
 OpenAI with an API key uses Sosia's own tools over the Responses API. **It hasn't been tried with a real key yet.**

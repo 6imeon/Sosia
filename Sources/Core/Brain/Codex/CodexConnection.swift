@@ -15,8 +15,13 @@ public struct CodexConnection: Connection {
   public let hasWebSearch = true
   public var program: String? { "Codex" }
   public var programPage: URL? { URL(string: "https://chatgpt.com/download") }
-  public var signInWay: PlanSignInWay? { .browser }
-  public var update: PlanUpdate? { .advice("Update the ChatGPT app, or Codex if you installed it yourself.") }
+  /// As its documentation gave it on 26 December 2026.
+  public var installer: PlanInstall? {
+    URL(string: "https://chatgpt.com/codex/install.sh").map {
+      PlanInstall(
+        script: $0, shell: "/bin/sh", environment: ["CODEX_NON_INTERACTIVE": "1"], about: "180 MB from OpenAI")
+    }
+  }
   public var standard: ModelPick { ModelPick(model: CodexCli.standardModel) }
   public var note: ConnectionNote? {
     URL(string: "https://chatgpt.com/#settings/DataControls").map {

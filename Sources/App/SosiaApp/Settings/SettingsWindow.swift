@@ -100,6 +100,9 @@ final class SettingsWindow {
     model?.refresh()
   }
 
+  /// Sosia is quitting: what an install or a sign-in started goes with it.
+  func willQuit() { model?.cancelPlanWork() }
+
   /// Sosia wakes, sleeps, speaks or is stopped: a sample playing, or a reading, gives way at once (SPEC §11).
   func stopSample() {
     model?.sample.stop()

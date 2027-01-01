@@ -396,11 +396,13 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .setup, title: "Getting Sosia ready",
       what:
-        "Hearing and the voice are downloaded once, and Sosia should be in the Applications folder. What is left to do is at the top "
+        "Hearing and the voice are downloaded once, a plan's program is installed and signed in to at a click, and Sosia should be in the Applications folder. What is left to do is at the top "
         + "of This Mac, and goes from there when it is done.",
       place: .settings(.mac, .group("Get Sosia ready")),
-      rows: ["Hearing and voice", "Move Sosia to Applications", "A model to think with"],
-      words: "set up install download first start new begin speech files applications folder"),
+      rows: ["Hearing and voice", "Move Sosia to Applications", "A model to think with", "Or use another"],
+      words:
+        "set up install program sign in plan download first start new begin speech files applications folder"
+    ),
     HelpEntry(
       topic: .permissions, title: "What macOS must allow",
       what:
@@ -414,7 +416,8 @@ nonisolated extension Handbook {
       what:
         "Choose how Sosia reaches its model, by a plan or with a key, then the model and its effort. Changes count from the next wake. \"Add another model\" takes most others, on the web or on your Mac.",
       place: .settings(.model), rows: ["Model", "Effort", "API key", "Fast mode"],
-      words: "ai brain llm smarter faster effort key subscription plan switch local opus sonnet gpt "
+      words:
+        "install sign in update ai brain llm smarter faster effort key subscription plan switch local opus sonnet gpt "
         + Connections.all.map(\.name).joined(separator: " ")),
     HelpEntry(
       topic: .usage, title: "How much of your plan is used",

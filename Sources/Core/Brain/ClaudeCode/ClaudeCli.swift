@@ -162,7 +162,8 @@ public enum ClaudeCli {
       of: cli, ["--version"], environment: environment(parent: parent, cli: cli), directory: directory,
       timeout: .seconds(15)
     ).text
-    guard let version = parseVersion(output) else { throw BrainFailure(PlanWords.missing) }
+    // It is there, or this wouldn't be asked: slow, or not able to run.
+    guard let version = parseVersion(output) else { throw BrainFailure(PlanWords.notStarting) }
     return version
   }
 
@@ -178,6 +179,21 @@ public enum ClaudeCli {
     ).text
     guard JSONValue.parse(output)?["loggedIn"]?.bool != nil else { throw BrainFailure(PlanWords.notStarting) }
     return PlanSignIn(statusOutput: output)
+  }
+
+  /// Has the CLI sign in (plan 124): it opens its maker's page in the browser, hears from that page itself and keeps the login. What it
+  /// prints is let go unread. True once the CLI says that it is signed in.
+  static func logIn(
+    _ cli: String? = find(), parent: [String: String] = ProcessInfo.processInfo.environment,
+    limit: Duration = .seconds(600)
+  ) async -> Bool {
+    guard let cli, let directory = try? checkFolder.workingDirectory().path,
+      let child = try? ChildProcess(
+        executable: cli, arguments: ["auth", "login", "--claudeai"], environment: environment(parent: parent, cli: cli),
+        directory: directory)
+    else { return false }
+    guard await child.finish(within: limit) == 0, !Task.isCancelled else { return false }
+    return (try? await signIn(cli, directory: directory, parent: parent).signedIn) ?? false
   }
 
   /// Everything that must hold before the brain starts: installed, new enough, signed in. Returns the CLI's path,
