@@ -57,8 +57,8 @@ ends the batch, so nothing the model sent before the pause is done, and carries 
 - [x] No "still working" is said while it is paused, and a click on a card then begins a turn
 - [x] SPEC §8.2 and §11, the research, the handbook, the README, the model's instructions and what's new
 - [x] CLAUDE.md's safety invariant: the owner said "add it" on 2026-12-31
-- [ ] Tried with a real model
-- [ ] Tried by the owner
+- [x] Tried with a real model: the owner's own, in the same test
+- [x] Tried by the owner on 1 January 2027 (the test given: move the mouse while it types a poem, then be still; Esc twice ends it for good): "all good"
 
 ## Code review — 2026-12-31, against 4d3ec10
 

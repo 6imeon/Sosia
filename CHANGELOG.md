@@ -16,14 +16,14 @@ A version may open with its story: a ### title of its own, then a few short para
 Leave the day out until the version is out. Only what somebody using Sosia would notice goes in.
 -->
 
-## 0.1.7-beta
+## 0.1.7-beta, 1 January 2027
 The news, cards at any size, and a video watched together.
 
 ### New
 - **“What’s in the news?”** The headlines on a card that looks like a front page: the Financial Times, BBC News, NPR, or a site you add. Say “FT markets” or “anything about oil?”.
 - **“Open the second one.”** The story opens in your browser. An FT story needs your own subscription there. Or say “read them to me”.
 - **Yours alone.** Every paper is off until you turn it on. Sosia keeps no headlines, and your model never gets them, unless you ask about a story you opened.
-- **“Watch this with me.”** Sosia listens to the video you’re watching and checks what it says, as it goes. One note beside it rewrites itself: right, nearly, not right or can’t tell, with the source. Sosia stays silent and answers in writing. While the video plays, say its name first; paused, just talk. It ends when you say “stop watching”, close the note or the app, or after ten quiet minutes, and after four hours at most; until then Sosia doesn’t go to sleep by itself. Then the note lists every claim. A claim is looked up soon after it is said, two at a time. Each check is a request to your model with a web search, so a long video uses more of your plan. Nothing is saved.
+- **“Watch this with me.”** Sosia listens to the video you’re watching and checks what it says, as it goes. One note beside it rewrites itself: right, nearly, not right or can’t tell, with the source. It answers in writing, so it never talks over the video. While the video plays, say its name first; paused, just talk. Say “stop watching” and the note lists every claim. Each check is a request to your model with a web search, so a long video uses more of your plan. It can mishear or be wrong. Nothing is saved.
 - **“Make it bigger.”** Any card, a camera’s picture too, at the size you say: “60% of my screen”. Or choose one size for all of them in Settings.
 
 ### Better
@@ -35,6 +35,7 @@ The news, cards at any size, and a video watched together.
 
 ### Fixed
 - **Labels that line up.** The words in a box fit inside it. On your screen, an arrow’s or a line’s words sit beside it. In Excalidraw, an arrow that runs under another box can still have its words on that box.
+- **Words said right.** “Taller”, “smaller”, “timer” and about 200 more no longer come out wrong at the start of a sentence.
 
 ## 0.1.6-beta, 30 December 2026
 Sosia presents, and you don’t have to.

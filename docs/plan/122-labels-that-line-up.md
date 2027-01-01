@@ -70,7 +70,8 @@ The gap between two steps is 40 ms at most, as it already was for pictures, and 
 - [x] The same tests run on the code as it was, where they fail
 - [x] Pictures of a diagram both ways round, diamonds with long words, drawn curves and a scaled picture, before and after, looked at
 - [x] The shorter gap between steps, and none after a paste
-- [ ] A diagram with labelled arrows tried by the owner, on the screen and in Excalidraw
+- [x] A diagram with labelled arrows, and a box added to it, tried by the owner in Excalidraw on 1 January 2027: "looks good"
+- [ ] The same on the screen, outside a whiteboard app
 - [ ] A picture in pieces tried by the owner in draw.io
 - [ ] `growsQuicker` tried by the owner
 - [ ] `slidesWords` tried by the owner

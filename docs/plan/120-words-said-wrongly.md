@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31
 **Goal:** the owner heard "taller" said wrongly, and asked for any other such words to be found and fixed.
-**Status:** built; to be heard by the owner.
+**Status:** done.
 
 | | |
 |---|---|
@@ -24,5 +24,5 @@ All of it was judged by two recognisers on the Mac, not by ear. The method, and 
 - [x] The words left over tried with a comma and a small letter, and with other openings
 - [x] "Smaller" on its own, heard by the owner in a film on 1 January 2027: "smahler" in both voices, right with the comma and small letter. Added to `SmallLetters.swift`
 - [x] "Shorter" and "floor" heard in five places each, in both voices: right in every sentence, wrong only when the one word is the whole reply. Left as they are: Sosia seldom answers in one word, and the respellings are no better for "shorter" and worse in sentences for "floor"
-- [x] 20 sentences before and after, for the owner: `docs/design/advert/next/drafts/words-before-after.m4a`, on their Mac only
-- [ ] Heard by the owner
+- [x] 20 sentences before and after, for the owner: `docs/design/advert/next/drafts/words-before-after.m4a`, on their Mac only. Gone by 1 January 2027, and not needed
+- [x] Heard by the owner on 1 January 2027, five sentences that begin with such a word, said by Sosia itself: "sounds good"
