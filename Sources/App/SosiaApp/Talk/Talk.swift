@@ -233,7 +233,6 @@ final class Talk {
       checker: ClaimChecker(
         isReady: { try await Self.searcher(store)?.name },
         makeBrain: { try await Self.makeWatchBrain(store, catalog) }),
-      limit: { store.settings.videoChecks },
       world: WatchDesk.World(
         isHidden: { [host = tools.host] app in host.parts.excluded().contains(app.bundleID ?? "") },
         isStopped: { stop.halted == .stopped }))
@@ -291,7 +290,7 @@ final class Talk {
         },
         called: { [presenter = tools.presenter] isSaying in
           Task { @MainActor in presenter.shows?.called(isSaying: isSaying) }
-        }), watch: WatchEar(watching.words, calling: calling),
+        }), watch: WatchEar(watching.words, calling: calling, finish: { @MainActor in _ = watching.finish() }),
       isPaused: { stop.halted == .userTookOver },
       onCut: { [host = tools.host] in host.replyCut() },
       onFinish: { [host = tools.host] in await host.drawingFinishes() },

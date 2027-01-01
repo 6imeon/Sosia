@@ -100,7 +100,7 @@ nonisolated struct HelpFacts {
     case .weather, .news, .money, .trip, .flight, .fares, .location, .written, .timer, .list, .time, .mac, .day:
       return nil
     case .stop, .explain, .operate, .point, .teach, .diagrams, .pictures, .undo, .tabs, .music, .backgroundTasks,
-      .agentSessions, .inOtherWords, .review, .presenting, .privacy, .codingAgents:
+      .agentSessions, .inOtherWords, .review, .presenting, .privacy, .codingAgents, .watching:
       return nil
     case .version: return version
     case .cardSize: return settings.cardSize.words
@@ -128,7 +128,6 @@ nonisolated struct HelpFacts {
     case .pace: return pace.name
     case .screens: return isOnOneScreen ? "one screen only" : "every screen"
     case .hiddenApps: return "\(settings.hiddenApps.count) added, besides password managers"
-    case .watching: return "at most \(settings.videoChecks) checks for each video"
     case .jobsAtOnce: return "at most \(settings.jobsAtOnce) at work at once"
     case .projectsFolder:
       return settings.projects == nil ? "the usual one, Developer in the home folder" : "one the user chose"

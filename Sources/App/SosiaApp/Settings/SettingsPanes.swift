@@ -231,16 +231,6 @@ private struct WorkingPane: View {
     }
     SettingsGroup(
       look,
-      note: "Say “watch this with me”, and Sosia looks up what a video says, as it goes. Each check is a request to "
-        + "your model with a web search. They are spread over the video, about one a minute at first."
-    ) {
-      SettingsRow("Checks for each video", look, detail: "The most it may make for one video") {
-        SettingsPicker(
-          "Checks for each video", selection: $model.videoChecks, choices: WatchLimit.choices.map { ($0, "\($0)") })
-      }
-    }
-    SettingsGroup(
-      look,
       note: "Never keeps the microphone on until you press the shortcut or Stop, and uses more power. What you say "
         + "stays on this Mac. Background tasks keep going while Sosia sleeps."
     ) {

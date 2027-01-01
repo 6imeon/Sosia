@@ -41,7 +41,8 @@
 - [x] SPEC, README, handbook, prompt, what's new, roadmap
 - [x] Every ready feed tried for real through Sosia's own code, counts only
 - [x] Review, and its fixes
-- [ ] By hand: "what's in the news?"; a click on a story and "open the second one"; "read them to me", and cutting in; an FT story
+- [x] Tried by the owner on 1 January 2027 (the test given: ask for the news, click a story): "news works too"
+- [ ] By hand, the rest: "open the second one"; "read them to me", and cutting in; an FT story
   with the subscription; the myFT link
 
 **Different from the design:** each story but the big first one has a small number beside its time, as "open number four" was a guess in two columns. A

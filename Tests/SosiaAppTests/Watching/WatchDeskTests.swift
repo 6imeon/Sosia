@@ -101,15 +101,14 @@ nonisolated final class PretendChecker: ClaimChecking {
     let tell = state.withLock { state in state.open[check ?? state.open.count - 1] }
     for one in news { tell.yield(one) }
   }
-  func done() { state.withLock { $0.open[$0.open.count - 1] }.finish() }
-  func breaks() { state.withLock { $0.open[$0.open.count - 1] }.finish(throwing: Broke()) }
+  func done(_ check: Int? = nil) { state.withLock { $0.open[check ?? $0.open.count - 1] }.finish() }
+  func breaks(_ check: Int? = nil) { state.withLock { $0.open[check ?? $0.open.count - 1] }.finish(throwing: Broke()) }
 }
 
 @MainActor
 final class WatchRig {
   let ear = PretendEar()
   let checker: PretendChecker
-  var limit = 20
   var now = ContinuousClock.now
   var isRunning = true
   var isHidden = false
@@ -140,7 +139,7 @@ final class WatchRig {
           closed.append(id)
           desk.closed(id)
         }, beside: { [unowned self] _, frame in beside.append(frame) }),
-      ear: ear, checker: checker, limit: { [unowned self] in limit },
+      ear: ear, checker: checker,
       world: WatchDesk.World(
         isRunning: { [unowned self] _ in isRunning }, isHidden: { [unowned self] _ in isHidden },
         isStopped: { [unowned self] in isStopped }, window: { [unowned self] _ in window },
@@ -199,27 +198,78 @@ final class WatchRig {
     #expect(rig.closed.isEmpty && rig.cards.allSatisfy { $0.stay == .own })
   }
 
-  /// Never two at once, however much is said while one is under way, and the limit holds.
-  @Test func oneAtATimeAndNoMoreThanTheLimit() async {
+  /// The next goes while the first still searches, once that has said what it looks up. Never three, and there is no most.
+  @Test func twoAtOnceAndNoMost() async {
     let rig = WatchRig()
-    rig.limit = 3
     await rig.start()
-    for turn in 1...40 {
-      rig.says("It grew by \(turn) per cent in 2024.", over: 400)
-      await rig.until("heard") { rig.desk.look(about: nil)?.words.contains("by \(turn) per") == true }
-      if turn % 4 == 0, turn / 4 <= 3 {
-        #expect(rig.checker.asks.count == turn / 4)
-        rig.checker.done()
-        await rig.settle()
-      }
+    func heard(_ number: Int) async {
+      rig.says("It grew by \(number) per cent in 2024.", over: 20)
+      await rig.until("heard") { rig.desk.look(about: nil)?.words.contains("by \(number) per") == true }
+      await rig.settle()
     }
-    #expect(rig.checker.asks.count == 3 && rig.checker.most == 1)
+    await heard(1)
+    await heard(2)
+    #expect(rig.checker.asks.count == 1, "the first hasn't said what it looks up")
+    rig.checker.says(.topic("Growth"), .claim(key: 1, "It grew by 1"))
+    await rig.until("its claim") { rig.claims.count == 1 }
+    await heard(3)
+    #expect(rig.checker.asks.count == 2 && rig.checker.asks[1].earlier == ["It grew by 1"])
+    #expect(rig.checker.asks[1].said.contains("by 2") && !rig.checker.asks[1].said.contains("by 1 "))
+    rig.checker.says(.claim(key: 1, "It grew by 2"), .claim(key: 2, "It grew by 3"))
+    await rig.until("theirs") { rig.claims.count == 3 }
+    await heard(4)
+    #expect(rig.checker.asks.count == 2)
+    // The second ends first: the first one's claim stays as it is, and the next goes at once.
+    rig.checker.says(.verdict(key: 1, .right, reason: "Yes.", source), check: 1)
+    rig.checker.done(1)
+    await rig.until("a third") { rig.checker.asks.count == 3 }
+    #expect(rig.claims.map(\.verdict) == [nil, .right, .open])
+    rig.checker.says(.verdict(key: 1, .wrong, reason: "No.", source), check: 0)
+    rig.checker.done(0)
+    await rig.until("the late one") { rig.claims[0].verdict == .wrong }
+    for turn in 5...40 {
+      rig.checker.done()
+      await rig.settle()
+      await heard(turn)
+    }
+    #expect(rig.checker.asks.count > 30 && rig.checker.most == 2)
+  }
+
+  /// Both go when the connection does: that is one failure, and the next try decides.
+  @Test func twoThatBreakTogetherAreOneFailure() async {
+    let rig = await halfway()
+    rig.says("And four in 1904.", over: 10)
+    await rig.until("a second") { rig.checker.asks.count == 2 }
+    rig.checker.breaks(0)
+    rig.checker.breaks(1)
+    await rig.settle()
+    #expect(rig.desk.isOn && rig.claims.map(\.verdict) == [.right, .open])
+    rig.says("And five in 1905.", over: 31)
+    await rig.until("a third") { rig.checker.asks.count == 3 }
+    #expect(rig.checker.asks[2].said.contains("1903"), "nothing is lost")
+    rig.checker.breaks()
+    await rig.until("the end") { !rig.desk.isOn }
+  }
+
+  /// The large one has its answer, and stays long enough to be read.
+  @Test func anAnswerIsNotPushedAsideByTheNextClaim() async {
+    let rig = WatchRig()
+    await rig.start()
+    rig.says("One in 1901, two in 1902.")
+    await rig.until("a check") { rig.checker.asks.count == 1 }
+    rig.checker.says(.claim(key: 1, "One"), .claim(key: 2, "Two"))
+    await rig.until("the newest") { rig.note?.front == 2 }
+    rig.checker.says(.verdict(key: 1, .right, reason: "Yes.", source))
+    await rig.until("the one with an answer") { rig.note?.front == 1 }
+    rig.checker.says(.verdict(key: 2, .wrong, reason: "No.", source), .claim(key: 3, "Three"))
+    await rig.until("three") { rig.claims.count == 3 }
+    #expect(rig.note?.front == 1)
+    rig.now += .seconds(8)
     rig.desk.tick()
-    #expect(rig.note?.status.contains("last check") == true)
-    // Raised in Settings meanwhile, it goes on.
-    rig.limit = 40
-    rig.says("It grew by 50 per cent in 2025.", over: 400)
-    await rig.until("a fourth") { rig.checker.asks.count == 4 }
+    #expect(rig.note?.front == 2, "then the next with an answer, not the one still looked up")
+    rig.now += .seconds(60)
+    rig.desk.tick()
+    #expect(rig.note?.front == 2)
   }
 
   @Test func aPausedVideoSendsNothingAndLaterOneGoesOn() async {
@@ -277,7 +327,7 @@ final class WatchRig {
     rig.checker.says(
       .claim(key: 1, "One"), .claim(key: 2, "Two"), .verdict(key: 1, .right, reason: "Yes.", source))
     await rig.until("an answer") { rig.claims.first?.verdict == .right }
-    rig.says("And three in 1903.", over: 100)
+    rig.says("And three in 1903.", over: 10)
     await rig.until("heard") { rig.desk.look(about: nil)?.words.contains("1903") == true }
     return rig
   }
@@ -501,9 +551,8 @@ final class WatchRig {
     await rig.until("begun") { rig.note?.status == "Listening to Player" }
     rig.ear.hears(.sound(false))
     await rig.until("paused") { rig.note?.status == "Player is paused" }
-    rig.limit = 0
     rig.ear.hears(.sound(true))
-    await rig.until("no more") { rig.note?.status.contains("last check") == true }
+    await rig.until("on again") { rig.note?.status == "Listening to Player" }
     _ = rig.desk.finish()
     #expect(rig.cards.allSatisfy { $0.watch?.status.contains("Player") == true })
     let lost = await halfway()

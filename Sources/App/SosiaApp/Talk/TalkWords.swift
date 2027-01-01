@@ -15,6 +15,9 @@ nonisolated enum TalkWords {
 
   /// Over a video, when the words could be the video's own (plan 119).
   static let sayAgain = "Was that you? Say it again."
+  static let stoppedWatching = "I’ve stopped watching. The note stays until you close it."
+  /// They spoke over the video without the name (plan 119).
+  static func callMe(_ name: String) -> String { "While the video plays, say “\(name)” first. Paused, just talk." }
   static let reviewPaused = "The review is paused: nothing was said for ten minutes. Say “go on” to carry on."
   /// The list's own button, as words: the question that comes has everything on it (plan 107).
   static let sendReview = "Send this review to my coding agent."

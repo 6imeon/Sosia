@@ -5,18 +5,22 @@ import WidgetFacts
 /// What a check is asked: what was said, and what the note has already.
 nonisolated struct ClaimAsk: Sendable, Equatable {
   var said: String
+  var before = ""
   var topic = ""
   var earlier: [String] = []
 
   func words() -> String {
     // Nothing said can end the part it is in.
-    let said = said.replacing("<", with: "").replacing(">", with: "")
+    let (said, before) = (Self.plain(said), Self.plain(before))
     return [
       topic.isEmpty ? nil : "So far it was about: \(topic)",
       earlier.isEmpty ? nil : "Checked already:\n" + earlier.map { "- \($0)" }.joined(separator: "\n"),
+      before.isEmpty ? nil : "Just before, only to follow the rest:\n<before>\n\(before)\n</before>",
       "What was said since:\n<said>\n\(said)\n</said>",
     ].compactMap { $0 }.joined(separator: "\n\n")
   }
+
+  private static func plain(_ text: String) -> String { text.replacing("<", with: "").replacing(">", with: "") }
 }
 
 /// What a check finds, as it finds it. `key` is the claim's number within the check.

@@ -7,6 +7,18 @@ nonisolated struct WatchBook: Sendable {
   private struct Piece {
     let at: Double
     let words: String
+    /// A check has had it.
+    var isGiven = false
+
+    var endsSentence: Bool { words.last { !"\"”’')".contains($0) }.map { ".?!…".contains($0) } ?? false }
+  }
+
+  /// What a check is given, and which pieces those are.
+  struct Check: Sendable, Equatable {
+    let said: String
+    /// The end of what came before it, only to follow the rest.
+    let before: String
+    fileprivate let pieces: [Int]
   }
 
   private var pieces: [Piece] = []
@@ -14,16 +26,12 @@ nonisolated struct WatchBook: Sendable {
   private(set) var claims: [WidgetCard.Claim] = []
   /// Seconds of sound heard so far. Silence doesn't count.
   private(set) var heard = 0.0
-  /// The pieces a check has had.
-  private var given = 0
-  private var before = 0
   private(set) var used = 0
   private var lastCheck = 0.0
   private var hasFailed = false
   private var lastClaim = 0
 
-  /// With nothing telling in it, this many words go after a wait of three: the pass on this Mac knows English words and
-  /// numbers, so in another language it may miss a claim.
+  /// With nothing telling in it, at least this many words go.
   static let long = 300
   /// The most claims of one check.
   static let most = 3
@@ -34,39 +42,50 @@ nonisolated struct WatchBook: Sendable {
     if !words.isEmpty { pieces.append(Piece(at: at, words: words)) }
   }
 
-  /// All that was said, or only what no check has had.
-  func words(new: Bool = false) -> String {
-    pieces.dropFirst(new ? given : 0).map(\.words).joined(separator: " ")
-  }
+  func words() -> String { pieces.map(\.words).joined(separator: " ") }
 
-  mutating func forgetWords() { (pieces, given, before) = ([], 0, 0) }
+  mutating func forgetWords() { pieces = [] }
 
   // MARK: Checks
 
-  /// The next check, if one is due: what to send. `isLast`: the video is over, so what is left goes without a wait.
-  mutating func nextCheck(limit: Int, isLast: Bool = false) -> String? {
-    guard given < pieces.count, let gap = WatchPace(limit: limit).gap(after: used, failed: hasFailed) else {
+  /// The next check, if one is due. `isLast`: the video is over, so what is left goes without a wait.
+  mutating func nextCheck(isLast: Bool = false) -> Check? {
+    let since = heard - lastCheck
+    guard isLast || since >= (used == 0 ? WatchPace.first : hasFailed ? WatchPace.again : WatchPace.apart) else {
       return nil
     }
-    let since = heard - lastCheck
-    guard isLast || since >= gap else { return nil }
-    let new = words(new: true)
-    guard
-      WatchSieve.hasSomething(new)
-        || !isLast && since >= 3 * max(gap, WatchPace.apart)
-          && new.split(whereSeparator: \.isWhitespace).count >= Self.long
-    else { return nil }
-    (before, given) = (given, pieces.count)
+    var new = pieces.indices.filter { !pieces[$0].isGiven }
+    // A claim isn't cut in two, unless its end is long in coming.
+    if !isLast, since < WatchPace.slight {
+      new = Array(new.prefix { place in new.contains { $0 >= place && pieces[$0].endsSentence } })
+    }
+    guard let start = new.first else { return nil }
+    let said = new.map { pieces[$0].words }.joined(separator: " ")
+    let isDue =
+      switch WatchSieve.best(in: said) {
+      case 0: !isLast && since >= WatchPace.blind && said.split(whereSeparator: \.isWhitespace).count >= Self.long
+      case 1: isLast || since >= WatchPace.slight
+      default: true
+      }
+    guard isDue else { return nil }
+    for place in new { pieces[place].isGiven = true }
     used += 1
     lastCheck = heard
     hasFailed = false
-    return WatchSieve.picked(from: new)
+    return Check(said: WatchSieve.picked(from: said), before: Self.end(of: pieces[..<start].map(\.words)), pieces: new)
   }
 
-  /// It broke before it had shown anything: its words go with the next one. It has used one of the checks all the same.
-  mutating func checkFailed() {
+  /// The last of it, from the start of a word.
+  private static func end(of words: [String], limit: Int = 300) -> String {
+    let all = words.suffix(12).joined(separator: " ")
+    guard all.count > limit else { return all }
+    return String(all.suffix(limit).drop { !$0.isWhitespace }.dropFirst())
+  }
+
+  /// It broke before it had shown anything: its words go with the next one.
+  mutating func checkFailed(_ check: Check) {
     hasFailed = true
-    given = before
+    for place in check.pieces where pieces.indices.contains(place) { pieces[place].isGiven = false }
   }
 
   // MARK: Claims
@@ -91,9 +110,9 @@ nonisolated struct WatchBook: Sendable {
     }
   }
 
-  /// Those still being looked up won't be.
-  mutating func leaveOpen(_ reason: String) {
-    for place in claims.indices where claims[place].verdict == nil {
+  /// Those still being looked up won't be: all of them, or one check's.
+  mutating func leaveOpen(_ reason: String, only ids: Set<Int>? = nil) {
+    for place in claims.indices where claims[place].verdict == nil && ids?.contains(claims[place].id) != false {
       (claims[place].verdict, claims[place].reason) = (.open, reason)
     }
   }

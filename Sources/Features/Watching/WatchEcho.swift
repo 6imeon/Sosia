@@ -15,6 +15,8 @@ nonisolated enum WatchEcho {
   static let doubt = 0.55
   /// This much of five words or more is the video's, even when its own words show no name.
   static let sure = 0.8
+  /// Less of it than this, and somebody else said it.
+  static let other = 0.35
   /// A longer part is compared by runs of words instead: quick, however long the turn was.
   private static let long = 40
 
@@ -52,6 +54,16 @@ nonisolated enum WatchEcho {
       end = name.lowerBound
     }
     return isUnsure ? .unsure : .videos
+  }
+
+  /// All of these words are the video's.
+  static func has(_ words: [String], in video: [String]) -> Bool {
+    isMatch(words, Video(video, names: []))
+  }
+
+  /// Clearly not the video's: three words or more, and few of them in what it said.
+  static func isOther(_ words: [String], than video: [String]) -> Bool {
+    words.count > 2 && share(words, Video(video, names: [])) < other
   }
 
   /// What was said, as words to compare, each with its place in `said`.

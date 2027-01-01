@@ -77,8 +77,6 @@ struct SosiaSettings: Codable, Equatable, Sendable {
   var projects: String?
   /// How many jobs handed over may be at work at once (plan 104).
   var jobsAtOnce = JobsAtOnce.standard
-  /// How many checks a video that is followed may have (plan 119).
-  var videoChecks = WatchLimit.standard
   /// The first wake's hello, and a few lines in the first days (plan 96).
   var firstDays = FirstDays()
   /// The first review has said what goes to the model (plan 106).
@@ -140,7 +138,7 @@ struct SosiaSettings: Codable, Equatable, Sendable {
       notebook, diary,
       routines,
       routineMarks, showMarks, showSources, orders, doors, agentWaits, projects, jobsAtOnce, firstDays, inRecordings,
-      reviewed, videoChecks
+      reviewed
     /// The connection keeps the key it had when there were two brains.
     case connection = "brain"
   }
@@ -223,8 +221,6 @@ struct SosiaSettings: Codable, Equatable, Sendable {
     projects = try? container.decodeIfPresent(String.self, forKey: .projects)
     jobsAtOnce = JobsAtOnce.kept(
       (try? container.decodeIfPresent(Int.self, forKey: .jobsAtOnce)) ?? defaults.jobsAtOnce)
-    videoChecks = WatchLimit.kept(
-      (try? container.decodeIfPresent(Int.self, forKey: .videoChecks)) ?? defaults.videoChecks)
     routines = (try? container.decodeIfPresent(Bool.self, forKey: .routines)) ?? defaults.routines
     showMarks = (try? container.decodeIfPresent([String: String].self, forKey: .showMarks)) ?? defaults.showMarks
     showSources =

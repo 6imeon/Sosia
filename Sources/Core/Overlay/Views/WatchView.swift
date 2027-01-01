@@ -1,8 +1,8 @@
 import SwiftUI
 import WidgetFacts
 
-/// The note on a video (plan 119, docs/design/watching.html, A): the newest claim large, with its answer, and those before it a
-/// line each. A click on one opens it. When the video is over, every claim with its answer.
+/// The note on a video (plan 119, docs/design/watching.html, A): the newest claim with an answer large, and the others a line
+/// each. A click on one opens it. When the video is over, every claim with its answer.
 struct WatchView: View {
   let watch: WidgetCard.Watch
   let model: WidgetModel
@@ -25,13 +25,13 @@ struct WatchView: View {
   }
 
   @ViewBuilder private var now: some View {
-    if let claim = watch.claims.last {
+    if let claim = watch.claims.last(where: { $0.id == watch.front }) ?? watch.claims.last {
       Text("“\(claim.words)”").font(Look.face(16)).lineSpacing(2).foregroundStyle(inks.soft.color).padding(.top, 12)
       Text(claim.verdict?.words ?? "Checking").font(Look.face(33, .bold)).tracking(-0.8)
         .foregroundStyle(Look.colour(claim.verdict, inks.isDark).color)
         .padding(.top, 8)
       answer(claim, 16.5).padding(.top, 5)
-      let older = watch.claims.dropLast()
+      let older = watch.claims.filter { $0.id != claim.id }
       if !older.isEmpty {
         line.padding(.top, 14)
         VStack(alignment: .leading, spacing: 6) {

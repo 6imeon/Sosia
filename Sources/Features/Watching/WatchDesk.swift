@@ -58,6 +58,15 @@ final class WatchDesk {
     var hasLastCheck: Bool { self == .silence || self == .tooLong || self == .appClosed }
   }
 
+  /// One that is under way.
+  private struct Check {
+    let given: WatchBook.Check
+    let began: ContinuousClock.Instant
+    var task: Task<Void, Never>?
+    /// It has said what it looks up, so the next one can leave that out.
+    var hasClaims = false
+  }
+
   private struct Run {
     let app: AppInfo
     let card: Int
@@ -74,8 +83,15 @@ final class WatchDesk {
     var isFetching = false
     var listening: Task<Void, Never>?
     var ticking: Task<Void, Never>?
-    var check: Task<Void, Never>?
+    /// By their number.
+    var checks: [Int: Check] = [:]
+    /// In a row. Two that break off together are one.
     var failures = 0
+    /// The newest check when the last one failed.
+    var failedAt = 0
+    /// The claim in large print, and since when its answer is there.
+    var front: Int?
+    var frontSince: ContinuousClock.Instant?
     /// Nothing more is listened to; answers on their way may still come.
     var ending: End?
     /// What was left has had its one check.
@@ -92,8 +108,8 @@ final class WatchDesk {
       listening?.cancel()
       ticking?.cancel()
       guard !keepingCheck else { return }
-      check?.cancel()
-      check = nil
+      checks.values.forEach { $0.task?.cancel() }
+      checks = [:]
     }
   }
 
@@ -102,6 +118,10 @@ final class WatchDesk {
   /// The longest it follows by itself, so one that never stops doesn't keep Sosia awake for ever.
   static let longest: Duration = .seconds(4 * 3_600)
   static let deaf: Duration = .seconds(20)
+  /// How long an answer stays in large print before the next takes its place.
+  static let reading: Duration = .seconds(7)
+  /// The newest claims a check is told of, so that what it reads doesn't grow for ever.
+  static let told = 100
   /// How much of what was said is given for a question, in characters.
   nonisolated static let most = 24_000
   private static let log = Logger(subsystem: "app.sosia", category: "watching")
@@ -112,7 +132,6 @@ final class WatchDesk {
   private let screen: Screen
   private let ear: any AppHearing
   private let checker: any ClaimChecking
-  private let limit: () -> Int
   private let world: World
   private var run: Run?
   /// The last sound's end: a new one waits for it.
@@ -121,9 +140,9 @@ final class WatchDesk {
   private var turn = 0
 
   init(
-    screen: Screen, ear: any AppHearing, checker: any ClaimChecking, limit: @escaping () -> Int, world: World = World()
+    screen: Screen, ear: any AppHearing, checker: any ClaimChecking, world: World = World()
   ) {
-    (self.screen, self.ear, self.checker, self.limit, self.world) = (screen, ear, checker, limit, world)
+    (self.screen, self.ear, self.checker, self.world) = (screen, ear, checker, world)
   }
 
   /// A video is listened to.
@@ -287,28 +306,31 @@ final class WatchDesk {
     redraw()
   }
 
-  /// Never two at once, and none while the video is paused, or once the owner has hidden its app.
+  /// None while the video is paused, or once the owner has hidden its app. A second one may go while the first is searching.
   private func checkNext(isLast: Bool = false) {
-    guard var run, !run.isOver, run.check == nil, run.isSounding || isLast, !world.isHidden(run.app),
-      let said = run.book.nextCheck(limit: limit(), isLast: isLast)
+    guard var run, !run.isOver, run.checks.count < WatchPace.atOnce, run.checks.values.allSatisfy(\.hasClaims),
+      run.isSounding || isLast, !world.isHidden(run.app), let given = run.book.nextCheck(isLast: isLast)
     else { return }
-    let ask = ClaimAsk(said: said, topic: run.book.topic, earlier: run.book.claims.map(\.words))
-    let card = run.card
-    run.check = Task { [weak self, checker] in
+    let ask = ClaimAsk(
+      said: given.said, before: given.before, topic: run.book.topic,
+      earlier: run.book.claims.suffix(Self.told).map(\.words))
+    let (card, number) = (run.card, run.book.used)
+    run.checks[number] = Check(given: given, began: world.now())
+    run.checks[number]?.task = Task { [weak self, checker] in
       // Each claim's number in this check, and on the note.
       var ids: [Int: Int] = [:]
       var isWhole = false
       do {
-        for try await news in checker.check(ask) { self?.told(card, news, &ids) }
+        for try await news in checker.check(ask) { self?.told(card, number, news, &ids) }
         isWhole = true
       } catch {}
-      if !Task.isCancelled { self?.checked(card, isWhole: isWhole, hasClaims: !ids.isEmpty) }
+      if !Task.isCancelled { self?.checked(card, number, isWhole: isWhole, claims: Set(ids.values)) }
     }
     self.run = run
     Self.log.info("check \(run.book.used, privacy: .public) begins")
   }
 
-  private func told(_ card: Int, _ news: ClaimNews, _ ids: inout [Int: Int]) {
+  private func told(_ card: Int, _ number: Int, _ news: ClaimNews, _ ids: inout [Int: Int]) {
     guard !Task.isCancelled, var run, run.card == card, !run.isOver else { return }
     switch news {
     case .lentBy(let name): run.lentBy = name
@@ -316,6 +338,7 @@ final class WatchDesk {
     case .claim(let key, let words):
       guard ids[key] == nil, ids.count < WatchBook.most else { return }
       ids[key] = run.book.claim(words)
+      run.checks[number]?.hasClaims = true
     case .verdict(let key, let verdict, let reason, let source):
       guard let id = ids[key] else { return }
       run.book.answer(id, verdict, reason, source)
@@ -324,12 +347,17 @@ final class WatchDesk {
     draw()
   }
 
-  private func checked(_ card: Int, isWhole: Bool, hasClaims: Bool) {
-    guard var run, run.card == card, !run.isOver else { return }
-    run.check = nil
-    run.failures = isWhole ? 0 : run.failures + 1
-    if !isWhole, !hasClaims { run.book.checkFailed() }
-    run.book.leaveOpen(isWhole ? "I couldn’t find out." : "The check broke off.")
+  private func checked(_ card: Int, _ number: Int, isWhole: Bool, claims: Set<Int>) {
+    guard var run, run.card == card, !run.isOver, let check = run.checks.removeValue(forKey: number) else { return }
+    let seconds = Int((world.now() - check.began) / .seconds(1))
+    Self.log.info("check \(number, privacy: .public) took \(seconds, privacy: .public) s, whole \(isWhole)")
+    if isWhole {
+      run.failures = 0
+    } else if number > run.failedAt {
+      (run.failures, run.failedAt) = (run.failures + 1, run.book.used)
+    }
+    if !isWhole, claims.isEmpty { run.book.checkFailed(check.given) }
+    run.book.leaveOpen(isWhole ? "I couldn’t find out." : "The check broke off.", only: claims)
     self.run = run
     if run.ending != nil { return wrapUp() }
     if run.failures > 1 { return finish(card, .checksLost) }
@@ -350,11 +378,11 @@ final class WatchDesk {
 
   private func wrapUp() {
     // One, even if it fails.
-    if let run, run.check == nil, run.ending?.hasLastCheck == true, !run.hadLastCheck {
+    if let run, run.checks.isEmpty, run.ending?.hasLastCheck == true, !run.hadLastCheck {
       self.run?.hadLastCheck = true
       checkNext(isLast: true)
     }
-    guard run?.check == nil else { return draw() }
+    guard run?.checks.isEmpty != false else { return draw() }
     run?.isOver = true
     draw()
   }
@@ -376,15 +404,29 @@ final class WatchDesk {
 
   // MARK: The note
 
-  private func redraw() { if let run, run.status != status(of: run) { draw() } }
+  private func redraw() {
+    if let run, run.status != status(of: run) || run.front != front(of: run) { draw() }
+  }
+
+  /// The newest claim that has its answer, each for long enough to be read. Until one has, the newest.
+  private func front(of run: Run) -> Int? {
+    if let since = run.frontSince, world.now() - since < Self.reading { return run.front }
+    return (run.book.claims.last { $0.verdict != nil } ?? run.book.claims.last)?.id
+  }
 
   private func draw() {
     guard var run else { return }
     run.status = status(of: run)
+    let front = front(of: run)
+    if front != run.front || run.frontSince == nil {
+      let isAnswered = run.book.claims.contains { $0.id == front && $0.verdict != nil }
+      (run.front, run.frontSince) = (front, isAnswered ? world.now() : nil)
+    }
     self.run = run
     var topic = run.isOver ? "What they said" : run.book.topic
     if topic.isEmpty { topic = "Watching with you" }
-    let watch = WidgetCard.Watch(topic: topic, claims: run.book.claims, status: run.status, isOver: run.isOver)
+    let watch = WidgetCard.Watch(
+      topic: topic, claims: run.book.claims, front: run.front, status: run.status, isOver: run.isOver)
     var card = WidgetCard("Watching together", blocks: [.watch(watch)])
     card.stay = run.isOver ? .untilClosed : .own
     card.summary = "the note on the video they watch in \(run.app.name)"
@@ -411,7 +453,6 @@ final class WatchDesk {
       if run.hasSounded { return "\(name) is paused" }
       if world.now() - run.quietSince >= Self.deaf { return "I can’t hear anything from \(name) yet" }
     }
-    if run.check == nil, run.book.used >= limit() { return "That was the last check for this video in \(name)" }
     return "Listening to \(name)" + (run.lentBy.map { ", checked by \($0)" } ?? "")
   }
 }

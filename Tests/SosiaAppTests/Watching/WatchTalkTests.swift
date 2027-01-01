@@ -16,13 +16,13 @@ import WidgetFacts
   private let replies = ReplyModeSetting(.spoken)
 
   private func rig(
-    timing: Conversation.Timing = Conversation.Timing(),
+    timing: Conversation.Timing = Conversation.Timing(), finish: @escaping @Sendable () async -> Void = {},
     _ script: @escaping FakeBrain.Script = FakeBrain.replying("Fine.")
   ) async -> Rig {
     let calling = CallSetting()
     let rig = Rig(
       timing: timing, gate: SteeringTests.quickGate(), replies: replies, calling: calling,
-      watch: WatchEar(words, calling: calling), script: script)
+      watch: WatchEar(words, calling: calling, finish: finish), script: script)
     words.begin()
     replies.hush(true)
     await rig.conversation.wake()
@@ -40,6 +40,74 @@ import WidgetFacts
     #expect(rig.brain.inputs.count == 1 && rig.brain.inputs[0].text.contains("batteries?"))
     // What the room and the video said is nowhere on the screen or in the transcript.
     #expect(!rig.lineTexts.contains { $0.contains("delete") || $0.contains("that is why") })
+    await rig.close()
+  }
+
+  /// Paused, the video can't be what the microphone hears: the owner just talks.
+  @Test func pausedItNeedsNoName() async {
+    let rig = await rig()
+    words.heard(.sound(true))
+    words.heard(.words("The missiles came in the sixties.", at: 5))
+    rig.say("is that true about the sixties")
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rig.brain.inputs.isEmpty)
+    words.heard(.sound(false))
+    rig.say("is that true about the missiles")
+    await rig.until("a turn with no name") { rig.brain.inputs.count == 1 }
+    #expect(rig.brain.inputs[0].text.contains("missiles") && rig.voice.text.isEmpty)
+    words.heard(.sound(true))
+    rig.say("so they went to the coast")
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rig.brain.inputs.count == 1)
+    await rig.close()
+  }
+
+  /// At once, with no name and no model, while it plays and while it is paused.
+  @Test(
+    arguments: ["stop watching", "Okay, you can stop watching this now", "Sosia, stop watching", "Stop."],
+    [true, false])
+  func stopWatchingEndsItAtOnce(_ said: String, isPlaying: Bool) async {
+    let ended = Mutex(0)
+    let rig = await rig(finish: { [words] in
+      ended.withLock { $0 += 1 }
+      words.end()
+    })
+    words.heard(.sound(true))
+    words.heard(.words("The missiles came in the sixties.", at: 5))
+    if !isPlaying { words.heard(.sound(false)) }
+    rig.say(said)
+    await rig.until("the end") { ended.withLock { $0 == 1 } }
+    await rig.until("a word about it") { rig.notices.contains(TalkWords.stoppedWatching) }
+    #expect(rig.brain.inputs.isEmpty)
+    await rig.close()
+  }
+
+  @Test func theVideosOwnStopDoesNotEndIt() async {
+    let ended = Mutex(0)
+    let rig = await rig(finish: { ended.withLock { $0 += 1 } })
+    words.heard(.sound(true))
+    words.heard(.words("And then he told them to stop. You should stop watching.", at: 5))
+    rig.say("stop")
+    rig.say("you should stop watching")
+    rig.say("stop watching")
+    try? await Task.sleep(for: .milliseconds(900))
+    #expect(ended.withLock { $0 } == 0 && rig.brain.inputs.isEmpty)
+    await rig.close()
+  }
+
+  /// They would wait for ever: it says the name is needed, once, and never for the video's own words.
+  @Test func withoutTheNameItSaysSo() async {
+    let rig = await rig()
+    words.heard(.sound(true))
+    words.heard(.words("The missiles came to the island in the sixties.", at: 5))
+    rig.say("the missiles came to the island in the sixties")
+    try? await Task.sleep(for: .milliseconds(1_700))
+    #expect(!rig.notices.contains { $0?.contains("first") == true })
+    rig.say("can you open the next one please")
+    await rig.until("a hint") { rig.notices.contains(TalkWords.callMe("Sosia")) }
+    rig.say("please open the next one for me")
+    try? await Task.sleep(for: .milliseconds(1_700))
+    #expect(rig.notices.count { $0 == TalkWords.callMe("Sosia") } == 1 && rig.brain.inputs.isEmpty)
     await rig.close()
   }
 
@@ -290,7 +358,8 @@ import WidgetFacts
         #expect(!code.contains(writer), "\(source.lastPathComponent) has \(writer)")
       }
       for line in code.split(separator: "\n") where line.contains("log.") {
-        #expect(!line.contains("\\(") || line.contains("book.used, privacy: .public"), "\(line)")
+        let isCount = ["book.used, privacy: .public", "seconds, privacy: .public"].contains { line.contains($0) }
+        #expect(!line.contains("\\(") || isCount, "\(line)")
       }
     }
   }
@@ -298,13 +367,5 @@ import WidgetFacts
   @Test func aTaskCannotStartIt() {
     #expect(!ToolSchemas.taskTools.contains("watch") && !SosiaToolHost.readOnly.contains("watch"))
     #expect(!SosiaToolHost.whilePresenting.contains("watch") && !SosiaToolHost.whileReviewing.contains("watch"))
-  }
-
-  @Test func theLimitIsTwentyUntilTheOwnerChangesIt() {
-    let name = "app.sosia.tests.\(UUID().uuidString)"
-    let store = SettingsStore(defaults: UserDefaults(suiteName: name) ?? .standard)
-    #expect(store.settings.videoChecks == 20 && WatchLimit.kept(7) == 20 && WatchLimit.kept(100) == 100)
-    store.settings.videoChecks = 40
-    #expect(SettingsStore(defaults: UserDefaults(suiteName: name) ?? .standard).settings.videoChecks == 40)
   }
 }

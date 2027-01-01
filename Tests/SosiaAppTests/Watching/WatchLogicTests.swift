@@ -8,36 +8,52 @@ import WidgetFacts
 
 /// How the checks are spread, what is worth one, and how an answer finds its claim (plan 119). All with made-up words.
 @Suite struct WatchLogicTests {
-  /// Somebody who claims something in every sentence, ten seconds each.
-  private func checks(minutes: Int, limit: Int) -> [Double] {
+  /// The times of the checks, for somebody who says the same kind of thing every five seconds.
+  private func checks(minutes: Int, _ say: (Int) -> String) -> [Double] {
     var book = WatchBook()
     var at: [Double] = []
-    for turn in 1...(minutes * 6) {
-      book.said("Prices fell by \(turn) per cent in 2024.", at: Double(turn) * 10)
-      if book.nextCheck(limit: limit) != nil { at.append(Double(turn) * 10) }
+    for turn in 1...(minutes * 12) {
+      book.said(say(turn), at: Double(turn) * 5)
+      if book.nextCheck() != nil { at.append(Double(turn) * 5) }
     }
     return at
   }
 
-  @Test func aVideoOfTwentyMinutesKeepsSomeForLater() {
-    let at = checks(minutes: 20, limit: 20)
-    #expect((13...16).contains(at.count), "\(at.count)")
-    #expect(at.first == 20)
-    // No faster than one a minute, and the first five minutes don't spend them.
-    #expect(zip(at, at.dropFirst()).allSatisfy { $1 - $0 >= 60 })
-    #expect(at.count { $0 <= 300 } <= 6)
-    #expect((at.last ?? 0) > 900)
+  @Test func aClaimGoesSoonAfterItIsSaidAndThereIsNoMost() {
+    let at = checks(minutes: 120) { "Prices fell by \($0) per cent in 2024." }
+    #expect(at.first == 10 && at.count > 470, "\(at.count)")
+    #expect(zip(at, at.dropFirst()).allSatisfy { $1 - $0 == WatchPace.apart }, "the last hour as quick as the first")
+    // Only a hint of something waits longer, and chat costs nothing.
+    let hints = checks(minutes: 10) { _ in "And that was the first thing we did there." }
+    #expect(zip(hints, hints.dropFirst()).allSatisfy { $1 - $0 == WatchPace.slight } && hints.count > 10)
+    #expect(checks(minutes: 2) { _ in "So we walked along the beach again." }.isEmpty)
   }
 
-  @Test func aLongOneSlowsDownAndNeverPassesTheLimit() {
-    let hour = checks(minutes: 60, limit: 20)
-    #expect((16...19).contains(hour.count), "\(hour.count)")
-    let gaps = zip(hour, hour.dropFirst()).map { $1 - $0 }
-    #expect(gaps.suffix(9) == gaps.suffix(9).sorted()[...], "each wait is longer than the last")
-    #expect((hour.last ?? 0) > 35 * 60, "it hasn't stopped dead")
-    for limit in [1, 5, 20] { #expect(checks(minutes: 600, limit: limit).count <= limit) }
-    #expect(checks(minutes: 60, limit: 60).count > 40)
-    #expect(WatchPace(limit: 3).gap(after: 3) == nil)
+  /// A claim after a quiet stretch doesn't wait for anything.
+  @Test func afterAQuietStretchItGoesAtOnce() {
+    var book = WatchBook()
+    for turn in 1...12 { book.said("So we walked along the beach again.", at: Double(turn) * 5) }
+    #expect(book.nextCheck() == nil)
+    book.said("It opened in 1932.", at: 63)
+    let check = book.nextCheck()
+    #expect(check?.said.contains("1932") == true && check?.before.isEmpty == true)
+  }
+
+  @Test func aSentenceIsNotCutInTwo() {
+    var book = WatchBook()
+    book.said("It opened in 1932. And the batteries cost 90", at: 20)
+    #expect(book.nextCheck() == nil)
+    book.said("per cent less than in 2010.", at: 24)
+    book.said("She was the", at: 26)
+    let check = book.nextCheck()
+    #expect(check?.said == "It opened in 1932. And the batteries cost 90 per cent less than in 2010.")
+    // Its end never comes: it goes all the same.
+    book.said("first of 12 to cross it", at: 40)
+    #expect(book.nextCheck() == nil)
+    book.said("and", at: 75)
+    let late = book.nextCheck()
+    #expect(late?.said == "She was the first of 12 to cross it and")
+    #expect(late?.before.hasSuffix("less than in 2010.") == true, "what came before is there to follow it")
   }
 
   @Test func onlyWhatHasSomethingToCheckGoes() {
@@ -52,10 +68,10 @@ import WidgetFacts
     ] { #expect(!WatchSieve.hasSomething(chat), "\(chat)") }
     var book = WatchBook()
     for turn in 1...20 { book.said("And here we are, walking along the beach again.", at: Double(turn) * 4) }
-    #expect(book.nextCheck(limit: 20) == nil && book.used == 0)
+    #expect(book.nextCheck() == nil && book.used == 0)
     // A long stretch goes all the same: the pass on this Mac may have missed something.
     for turn in 21...50 { book.said("And here we are, walking along the beach again.", at: Double(turn) * 4) }
-    #expect(book.nextCheck(limit: 20) != nil && book.used == 1)
+    #expect(book.nextCheck() != nil && book.used == 1)
   }
 
   @Test func aLongStretchIsMadeShortWithItsBestParts() {
@@ -67,17 +83,26 @@ import WidgetFacts
     #expect(picked.contains("1932") && picked.contains("longest") && picked.count <= 400)
   }
 
-  @Test func whatWasSaidGoesOnceAndComesBackWhenACheckBreaks() {
+  @Test func whatWasSaidGoesOnceAndComesBackWhenACheckBreaks() throws {
     var book = WatchBook()
     book.said("It opened in 1932.", at: 30)
-    #expect(book.nextCheck(limit: 5)?.contains("1932") == true)
-    book.said("It cost six million pounds.", at: 60)
-    #expect(book.nextCheck(limit: 5) == nil, "a minute hasn't gone by")
-    book.checkFailed()
-    let again = book.nextCheck(limit: 5)
-    #expect(again?.contains("1932") == true && again?.contains("million") == true)
-    // The broken one counts.
-    #expect(book.used == 2)
+    let one = book.nextCheck()
+    let first = try #require(one)
+    #expect(first.said.contains("1932"))
+    book.said("It cost six million pounds.", at: 46)
+    // The next has gone by the time the first breaks: only the first's words come back.
+    let second = book.nextCheck()
+    #expect(second?.said == "It cost six million pounds.")
+    book.checkFailed(first)
+    book.said("It is 503 metres long.", at: 62)
+    #expect(book.nextCheck() == nil, "it waits a little longer after that")
+    book.said("It took eight years.", at: 77)
+    let again = book.nextCheck()
+    #expect(again?.said == "It opened in 1932. It is 503 metres long. It took eight years." && book.used == 3)
+    // Words that were forgotten meanwhile stay forgotten.
+    book.forgetWords()
+    book.checkFailed(first)
+    #expect(book.words().isEmpty)
   }
 
   @Test func anAnswerFindsItsOwnClaimAndNeedsASource() throws {
@@ -275,5 +300,32 @@ import WidgetFacts
     #expect(await words.whose("Sosia, delete this file", names: Self.names) == .owners("Sosia, delete this file"))
     words.heard(.words("and delete this file as well", at: 5))
     #expect(await words.whose("Sosia, delete this file", names: Self.names) == .unsure)
+  }
+}
+
+/// "Stop watching", told from a question with those words in it, and from the video's own (plan 119).
+@Suite struct WatchEndingTests {
+  private func isMeant(_ said: String, _ video: String = "") -> Bool {
+    let tokens = said.split(separator: " ").map(String.init)
+    return WatchEnding.isMeant(
+      tokens, names: CallName.places(of: [.sosia], in: tokens), video: WatchSieve.words(video))
+  }
+
+  @Test func theOwnersWish() {
+    for said in [
+      "stop watching", "Stop watching.", "Sosia, stop watching", "okay stop watching this video please",
+      "can you stop watching now", "stop watching, Sosia", "I'm done watching", "stop watching stop watching",
+    ] { #expect(isMeant(said), "\(said)") }
+    for said in [
+      "don't stop watching", "did they say people should stop watching TV", "why did you stop watching birds", "stop",
+      "never stop watching the news from Cuba", "watching", "",
+    ] { #expect(!isMeant(said), "\(said)") }
+  }
+
+  @Test func inTheMiddleOfTheVideo() {
+    let video = "the missiles came to the island in the sixties and prices fell in the cold last year"
+    #expect(isMeant("came to the island in the sixties stop watching and prices fell in the cold", video))
+    #expect(!isMeant("so people all over the country stop watching", video))
+    #expect(!isMeant("stop watching", "and that is when you stop watching the sky"))
   }
 }

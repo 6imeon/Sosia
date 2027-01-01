@@ -166,6 +166,8 @@ actor Conversation {
   private let review: ReviewEar
   private let show: ShowEar
   private let watch: WatchEar
+  /// When they were told to say the name over this video.
+  private var reminders: [ContinuousClock.Instant] = []
   /// The reply under way says a presentation's script: no brain is behind it (plan 111).
   private var isShow = false
   /// What the reply would have said while it's held: the user spoke again before hearing any of it. A turn with
@@ -803,7 +805,7 @@ actor Conversation {
       heardAsleep(event)
       return
     }
-    if show.isOn() { noteHeard(event) }
+    if show.isOn() || watch.isOn() { noteHeard(event) }
     switch event {
     case .speechStarted:
       if turnBegan == nil { turnBegan = .now }
@@ -856,8 +858,20 @@ actor Conversation {
       if holding { (holding, nextTurnFree) = (false, false) }
       forgetWaits()
       var said = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !said.isEmpty, !owned, !addressed(said) {
+      if watch.isOn(), !isHeld, !said.isEmpty, confirming == nil, await watch.isEnded(said, endsWatch(said), began) {
+        // "Stop watching" needs no name and no model (plan 119).
+        Self.watchLog.notice("the owner ended it")
+        finishUserLine("")
+        gate.speechCameToNothing()
+        await watch.finish()
+        showNotice(TalkWords.stoppedWatching, goesOnceRead: true)
+        publish()
+        await release()
+        return
+      }
+      if !said.isEmpty, !owned, !addressed(said, since: began) {
         // Not for Sosia (plan 35): let go, unseen. It never kept Sosia awake, so the idle wait just goes on.
+        if watch.isOn() { remindOfName(said, since: began) }
         finishUserLine("")
         gate.speechCameToNothing()
         publish()
@@ -866,7 +880,7 @@ actor Conversation {
       }
       // The video itself said it, name and all, out of the loudspeakers: nobody's wish (plan 119). Said by both, only the
       // owner's part counts. In doubt nothing is done, and they are asked. A stop stands, whoever says it.
-      if watch.isOn(), !isHeld, !said.isEmpty, !isStop(said) {
+      if watch.isOn(), !watch.isPaused(began), !isHeld, !said.isEmpty, !isStop(said) {
         let whose = await watch.whose(said, began)
         if case .owners(let theirs) = whose {
           said = theirs
@@ -1040,7 +1054,27 @@ actor Conversation {
   /// Speech needs the name before it is the owner's (plan 35): call by name is on, and nothing frees this turn.
   /// Nor in the window of a review, where all they say is about what they see.
   private var needsName: Bool {
-    (calling.current.byName || show.isOn() || watch.isOn()) && !isFree && !holding && !review.hears()
+    (calling.current.byName || show.isOn() || isOverVideo(since: .now)) && !isFree && !holding && !review.hears()
+  }
+
+  /// A video is followed and may be what the microphone hears. Paused since then, it isn't (plan 119).
+  private func isOverVideo(since: ContinuousClock.Instant) -> Bool { watch.isOn() && !watch.isPaused(since) }
+
+  /// A plain stop with nothing else to stop is for the watching.
+  private func endsWatch(_ said: String) -> Bool {
+    !replyActive && StopWords.isPlainStop(calling.current.matcher.removed(from: said))
+  }
+
+  /// They talk to Sosia over the video without its name, and would wait for ever: says so, now and then.
+  private func remindOfName(_ said: String, since: ContinuousClock.Instant) {
+    guard reminders.count < 3, reminders.last.map({ .now - $0 > .seconds(30) }) ?? true else { return }
+    Task {
+      guard await watch.isOthers(said, since), watch.isOn(), awake, !replyActive, !userSpeaking, confirming == nil,
+        reminders.last.map({ .now - $0 > .seconds(30) }) ?? true
+      else { return }
+      reminders.append(.now)
+      showNotice(TalkWords.callMe(calling.current.name), goesOnceRead: true)
+    }
   }
 
   /// What comes next needs no name. While a video is followed that is never so, as the video would answer (plan 119).
@@ -1051,9 +1085,11 @@ actor Conversation {
 
   /// Whether the owner's words are for Sosia. With the option off, all are. With it on, only words with the name, a
   /// stop phrase, or a turn the name isn't needed for (plan 35).
-  private func addressed(_ said: String) -> Bool {
+  private func addressed(_ said: String, since: ContinuousClock.Instant? = nil) -> Bool {
     let calling = calling.current
-    guard calling.byName || show.isOn() || watch.isOn(), !review.hears() else { return true }
+    guard calling.byName || show.isOn() || isOverVideo(since: since ?? turnBegan ?? .now), !review.hears() else {
+      return true
+    }
     // In a presentation its own name works beside the one the owner gave it: the room only knows Sosia.
     // A video that says "stop" stops only a reply.
     return isFree || holding || isStop(said) && (!watch.isOn() || replyActive) || calling.matcher.contains(said)
@@ -1379,6 +1415,7 @@ actor Conversation {
   /// The video is over (plan 119): the owner's own rules hold again, the quiet counts, and news that waited is told.
   func watchEnded() {
     nextTurnFree = false
+    reminders = []
     guard awake, !replyActive, startingTurns == 0, !userSpeaking else { return }
     publish()
     startIdle()
@@ -1416,6 +1453,10 @@ actor Conversation {
       what = "someone else, near \(mayBeOwner): " + Self.count(text, isForIt: addressed(text))
     case .turnDecision, .hearsEveryone: return
     }
+    guard show.isOn() else {
+      let isPaused = watch.isPaused(.now)
+      return Self.watchLog.notice("heard \(what, privacy: .public); paused \(isPaused), replying \(self.replyActive)")
+    }
     Self.showLog.notice("heard \(what, privacy: .public); speaking \(self.replyActive)")
   }
 
@@ -1424,6 +1465,7 @@ actor Conversation {
   }
 
   private static let showLog = Logger(subsystem: "app.sosia", category: "show")
+  private static let watchLog = Logger(subsystem: "app.sosia", category: "watching")
 
   /// Stops saying it, at once.
   func hushShow() async {

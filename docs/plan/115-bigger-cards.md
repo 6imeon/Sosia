@@ -33,8 +33,8 @@
   test process, however it is started; `SOSIA_OVERLAY_BEHIND=0` shows them. None takes the keyboard there either, which it could from behind
 - [x] README and what's new
 - [x] Review, and its fixes: with plan 114, and listed there
-- [ ] By hand: "make it bigger"; the camera at 60%; the slider and buttons of a big card; a card dragged to the other screen;
-  Settings; more than four notes
+- [x] Tried by the owner on 1 January 2027 (the test given: bigger, smaller, another screen, Size of cards): "looks good"
+- [ ] By hand, the rest: the camera at 60%; the slider and buttons of a big card; more than four notes
 
 **Small faults in how things are drawn, put right on 31 December 2026:**
 

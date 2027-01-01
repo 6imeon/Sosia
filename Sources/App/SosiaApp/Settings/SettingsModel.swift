@@ -190,11 +190,6 @@ final class SettingsModel {
     didSet { if pace != oldValue { store.settings.pace = pace } }
   }
 
-  /// How many checks a video may have (plan 119). One that is followed now hears of it at once.
-  var videoChecks: Int {
-    didSet { if videoChecks != oldValue { store.settings.videoChecks = videoChecks } }
-  }
-
   /// How long the conversation lasts after Sosia sleeps (plan 36): saved now. Asleep, a shorter time or Off applies
   /// at once.
   var remember: RememberAfterSleep {
@@ -596,7 +591,6 @@ final class SettingsModel {
     remember = settings.remember
     quietSleep = settings.quietSleep
     replies = settings.replies
-    videoChecks = settings.videoChecks
     orbColour = settings.orbColour
     approvals = settings.approvals
     widgets = settings.widgets

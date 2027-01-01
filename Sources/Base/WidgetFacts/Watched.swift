@@ -8,13 +8,17 @@ extension WidgetCard {
     public var topic: String
     /// Oldest first.
     public var claims: [Claim]
+    /// The one in large print, by its number; nil for the newest.
+    public var front: Int?
     /// One quiet line at the end: whose sound it is, or that it is paused.
     public var status: String
     /// The video is over: the note is its summary.
     public var isOver: Bool
 
-    public init(topic: String, claims: [Claim] = [], status: String = "", isOver: Bool = false) {
-      (self.topic, self.claims, self.status, self.isOver) = (topic, claims, status, isOver)
+    public init(
+      topic: String, claims: [Claim] = [], front: Int? = nil, status: String = "", isOver: Bool = false
+    ) {
+      (self.topic, self.claims, self.front, self.status, self.isOver) = (topic, claims, front, status, isOver)
     }
 
     /// How it all came out, such as "3 right, 1 not right".

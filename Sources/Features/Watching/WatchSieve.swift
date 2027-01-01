@@ -52,7 +52,10 @@ nonisolated enum WatchSieve {
     return max(0, score)
   }
 
-  static func hasSomething(_ text: String) -> Bool { sentences(text).contains { score($0) > 0 } }
+  static func hasSomething(_ text: String) -> Bool { best(in: text) > 0 }
+
+  /// The score of the sentence with the most to check: 1 is only a hint.
+  static func best(in text: String) -> Int { sentences(text).map(score).max() ?? 0 }
 
   /// What goes to the model: each sentence with something in it and one on either side, in order, the best first when it is
   /// more than `limit` characters. With none, the end of it.

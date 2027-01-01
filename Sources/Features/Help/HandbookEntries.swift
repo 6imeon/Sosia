@@ -260,16 +260,15 @@ nonisolated extension Handbook {
     HelpEntry(
       topic: .watching, title: "Watching a video together",
       what:
-        "With a video playing in front, say \"watch this with me\". Sosia listens to that app and looks up what is claimed, about once a minute. One note beside the video says right, nearly, not right or can't tell, with the source, and rewrites itself as it goes. At the end it lists every claim, until you close it.",
+        "With a video playing in front, say \"watch this with me\". Sosia listens to that app and looks up what is claimed, soon after it is said. One note beside the video says right, nearly, not right or can't tell, with the source, and rewrites itself as it goes. At the end it lists every claim, until you close it.",
       say: [
         "Watch this with me", "Check what they say", "Sosia, what did they say about batteries?",
-        "Sosia, stop watching",
+        "Stop watching",
       ],
-      place: .settings(.working, .row("Checks for each video")),
       words:
         "video youtube film fact facts checker true truth claims comment commentary talk lecture podcast stream documentary debate follow listen note summary limit",
       limits:
-        "It ends when you say \"Sosia, stop watching\", close the note or the app, or after ten quiet minutes, and after four hours at most. It hears the whole app, so music in another tab is heard too. It says nothing aloud meanwhile and answers only to its name, in writing; if it can't tell you from the video it asks you to say it again. It doesn't go to sleep by itself meanwhile. The number of checks is for each time it watches. Not yet tried with a real video. The sound becomes words on this Mac; the parts it checks go to your model, which searches the web. Your model must be able to search, or another in Settings that can does it. It can mishear a number, and an answer can be wrong: the source is there to read. Nothing is saved, and the words go when the note does."
+        "It ends when you say \"stop watching\", close the note or the app, or after ten quiet minutes, and after four hours at most. It hears the whole app, so music in another tab is heard too. It says nothing aloud meanwhile, and answers in writing. While the video plays, say its name first; paused, just talk. If it can't tell you from the video it asks you to say it again. It doesn't go to sleep by itself meanwhile. Each check is a request to your model with a web search, as many as there are claims, so a long video uses more of your plan. The sound becomes words on this Mac; the parts it checks go to your model, which searches the web. Your model must be able to search, or another in Settings that can does it. It can mishear a number, and an answer can be wrong: the source is there to read. Nothing is saved, and the words go when the note does."
     ),
     HelpEntry(
       topic: .agentSessions, title: "What your coding agents are doing",

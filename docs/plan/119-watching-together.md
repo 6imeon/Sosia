@@ -8,7 +8,7 @@
 ## What the owner chose (31 December 2026)
 
 1. The note is design A: one note that rewrites itself.
-2. At most 20 checks a video, with a setting to change it.
+2. At most 20 checks a video, with a setting to change it. **Taken out on 1 January 2027: "remove the checks limit it makes no sense to have it".**
 3. When the video ends, the note stays with every claim and its answer until it is closed. Nothing is saved unless they ask.
 
 ## Design
@@ -19,14 +19,14 @@
 | Which sound | The app in front when they ask, its name shown on the note | Sound comes by app, not by tab |
 | Words | `SpeechTranscriber`, on the Mac, all the time | Accurate, a second behind, almost no work for the processor |
 | Picking | A small pass on the Mac, with no model, looks for sentences with something to check: a number, a year, "the first", "never". The model then picks up to three claims from them | A quiet or chatty stretch costs nothing. The pass knows English words and numbers, so 300 words with nothing found in them go after three minutes all the same: in another language it may have missed something |
-| Pace | About one check a minute, several claims together, never two at once. Until half the limit is used, a minute apart; then further and further apart | A long video slows down rather than stopping dead: 20 minutes gets about 15 of the 20, an hour about 18 |
+| Pace | As soon as there is something to check: a number, a year or the like goes after 15 seconds of sound or more, a mere hint after 45, chat never. Two checks at once at most; the second waits until the first has said what it looks up. No limit to how many | A check takes about 12 to 24 seconds (two timed on 1 January 2027), and up to a minute's wait came on top. Was: one a minute, one at a time, further apart after half of 20 |
 | Checking | A session of its own for each check, with web search and no other tool | The video can't make Sosia do anything |
 | A verdict | Right, Nearly, Not right, Can't tell. Without a source it is Can't tell | Models judge badly without one |
 | A model without web search | Another connection that is ready is borrowed, as research does, and the note says whose. With none, it is refused | |
-| The note | The newest claim is big, with its verdict, reason and source. Older ones are one line each. Its top line is what is being talked about | |
+| The note | The newest claim with an answer is big, with its verdict, reason and source, for seven seconds at least. Those being looked up are lines. Older ones are one line each. Its top line is what is being talked about | |
 | A late answer | Goes to its own claim, wherever that is by then | It must not replace a newer one |
 | Where it goes | Beside the video's window; else on another screen; else in the screen's corner. It moves if the window comes under it, unless the owner moved it | |
-| Hearing the owner | Only by name while it watches | The microphone hears the video |
+| Hearing the owner | By name while the video plays. Paused, no name is needed. "Stop watching", or a plain "stop" the video didn't say, ends it at once, with no name and no model. Forget the name, and a line says so, at most three times a video | The microphone hears the video. Changed on 1 January 2027: the owner had paused it, said "stop watching" and more, and nothing answered |
 | The video says "Sosia, …" | From Sosia's name on, words the video said meanwhile are not the owner's, and are dropped. In doubt, a line asks "Was that you? Say it again." | The loudspeakers reach the microphone |
 | A pause | Silence: nothing is heard and nothing sent. Skipping is only other words | |
 | The end | Ten minutes with nothing said, the app closed, "stop watching", or four hours: the note becomes the summary. Stop, sleep, the note's ×, or hiding the app from Sosia end it at once | Sosia doesn't sleep by itself meanwhile, so it needs an end of its own |
@@ -43,7 +43,7 @@
 | `start` waits for a click when the owner's words in this turn don't plainly ask for a video to be watched or checked | Nothing else, such as words on the screen, may begin to listen |
 | Stop and sleep keep the note, and forget the words | The answers are worth keeping; the words are not needed any more |
 | The words are in the Mac's own language, else in English | A video doesn't say which language it is in |
-| A check that breaks off counts as one of the 20 | It may have cost a request |
+| A check that breaks off gives its words to the next one; two that break together count as one failure | Two failures in a row end it |
 
 ## Checklist
 
@@ -99,3 +99,19 @@
 | `ClaimChecker` and `FareSearch` both run a session against a clock | One gives its answer as it comes, the other as a whole. Only `NoTools` was the same |
 | A video that says "stop" stops a reply being written | A stop stands, whoever says it (SPEC §11). It costs a reply, never an action |
 | A few words said just before the video's own, such as "Sosia, stop watching" and then ten words of the video, are asked about | They can't be told from the video's own words, misheard |
+
+## Tried by the owner — 1 January 2027
+
+- [x] A video on YouTube in Chrome: the note came, about 15 claims were checked with their sources, and a pause was seen
+- [x] "Stop watching" did nothing, nor did anything else they said, with the video paused. Words without the name were dropped, and
+  nothing said so. Fixed as in the table above (`WatchEnding.swift`, `VideoWords.isPaused`). Tests `pausedItNeedsNoName`,
+  `stopWatchingEndsItAtOnce`, `theVideosOwnStopDoesNotEndIt`, `withoutTheNameItSaysSo`, `WatchEndingTests`
+- [x] What is heard over a video is now logged as counts, never words, so a fault like this can be traced
+- [x] The fix tried by the owner: "its good". The log shows "stop watching" ending it at once
+- [x] "a bit slow at picking things up from the video": listening never stopped, but a check waited for up to a minute, one at a time.
+  Now as in the table above, and the limit and its setting are gone (`WatchPace`, `WatchBook.nextCheck`, `WatchDesk.checkNext`).
+  Sentences aren't cut in two, and each check has the end of what came before. Tests `aClaimGoesSoonAfterItIsSaidAndThereIsNoMost`,
+  `aSentenceIsNotCutInTwo`, `twoAtOnceAndNoMost`, `twoThatBreakTogetherAreOneFailure`, `anAnswerIsNotPushedAsideByTheNextClaim`
+- [x] How long each check took is logged, as a number
+- [x] The quicker checks tried by the owner: "all works". In five minutes of the log eight checks are timed: six took 11 to 23 seconds,
+  and two with nothing to look up 1 to 2. They began 20 to 50 seconds apart

@@ -82,9 +82,9 @@ Some of this is off until you turn it on. Ask Sosia for it, and it says where th
   choose Recording. Live websites have been tried in Chrome so far, not yet in Safari.
 - **Watches with you.** Say "watch this with me" while a video plays. Sosia listens to that app, looks up what is claimed, and
   rewrites one note beside the video: right, nearly, not right or can't tell, with the source. It says nothing aloud, and answers
-  only to its name, in writing. It ends when you say "Sosia, stop watching", close the note or the app, or after ten quiet minutes, and
-  after four hours at most. Until then Sosia doesn't go to sleep by itself. Then the note lists every claim. It makes at most 20 checks
-  each time it watches, which you can change. It can be wrong or mishear, so the source is there to read. Not yet tried with a real video.
+  in writing. While the video plays, say its name first; paused, just talk. It ends when you say "stop watching", close the note or the app, or after ten quiet minutes, and
+  after four hours at most. Until then Sosia doesn't go to sleep by itself. Then the note lists every claim. Each
+  check is a request to your model with a web search, and there is no limit, so a long video uses more of your plan. It can be wrong or mishear, so the source is there to read.
 - **Skips the clicking.** It can add reminders and events, find files, and run your Shortcuts or a short script you have
   read, without opening an app.
 - **Takes a steer.** Talk while it works and it changes course. Say "go faster" or "slow down".
@@ -183,7 +183,7 @@ Open Settings from the menu-bar icon. The left side shows what each choice does 
 | Look | The colour of the orb, the edge light and the pointer |
 | Widgets | Which cards it may show and how big, what each one sends and to whom, and My location |
 | Approvals | For each kind of step: Always ask, Ask when risky or Just do it |
-| Working | Its pace, the screens it may use, how many checks a video gets, when it sleeps, what it may do without clicking, and the apps it never looks at |
+| Working | Its pace, the screens it may use, when it sleeps, what it may do without clicking, and the apps it never looks at |
 | Model | How it reaches its model, your plan's usage, notices from Claude Code and Codex, where new projects go, and how many jobs run at once |
 | Memory | The notebook, routines, standing orders, the diary, and what it learnt about apps |
 | This Mac | Getting ready, permissions, shortcuts, opening at login, and hints in the first days |

@@ -661,11 +661,12 @@ Shared rules, whichever look:
   is somebody else's text: plain words only, and links only to its own site. A site the owner added goes by its address to the
   model, not by what it calls itself.
 - **Watching a video together (plan 119)**: one note beside the video's window, which rewrites itself: what is being talked about, the
-  newest claim in large print with Right, Nearly, Not right or Can't tell, why and the source, and the older ones a line each. A
+  newest claim with an answer in large print with Right, Nearly, Not right or Can't tell, why and the source, and the older ones a line each. A
   verdict without a source is Can't tell. It goes right, left, below or above the window, else on another screen, else in the
-  corner; it never takes the keyboard. A small pass on the Mac picks what is worth checking. Checks are about a minute apart until half
-  of the limit is used (20 each time it watches, Settings → Working), then further and further. A pause sends nothing. It ends when the owner says
-  "Sosia, stop watching", closes the note or the app, after ten minutes with nothing said, or after four hours at most. Then the note
+  corner; it never takes the keyboard. A small pass on the Mac picks what is worth checking. Checks are 15 seconds of sound
+  apart or more, two at once at most, and there is no limit to how many. A pause sends nothing. While the video
+  plays, only words with Sosia's name are for it, and it says so when they forget; paused, no name is needed. It ends when the owner says
+  "stop watching", with the name or without, or a plain "stop" that the video didn't say, closes the note or the app, after ten minutes with nothing said, or after four hours at most. Then the note
   lists every claim until it is closed. Its last line always names the app that is heard.
 - **How big a card is (plan 115)**: everything on it grows together, from half its size to the screen's edge, and stays sharp.
   Settings → Widgets → Size of cards is for all of them; one the owner asked for keeps its own. The agents' card and the things to
